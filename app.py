@@ -975,6 +975,7 @@ class Handler(BaseHTTPRequestHandler):
     # v1.20.1: large exports (200+ MB) are written to a temporary file in chunks instead of being held in memory.
     import tempfile
     fd,tmp=tempfile.mkstemp(suffix='.xlsx',prefix='ccwr_')
+    self.connection.settimeout(120)  # a stalled upload is stopped after 2 minutes without data; the temp file is removed
     try:
      with os.fdopen(fd,'wb') as out:
       left=length
@@ -982,7 +983,9 @@ class Handler(BaseHTTPRequestHandler):
        chunk=self.rfile.read(min(left,1<<20))
        if not chunk:raise ValueError('Filen blev ikke modtaget helt – prøv igen')
        out.write(chunk);left-=len(chunk)
+     self.connection.settimeout(None)
      result=ccwr_lines.preview(DB,tmp,filename)
+    except OSError:raise ValueError('Upload af filen blev afbrudt – prøv igen')
     finally:
      try:os.remove(tmp)
      except OSError:pass

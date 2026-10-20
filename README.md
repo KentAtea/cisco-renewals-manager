@@ -80,6 +80,8 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
   (minor, tæller ikke selv). Fysiske enheder uden service (fx CHASSIS) er stadig "Udækkede enheder".
 - Store CCW-R-eksporter: grænsen er hævet fra 90 MB til 600 MB (og fra 400.000 til 2,5 mio. linjer). Filen gemmes midlertidigt
   på disken under indlæsningen i stedet for i hukommelsen. Er en fil for stor, vises en forklaring i stedet for "Failed to fetch".
+- Importen skrives i bidder á 5.000 linjer, men stadig som én samlet handling: går noget galt undervejs, er databasen
+  uændret, og importen kan prøves igen. En afbrudt upload stoppes, og den midlertidige fil slettes.
 
 # v1.20.0 – Fornyelsesoverblik: FYRR/PYRR, minor-linjer, listepris og dyre fravalg (20-10-2026)
 - Kun FYRR (udløber de næste 12 kalendermåneder) og PYRR (udløbet de seneste 12 kalendermåneder, ikke booket) tæller med –

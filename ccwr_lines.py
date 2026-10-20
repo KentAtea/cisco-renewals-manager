@@ -38,6 +38,7 @@ NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
 MAX_BYTES = 600_000_000
 MAX_MB = MAX_BYTES // 1_000_000
 MAX_ROWS = 2_500_000
+BATCH = 5000  # v1.20.1: rows are moved from staging to ccwr_lines in batches, so a big import does not fill the memory
 CATEGORIES = ('service', 'license', 'subscription', 'uncovered', 'unknown')
 LABELS = {'service': 'Service', 'license': 'Licenser', 'subscription': 'Subscriptions', 'uncovered': 'Udækkede enheder', 'unknown': 'Ukendt kategori'}
 
@@ -284,7 +285,7 @@ def preview(db, blob, filename):
                 continue
             total += 1
             if total > MAX_ROWS:
-                raise ValueError('Filen har for mange rækker (maks. 400.000)')
+                raise ValueError(f'Filen har for mange rækker (maks. {MAX_ROWS:,}'.replace(',', '.') + '). Del eksporten i to i CCW-R, fx efter slutdato.')
             cat = classify(row)
             counts[cat] += 1
             st = row['status'] or '(tom)'
@@ -372,16 +373,24 @@ def confirm(db, token, filename='', report_date='', force_category=''):
                       '(SELECT DISTINCT end_customer_id FROM ccwr_stage WHERE token=? AND category=?)', (cat, token, cat))
         iso_cols = ','.join(f'{k}_iso' for k in DATE_FIELDS)
         all_cols = ['line_key', 'category'] + COLS + ['raw']
-        rows = c.execute(f'SELECT {",".join(all_cols)} FROM ccwr_stage WHERE token=?', (token,))
-        payload = []
-        for r in rows:
-            rec = dict(zip(all_cols, r))
-            isos = [iso_date(rec[k]) for k in DATE_FIELDS]
-            payload.append((*[rec[k] for k in all_cols], *isos, stamp, stamp, iid))
         insert_cols = all_cols + [f'{k}_iso' for k in DATE_FIELDS] + ['first_seen', 'last_seen', 'last_import_id']
         update = ','.join(f'{k}=excluded.{k}' for k in insert_cols if k not in ('line_key', 'first_seen')) + ',in_latest=1'
-        c.executemany(f'INSERT INTO ccwr_lines({",".join(insert_cols)}) VALUES({",".join("?" for _ in insert_cols)}) '
-                      f'ON CONFLICT(line_key) DO UPDATE SET {update}', payload)
+        upsert = (f'INSERT INTO ccwr_lines({",".join(insert_cols)}) VALUES({",".join("?" for _ in insert_cols)}) '
+                  f'ON CONFLICT(line_key) DO UPDATE SET {update}')
+        # v1.20.1: read and write BATCH rows at a time. Everything stays in ONE transaction (this with-block): if anything
+        # fails, sqlite rolls the whole import back, and the existing data and the preview are left as they were.
+        reader = c.cursor()
+        reader.execute(f'SELECT {",".join(all_cols)} FROM ccwr_stage WHERE token=? ORDER BY rowid', (token,))
+        while True:
+            chunk = reader.fetchmany(BATCH)
+            if not chunk:
+                break
+            payload = []
+            for r in chunk:
+                rec = dict(zip(all_cols, r))
+                isos = [iso_date(rec[k]) for k in DATE_FIELDS]
+                payload.append((*[rec[k] for k in all_cols], *isos, stamp, stamp, iid))
+            c.executemany(upsert, payload)
         c.execute('UPDATE ccwr_lines SET in_latest=1 WHERE last_import_id=?', (iid,))
         c.execute('DELETE FROM ccwr_stage WHERE token=?', (token,))
         imported = list(counts)
