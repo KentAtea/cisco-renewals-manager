@@ -63,6 +63,7 @@ def setup(db):
     with sqlite3.connect(db) as c:
         c.execute('CREATE TABLE IF NOT EXISTS renewal_edits (ident TEXT PRIMARY KEY, customer_status TEXT, comment TEXT, dismissed TEXT, changed TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS renewal_meta (k TEXT PRIMARY KEY, v TEXT)')
+        c.execute('CREATE TABLE IF NOT EXISTS renewal_dirty (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, key TEXT, changed TEXT)')
         history.setup(c)
 
 
@@ -221,38 +222,52 @@ def _restate(r):
     return r
 
 
-# v1.21.3: hastighed. Kort cache for kort og ansvarlige (nulstilles ved hver ændring) og registrering af ændringer,
-# der gemmes, mens overblikket bygges om (de lægges ind i den nye liste, før den tages i brug).
-_CACHE, _VERSION, _BUILDING = {}, collections.Counter(), set()
-_DIRTY = {'pmc': set(), 'ident': set()}
+# v1.21.3: hastighed. Kort cache for kort og ansvarlige (nulstilles ved hver ændring).
+_CACHE, _VERSION = {}, collections.Counter()
 MAX_NUMBERS = 1000
+# Ændringer registreres i tabellen renewal_dirty i SAMME transaktion som selve ændringen (ikke kun i hukommelsen).
+# En ombygning noterer det højeste løbenummer, FØR den læser data; ved ombytningen lægges alle ændringer med et
+# højere løbenummer ind i den nye liste. Fejler en ombygning, er der ingen tilstand at rydde op i – den gamle liste
+# bruges fortsat, og ændringerne ligger stadig i tabellen til næste ombygning.
 
 
-def _DIRTY_START():
-    _BUILDING.add(1)
-    _DIRTY['pmc'].clear()
-    _DIRTY['ident'].clear()
-    return True
+class Stale(ValueError):
+    """Markeringerne hører til en ældre udgave af overblikket."""
 
 
-def _mark(kind, key):
-    if _BUILDING:
-        _DIRTY[kind].add(key)
+STALE_MSG = ('Overblikket er blevet opdateret, siden linjerne blev vist, så markeringerne kan pege på andre linjer. '
+             'Intet er gemt. Listen hentes igen – markér linjerne og gem på ny.')
 
 
-def _reapply(c, started):
-    for pid in list(_DIRTY['pmc']):
-        p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (pid,)).fetchone()
-        if p:
-            c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', pid))
-            _restate_rows(c, 'pmc_id=?', (pid,))
-            _refresh_stext(c, 'pmc_id=?', (pid,))
-    for ident in list(_DIRTY['ident']):
-        e = c.execute('SELECT customer_status,comment,dismissed FROM renewal_edits WHERE ident=?', (ident,)).fetchone()
-        if e:
-            c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE ident=? AND pmc_id IS NULL', (e[0] or '', e[1] or '', ident))
-            _restate_rows(c, 'ident=? AND pmc_id IS NULL', (ident,))
-            _refresh_stext(c, 'ident=? AND pmc_id IS NULL', (ident,))
+def build_id(c):
+    return (c.execute("SELECT v FROM renewal_meta WHERE k='build'").fetchone() or [''])[0]
+
+
+def _dirty_start(c):
+    return c.execute('SELECT COALESCE(MAX(seq),0) FROM renewal_dirty').fetchone()[0]
+
+
+def _mark(c, kind, key):
+    c.execute('INSERT INTO renewal_dirty(kind,key,changed) VALUES(?,?,?)', (kind, str(key), datetime.datetime.now().isoformat(timespec='seconds')))
+
+
+def _reapply(c, start):
+    for kind, key in c.execute('SELECT DISTINCT kind,key FROM renewal_dirty WHERE seq>?', (start,)).fetchall():
+        if kind == 'pmc':
+            p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (int(key),)).fetchone()
+            if p:
+                c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', int(key)))
+                _restate_rows(c, 'pmc_id=?', (int(key),))
+                _refresh_stext(c, 'pmc_id=?', (int(key),))
+        else:
+            e = c.execute('SELECT customer_status,comment,dismissed FROM renewal_edits WHERE ident=?', (key,)).fetchone()
+            if e:
+                c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE ident=? AND pmc_id IS NULL', (e[0] or '', e[1] or '', key))
+                if e[2]:
+                    c.execute("UPDATE renewal_rows SET signal='',signal_key='' WHERE ident=? AND signal_key=?", (key, e[2]))
+                _restate_rows(c, 'ident=? AND pmc_id IS NULL', (key,))
+                _refresh_stext(c, 'ident=? AND pmc_id IS NULL', (key,))
+    c.execute('DELETE FROM renewal_dirty WHERE seq<=?', (start,))  # allerede med i den nye liste
 
 
 def _changed(db):
@@ -287,15 +302,31 @@ def _refresh_stext(c, where, params):
 
 
 def num_key(v):
-    """Serie-/instansnummer til opslag: store bogstaver, uden bindestreger og mellemrum ('.0' fra Excel fjernes)."""
-    return history._norm(str(v or '').replace('-', '').replace(' ', ''))
+    """Serie-/instansnummer til opslag – SAMME regel i overblikket, i Ciscos rå data og for indsatte numre:
+    store bogstaver, uden bindestreger og mellemrum (også hårde mellemrum), og '.0' fra Excel fjernes."""
+    return history._norm(str(v or '').replace('\xa0', '').replace('-', '').replace(' ', ''))
+
+
+# Samme regel i SQL (uden '.0' – det håndteres ved at søge på begge former). Bruges også som indeks i ccwr_lines.
+SQL_NUM = "replace(replace(replace(upper(trim({0})),'-',''),' ',''),char(160),'')"
+SCI = re.compile(r'^\d(?:[.,]\d+)?[eE][+]?\d+$')            # 5,82262E+09 – Excel har afrundet tallet
+THOUSANDS = re.compile(r'^\d{1,3}(?:\.\d{3})+$')             # 5.822.624.314 – tal med tusindtalspunktum
+
+
+def clean_token(x):
+    """Ét indsat nummer fra Excel: fjern anførselstegn og usynlige tegn; tusindtalspunktum fjernes."""
+    x = str(x or '').strip().strip('"\'').replace('\u200b', '').replace('\ufeff', '')
+    if THOUSANDS.match(x):
+        x = x.replace('.', '')
+    return x
 
 
 def numbers(q):
     """Mange numre indsat fra Excel (linjeskift bliver til mellemrum). Returnerer (unikke numre, antal dubletter) eller None,
     hvis teksten ikke ligner en liste af numre – så bruges den almindelige søgning."""
-    parts = [x for x in re.split(r'[\s,;]+', str(q or '')) if x]
-    if len(parts) < 2 or not all(len(x) >= 5 and any(ch.isdigit() for ch in x) and re.fullmatch(r'[A-Za-z0-9.\-/]+', x) for x in parts):
+    q = re.sub(r'(\d),(\d+[eE]\+?\d+)', r'\1.\2', str(q or ''))  # dansk Excel: 5,82262E+09 er ét (afrundet) tal
+    parts = [clean_token(x) for x in re.split(r'[\s,;\u00a0]+', q) if clean_token(x)]
+    if len(parts) < 2 or not all(len(x) >= 5 and any(ch.isdigit() for ch in x) and re.fullmatch(r'[A-Za-z0-9.\-/+]+', x) for x in parts):
         return None
     seen, out = set(), []
     for x in parts:
@@ -406,7 +437,7 @@ def _rebuild(db, force):
         exists = c.execute("SELECT name FROM sqlite_master WHERE name='renewal_rows'").fetchone()
         if not force and exists and have and have[0] == fp:
             return False
-        started = _DIRTY_START()
+        started = _dirty_start(c)  # før data læses
         today = datetime.date.today()
         canon = _employees(c)
         ea = eastate.load(c)
@@ -575,12 +606,13 @@ def _rebuild(db, force):
             c.execute("INSERT INTO renewal_meta(k,v) VALUES('fp',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (fp,))
             c.execute("INSERT INTO renewal_meta(k,v) VALUES('built',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
                       (datetime.datetime.now().isoformat(timespec='seconds'),))
+            # Linje-ID'er (rid) gælder kun for én udgave af listen. Udgavens nummer følger med søgeresultatet og
+            # kontrolleres, når der gemmes – så gamle markeringer aldrig kan ramme forkerte linjer.
+            c.execute("INSERT INTO renewal_meta(k,v) VALUES('build',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (tag,))
             c.execute('COMMIT')
         except BaseException:
             c.execute('ROLLBACK')
             raise
-        finally:
-            _BUILDING.clear()
         _changed(db)
         return True
 
@@ -699,13 +731,16 @@ def _multi(c, keys, dupes, clause, params):
     missing = [k for k in keys if k not in hit]
     in_cisco = set()
     if missing:  # findes nummeret i Ciscos data, men ikke i overblikket (fx en del under en linje, der ikke tæller)?
-        js = json.dumps(missing)
-        for sn, inn in c.execute("SELECT upper(serial),upper(instance) FROM ccwr_lines WHERE in_latest=1 AND "
-                                 "(upper(serial) IN (SELECT value FROM json_each(?)) OR instance IN (SELECT value FROM json_each(?)))", (js, js)):
-            in_cisco |= {sn, inn} & set(missing)
-    return {'asked': len(keys), 'dupes': dupes, 'found': len(hit), 'not_found': [k for k in missing if k not in in_cisco],
+        forms = missing + [k + '.0' for k in missing if k.isdigit()]   # instansnummer gemt som '123.0'
+        js = json.dumps(forms)
+        sn_e, in_e = SQL_NUM.format('serial'), SQL_NUM.format('instance')
+        for sn, inn in c.execute(f"SELECT {sn_e},{in_e} FROM ccwr_lines WHERE in_latest=1 AND "
+                                 f"({sn_e} IN (SELECT value FROM json_each(?)) OR {in_e} IN (SELECT value FROM json_each(?)))", (js, js)):
+            in_cisco |= {num_key(sn), num_key(inn)} & set(missing)
+    sci = [k for k in missing if k not in in_cisco and SCI.match(k)]
+    return {'asked': len(keys), 'dupes': dupes, 'found': len(hit), 'not_found': [k for k in missing if k not in in_cisco and k not in sci],
             'only_cisco': [k for k in missing if k in in_cisco], 'several': sorted(k for k, n in hit.items() if n > 1),
-            'hidden': hidden, 'rids': rids}
+            'rounded': sci, 'hidden': hidden, 'rids': rids}
 
 
 def search(db, args):
@@ -732,6 +767,7 @@ def search(db, args):
         owners = _cached(c, db, 'owners', lambda: [r[0] for r in c.execute("SELECT owner FROM renewal_rows WHERE owner<>'' GROUP BY owner ORDER BY owner COLLATE NOCASE")])
         multi = _multi(c, nums[0], nums[1], clause, params) if nums else None
         built = (c.execute("SELECT v FROM renewal_meta WHERE k='built'").fetchone() or [''])[0]
+        build = build_id(c)
         parent = str(args.get('parent', '')).strip()
         if parent and not rows:
             rows = _cisco_minors(c, parent)
@@ -740,7 +776,7 @@ def search(db, args):
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r.pop('stext', None)
     return {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
-            'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'multi': multi}
+            'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi}
 
 
 def _cards(c):
@@ -800,6 +836,8 @@ def update(db, data):
     c.row_factory = sqlite3.Row
     try:
         c.execute('BEGIN IMMEDIATE')
+        if 'build' in data and str(data.get('build') or '') != build_id(c):  # tjekkes inde i skrivelåsen
+            raise Stale(STALE_MSG)
         rows = []
         for k in range(0, len(rids), 500):
             part = rids[k:k + 500]
@@ -809,21 +847,21 @@ def update(db, data):
                 c.execute('INSERT INTO renewal_edits(ident,dismissed,changed) VALUES(?,?,?) ON CONFLICT(ident) DO UPDATE SET dismissed=excluded.dismissed,changed=excluded.changed',
                           (r['ident'], r['signal_key'], stamp))
                 c.execute("UPDATE renewal_rows SET signal='',signal_key='' WHERE ident=?", (r['ident'],))
-                _mark('ident', r['ident'])
+                _mark(c, 'ident', r['ident'])
                 continue
             if r['pmc_id'] is not None:
                 if r['pmc_id'] in done:
                     continue
                 pmc.update_line_c(c, r['pmc_id'], field, value)
                 done.add(r['pmc_id'])
-                _mark('pmc', r['pmc_id'])
+                _mark(c, 'pmc', r['pmc_id'])
                 c.execute(f'UPDATE renewal_rows SET {field}=? WHERE pmc_id=?', (value, r['pmc_id']))
                 where, key = 'pmc_id=?', r['pmc_id']
             else:
                 if r['ident'] in done:
                     continue
                 done.add(r['ident'])
-                _mark('ident', r['ident'])
+                _mark(c, 'ident', r['ident'])
                 if field == 'customer_status' and (r['customer_status'] or '') != value:
                     _event(c, r['ident'], r, r['customer_status'], value)
                 c.execute(f'INSERT INTO renewal_edits(ident,{field},changed) VALUES(?,?,?) ON CONFLICT(ident) DO UPDATE SET {field}=excluded.{field},changed=excluded.changed',
@@ -893,10 +931,10 @@ def export_xlsx(db, args):
 
 def sync_pmc_row(db, pmc_id):
     """Status/comment edited in the PMC-ark view -> same values in the combined overview (no full rebuild)."""
-    _mark('pmc', pmc_id)
     with sqlite3.connect(db) as c:
         if not c.execute("SELECT name FROM sqlite_master WHERE name='renewal_rows'").fetchone():
             return
+        _mark(c, 'pmc', pmc_id)
         p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (pmc_id,)).fetchone()
         if p:
             c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', pmc_id))

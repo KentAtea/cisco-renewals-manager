@@ -1588,7 +1588,7 @@ function selUI(){E('rnSel').textContent=N(S.sel.size)+' valgt';for(const id of [
 async function load(){document.body.dataset.rnview=S.view;const tb=E('rnRows');if(!S.loaded)tb.innerHTML='<tr><td colspan="14">Bygger overblikket… første gang efter en ny import kan det tage lidt tid.</td></tr>';
  // v1.21.3: kun den nyeste søgning må vise sit resultat – en ældre, langsommere søgning afbrydes og ignoreres
  const my=S.seq=(S.seq||0)+1;if(S.ctl)S.ctl.abort();const ctl=S.ctl=new AbortController();
- try{const r=await fetch('/api/renewal?'+args(),{signal:ctl.signal}),d=await r.json();if(my!==S.seq)return;if(!r.ok)throw Error(d.error||'Hentning fejlede');S.loaded=true;S.multi=d.multi||null;renderMulti(d.multi);S.total=d.total;S.rows=d.rows;S.statuses=d.statuses||[];
+ try{const r=await fetch('/api/renewal?'+args(),{signal:ctl.signal}),d=await r.json();if(my!==S.seq)return;if(!r.ok)throw Error(d.error||'Hentning fejlede');S.loaded=true;if(S.build&&d.build&&S.build!==d.build)S.sel.clear();S.build=d.build||'';S.multi=d.multi||null;renderMulti(d.multi);S.total=d.total;S.rows=d.rows;S.statuses=d.statuses||[];
   renderCards(d.cards);const ow=E('rnOwner'),pv=ow.value;ow.innerHTML='<option value="">Alle ansvarlige</option>'+d.owners.map(o=>'<option>'+H(o)+'</option>').join('');ow.value=pv;
   const bs=E('rnBulkStatus');if(bs.options.length<2)bs.innerHTML='<option value="">Sæt status på kunden…</option><option value="__clear">(Ryd status)</option>'+S.statuses.map(x=>'<option>'+H(x)+'</option>').join('');
   tb.innerHTML=d.rows.length?d.rows.map(r=>rowHtml(r)).join(''):'<tr><td colspan="14">Ingen linjer i denne visning.</td></tr>';
@@ -1598,11 +1598,14 @@ async function load(){document.body.dataset.rnview=S.view;const tb=E('rnRows');i
 function renderMulti(m){const b=E('rnMulti');if(!m){b.hidden=true;b.innerHTML='';return}b.hidden=false;
  const list=(t,a)=>a.length?`<details><summary>${t} (${N(a.length)})</summary><textarea readonly rows="3" style="width:100%">${H(a.join('\n'))}</textarea></details>`:'';
  b.innerHTML=`<div><b>${N(m.asked)} numre søgt</b>${m.dupes?` · ${N(m.dupes)} dubletter fjernet`:''} · <b style="color:#008A00">${N(m.found)} fundet</b> · <b style="color:${m.not_found.length?'#B3261E':'inherit'}">${N(m.not_found.length)} ikke fundet</b>`+
-  (m.only_cisco.length?` · ${N(m.only_cisco.length)} kun i Ciscos data`:'')+(m.several.length?` · ${N(m.several.length)} på flere linjer`:'')+(m.hidden?` · ${N(m.hidden)} skjulte/historiske linjer (se Mærker)`:'')+
+  (m.only_cisco.length?` · ${N(m.only_cisco.length)} kun i Ciscos data`:'')+((m.rounded||[]).length?` · <b style="color:#B3261E">${N(m.rounded.length)} afrundet af Excel</b>`:'')+(m.several.length?` · ${N(m.several.length)} på flere linjer`:'')+(m.hidden?` · ${N(m.hidden)} skjulte/historiske linjer (se Mærker)`:'')+
   ` <button type="button" class="secondary" id="rnMultiAll"${m.rids.length?'':' disabled'}>Vælg alle fundne linjer (${N(m.rids.length)})</button></div>`+
-  list('Ikke fundet',m.not_found)+list('Kun i Ciscos data – fx en del under en linje, der ikke tæller (se Find enhed)',m.only_cisco)+list('Nummeret findes på flere linjer',m.several)}
+  list('Ikke fundet',m.not_found)+list('Kun i Ciscos data – fx en del under en linje, der ikke tæller (se Find enhed)',m.only_cisco)+list('Nummeret findes på flere linjer',m.several)+list('Afrundet af Excel (fx 5,82262E+09) – formatér kolonnen som tal uden decimaler eller som tekst, og kopiér igen',m.rounded||[])}
 E('rnMulti').addEventListener('click',e=>{if(e.target.id!=='rnMultiAll'||!S.multi)return;for(const id of S.multi.rids)S.sel.add(id);E('rnRows').querySelectorAll('[data-sel]').forEach(x=>x.checked=S.sel.has(+x.dataset.sel));selUI()});
-async function save(body){const r=await fetch('/api/renewal/edit',{method:'POST',body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke gemme');return d}
+async function save(body){const r=await fetch('/api/renewal/edit',{method:'POST',body:JSON.stringify({...body,build:S.build||''})}),d=await r.json();
+ // v1.21.3: overblikket er bygget om siden visningen – intet er gemt; ryd markeringer og hent listen igen
+ if(r.status===409&&d.stale){S.sel.clear();load();throw Error(d.error)}
+ if(!r.ok)throw Error(d.error||'Kunne ikke gemme');return d}
 E('rnCards').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;S.view=(S.view===b.dataset.view&&b.dataset.view!=='counts')?'counts':b.dataset.view;S.offset=0;S.sel.clear();load()});
 E('rnQ').addEventListener('input',()=>{clearTimeout(S.timer);S.timer=setTimeout(()=>{S.offset=0;load()},300)});
 for(const id of ['rnOwner','rnMinor'])E(id).addEventListener('change',()=>{S.offset=0;load()});

@@ -93,6 +93,29 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
   (fx en del under en linje, der ikke tæller). "Vælg alle fundne linjer" giver flueben på dem alle til massestatus, og
   "Eksportér til Excel" tager de samme linjer med.
 - Første gang efter opdateringen bygges overblikket om én gang (kan tage et minut med store data).
+- **Sikker ombygning:** Ændringer registreres i tabellen `renewal_dirty` i samme transaktion som selve ændringen. En
+  ombygning, der fejler, efterlader ingen tilstand – den gamle liste bruges, og ændringerne tages med næste gang.
+- **Gamle markeringer:** Hver udgave af overblikket har et udgavenummer. Er listen bygget om, siden linjerne blev vist,
+  afvises gem med beskeden "Intet er gemt", markeringerne ryddes, og listen hentes igen – status kan aldrig ramme
+  forkerte linjer.
+- **Ens regler for numre** i overblikket og i Ciscos rå data: store/små bogstaver, bindestreger, mellemrum, hårde
+  mellemrum, anførselstegn, '.0' og tusindtalspunktum fra Excel. Tal, som Excel har afrundet (fx 5,82262E+09), vises for
+  sig med forklaring. Mellemrum, tabulator, linjeskift, komma og semikolon adskiller numre.
+- **Sikker opdatering:** Før en programopdatering laves en sikkerhedskopi (SQLites backup) og alt skrives fra WAL-filen
+  ind i `renewals.db`. Lykkes det ikke, stoppes opdateringen, og intet ændres. Opdateringens kopi af databasen tager nu
+  også WAL-filerne med. Den daglige backup lukker filerne, før de omdøbes (krævet på Windows).
+
+### Kendte begrænsninger (v1.21.3)
+- **Kun lokal mappe:** Med WAL skal programmappen ligge på pc'ens egen disk – ikke på et netværksdrev eller i en mappe,
+  der synkroniseres af OneDrive/SharePoint. Ligger den der, kan SQLite ikke dele låsene sikkert.
+- **Antivirus:** Store databasefiler (1–2 GB med alle Cisco-data) kan blive scannet ved hver ændring og gøre programmet
+  langsomt. Atea IT kan undtage programmappen fra løbende scanning.
+- **To ekstra filer** (`renewals.db-wal`, `renewals.db-shm`) ligger ved siden af databasen. De må ikke slettes eller
+  kopieres alene, mens programmet kører. Brug knappen "Tag backup nu" under Indstillinger i stedet.
+- **Én pc ad gangen:** Samtidige læsninger og skrivninger er testet inden for ét program. To programmer på samme database
+  (fx via et fællesdrev) understøttes ikke – det kræver den fælles database (TODO 10).
+- Målingerne er lavet i Linux med opdigtede data. Versionen skal prøves på en kopi af den rigtige database på Windows,
+  før den tages i brug.
 
 # v1.21.2 – Ciscos kvartaler og fokus i konkurrencen (20-10-2026)
 - Kvartaler følger nu **Ciscos regnskabsår**: Q1 = aug–okt, Q2 = nov–jan, Q3 = feb–apr, Q4 = maj–jul (fx "FY27 Q2 (nov–jan)").

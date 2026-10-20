@@ -181,5 +181,113 @@ with sqlite3.connect(db) as c:  # rid ændres ved ombygning – slå op på iden
 check(done and not berr, f'Søgning og gem virker, mens overblikket bygges om ({berr[:2]})')
 check(len(got) == len(vals), f'Ændringer gemt under ombygningen er med i det nye overblik ({len(got)}/{len(vals)})')
 
+print('6) Fejl midt i en ombygning:')
+import recon
+orig_cls, n_cls = recon.classify, [0]
+def bad_cls(*a, **k):
+    n_cls[0] += 1
+    if n_cls[0] == 5000: raise RuntimeError('simuleret fejl under ombygning')
+    return orig_cls(*a, **k)
+recon.classify = bad_cls
+try:
+    renewal.rebuild(db, force=True); check(False, 'Fejlen i ombygningen blev opdaget')
+except RuntimeError:
+    check(True, 'Fejl i ombygningen før tabelskiftet stopper ombygningen')
+recon.classify = orig_cls
+r = renewal.search(db, {'view': 'counts'})
+check(r['total'] > 0, 'Den gamle liste bruges fortsat efter fejlen')
+rid = free[300]
+renewal.update(db, {'rids': [rid], 'field': 'customer_status', 'value': 'Tilbud sendt', 'build': r['build']})
+with sqlite3.connect(db) as c:
+    ident = c.execute('SELECT ident FROM renewal_rows WHERE rid=?', (rid,)).fetchone()[0]
+renewal.rebuild(db, force=True)
+with sqlite3.connect(db) as c:
+    st = c.execute('SELECT customer_status FROM renewal_rows WHERE ident=?', (ident,)).fetchone()[0]
+    left = c.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='renewal_rows_new'").fetchone()[0]
+check(st == 'Tilbud sendt' and left == 0, 'Gem efter en fejlet ombygning er med i næste ombygning; ingen rester')
+orig_re = renewal._reapply
+renewal._reapply = lambda *a: (_ for _ in ()).throw(RuntimeError('fejl i tabelskiftet'))
+try:
+    renewal.rebuild(db, force=True)
+except RuntimeError:
+    pass
+renewal._reapply = orig_re
+with sqlite3.connect(db) as c:
+    ok = c.execute('SELECT COUNT(*) FROM renewal_rows').fetchone()[0] > 0 and c.execute('SELECT customer_status FROM renewal_rows WHERE ident=?', (ident,)).fetchone()[0] == 'Tilbud sendt'
+check(ok, 'Fejl i selve tabelskiftet: den gamle, komplette liste er uændret')
+
+print('7) Gem præcis midt i ombygningen (styret):')
+with sqlite3.connect(db) as c:
+    pick = c.execute('SELECT rid,ident FROM renewal_rows WHERE minor=0 AND pmc_id IS NULL AND counts=1 ORDER BY rid DESC LIMIT 1').fetchone()
+    ppick = c.execute('SELECT rid,pmc_id FROM renewal_rows WHERE pmc_id IS NOT NULL ORDER BY rid DESC LIMIT 1').fetchone()
+b0 = renewal.search(db, {})['build']
+fired = []
+def mid(*a, **k):
+    if len(fired) == 0 and n_mid[0] == 3000:  # efter at data er læst ind, før den nye liste er skiftet ind
+        renewal.update(db, {'rids': [pick[0]], 'field': 'comment', 'value': 'gemt midt i', 'build': b0})
+        renewal.update(db, {'rids': [ppick[0]], 'field': 'customer_status', 'value': 'Afventer salg', 'build': b0})
+        fired.append(1)
+    n_mid[0] += 1
+    return orig_cls(*a, **k)
+n_mid = [0]
+recon.classify = mid
+renewal.rebuild(db, force=True)
+recon.classify = orig_cls
+with sqlite3.connect(db) as c:
+    cm = c.execute('SELECT comment FROM renewal_rows WHERE ident=?', (pick[1],)).fetchone()[0]
+    ps = c.execute('SELECT customer_status FROM renewal_rows WHERE pmc_id=?', (ppick[1],)).fetchone()[0]
+    rest = c.execute('SELECT COUNT(*) FROM renewal_dirty WHERE seq<=(SELECT MAX(seq) FROM renewal_dirty)-2').fetchone()[0]
+check(fired and cm == 'gemt midt i' and ps == 'Afventer salg', 'Kommentar og PMC-status gemt midt i ombygningen er med i den nye liste')
+check(rest == 0, 'Ændringsloggen ryddes for ændringer, der allerede er med')
+
+print('8) Gamle markeringer efter ombygning:')
+r1 = renewal.search(db, {'q': 'TESTKUNDE 5 '})
+sel = [x['rid'] for x in r1['rows'][:3]]
+with sqlite3.connect(db) as c:
+    before = c.execute(f'SELECT ident,customer_status FROM renewal_rows WHERE rid IN ({",".join(map(str, sel))})').fetchall()
+renewal.rebuild(db, force=True)
+r2 = renewal.search(db, {'q': 'TESTKUNDE 5 '})
+check(r2['build'] != r1['build'], 'Ombygningen giver listen et nyt udgavenummer')
+try:
+    renewal.update(db, {'rids': sel, 'field': 'customer_status', 'value': 'Booket', 'build': r1['build']}); check(False, 'Gamle markeringer afvises')
+except renewal.Stale as e:
+    check('Intet er gemt' in str(e), 'Gamle markeringer afvises med en tydelig besked')
+with sqlite3.connect(db) as c:
+    after = c.execute(f"SELECT COUNT(*) FROM renewal_rows WHERE customer_status='Booket' AND ident IN ({','.join('?' * len(before))})", [b[0] for b in before]).fetchone()[0]
+    wrong = c.execute(f"SELECT COUNT(*) FROM renewal_rows WHERE customer_status='Booket' AND rid IN ({','.join(map(str, sel))})").fetchone()[0]
+check(after == 0 and wrong == 0, 'Ingen linjer (hverken de gamle eller dem med samme nummer nu) har fået status')
+renewal.update(db, {'rids': [x['rid'] for x in r2['rows'][:3]], 'field': 'customer_status', 'value': 'Tilbud sendt', 'build': r2['build']})
+check(True, 'Med det nye udgavenummer gemmes markeringen')
+
+print('9) Ens regler for numre:')
+k = INST(3)
+variants = [SER(9).lower(), SER(12)[:4] + '-' + SER(12)[4:], '"' + SER(15) + '"', k + '.0', '\u00a0' + INST(18), '\t' + INST(21)]
+m = renewal.search(db, {'q': ' '.join(variants)})['multi']
+check(m['asked'] == 6 and m['found'] == 6 and not m['not_found'], f"Små bogstaver, bindestreg, anførselstegn, '.0', hårdt mellemrum og tabulator: {m['found']}/6")
+dotted = '{:,}'.format(int(INST(27))).replace(',', '.')
+m = renewal.search(db, {'q': dotted + ' ' + SER(9)})['multi']
+check(m['found'] == 2, f'Tusindtalspunktum fra Excel ({dotted}) genkendes')
+m = renewal.search(db, {'q': '1,00000E+07 ' + SER(9)})['multi']
+check(m['rounded'] == ['1.00000E+07'] and not m['not_found'], 'Tal afrundet af Excel (1,00000E+07) vises for sig med forklaring')
+hid = str(int(later_major) + 2)
+m = renewal.search(db, {'q': f'{hid}.0 ' + SER(9)})['multi']
+check(m['only_cisco'] == [hid], "Samme regel i Ciscos rå data ('.0' på en del under en linje, der ikke tæller)")
+with sqlite3.connect(db) as c:
+    plan = ' '.join(str(x[-1]) for x in c.execute('EXPLAIN QUERY PLAN SELECT 1 FROM ccwr_lines WHERE ' + renewal.SQL_NUM.format('serial') + '=?', ('X',)))
+check('ccwr_sern_idx' in plan, 'Opslag i Ciscos rå data bruger indeks')
+
+print('10) Sikker opdatering (checkpoint):')
+import tempfile
+sys.argv = sys.argv[:1]
+import app
+tdb = os.path.join(tempfile.mkdtemp(), 'x.db')
+c1 = sqlite3.connect(tdb); c1.execute('PRAGMA journal_mode=WAL'); c1.execute('CREATE TABLE t(a)'); c1.execute('INSERT INTO t VALUES(1)'); c1.commit()
+reader = sqlite3.connect(tdb, isolation_level=None); reader.execute('BEGIN'); reader.execute('SELECT * FROM t').fetchall()
+c1.execute('INSERT INTO t VALUES(2)'); c1.commit()
+check(app.db_checkpoint(tdb, tries=2) is False, 'Checkpoint, der ikke kan gennemføres (samtidig læsning), meldes som fejl')
+reader.execute('COMMIT'); reader.close()
+check(app.db_checkpoint(tdb) is True, 'Checkpoint lykkes, når databasen er ledig')
+c1.close()
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

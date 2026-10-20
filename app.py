@@ -41,12 +41,19 @@ def db_wal(db):
  except sqlite3.Error as exc:
   logging.warning('WAL kunne ikke slås til: %s', exc);return ''
 
-def db_checkpoint(db):
- """Skriv alt fra WAL-filen ind i renewals.db (før opdatering og kopi af databasen)."""
- try:
-  with _sqlite_connect(db, timeout=30) as c:c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
- except sqlite3.Error as exc:
-  logging.warning('Checkpoint fejlede: %s', exc)
+def db_checkpoint(db, tries=10):
+ """Skriv alt fra WAL-filen ind i renewals.db (før opdatering). Returnerer True kun, hvis det lykkedes helt.
+ Kører en søgning eller import samtidig, prøves igen i op til ca. 5 sek."""
+ for _ in range(tries):
+  try:
+   c=_sqlite_connect(db, timeout=30)
+   try:busy,log,done=c.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
+   finally:c.close()
+  except sqlite3.Error as exc:
+   logging.warning('Checkpoint fejlede: %s', exc);busy,log,done=1,0,0
+  if not busy and (log==-1 or log==done):return True   # -1 = databasen kører ikke i WAL-tilstand (intet at skrive over)
+  time.sleep(0.5)
+ return False
 ROOT=Path(__file__).parent
 DB=ROOT/'renewals.db'
 # v1.14.0: Atea-designfiler. Kun disse faste filer kan hentes – ingen fri adgang til mappen.
@@ -91,7 +98,10 @@ def backup_database(force=False):
   if target.exists() and not force:return target
   tmp=target.with_suffix('.tmp')
   try:
-   with sqlite3.connect(DB) as src, sqlite3.connect(tmp) as dst:src.backup(dst)
+   src,dst=sqlite3.connect(DB),sqlite3.connect(tmp)
+   try:src.backup(dst)   # SQLites backup – tager også det med, der endnu kun ligger i WAL-filen
+   finally:
+    dst.close();src.close()   # v1.21.3: lukkes før omdøbning (Windows kan ikke omdøbe en åben fil)
    os.replace(tmp,target)
   except Exception as exc:
    try:tmp.unlink(missing_ok=True)
@@ -946,8 +956,10 @@ class Handler(BaseHTTPRequestHandler):
     payload=self.rfile.read(length)
     from updater import validate_package, stage_update
     version=validate_package(payload,VERSION)
+    # v1.21.3: databasen skal være sikkert gemt, før programmet stopper. Lykkes det ikke, stoppes opdateringen.
+    if not backup_database(force=True):raise ValueError('Opdateringen er stoppet: der kunne ikke laves en sikkerhedskopi af databasen. Intet er ændret. Se Systemloggen.')
+    if not db_checkpoint(DB):raise ValueError('Opdateringen er stoppet: databasen er optaget (fx en import eller søgning). Intet er ændret. Vent et øjeblik og prøv igen.')
     staged=stage_update(payload,ROOT,version)
-    db_checkpoint(DB)
     self.respond(200,{'ok':True,'version':version,'message':'Pakken er kontrolleret. Programmet genstarter og opdaterer.'})
     threading.Thread(target=lambda: (time.sleep(1.0),subprocess.Popen([sys.executable,str(staged),str(ROOT)],cwd=str(ROOT),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
     return
@@ -1059,7 +1071,12 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/renewal/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>200000:raise ValueError('Ugyldig ændring')
-    self.respond(200,renewal.update(DB,json.loads(self.rfile.read(length))));return
+    data=json.loads(self.rfile.read(length))
+    # v1.21.3: markeringer skal høre til den udgave af overblikket, der blev vist (ellers kan de pege på andre linjer)
+    if 'build' not in data:raise ValueError('Siden er forældet – genindlæs siden (F5) og prøv igen. Intet er gemt.')
+    try:self.respond(200,renewal.update(DB,data))
+    except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True})
+    return
    if p=='/api/pmc/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>5000:raise ValueError('Ugyldig ændring')

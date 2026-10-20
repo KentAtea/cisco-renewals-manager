@@ -15,7 +15,8 @@ def row(rid, customer, serial):
             'minor': 0, 'n_minor': 0, 'parent_instance': '', 'ea': '', 'nav': '', 'signal': '', 'inelig': '', 'dear_optout': 0, 'rule_label': 'FYRR'}
 def reply(rows, multi=None):
     return {'rows': rows, 'total': len(rows), 'value': 0, 'value_est': 0, 'offset': 0, 'cards': {'rules': []}, 'owners': ['Bo'],
-            'statuses': ['Booket', 'Tilbud sendt'], 'built': '2026-10-20T08:00:00', 'multi': multi}
+            'statuses': ['Booket', 'Tilbud sendt'], 'built': '2026-10-20T08:00:00', 'build': BUILD[0], 'multi': multi}
+BUILD = ['b1']
 
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1400, 'height': 1000})
@@ -58,6 +59,25 @@ with sync_playwright() as p:
     pg.fill('#findInput', 'FOCAAA00003 FOCAAA00004'); pg.press('#findInput', 'Enter'); pg.wait_for_timeout(900)
     check(pg.is_visible('#renewalPanel') and pg.input_value('#rnQ') == 'FOCAAA00003 FOCAAA00004', 'Flere numre i Find enhed åbner Fornyelsesoverblikket med numrene')
     check(pg.is_visible('#rnMulti'), 'Massesøgningen vises')
+
+    print('Gamle markeringer efter ombygning:')
+    sent, dialogs, loads = [], [], [0]
+    pg.on('dialog', lambda d: (dialogs.append(d.message), d.accept()))
+    def edit(route):
+        body = json.loads(route.request.post_data or '{}'); sent.append(body)
+        if body.get('build') != BUILD[0]:
+            route.fulfill(status=409, content_type='application/json', body=json.dumps({'error': 'Overblikket er blevet opdateret ... Intet er gemt.', 'stale': True}))
+        else:
+            route.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'updated': len(body['rids'])}))
+    pg.route('**/api/renewal/edit', edit)
+    pg.click('#rnMultiAll'); pg.wait_for_timeout(200)
+    BUILD[0] = 'b2'  # serveren har bygget overblikket om, siden listen blev vist
+    pg.select_option('#rnBulkStatus', 'Booket'); pg.click('#rnBulkApply'); pg.wait_for_timeout(1200)
+    check(sent and sent[-1].get('build') == 'b1', 'Gem sender udgavenummeret for den viste liste')
+    check(any('Intet er gemt' in m for m in dialogs), 'Afvist gem viser en tydelig besked')
+    check(pg.inner_text('#rnSel').startswith('0 valgt'), 'Markeringerne ryddes, og listen hentes igen')
+    pg.click('#rnMultiAll'); pg.wait_for_timeout(200); pg.select_option('#rnBulkStatus', 'Booket'); pg.click('#rnBulkApply'); pg.wait_for_timeout(1000)
+    check(sent[-1].get('build') == 'b2' and len(sent[-1]['rids']) == 3, 'Efter ny visning gemmes med den nye udgave')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     b.close()
 

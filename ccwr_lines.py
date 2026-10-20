@@ -112,6 +112,9 @@ def setup(db):
                          ('parent', 'parent_instance')]:  # v1.20.2: minor lines of one main line (＋ in Fornyelsesoverblik)
             c.execute(f'CREATE INDEX IF NOT EXISTS ccwr_{idx}_idx ON ccwr_lines({col})')
         c.execute('CREATE INDEX IF NOT EXISTS ccwr_stage_token_idx ON ccwr_stage(token)')
+        # v1.21.3: normaliserede serie-/instansnumre (samme regel som renewal.num_key) – massesøgning i Ciscos rå data
+        for idx, col in (('sern', 'serial'), ('instn', 'instance')):
+            c.execute(f"CREATE INDEX IF NOT EXISTS ccwr_{idx}_idx ON ccwr_lines(replace(replace(replace(upper(trim({col})),'-',''),' ',''),char(160),''))")
         # v1.20.2: one "covering" index with the columns the Cisco views filter and count on. The lists can then be
         # answered from the (small) index instead of reading every wide row (all Cisco columns) of the table.
         c.execute('CREATE INDEX IF NOT EXISTS ccwr_view_idx ON ccwr_lines(category,in_latest,end_date_iso,status,service_level,'
