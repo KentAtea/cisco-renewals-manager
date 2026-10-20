@@ -1,9 +1,13 @@
 """Min uge – friendly internal competition and today's joke (v1.12.0).
 
+v1.21.2: the competition measures the renewal PIPELINE (lines by expiry date and their status), not actual
+bookings by booking date. Actual bookings live in bookings.py and are not computed until verified data exists.
+
 Everything is computed locally from the PMC data (all owners) and the status-change log in pmc_status_events.
 Fair by design: rankings use percentages, only top 3 + your own position are shown, and the section can be hidden.
 """
 import sqlite3, datetime, collections
+import bookings
 
 BOOKED = {'Booket', 'Booket til EOS'}
 
@@ -75,15 +79,18 @@ def _date(v):
         return None
 
 
-def compute(db, me, all_lines, today, quarter, bounds, canon=lambda v: str(v or '').strip()):
-    qstart, qend = bounds
+def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or '').strip(), labels=None, source='PMC-ark'):
+    """quarters: Cisco quarter keys in focus (v1.21.2, e.g. ['FY27-Q2']); bounds: [(start, end)] for each."""
+    if isinstance(quarters, str):  # older callers: one quarter
+        quarters, bounds = [quarters], [bounds]
+    in_focus = lambda d: bool(d) and any(a <= d <= b for a, b in bounds)
     owners = sorted({x['owner'] for x in all_lines if x['owner']}, key=str.casefold)
-    out = {'joke': JOKES[today.toordinal() % len(JOKES)], 'quarter': f'Q{quarter[-1]} {quarter[:4]}', 'me': me}
+    out = {'joke': JOKES[today.toordinal() % len(JOKES)], 'quarter': ' + '.join(labels or quarters), 'me': me, 'source': source}
 
     # 1) Top 3 – booked % of own lines expiring in the current quarter (lost/declined lines do not count).
     board = []
     for o in owners:
-        sel = [x for x in all_lines if x['owner'] == o and x['date'] and qstart <= x['date'] <= qend and x['state'] != 'lost']
+        sel = [x for x in all_lines if x['owner'] == o and in_focus(x['date']) and x['state'] != 'lost']
         if len(sel) >= 3:
             b = sum(x['state'] == 'booked' for x in sel)
             board.append({'owner': o, 'booked': b, 'total': len(sel), 'pct': round(100 * b / len(sel), 1)})
@@ -113,8 +120,9 @@ def compute(db, me, all_lines, today, quarter, bounds, canon=lambda v: str(v or 
         week_events = _canon_events(c, canon, monday.isoformat())
         all_events = _canon_events(c, canon, '0000')
         try:
-            team_target = (c.execute("SELECT amount FROM home_targets WHERE owner='' AND quarter=?", (quarter,)).fetchone() or [None])[0]
-            my_target = (c.execute('SELECT amount FROM home_targets WHERE owner=? AND quarter=?', (me, quarter)).fetchone() or [None])[0] if me else None
+            qs = ','.join('?' * len(quarters))
+            team_target = c.execute(f"SELECT SUM(amount) FROM home_targets WHERE owner='' AND quarter IN ({qs})", quarters).fetchone()[0]
+            my_target = c.execute(f'SELECT SUM(amount) FROM home_targets WHERE owner=? AND quarter IN ({qs})', [me] + list(quarters)).fetchone()[0] if me else None
             kam_acts = c.execute("SELECT COUNT(*) FROM home_activity WHERE owner=? AND kind IN ('kam_xlsx','kam_mail')", (me,)).fetchone()[0] if me else 0
         except sqlite3.OperationalError:
             team_target, my_target, kam_acts = None, None, 0
@@ -158,10 +166,19 @@ def compute(db, me, all_lines, today, quarter, bounds, canon=lambda v: str(v or 
         'most': {'owner': most[0][0], 'n': most[0][1]} if most else None}
 
     # 5) Teamtermometer – booked value of renewals expiring this quarter vs the team target.
-    q_lines = [x for x in all_lines if x['date'] and qstart <= x['date'] <= qend]
+    q_lines = [x for x in all_lines if in_focus(x['date'])]
     tb = sum(x['value'] for x in q_lines if x['state'] == 'booked')
+    open_l = [x for x in q_lines if x['state'] == 'open']
     out['team'] = {'target': team_target, 'booked_value': round(tb), 'pct': round(100 * tb / team_target, 1) if team_target else None,
-                   'booked': sum(x['state'] == 'booked' for x in q_lines), 'lines': sum(x['state'] != 'lost' for x in q_lines)}
+                   'booked': sum(x['state'] == 'booked' for x in q_lines), 'lines': sum(x['state'] != 'lost' for x in q_lines),
+                   # v1.21.2: "Mangler at booke" i de valgte kvartaler (Helles fokus); licenser tælles som antal
+                   'missing_lines': len(open_l), 'missing_value': round(sum(x['value'] for x in open_l)),
+                   'missing_lic': sum(x.get('kind') == 'license' for x in open_l)}
+
+    # v1.21.2: konkurrencen ovenfor er en FORNYELSESPIPELINE (udløbsdato + status). Faktiske bookinger (bookingdato
+    # og -beløb) holdes adskilt og vises først, når der findes et verificeret datagrundlag – se bookings.py.
+    out['basis'] = 'pipeline'
+    out['bookings'] = bookings.summary(db, bounds, me)
 
     # 4) Badges (personal).
     mine = [x for x in all_lines if x['owner'] == me] if me else []
@@ -170,16 +187,16 @@ def compute(db, me, all_lines, today, quarter, bounds, canon=lambda v: str(v or 
     rescued = sum(1 for e in my_ev if booked_ev(e) and (d := _date(e['expiry'])) and d < datetime.date.fromisoformat(e['changed'][:10]))
     booked_now = sum(x['state'] == 'booked' for x in mine)
     overdue_now = sum(1 for x in mine if x['state'] == 'open' and x['date'] and x['date'] < today)
-    my_q_booked = sum(x['value'] for x in mine if x['date'] and qstart <= x['date'] <= qend and x['state'] == 'booked')
+    my_q_booked = sum(x['value'] for x in mine if in_focus(x['date']) and x['state'] == 'booked')
     badges = [
-        ('✅', 'Rent bord', 'Ingen udløbne linjer uden booking lige nu', bool(mine) and overdue_now == 0),
+        ('✅', 'Rent bord', 'Ingen udløbne linjer uden status Booket lige nu', bool(mine) and overdue_now == 0),
         ('🔥', 'I flammer', '4 uger i træk uden udløbne linjer', out['streak']['me'] >= 4 if me else False),
         ('🧹', 'Oprydder', 'Sat status på 10 linjer i denne uge', cleaned.get(me, 0) >= 10 if me else False),
-        ('🎯', '25 booket', '25 linjer booket i PMC', booked_now >= 25),
-        ('💯', '100 booket', '100 linjer booket i PMC', booked_now >= 100),
-        ('🐦', 'Tidlig fugl', '5 linjer booket mindst 60 dage før udløb', early >= 5),
-        ('🦸', 'Redningsmand', 'Booket en linje, der allerede var udløbet', rescued >= 1),
-        ('🏁', 'Mål nået', 'Personligt kvartalsmål nået', bool(my_target) and my_q_booked >= (my_target or 0)),
+        ('🎯', '25 booket', '25 linjer med status Booket', booked_now >= 25),
+        ('💯', '100 booket', '100 linjer med status Booket', booked_now >= 100),
+        ('🐦', 'Tidlig fugl', '5 linjer sat til Booket mindst 60 dage før udløb', early >= 5),
+        ('🦸', 'Redningsmand', 'Sat Booket på en linje, der allerede var udløbet', rescued >= 1),
+        ('🏁', 'Mål nået', 'Personligt pipelinemål for de valgte kvartaler nået (booket af det, der udløber)', bool(my_target) and my_q_booked >= (my_target or 0)),
         ('🕵️', 'EA-jæger', 'Lavet en KAM-pakke eller mail i EA Finder', kam_acts >= 1),
     ]
     out['badges'] = [{'icon': i, 'name': n, 'desc': d, 'earned': bool(e)} for i, n, d, e in badges] if me else []
