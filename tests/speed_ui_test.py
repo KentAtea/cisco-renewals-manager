@@ -38,6 +38,11 @@ with sync_playwright() as p:
     pg.evaluate("localStorage.setItem('crm_show_collection_modules','1')")
     pg.reload(); pg.wait_for_timeout(800); pg.click('a.nav-item[href="#renewalPanel"]'); pg.wait_for_timeout(1200)
 
+    print('Serveren afviser gem uden udgavenummer:')
+    res = pg.evaluate("""async()=>{const out=[];for(const b of [undefined,'','forkert']){const body={rids:[1],field:'comment',value:'x'};if(b!==undefined)body.build=b;
+      const r=await fetch('/api/renewal/edit',{method:'POST',body:JSON.stringify(body)});out.push([r.status,(await r.json()).error||''])}return out}""")
+    check(all(st == 409 and 'Intet er gemt' in msg for st, msg in res), f'Mangler / tomt / forkert udgavenummer -> 409 med dansk besked ({[x[0] for x in res]})')
+
     print('Nyeste søgning vinder:')
     pg.fill('#rnQ', 'TESTKUNDE A'); pg.wait_for_timeout(450)      # den langsomme søgning starter
     pg.fill('#rnQ', 'TESTKUNDE ALFA'); pg.wait_for_timeout(2500)  # den nye svarer straks; den gamle svarer senere

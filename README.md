@@ -95,15 +95,27 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 - Første gang efter opdateringen bygges overblikket om én gang (kan tage et minut med store data).
 - **Sikker ombygning:** Ændringer registreres i tabellen `renewal_dirty` i samme transaktion som selve ændringen. En
   ombygning, der fejler, efterlader ingen tilstand – den gamle liste bruges, og ændringerne tages med næste gang.
-- **Gamle markeringer:** Hver udgave af overblikket har et udgavenummer. Er listen bygget om, siden linjerne blev vist,
-  afvises gem med beskeden "Intet er gemt", markeringerne ryddes, og listen hentes igen – status kan aldrig ramme
-  forkerte linjer.
+- **Gamle markeringer:** Hver udgave af overblikket har et udgavenummer, og det er **obligatorisk** ved al ændring af
+  status og kommentar (også "Bekræft booket" og "Ikke fornyet"). Mangler det, er det tomt, eller er listen bygget om,
+  siden linjerne blev vist, afvises gem med beskeden "Intet er gemt", markeringerne ryddes, og listen hentes igen –
+  status kan aldrig ramme forkerte linjer.
 - **Ens regler for numre** i overblikket og i Ciscos rå data: store/små bogstaver, bindestreger, mellemrum, hårde
   mellemrum, anførselstegn, '.0' og tusindtalspunktum fra Excel. Tal, som Excel har afrundet (fx 5,82262E+09), vises for
   sig med forklaring. Mellemrum, tabulator, linjeskift, komma og semikolon adskiller numre.
 - **Sikker opdatering:** Før en programopdatering laves en sikkerhedskopi (SQLites backup) og alt skrives fra WAL-filen
   ind i `renewals.db`. Lykkes det ikke, stoppes opdateringen, og intet ændres. Opdateringens kopi af databasen tager nu
   også WAL-filerne med. Den daglige backup lukker filerne, før de omdøbes (krævet på Windows).
+
+### Før den første opgradering til v1.21.3 med rigtige data
+- **Opgraderingen udføres af den gamle opdateringskode** – den, der ligger i den version, der er installeret nu. Den
+  nye sikre opdatering (backup + checkpoint, ellers stop) virker først fra næste opdatering efter v1.21.3. Den gamle kode
+  kopierer kun `renewals.db` (ikke WAL-filer); det er sikkert i dag, fordi ældre versioner ikke bruger WAL.
+- **Tag derfor en separat sikkerhedskopi først:** luk programmet, og kopiér `renewals.db` (og evt. `renewals.db-wal` /
+  `renewals.db-shm`, hvis de findes) til en mappe uden for programmappen. Eller brug "Tag backup nu" under Indstillinger
+  og kopiér filen fra `backups` et sikkert sted hen.
+- **Prøv først på Windows med en kopi af den rigtige database** (fx i en separat programmappe): opdatér, åbn
+  Fornyelsesoverblikket (første gang tager det et minut), søg, sæt status, indsæt mange numre, og genstart programmet.
+  Først derefter i den rigtige installation.
 
 ### Kendte begrænsninger (v1.21.3)
 - **Kun lokal mappe:** Med WAL skal programmappen ligge på pc'ens egen disk – ikke på et netværksdrev eller i en mappe,

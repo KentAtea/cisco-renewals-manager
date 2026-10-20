@@ -1072,8 +1072,8 @@ class Handler(BaseHTTPRequestHandler):
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>200000:raise ValueError('Ugyldig ændring')
     data=json.loads(self.rfile.read(length))
-    # v1.21.3: markeringer skal høre til den udgave af overblikket, der blev vist (ellers kan de pege på andre linjer)
-    if 'build' not in data:raise ValueError('Siden er forældet – genindlæs siden (F5) og prøv igen. Intet er gemt.')
+    # v1.21.3: markeringer skal høre til den udgave af overblikket, der blev vist – renewal.update afviser manglende,
+    # tomme og forældede udgavenumre (409), så gamle linje-ID'er aldrig kan ramme andre linjer
     try:self.respond(200,renewal.update(DB,data))
     except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True})
     return

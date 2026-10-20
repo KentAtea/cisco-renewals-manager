@@ -239,6 +239,17 @@ STALE_MSG = ('Overblikket er blevet opdateret, siden linjerne blev vist, så mar
              'Intet er gemt. Listen hentes igen – markér linjerne og gem på ny.')
 
 
+MISSING_MSG = ('Ændringen mangler oplysning om, hvilken udgave af overblikket linjerne blev vist i. Intet er gemt. '
+               'Genindlæs siden (F5), markér linjerne og gem igen.')
+
+
+def current_build(db):
+    """Udgavenummeret for overblikket lige nu (bygger det først, hvis en kilde er ændret)."""
+    rebuild(db)
+    with sqlite3.connect(db) as c:
+        return build_id(c)
+
+
 def build_id(c):
     return (c.execute("SELECT v FROM renewal_meta WHERE k='build'").fetchone() or [''])[0]
 
@@ -836,7 +847,12 @@ def update(db, data):
     c.row_factory = sqlite3.Row
     try:
         c.execute('BEGIN IMMEDIATE')
-        if 'build' in data and str(data.get('build') or '') != build_id(c):  # tjekkes inde i skrivelåsen
+        # Linje-ID'er (rid) gælder kun for én udgave af listen – udgavenummeret er derfor obligatorisk og
+        # tjekkes inde i skrivelåsen (manglende, tomt eller forældet nummer afvises; intet gemmes).
+        sent = str(data.get('build') or '').strip()
+        if not sent:
+            raise Stale(MISSING_MSG)
+        if sent != build_id(c):
             raise Stale(STALE_MSG)
         rows = []
         for k in range(0, len(rids), 500):
