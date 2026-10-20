@@ -11,10 +11,21 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.19.0**.
 
 | # | Opgave | Status / afklaring |
 |---|---|---|
-| 1 | **v1.20.0 – følgeændringer:** Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke, EA Finder, Kundekartotek og PMC-assistenten skal bruge det nye Fornyelsesoverblik i stedet for PMC-arket. Licenslinjer tæller med (besluttet). | ⚠ Uafklaret: hvilke Cisco-linjer der skal *tælle* afhænger af svar fra teamets data analyst om, hvordan PMC-arket er afgrænset (periode, kun service, kunder, minimumsværdi). Teamet skal varsles om, at tal ændrer sig; skift helst ved kvartalsstart. |
+| 1 | **v1.20.0 – tidsvindue og følgeændringer:** Fornyelsesoverblikket tæller kun FYRR (udløb næste 12 mdr.) og PYRR (udløbet seneste 12 mdr., ikke booket); udløb længere ude = "Senere", ældre end 12 mdr. = historik (beslutning B13). Derefter skal Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke, EA Finder, Kundekartotek og PMC-assistenten bruge det nye overblik. Licenslinjer tæller med. | Besluttet. Kør afstemningen igen med 12-måneders-vinduet som kontrol. Teamet skal varsles om, at tal ændrer sig; skift helst ved kvartalsstart. |
 | 2 | **Afprøvning af v1.19.0 på rigtige data:** "Kræver handling" efter anden Cisco-upload, PMC-upload hvor Excel vinder og tom celle ikke overskriver, massestatus med flueben. | Afventer ejerens test lokalt. |
-| 3 | **Værdi på Cisco-linjer, der ikke står i PMC:** vises i dag uden beløb. | ⚠ Uafklaret: kilde til fornyelsespris (fx sidste års pris fra PMC på samme produkt) – afventer data analyst. |
-| 4 | **Regel for udløbne/opsagte linjer:** udløbet ≤ 12 mdr. tæller ("kan vindes tilbage"), > 12 mdr. historik, CANCELLED tæller aldrig. Bygget i v1.19.0. | ⚠ Afventer bekræftelse fra data analyst. |
+| 3 | **Værdi (B15):** kolonnen hedder "Listepris (PMC)" (SmartNet-listepris, ikke kundens pris). Service-linjer inden for 12 mdr., som ikke er i PMC, får en **anslået** listepris ud fra PMC på samme produkt og serviceniveau, altid markeret "anslået". Licenser: uden beløb. | Besluttet. ⚠ Uafklaret: valuta for PMC-priserne er ikke verificeret. |
+| 4 | **Minor-linjer (B14):** CCW-R eksporteres med fluebenet "Minor Lines". Minor-linjer vises kun foldet ind under hovedenheden og tæller ikke som egne fornyelser. | Besluttet. Kræver ny eksport med Minor Lines for at kunne testes. |
+| 4b | **Fravalgte dyre enheder (B17):** markering på kunden i kundekort og KAM-pakke, når kunden har fravalgt enheder med listepris over **1.000 USD** (grænsen kan ændres under Indstillinger). | Besluttet. |
+
+## Beslutninger fra svar fra data analyst (20-10-2026)
+
+- **B13 Tidsvindue:** PMC-arket dækker de næste 12 mdr. og ingen licenser. Tæller med: FYRR (næste 12 mdr.) og PYRR (seneste 12 mdr., ikke booket). Senere: > 12 mdr. frem. Historik: udløbet > 12 mdr. siden. CANCELLED tæller aldrig.
+- **B14 Minor-linjer:** eksport med "Minor Lines"; vises kun under hovedenheden.
+- **B15 Værdi:** listepris fra PMC; anslået listepris for service-linjer i vinduet uden PMC-linje; licenser uden beløb.
+- **B16 Licenser:** Cisco er eneste kilde – der findes ingen anden liste.
+- **B17 Fravalgte dyre enheder:** grænse 1.000 USD til start.
+- Nyt instansnummer ved fornyelse findes både i CCW-R og PMC; udfordringen er kun i Navision.
+- ⚠ **Udestående:** kan teamet få FYRR- og PYRR-listerne direkte fra Cisco? ⚠ Valuta for PMC-priser?
 
 ## P2 – derefter
 
