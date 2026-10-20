@@ -76,7 +76,7 @@ def _collect(rows):
             st['status'] = str(status).strip().upper()
         if str(contract or '').strip():
             st['contract'].add(str(contract).strip())
-        rt = renewed_to(raw)
+        rt = renewed_to(raw) if raw and ('enewed' in raw or 'eplacement' in raw) else ''
         if rt:
             st['renewed_to'].add(rt)
     for st in out.values():
@@ -89,14 +89,15 @@ def before(c, cats):
     """State of the current (latest) lines of the given categories – read before the new import is applied."""
     if not cats:
         return {}
+    # v1.20.2: rows are read one at a time (no fetchall), so a big export is never held in memory twice.
     rows = c.execute(f'SELECT category,instance,serial,product,end_date_iso,status,contract_id,raw FROM ccwr_lines '
-                     f'WHERE in_latest=1 AND category IN ({",".join("?" for _ in cats)})', list(cats)).fetchall()
+                     f'WHERE in_latest=1 AND category IN ({",".join("?" for _ in cats)})', list(cats))
     return _collect(rows)
 
 
 def staged(c, token, iso):
-    rows = [(cat, inst, ser, prod, iso(end), status, contract, raw) for cat, inst, ser, prod, end, status, contract, raw in
-            c.execute('SELECT category,instance,serial,product,end_date,status,contract_id,raw FROM ccwr_stage WHERE token=?', (token,))]
+    rows = ((cat, inst, ser, prod, iso(end), status, contract, raw) for cat, inst, ser, prod, end, status, contract, raw in
+            c.execute('SELECT category,instance,serial,product,end_date,status,contract_id,raw FROM ccwr_stage WHERE token=?', (token,)))
     return _collect(rows)
 
 

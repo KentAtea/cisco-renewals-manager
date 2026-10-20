@@ -185,7 +185,15 @@ if page:
     s = socket.create_connection(('127.0.0.1', 8765))
     s.sendall((f'POST /api/ccwr/preview HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nX-CRM-Token: {TOKEN}\r\nX-Filename: stor.xlsx\r\n'
                f'Content-Length: {600_000_001}\r\n\r\n').encode())
-    s.settimeout(10); resp = s.recv(4096).decode('utf-8', 'replace'); s.close()
+    s.settimeout(10); buf = b''
+    try:
+        while b'maks.' not in buf:  # svaret kan komme i flere bidder
+            part = s.recv(4096)
+            if not part: break
+            buf += part
+    except socket.timeout:
+        pass
+    resp = buf.decode('utf-8', 'replace'); s.close()
     check(' 400 ' in resp.split('\r\n')[0] and 'maks. 600 MB' in resp, 'Fil over 600 MB afvises med forklaring')
     check(temps() <= start, 'For stor fil: ingen midlertidig fil efterladt')
     # d) gyldig fil

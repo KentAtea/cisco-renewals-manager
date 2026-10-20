@@ -74,6 +74,13 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.20.2 – Hurtigere med store Cisco-eksporter (20-10-2026)
+- Cisco Service, Licenser og Subscriptions åbner hurtigere: et nyt indeks gør, at listerne ikke skal læse alle Ciscos
+  kolonner for hver linje, og tallene ved siden af listen (statusser, serviceniveauer, antal) huskes, indtil der kommer en
+  ny Cisco- eller PMC-import. Testet med 830.000 linjer: fra ca. 20 sek. til ca. 2 sek. første gang og under 1 sek. derefter.
+- Mindre hukommelse ved import og ved opbygning af Fornyelsesoverblikket (830.000 linjer: 1,6 → 0,9 GB og 2,1 → 1,3 GB).
+- Første opstart efter opdateringen kan tage lidt længere tid, mens det nye indeks bygges.
+
 # v1.20.1 – Licens-eksport med minor-linjer og store eksporter (20-10-2026)
 - Software-minor-linjer uden aftale (Item Type SOFTWARE, Minor, NEVER COVERED) i Ciscos Term Software-eksport blev gemt som
   "Udækkede enheder". Det er dele af en licens – ikke fysiske enheder uden service – så de gemmes nu som licens-linjer

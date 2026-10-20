@@ -21,6 +21,7 @@ import collections
 import datetime
 import json
 import sqlite3
+import sys
 import threading
 
 import colfilter
@@ -30,6 +31,9 @@ import navstate
 import pmc
 import recon
 
+_SHARED = ('category', 'customer', 'customer_id', 'gu', 'gu_name', 'product', 'description', 'contract', 'cisco_status',
+           'end_iso', 'ldos_iso', 'service_level', 'rule', 'ea', 'nav', 'in_pmc', 'owner', 'owner_src', 'quantity', 'inelig',
+           'parent_instance')
 BOOKED = {'Booket', 'Booket til EOS'}
 LOST = {'Kunden har fravalgt', 'Linje annulleret', 'AP’er fravalgt', 'Anden partner', 'Cisco Case Tabt'}
 _LOCK = threading.Lock()
@@ -227,11 +231,12 @@ def rebuild(db, force=False):
                 if k:
                     d.setdefault(k, r)
         try:
-            lines = [dict(r) for r in c.execute(
+            # v1.20.2: read the Cisco lines one at a time (no list of all lines in memory)
+            lines = (r for r in c.execute(
                 'SELECT line_key,category,end_customer_name,end_customer_id,end_customer_gu,end_customer_gu_name,product,description,serial,'
                 'instance,parent_instance,parent_serial,major_minor,contract_id,status,end_date_iso,last_date_of_support_iso,service_level,quantity,'
                 "COALESCE(json_extract(raw,'$.\"Reason for ineligibility\"'),'') AS inelig "
-                "FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')")]
+                "FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')"))
         except sqlite3.OperationalError:
             lines = []
         try:
@@ -268,6 +273,9 @@ def rebuild(db, force=False):
                          'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p else '',
                          'comment': (p['comment'] or '') if p else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',
                          'value_est': 0, 'inelig': str(ln['inelig'] or '').strip(), 'dear_optout': 0, 'value_est_amt': None, 'est_note': ''})
+            r = rows[-1]
+            for k in _SHARED:  # v1.20.2: the same customer/product text is stored once, not once per line
+                r[k] = sys.intern(r[k])
         # PMC rows that are not in Cisco's latest Service/Licenser export.
         for p in prow:
             if p['id'] in used_pmc:
