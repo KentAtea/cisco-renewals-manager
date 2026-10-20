@@ -1,0 +1,56 @@
+# TODO – Cisco Renewals Manager
+
+Én samlet, prioriteret opgaveliste. Bygger på de dokumenterede planer og beslutninger (Fornyelsesoverblik-beslutninger,
+CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.19.0**.
+
+- Prioritet: **P1** = næste, **P2** = derefter, **P3** = senere / afventer data.
+- **⚠ Uafklaret** = må ikke bygges, før ejeren har afklaret det. Spørgsmålet står ved punktet.
+- Arbejdsgang: se `AGENTS.md`. Én opgave = én gren = ét pull request.
+
+## P1 – næste
+
+| # | Opgave | Status / afklaring |
+|---|---|---|
+| 1 | **v1.20.0 – følgeændringer:** Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke, EA Finder, Kundekartotek og PMC-assistenten skal bruge det nye Fornyelsesoverblik i stedet for PMC-arket. Licenslinjer tæller med (besluttet). | ⚠ Uafklaret: hvilke Cisco-linjer der skal *tælle* afhænger af svar fra teamets data analyst om, hvordan PMC-arket er afgrænset (periode, kun service, kunder, minimumsværdi). Teamet skal varsles om, at tal ændrer sig; skift helst ved kvartalsstart. |
+| 2 | **Afprøvning af v1.19.0 på rigtige data:** "Kræver handling" efter anden Cisco-upload, PMC-upload hvor Excel vinder og tom celle ikke overskriver, massestatus med flueben. | Afventer ejerens test lokalt. |
+| 3 | **Værdi på Cisco-linjer, der ikke står i PMC:** vises i dag uden beløb. | ⚠ Uafklaret: kilde til fornyelsespris (fx sidste års pris fra PMC på samme produkt) – afventer data analyst. |
+| 4 | **Regel for udløbne/opsagte linjer:** udløbet ≤ 12 mdr. tæller ("kan vindes tilbage"), > 12 mdr. historik, CANCELLED tæller aldrig. Bygget i v1.19.0. | ⚠ Afventer bekræftelse fra data analyst. |
+
+## P2 – derefter
+
+| # | Opgave | Status / afklaring |
+|---|---|---|
+| 5 | **v1.21.0 – Subscriptions-overblik:** samme model som Fornyelsesoverblik. Ciscos subscription-data er hoveddata, krydstjekkes mod teamets subscription-Excel (ansvarlig, status, notice) på Subscription ID. Samme regel: Excel vinder, tom celle overskriver ikke. | Besluttet. Kildevisningerne Subscriptions-ark og Cisco Subscriptions findes fra v1.19.0. |
+| 6 | **Cisco CX Audit – MVP (CX-1 til CX-6b):** aktør "bruger på denne pc", central append-only aktivitetslog med hash-kæde, logning af ændringer der i dag overskrives (tilbud, PMC, subscriptions, EA, kundekort, importer), fast hændelseskatalog, eksportlog, historik-faner. | ⚠ Uafklaret: planen er ikke godkendt. Hvem må vælges som "bruger på denne pc"? Retention for loggen? |
+| 7 | **Cisco EA Team – tilbud som Tilbudsskema:** kundetilbud i samme opsætning som EA-teamets Excel (Suite, Land, Commit Level, pris pr. asset pr. måned, USD+DKK, subtotal pr. Suite), hovedfelter fra Cisco-filen, valgfrit felt "Licenskontakt e-mail", måneder pr. linje, skjul linjer med pris 0. | ⚠ Uafklaret, afventer EA-teamet: dagskurs (ECB) eller fast kurs med buffer? DG 15 % som standard? Skal kunden se månedspris? Kun DKK eller også USD? Hvordan sættes "Pris gældende til"? Excel og/eller PDF? Egen titel på PDF/Excel? |
+| 8 | **Atea-design del 3:** tabeller og filtre (D-3), knapper/formularer/modaler (D-4), Atea-ikoner i menu og knapper (D-5). | Planlagt, ikke prioriteret i tid. |
+| 9 | **Advarsel når en anden version allerede kører** (port 8765 optaget) i stedet for at programmet lukker uden besked. | ⚠ Uafklaret: foreslået, ikke bestilt. |
+
+## P3 – senere / afventer data
+
+| # | Opgave | Status / afklaring |
+|---|---|---|
+| 10 | **Fælles database for teamet** (i dag én pr. pc i testfasen) + Entra ID-login, rollebaseret adgang, retention, godkendelse hos Atea IT/security (CX-14 til CX-17). Krav før programmet bliver master. | ⚠ Uafklaret: teknisk løsning og IT-godkendelse. |
+| 11 | **Skæringsdato** for, hvornår programmet bliver master for status og kommentar i stedet for PMC-arket. | ⚠ Uafklaret: fastsættes senere af ejeren. |
+| 12 | **Navision-data (SP/SØ):** fravalgsregister, sporing af ny instans via salgsordre/PO, debitornr. pr. selskab i kundekartoteket, datakvalitet "Ikke i Navision". | Afventer adgang til Navision-lister. |
+| 13 | **CX fase 2 (CX-7 til CX-13):** krav-matrix, manuelle aktiviteter (kontaktet, rykket, eskaleret), at-risk-register, T-90/60/30-opgaver, renewal-sag, KPI-dashboard, CX-auditrapport. | Efter MVP (punkt 6). |
+| 14 | **Instans-sporing via "Renewed To Instance"** og anslået årligt Cisco-forbrug pr. EA-type ud fra "Monthly Cost". | ⚠ Uafklaret: foreslået, ikke godkendt. |
+| 15 | **EA-forbedringer i EA Opportunity Finder.** | ⚠ Uafklaret: afventer møde med EA-teamet. |
+| 16 | **Afprøvning med rigtige data:** kundekartotek ("Ikke koblet"), Under EA, KAM-pakke, konkurrence, valutakurser på brugerens pc, Price Protection fra CCW-R. | Afventer ejerens test. |
+| 17 | **Navision-journal og tilbudsvaluta.** | ⚠ Uafklaret. |
+| 18 | **Signerede opdateringer** (pakker signeres, så programmet kun installerer godkendte versioner). | Planlagt sammen med punkt 10. |
+
+## Idéer (ikke besluttet)
+
+Ændringsrapport ved ny import · fravalgsårsag og statistik · opfølgningsdato pr. kunde/linje · gemte visninger ·
+co-term-beregner · overdragelse ved ferie · datakvalitets-tjek · kundeportal via My Atea (kræver punkt 10).
+
+## Afsluttet (seneste)
+
+| Version | Indhold |
+|---|---|
+| v1.19.0 | Nyt samlet Fornyelsesoverblik (Cisco Service + Licenser krydstjekket med PMC), "Kræver handling", sammenfoldelig menu, Subscriptions-ark og Cisco Subscriptions, PMC-regel: Excel vinder, tom celle overskriver ikke |
+| v1.18.0 | Historik ved Cisco-import, afstemning PMC ↔ Cisco, ny menustruktur |
+| v1.17.0 | Cisco EA Team: forenklet tilbudsgenerering |
+| v1.16.0 | Udækkede enheder (NEVER COVERED) og sikker import af delvise eksporter |
+| v1.15.x | Find enhed, kundekartotek pr. koncern/konto, pakkefejl (assets) rettet |

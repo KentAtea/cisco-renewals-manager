@@ -1,0 +1,73 @@
+# AGENTS.md – fælles arbejdsinstruktioner
+
+Gælder for alle AI-agenter, der arbejder i dette repository (Claude Code, Codex og andre), og for mennesker.
+`CLAUDE.md` henviser hertil. Ændres arbejdsgangen, opdateres **kun** denne fil.
+
+## Projektet kort
+
+Cisco Renewals Manager er et lokalt værktøj til Atea Danmarks Cisco Renewal-team. Det kører på brugerens egen
+Windows-pc på `http://127.0.0.1:8765` og gemmer alle data lokalt i `renewals.db`.
+
+- **Teknik:** Python 3.10+ med kun standardbiblioteket (`http.server`, `sqlite3`). Ekstra biblioteker ligger som
+  `xlsxwriter_vendor.zip` og `truststore_vendor.zip`. Ét frontend-dokument: `index.html` (inline JS/CSS).
+- **Start:** `START_WINDOWS.bat` eller `python app.py`.
+- **Version:** `VERSION='x.y.z'` i `app.py`. Hver ny version får en note øverst i versionshistorikken i `README.md`.
+- **Levering:** Brugerne opdaterer via en ZIP (Indstillinger → Opdatér programmet), bygget med
+  `python tools/package.py . <version>`. `renewals.db` må aldrig overskrives af en opdatering.
+- **Ejeren er ikke udvikler.** Forklaringer, PR-beskrivelser og spørgsmål skrives på enkelt dansk uden fagudtryk.
+- **Opgaver:** se `TODO.md`. Uafklarede punkter må ikke bygges, før de er afklaret.
+
+## Arbejdsgang (skal følges hver gang)
+
+1. **Hent seneste `main` før en ny opgave.**
+   `git fetch origin && git switch main && git pull --ff-only`
+2. **Arbejd på en separat gren** fra `main`. Navn: `<agent>/<kort-beskrivelse>`, fx `claude/fornyelse-min-uge`
+   eller `codex/fix-pmc-import`. Rene dokumentationsændringer: `docs/<emne>`.
+3. **Lav kun den aftalte ændring.** Ingen "mens jeg var her"-oprydning, omdøbning eller formatering af andre filer.
+   Ser du noget andet, der bør rettes, så skriv det i PR-beskrivelsen eller `TODO.md` i stedet.
+4. **Kør relevante tests og beskriv begrænsninger** (se "Tests"). Skriv i PR'en, hvilke tests der er kørt, resultatet,
+   og hvad der ikke kunne testes (fx netværk, rigtige data, Windows).
+5. **Opret et pull request til gennemgang** mod `main`. Beskrivelsen indeholder: hvad og hvorfor, hvilke filer,
+   testresultat, begrænsninger, og om ændringen kræver en ny version/ZIP.
+6. **Sammenlæg aldrig til `main` uden ejerens udtrykkelige besked.** Ingen merge, ingen auto-merge, ingen direkte
+   push til `main`, **aldrig force push**.
+7. **Hold kundedata og hemmeligheder ude af GitHub** (se næste afsnit).
+
+Gennemgår du en anden agents PR (fx Codex gennemgår Claudes eller omvendt): kommentér i PR'en, skub ikke rettelser
+til andres gren uden aftale, og godkend ikke merge – det gør ejeren.
+
+## Kundedata og hemmeligheder
+
+- **Aldrig i repoet:** `renewals.db` og andre databaser, `backups/`, logfiler, rigtige eksporter fra CCW-R, PMC-arket,
+  Navision, subscription-Excel, kundetilbud, KAM-pakker, `.env`, adgangskoder, tokens, nøgler og certifikater.
+  `.gitignore` dækker det meste – kontrollér alligevel `git status` og `git diff --cached` før hver commit.
+- **Testdata er opdigtede.** Kun syntetiske filer i `testdata/` (fx "TESTKUNDE ALFA A/S", example.com, fiktive
+  medarbejdere Anna/ANDA, Bo, Carl). Rigtige kunde- eller medarbejdernavne må aldrig bruges i kode, kommentarer,
+  tests, testdata, README eller PR-beskrivelser.
+- **Ingen kundedata til eksterne tjenester** (AI, web, oversættelse) uden Ateas godkendelse.
+- Finder du følsomme oplysninger i repoet eller historikken: **stop**, push ikke, og beskriv fundet for ejeren
+  uden at gengive selve værdien.
+
+## Tests
+
+Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig `renewals.db`.
+
+| Hvornår | Kommando |
+|---|---|
+| Altid (uden server) | `python tests/history_test.py` · `python tests/uncovered_test.py` |
+| Backend, import, PMC, subscriptions, tilbud | start `python app.py`, kør `python tests/http_test.py`, stop med `python tests/stop_server.py` |
+| EA Opportunity Finder | `python tests/ea_test.py` (kræver tom database) |
+| Opgradering af subscriptions | `python tests/v1105_test.py fresh` (kræver tom database) |
+| Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
+
+Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
+Testene skriver `shots/`, `tdb/` og en testdatabase, som `.gitignore` holder ude. Ændrer du en fil, der indgår i
+opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, at `assets/` er med.
+
+## Kodekonventioner
+
+- Bevar eksisterende data og brugerrettelser. Migreringer skal være bagudkompatible og må aldrig slette brugerdata.
+- Status og kommentar fra PMC-arket: et udfyldt felt i Excel vinder; en tom celle overskriver aldrig en værdi i programmet.
+- Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
+- Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
+- Brugerrettede tekster er på dansk.
