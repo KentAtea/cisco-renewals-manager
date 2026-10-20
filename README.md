@@ -74,6 +74,11 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.20.1 – Licens-eksport med minor-linjer (20-10-2026)
+- Software-minor-linjer uden aftale (Item Type SOFTWARE, Minor, NEVER COVERED) i Ciscos Term Software-eksport blev gemt som
+  "Udækkede enheder". Det er dele af en licens – ikke fysiske enheder uden service – så de gemmes nu som licens-linjer
+  (minor, tæller ikke selv). Fysiske enheder uden service (fx CHASSIS) er stadig "Udækkede enheder".
+
 # v1.20.0 – Fornyelsesoverblik: FYRR/PYRR, minor-linjer, listepris og dyre fravalg (20-10-2026)
 - Kun FYRR (udløber de næste 12 kalendermåneder) og PYRR (udløbet de seneste 12 kalendermåneder, ikke booket) tæller med –
   samme vindue som PMC-arket. Begge grænsedatoer er med (fx 20-10-2026 → 20-10-2025 til 20-10-2027; 29-02 → 28-02).

@@ -18,6 +18,7 @@ Category rules (confirmed against the three real exports, 17.10.2026):
 - Anything else                                       -> unknown (shown, never guessed)
 - v1.16.0: no contract and status NEVER/NOT COVERED     -> uncovered (installed device without service,
   from the CCW-R Assets tab). Checked first, so it never lands in Service.
+  v1.20.1: not for Item Type SOFTWARE minor lines – they are licence parts, not devices.
 
 Partial exports (v1.16.0): an Assets export is made per search (e.g. one customer). For 'uncovered', and for
 any category where the file holds less than half of the customers already known, only the lines of the
@@ -138,6 +139,10 @@ def iso_date(value):
 def is_uncovered(row):
     contract = (row.get('contract_id') or '').strip()
     status = (row.get('status') or '').strip().upper()
+    # v1.20.1: software minor lines under a licence or device (seen in the Term Software export with "Minor Lines")
+    # are not installed devices without service – they follow the normal rules (SOFTWARE -> licence).
+    if (row.get('item_type') or '').strip().upper() == 'SOFTWARE' and (row.get('major_minor') or '').strip().casefold().startswith('minor'):
+        return False
     return not contract and 'COVERED' in status  # NEVER COVERED / NOT COVERED
 
 
