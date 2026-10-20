@@ -110,5 +110,33 @@ check(r['total'] == 1, f"Udløbet og åben: 1 linje ({r['total']})")
 r = renewal.search(db, {'state': 'none', 'customer': 'TESTKUNDE DELTA A/S'})
 check(r['total'] == 4, f"Uden status: 4 linjer ({r['total']})")
 
+print('Ciscos kvartaler og fokus (v1.21.2):')
+D = datetime.date
+for day, key, label in [(D(2026, 10, 20), 'FY27-Q1', 'FY27 Q1 (aug–okt)'), (D(2026, 11, 1), 'FY27-Q2', 'FY27 Q2 (nov–jan)'),
+                        (D(2027, 1, 31), 'FY27-Q2', 'FY27 Q2 (nov–jan)'), (D(2027, 2, 1), 'FY27-Q3', 'FY27 Q3 (feb–apr)'),
+                        (D(2027, 7, 31), 'FY27-Q4', 'FY27 Q4 (maj–jul)'), (D(2027, 8, 1), 'FY28-Q1', 'FY28 Q1 (aug–okt)')]:
+    check(home._quarter(day) == key and home._quarter_label(key) == label, f'{day} -> {label}')
+cur = home._quarter(T)
+ov = home.overview(db, {})
+check(ov['quarters'][0]['quarter'] == cur and ov['quarters'][0]['label'].startswith('FY'), f"Kvartalskort i Min uge følger Ciscos år ({ov['quarters'][0]['label']})")
+f = ov['fun']
+check(f['focus'] == [cur] and len(f['focus_options']) == 6, 'Konkurrencen fokuserer som standard på kvartalet, vi er i (6 kvartaler at vælge)')
+tm = f['team']
+open_in = [x for x in renewal.work_lines(db) if x['state'] == 'open' and x['date'] and home._quarter_bounds(cur)[0] <= x['date'] <= home._quarter_bounds(cur)[1]]
+check(tm['missing_lines'] == len(open_in), f"Mangler at booke = åbne linjer i kvartalet ({tm['missing_lines']})")
+both = ','.join([cur, home._shift(cur, 1)])
+f2 = home.overview(db, {'focus': both})['fun']
+check(f2['focus'] == both.split(',') and ' + ' in f2['quarter'], f"Fokus på to kvartaler: {f2['quarter']}")
+check(f2['team']['missing_lines'] >= tm['missing_lines'], 'To kvartaler giver mindst lige så mange manglende linjer')
+home.set_target(db, {'owner': '', 'quarter': cur, 'amount': '1000'})
+home.set_target(db, {'owner': '', 'quarter': home._shift(cur, 1), 'amount': '2000'})
+check(home.overview(db, {'focus': both})['fun']['team']['target'] == 3000, 'Teammål for de valgte kvartaler lægges sammen')
+try:
+    home.set_target(db, {'owner': '', 'quarter': '2026-Q4', 'amount': '5'}); check(False, 'Gammelt kalenderkvartal afvises')
+except ValueError:
+    check(True, 'Gammelt kalenderkvartal afvises som nyt mål')
+bad = home.overview(db, {'focus': 'xyz'})['fun']
+check(bad['focus'] == [cur], 'Ugyldigt fokus -> kvartalet vi er i')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

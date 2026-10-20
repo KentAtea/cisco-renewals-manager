@@ -1,7 +1,7 @@
 # TODO – Cisco Renewals Manager
 
 Én samlet, prioriteret opgaveliste. Bygger på de dokumenterede planer og beslutninger (Fornyelsesoverblik-beslutninger,
-CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.21.0** (under gennemgang).
+CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.21.2** (under gennemgang).
 
 - Prioritet: **P1** = næste, **P2** = derefter, **P3** = senere / afventer data.
 - **⚠ Uafklaret** = må ikke bygges, før ejeren har afklaret det. Spørgsmålet står ved punktet.
@@ -19,6 +19,7 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.21.0** (un
 | 4c | **PYRR og tabte linjer:** bookede og tabte PYRR-linjer (fx "Kunden har fravalgt", "Anden partner") tæller ikke. | Besluttet og bygget i v1.21.0 ("PYRR tabt"). |
 | 4e | **"Migrated to EA" i CCW-R:** licenslinjer med dette mærke står stadig som aktive. Afstemningen viste 0 licenser "Under EA". Kontrollér på den nye licensimport, om programmets EA-regel fanger dem. | ⚠ Afventer ny licensimport. |
 | 4f | **Ciscos kolonne "In Commercial View"** kan måske erstatte vores egen regel for, hvilke minor-linjer der er relevante. | ⚠ Afventer kontrol på en rigtig eksport. |
+| 4g | **Ciscos kvartaler (Q1 = aug–okt):** kvartalskort, kvartalsmål og konkurrence følger Ciscos regnskabsår. Konkurrencen viser det kvartal, vi er i, med valg af fokus-kvartaler og "Mangler at booke". | Bygget i v1.21.2. Kvartalsmål er endnu ikke sat (Kent, 20-10-2026). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
 ## Beslutninger fra svar fra data analyst (20-10-2026)

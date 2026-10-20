@@ -26,15 +26,38 @@ def _money(v):
         return 0.0
 
 
+# v1.21.2: Ciscos regnskabsår – Q1 = aug–okt, Q2 = nov–jan, Q3 = feb–apr, Q4 = maj–jul. Året opkaldes efter det år,
+# det slutter i (aug 2026–jul 2027 = FY27). Nøgle: 'FY27-Q2'. Gamle kalenderkvartal-mål ('2026-Q4') bliver liggende.
+MONTHS_DK = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec']
+
+
 def _quarter(d):
-    return f'{d.year}-Q{(d.month - 1) // 3 + 1}'
+    fy = d.year + 1 if d.month >= 8 else d.year
+    return f'FY{fy % 100:02d}-Q{(d.month - 8) % 12 // 3 + 1}'
 
 
 def _quarter_bounds(q):
-    year, n = int(q[:4]), int(q[-1])
-    start = datetime.date(year, 3 * (n - 1) + 1, 1)
-    end = datetime.date(year + (n == 4), 1 if n == 4 else 3 * n + 1, 1) - datetime.timedelta(days=1)
+    fy, n = 2000 + int(q[2:4]), int(q[-1])
+    m = 8 + 3 * (n - 1)  # 8, 11, 14, 17
+    start = datetime.date(fy - 1 + (m - 1) // 12, (m - 1) % 12 + 1, 1)
+    m2 = m + 3
+    end = datetime.date(fy - 1 + (m2 - 1) // 12, (m2 - 1) % 12 + 1, 1) - datetime.timedelta(days=1)
     return start, end
+
+
+def _quarter_label(q):
+    start, end = _quarter_bounds(q)
+    return f'FY{q[2:4]} Q{q[-1]} ({MONTHS_DK[start.month - 1]}–{MONTHS_DK[end.month - 1]})'
+
+
+def _shift(q, n):
+    start, _ = _quarter_bounds(q)
+    m = start.month - 1 + 3 * n
+    return _quarter(datetime.date(start.year + m // 12, m % 12 + 1, 1))
+
+
+def _valid_quarter(q):
+    return len(q) == 7 and q[:2] == 'FY' and q[2:4].isdigit() and q[4:6] == '-Q' and q[-1] in '1234'
 
 
 def _employees(c):
@@ -159,7 +182,7 @@ def overview(db, args):
         booked = sum(x['value'] for x in sel if x['state'] == 'booked')
         open_v = sum(x['value'] for x in sel if x['state'] == 'open')
         target = targets.get(q)
-        quarters.append({'quarter': q, 'label': f'Q{q[-1]} {q[:4]}', 'start': start.isoformat(), 'end': end.isoformat(),
+        quarters.append({'quarter': q, 'label': _quarter_label(q), 'start': start.isoformat(), 'end': end.isoformat(),
                          'booked_value': round(booked), 'open_value': round(open_v),
                          'lost_value': round(sum(x['value'] for x in sel if x['state'] == 'lost')),
                          'booked': sum(x['state'] == 'booked' for x in sel), 'open': sum(x['state'] == 'open' for x in sel),
@@ -209,8 +232,15 @@ def overview(db, args):
     if not imp and not use_new:
         stale.insert(0, {'source': 'PMC / Renewal-ark', 'age_days': None, 'detail': 'Ikke importeret'})
 
+    # v1.21.2: the competition focuses on the quarter we are in – or the quarters picked under "Fokus" (comma separated).
+    cur_q = _quarter(today)
+    options = [_shift(cur_q, k) for k in range(-1, 5)]
+    focus = [q for q in str(args.get('focus', '')).split(',') if _valid_quarter(q)][:8] or [cur_q]
     try:
-        fun_data = fun.compute(db, me, all_lines, today, _quarter(today), _quarter_bounds(_quarter(today)), canon)
+        fun_data = fun.compute(db, me, all_lines, today, focus, [(_quarter_bounds(q)) for q in focus], canon,
+                               labels=[_quarter_label(q) for q in focus], source=source)
+        fun_data['focus_options'] = [{'key': q, 'label': _quarter_label(q), 'current': q == cur_q} for q in options]
+        fun_data['focus'] = focus
     except Exception as exc:  # the fun part must never break the start page
         fun_data = {'error': str(exc)}
     return {'fun': fun_data, 'me': me, 'today': today.isoformat(), 'week': today.isocalendar()[1], 'owners': owners,
@@ -225,7 +255,7 @@ def overview(db, args):
 def set_target(db, data):
     owner = str(data.get('owner', '')).strip()[:120]
     quarter = str(data.get('quarter', '')).strip()
-    if len(quarter) != 7 or quarter[4:6] != '-Q' or quarter[-1] not in '1234' or not quarter[:4].isdigit():
+    if not _valid_quarter(quarter):
         raise ValueError('Ugyldigt kvartal')
     raw = data.get('amount')
     with sqlite3.connect(db) as c:

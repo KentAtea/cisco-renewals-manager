@@ -74,6 +74,14 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.21.2 – Ciscos kvartaler og fokus i konkurrencen (20-10-2026)
+- Kvartaler følger nu **Ciscos regnskabsår**: Q1 = aug–okt, Q2 = nov–jan, Q3 = feb–apr, Q4 = maj–jul (fx "FY27 Q2 (nov–jan)").
+  Det gælder kvartalskortene i Min uge, kvartalsmål og konkurrencen.
+- **Konkurrencen** viser som standard det kvartal, vi er i. Under **Fokus** i hjørnet kan man sætte flueben ved ét eller flere
+  kvartaler (sidste kvartal og de næste fire). Valget huskes på pc'en. Mål for de valgte kvartaler lægges sammen.
+- Ny linje **"Mangler at booke"**: åbne linjer (og listepris) i de valgte kvartaler, som endnu ikke er booket eller tabt.
+- Gamle kvartalsmål sat i kalenderkvartaler (fx "2026-Q4") vises ikke længere – der var ikke sat nogen.
+
 # v1.21.1 – Min uge åbner Fornyelsesoverblikket (20-10-2026)
 - Klik på en kunde eller et tal i Min uge (udløbet, 30/60/90 dage, uden status) åbner nu **Fornyelsesoverblikket** med samme
   filter (kunde, udløbsperiode, kun åbne / uden status, ansvarlig) i stedet for PMC-arket. Filteret vises øverst og fjernes med

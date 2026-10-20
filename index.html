@@ -1291,17 +1291,21 @@ function funRender(d){const f=d.fun||{},box=el('homeFun'),j=el('homeJoke');
  const t2=tile('🧹 Oprydningspokalen · denne uge',cu.top.length?list(cu.top,r=>num(r.n)):'<div class="hint">Ingen har sat status på tomme linjer endnu – bliv den første!</div>',me?`Du: ${num(cu.me)} linjer${cu.rank?' · nr. '+cu.rank:''}`:`Teamet: ${num(cu.me)} linjer`);
  const t3=tile('🔥 Streak',`<div class="fun-big">${num(st.me||0)} <small>uge${st.me===1?'':'r'}</small></div>`,`${me?'Dine':'Teamets'} uger i træk uden udløbne linjer`+(st.best?` · Bedst: ${esc(st.best.owner)} (${num(st.best.weeks)})`:''));
  const pct=tm.pct==null?0:Math.min(100,tm.pct);
- const t4=tile(`🌡️ Teamets termometer · ${esc(f.quarter)}`,tm.target?`<div class="fun-thermo" title="${tm.pct.toLocaleString('da-DK')}%"><span style="width:${pct}%"></span></div><div class="fun-row"><b>${kr(tm.booked_value)}</b><span>af ${kr(tm.target)} · ${tm.pct.toLocaleString('da-DK')}%</span></div>`:`<div class="fun-row"><b>${kr(tm.booked_value)}</b><span>booket i kvartalet</span></div>`,tm.target?(tm.pct>=100?'🎉 Målet er nået – kage på fredag?':'Sammen når vi det!'):'Sæt et teammål under Kvartalsmål med “Vis for: Hele teamet”');
+ const miss=`<div class="fun-row" title="Åbne linjer (ikke booket, tabt eller fravalgt), der udløber i de valgte kvartaler"><span>Mangler at booke</span><b>${num(tm.missing_lines||0)} linjer · ${kr(tm.missing_value||0)}</b></div>`+(tm.missing_lic?`<div class="fun-row hint"><span>heraf licenser (uden beløb)</span><span>${num(tm.missing_lic)}</span></div>`:'');
+ const t4=tile(`🌡️ Teamets termometer · ${esc(f.quarter)}`,(tm.target?`<div class="fun-thermo" title="${tm.pct.toLocaleString('da-DK')}%"><span style="width:${pct}%"></span></div><div class="fun-row"><b>${kr(tm.booked_value)}</b><span>af ${kr(tm.target)} · ${tm.pct.toLocaleString('da-DK')}%</span></div>`:`<div class="fun-row"><b>${kr(tm.booked_value)}</b><span>booket i kvartalet</span></div>`)+miss,tm.target?(tm.pct>=100?'🎉 Målet er nået – kage på fredag?':'Sammen når vi det!'):'Sæt et teammål under Kvartalsmål med “Vis for: Hele teamet”');
  const t5=tile('⭐ Ugens highlights',`<ul class="fun-hl">${h.biggest?`<li>💰 Største booking: <b>${esc(h.biggest.owner)}</b> – ${esc(h.biggest.customer)} (${kr(h.biggest.value)})</li>`:''}${h.rescue?`<li>🦸 Ugens redning: <b>${esc(h.rescue.owner)}</b> bookede en udløbet linje hos ${esc(h.rescue.customer)}</li>`:''}${h.most?`<li>🚀 Flest bookinger: <b>${esc(h.most.owner)}</b> (${num(h.most.n)})</li>`:''}${!h.bookings?'<li class="hint">Ingen bookinger registreret i denne uge endnu</li>':''}</ul>`,h.bookings?`${num(h.bookings)} bookinger i denne uge`:'');
- box.innerHTML=`<div class="fun-head"><h3>🎉 Konkurrence</h3><button type="button" class="linkbtn" data-fun="off">Skjul</button></div><div class="fun-grid">${t1}${t2}${t3}${t4}${t5}</div>`+
+ const fo=f.focus_options||[],fs=new Set(f.focus||[]);
+ const focusUI=fo.length?`<details class="fun-focus" style="margin-left:auto;margin-right:12px;position:relative"><summary class="linkbtn" style="cursor:pointer">🎯 Fokus: ${esc(f.quarter)}</summary><div style="position:absolute;right:0;z-index:20;background:var(--color-white,#fff);border:1px solid #DBDDDF;border-radius:8px;padding:8px 12px;box-shadow:0 4px 12px rgba(0,0,0,.12);white-space:nowrap">${fo.map(o=>`<label style="display:block;padding:2px 0"><input type="checkbox" data-focusq="${o.key}"${fs.has(o.key)?' checked':''}> ${esc(o.label)}${o.current?' · nu':''}</label>`).join('')}<div class="hint" style="margin-top:4px">Huskes på denne pc</div></div></details>`:'';
+ box.innerHTML=`<div class="fun-head" style="display:flex;align-items:center"><h3>🎉 Konkurrence</h3>${focusUI}<button type="button" class="linkbtn" data-fun="off">Skjul</button></div><div class="fun-grid">${t1}${t2}${t3}${t4}${t5}</div>`+
   (bd.length?`<div class="fun-badges"><span class="fun-title">Dine badges · ${bd.filter(b=>b.earned).length}/${bd.length}</span>${bd.map(b=>`<span class="fun-badge${b.earned?' on':''}" title="${esc(b.desc)}${b.earned?' – opnået ✓':''}">${b.icon} ${esc(b.name)}</span>`).join('')}</div>`:'<div class="hint" style="margin-top:8px">Vælg dig selv under “Vis for” for at se dine badges.</div>')+
-  '<p class="hint" style="margin:8px 0 0">Bygger på PMC-data og registrerede statusskift (ændringer i programmet og forskelle mellem to PMC-importer). Ugens tal tælles fra og med v1.12.0.</p>';
+  `<p class="hint" style="margin:8px 0 0">Bygger på ${f.source==='Fornyelsesoverblik'?'Fornyelsesoverblikket (Cisco Service + Licenser)':'PMC-data'} og registrerede statusskift. Kvartaler følger Ciscos regnskabsår (Q1 = aug–okt). Ugens tal tælles fra og med v1.12.0.</p>`;
  if(tm.pct>=100){const k='crm_confetti_'+f.quarter;try{if(!localStorage.getItem(k)){localStorage.setItem(k,'1');confetti()}}catch(e){}}
 }
 
 window.homeLoad=async function(){
  const sel=el('homeMe'),me=sel.value||getMe();
- try{const r=await fetch('/api/home?'+new URLSearchParams({me}));const d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke hente Min uge');data=d;
+ let focusQ='';try{focusQ=localStorage.getItem('crm_focus_q')||''}catch(e){}
+ try{const r=await fetch('/api/home?'+new URLSearchParams({me,focus:focusQ}));const d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke hente Min uge');data=d;
   sel.innerHTML='<option value="">Hele teamet</option>'+d.owners.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('');sel.value=d.owners.includes(me)?me:'';
   const h=new Date().getHours(),greet=h<10?'God morgen':h<18?'God eftermiddag':'God aften';
   el('homeHello').textContent=greet+(sel.value?', '+sel.value.split(' ')[0]:'')+' 👋';
@@ -1313,6 +1317,7 @@ el('homeMe').onchange=()=>{setMe(el('homeMe').value);homeLoad()};
 el('homeRefresh').onclick=()=>homeLoad();
 el('homeAllQuotes').onclick=goQuotes;
 el('homePanel').addEventListener('click',async e=>{
+ const fq=e.target.closest('[data-focusq]');if(fq){const keys=[...el('homeFun').querySelectorAll('[data-focusq]')].filter(x=>x.checked).map(x=>x.dataset.focusq);try{localStorage.setItem('crm_focus_q',keys.join(','))}catch(err){}homeLoad();return}
  const fz=e.target.closest('[data-fun]');if(fz){try{localStorage.setItem('crm_fun',fz.dataset.fun==='on'?'1':'0')}catch(err){}if(data)funRender(data);return}
  const k=e.target.closest('[data-go]');if(k){const g=k.dataset.go,y=addDays(-1);
   if(g==='overdue')goPmc({to:y,status:'open'});else if(g==='d30')goPmc({from:addDays(0),to:addDays(30),status:'open'});else if(g==='d60')goPmc({from:addDays(31),to:addDays(60),status:'open'});else if(g==='d90')goPmc({from:addDays(61),to:addDays(90),status:'open'});else if(g==='nostatus')goPmc({to:addDays(90),status:'none'});else if(g==='subs')goSubs();else if(g==='quotes')goQuotes();return}
