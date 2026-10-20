@@ -23,4 +23,13 @@ print('service in_latest',c.execute("select count(*) from ccwr_lines where categ
 print('uncovered',c.execute("select count(*) from ccwr_lines where category='uncovered'").fetchone()[0])
 f=finder.find(db,'Q2MWTEST0001');print('find',f['total'],[(x['view'],x['why']) for x in f['ccwr']])
 assert c.execute("select count(*) from ccwr_lines where category='service' and in_latest=1").fetchone()[0]==40,'service lines must stay'
+# v1.20.1: Term Software export with "Minor Lines": software minor lines without contract (NEVER COVERED) are licence parts
+sw=dict(**{'Subscription ID/Contract Number':'','Status':'NEVER COVERED','End Date':'','Service SKU':'','Service Level/Offer Type':'','Item Type':'SOFTWARE','Major/Minor':'Minor','Parent Instance Number':'1001'})
+row=lambda **kw:{k:kw.get(v,'') for k,v in ccwr_lines.FIELDS.items()}
+assert ccwr_lines.classify(row(**sw))=='license','software minor NEVER COVERED must be a licence line, not an uncovered device'
+assert ccwr_lines.classify(row(**dict(sw,**{'Item Type':'CHASSIS','Major/Minor':'Major'})))=='uncovered','hardware NEVER COVERED stays uncovered'
+assert ccwr_lines.classify(row(**dict(sw,**{'Major/Minor':'Major'})))=='uncovered','software major NEVER COVERED unchanged'
+p=ccwr_lines.preview(db,xl([line(200,'105',**sw)]),'CCWR_Licenser.xlsx');print('software minor preview',p['counts'])
+assert p['counts'].get('uncovered',0)==0 and p['counts'].get('license')==1
+ccwr_lines.cancel(db,p['token'])
 print('OK')

@@ -18,6 +18,7 @@ Category rules (confirmed against the three real exports, 17.10.2026):
 - Anything else                                       -> unknown (shown, never guessed)
 - v1.16.0: no contract and status NEVER/NOT COVERED     -> uncovered (installed device without service,
   from the CCW-R Assets tab). Checked first, so it never lands in Service.
+  v1.20.1: not for Item Type SOFTWARE minor lines – they are licence parts, not devices.
 
 Partial exports (v1.16.0): an Assets export is made per search (e.g. one customer). For 'uncovered', and for
 any category where the file holds less than half of the customers already known, only the lines of the
@@ -32,8 +33,12 @@ import xml.etree.ElementTree as ET
 
 NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
       'r': 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
-MAX_BYTES = 90_000_000
-MAX_ROWS = 400_000
+# v1.20.1: Service-eksporten med "Minor Lines" kan fylde over 200 MB. Filen gemmes midlertidigt på disken under
+# indlæsning (ikke i hukommelsen), så grænsen kan være høj.
+MAX_BYTES = 600_000_000
+MAX_MB = MAX_BYTES // 1_000_000
+MAX_ROWS = 2_500_000
+BATCH = 5000  # v1.20.1: rows are moved from staging to ccwr_lines in batches, so a big import does not fill the memory
 CATEGORIES = ('service', 'license', 'subscription', 'uncovered', 'unknown')
 LABELS = {'service': 'Service', 'license': 'Licenser', 'subscription': 'Subscriptions', 'uncovered': 'Udækkede enheder', 'unknown': 'Ukendt kategori'}
 
@@ -138,6 +143,10 @@ def iso_date(value):
 def is_uncovered(row):
     contract = (row.get('contract_id') or '').strip()
     status = (row.get('status') or '').strip().upper()
+    # v1.20.1: software minor lines under a licence or device (seen in the Term Software export with "Minor Lines")
+    # are not installed devices without service – they follow the normal rules (SOFTWARE -> licence).
+    if (row.get('item_type') or '').strip().upper() == 'SOFTWARE' and (row.get('major_minor') or '').strip().casefold().startswith('minor'):
+        return False
     return not contract and 'COVERED' in status  # NEVER COVERED / NOT COVERED
 
 
@@ -176,11 +185,12 @@ def _col_index(ref):
 
 
 def _rows(blob):
-    """Yield (row_number, {column_index: value}) from the LineDetails sheet, streamed."""
-    if len(blob) > MAX_BYTES:
-        raise ValueError('Filen er for stor (maks. 90 MB)')
+    """Yield (row_number, {column_index: value}) from the LineDetails sheet, streamed.
+    blob: the file as bytes, or the path of a temporary file on disk (large exports, v1.20.1)."""
+    if isinstance(blob, (bytes, bytearray)) and len(blob) > MAX_BYTES:
+        raise ValueError(f'Filen er for stor (maks. {MAX_MB} MB)')
     try:
-        z = zipfile.ZipFile(io.BytesIO(blob))
+        z = zipfile.ZipFile(io.BytesIO(blob) if isinstance(blob, (bytes, bytearray)) else blob)
     except zipfile.BadZipFile:
         raise ValueError('Filen er ikke en gyldig Excel-fil (.xlsx)')
     with z:
@@ -275,7 +285,7 @@ def preview(db, blob, filename):
                 continue
             total += 1
             if total > MAX_ROWS:
-                raise ValueError('Filen har for mange rækker (maks. 400.000)')
+                raise ValueError(f'Filen har for mange rækker (maks. {MAX_ROWS:,}'.replace(',', '.') + '). Del eksporten i to i CCW-R, fx efter slutdato.')
             cat = classify(row)
             counts[cat] += 1
             st = row['status'] or '(tom)'
@@ -363,16 +373,24 @@ def confirm(db, token, filename='', report_date='', force_category=''):
                       '(SELECT DISTINCT end_customer_id FROM ccwr_stage WHERE token=? AND category=?)', (cat, token, cat))
         iso_cols = ','.join(f'{k}_iso' for k in DATE_FIELDS)
         all_cols = ['line_key', 'category'] + COLS + ['raw']
-        rows = c.execute(f'SELECT {",".join(all_cols)} FROM ccwr_stage WHERE token=?', (token,))
-        payload = []
-        for r in rows:
-            rec = dict(zip(all_cols, r))
-            isos = [iso_date(rec[k]) for k in DATE_FIELDS]
-            payload.append((*[rec[k] for k in all_cols], *isos, stamp, stamp, iid))
         insert_cols = all_cols + [f'{k}_iso' for k in DATE_FIELDS] + ['first_seen', 'last_seen', 'last_import_id']
         update = ','.join(f'{k}=excluded.{k}' for k in insert_cols if k not in ('line_key', 'first_seen')) + ',in_latest=1'
-        c.executemany(f'INSERT INTO ccwr_lines({",".join(insert_cols)}) VALUES({",".join("?" for _ in insert_cols)}) '
-                      f'ON CONFLICT(line_key) DO UPDATE SET {update}', payload)
+        upsert = (f'INSERT INTO ccwr_lines({",".join(insert_cols)}) VALUES({",".join("?" for _ in insert_cols)}) '
+                  f'ON CONFLICT(line_key) DO UPDATE SET {update}')
+        # v1.20.1: read and write BATCH rows at a time. Everything stays in ONE transaction (this with-block): if anything
+        # fails, sqlite rolls the whole import back, and the existing data and the preview are left as they were.
+        reader = c.cursor()
+        reader.execute(f'SELECT {",".join(all_cols)} FROM ccwr_stage WHERE token=? ORDER BY rowid', (token,))
+        while True:
+            chunk = reader.fetchmany(BATCH)
+            if not chunk:
+                break
+            payload = []
+            for r in chunk:
+                rec = dict(zip(all_cols, r))
+                isos = [iso_date(rec[k]) for k in DATE_FIELDS]
+                payload.append((*[rec[k] for k in all_cols], *isos, stamp, stamp, iid))
+            c.executemany(upsert, payload)
         c.execute('UPDATE ccwr_lines SET in_latest=1 WHERE last_import_id=?', (iid,))
         c.execute('DELETE FROM ccwr_stage WHERE token=?', (token,))
         imported = list(counts)

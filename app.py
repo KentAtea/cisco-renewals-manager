@@ -20,7 +20,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.20.0'
+VERSION='1.20.1'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -968,11 +968,28 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(200,{'ok':True});return
    if p=='/api/ccwr/preview':
     length=int(self.headers.get('Content-Length','0'))
-    if not 0<length<=ccwr_lines.MAX_BYTES:raise ValueError('Ugyldig filstørrelse (maks. 90 MB)')
+    if not 0<length<=ccwr_lines.MAX_BYTES:raise ValueError(f'Filen er for stor (maks. {ccwr_lines.MAX_MB} MB). Del eksporten i to i CCW-R, fx efter slutdato.')
     from urllib.parse import unquote
     filename=unquote(self.headers.get('X-Filename','LineDetails.xlsx'))[:160]
     if not filename.lower().endswith('.xlsx'):raise ValueError('Vælg CCW-R-eksporten som .xlsx-fil')
-    self.respond(200,ccwr_lines.preview(DB,self.rfile.read(length),filename));return
+    # v1.20.1: large exports (200+ MB) are written to a temporary file in chunks instead of being held in memory.
+    import tempfile
+    fd,tmp=tempfile.mkstemp(suffix='.xlsx',prefix='ccwr_')
+    self.connection.settimeout(120)  # a stalled upload is stopped after 2 minutes without data; the temp file is removed
+    try:
+     with os.fdopen(fd,'wb') as out:
+      left=length
+      while left>0:
+       chunk=self.rfile.read(min(left,1<<20))
+       if not chunk:raise ValueError('Filen blev ikke modtaget helt – prøv igen')
+       out.write(chunk);left-=len(chunk)
+     self.connection.settimeout(None)
+     result=ccwr_lines.preview(DB,tmp,filename)
+    except OSError:raise ValueError('Upload af filen blev afbrudt – prøv igen')
+    finally:
+     try:os.remove(tmp)
+     except OSError:pass
+    self.respond(200,result);return
    if p in ('/api/ccwr/confirm','/api/ccwr/cancel'):
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<=2000:raise ValueError('Ugyldig forespørgsel')

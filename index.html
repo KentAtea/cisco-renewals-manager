@@ -1026,8 +1026,9 @@ async function previewFile(file){
  const status=$c('ccwrStatus'),box=$c('ccwrPreview');
  if(!/\.xlsx$/i.test(file.name)){alert('Vælg CCW-R-eksporten som .xlsx-fil');return}
  if(pending){try{await fetch('/api/ccwr/cancel',{method:'POST',body:JSON.stringify({token:pending.token})})}catch(e){}pending=null}
- status.textContent='Læser '+file.name+' … store filer kan tage et par minutter. Intet gemmes endnu.';box.innerHTML='';
- try{const r=await fetch('/api/ccwr/preview',{method:'POST',headers:{'X-Filename':encodeURIComponent(file.name)},body:await file.arrayBuffer()});const d=await r.json();if(!r.ok)throw Error(d.error||'Læsning fejlede');
+ if(file.size>600e6){status.textContent='Fejl: Filen fylder '+Math.round(file.size/1e6)+' MB – maks. 600 MB. Del eksporten i to i CCW-R, fx efter slutdato.';box.innerHTML='';return}
+ status.textContent='Læser '+file.name+' ('+Math.round(file.size/1e6)+' MB) … store filer kan tage flere minutter. Luk ikke siden. Intet gemmes endnu.';box.innerHTML='';
+ try{const r=await fetch('/api/ccwr/preview',{method:'POST',headers:{'X-Filename':encodeURIComponent(file.name)},body:file});const d=await r.json();if(!r.ok)throw Error(d.error||'Læsning fejlede');
   pending=d;status.textContent='Forhåndsvisning af '+file.name+(d.report_date?' (rapportdato '+d.report_date+')':'');
   const warn=[];
   if(d.standard_report)warn.push('Filen har kun '+d.columns+' kolonner. Brug Custom Report med alle kolonner gemt (Save) i CCW-R, ellers mangler bl.a. serienummer og kundedata.');
