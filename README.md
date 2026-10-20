@@ -74,6 +74,11 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.21.1 – Min uge åbner Fornyelsesoverblikket (20-10-2026)
+- Klik på en kunde eller et tal i Min uge (udløbet, 30/60/90 dage, uden status) åbner nu **Fornyelsesoverblikket** med samme
+  filter (kunde, udløbsperiode, kun åbne / uden status, ansvarlig) i stedet for PMC-arket. Filteret vises øverst og fjernes med
+  "Nulstil". Før skiftedatoen åbnes PMC-arket som hidtil.
+
 # v1.21.0 – Hele programmet bruger det nye Fornyelsesoverblik (20-10-2026)
 - **Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke, Kundekartotek og PMC-assistenten** bruger nu Fornyelsesoverblikket
   (Cisco Service + Licenser, FYRR/PYRR) i stedet for PMC-arket. Det betyder flere linjer: licenser og linjer, der ikke står i

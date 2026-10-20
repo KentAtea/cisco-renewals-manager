@@ -486,6 +486,23 @@ def _where(args, skip=None):
     if owner:
         where.append('owner=?')
         params.append(owner)
+    # v1.21.1: links from Min uge (kunde, udløbsperiode, kun åbne / uden status)
+    customer = str(args.get('customer', '')).strip()[:200]
+    if customer:
+        where.append('customer=?')
+        params.append(customer)
+    for key, op in (('efrom', '>='), ('eto', '<=')):
+        v = str(args.get(key, '')).strip()[:10]
+        if v:
+            where.append(f"end_iso<>'' AND end_iso{op}?")
+            params.append(v)
+    state = str(args.get('state', ''))
+    if state in ('open', 'none'):
+        closed = sorted(BOOKED | LOST)
+        where.append(f"COALESCE(customer_status,'') NOT IN ({','.join('?' * len(closed))}) AND COALESCE(nav,'')<>'Fravalgt'")
+        params.extend(closed)
+        if state == 'none':
+            where.append("COALESCE(customer_status,'')=''")
     parent = str(args.get('parent', '')).strip()
     if parent:
         where = ['minor=1', 'parent_instance=?']

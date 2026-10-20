@@ -102,5 +102,13 @@ own = {r['instance']: r['rn_owner'][0] for r in rows}
 check(own.get('6005') == 'ANDA' and not next(r for r in rows if r['instance'] == '6005')['pmc'],
       'Linje uden PMC får ansvarlig fra overblikket i KAM-pakken')
 
+print('Links fra Min uge (v1.21.1):')
+r = renewal.search(db, {'customer': 'TESTKUNDE DELTA A/S', 'eto': (T + datetime.timedelta(days=90)).isoformat(), 'state': 'open'})
+check(r['total'] == 4, f"Kunde + udløb ≤ 90 dage + kun åbne: 4 linjer (booket og tabt er ikke med) ({r['total']})")
+r = renewal.search(db, {'eto': (T - datetime.timedelta(days=1)).isoformat(), 'state': 'open'})
+check(r['total'] == 1, f"Udløbet og åben: 1 linje ({r['total']})")
+r = renewal.search(db, {'state': 'none', 'customer': 'TESTKUNDE DELTA A/S'})
+check(r['total'] == 4, f"Uden status: 4 linjer ({r['total']})")
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)
