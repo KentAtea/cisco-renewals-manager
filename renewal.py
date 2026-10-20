@@ -110,8 +110,10 @@ def currency(c):
     try:
         row = c.execute("SELECT v FROM renewal_meta WHERE k='pmc_currency'").fetchone()
     except sqlite3.OperationalError:
-        return ''
-    v = str(row[0] if row else '').strip().upper()
+        return 'USD'
+    if row is None:
+        return 'USD'  # v1.21.0: bekræftet af ejeren 20-10-2026 (H-5) – kan stadig sættes til "Ikke bekræftet"
+    v = str(row[0] or '').strip().upper()
     return v if v in CURRENCIES else ''
 
 
@@ -125,12 +127,92 @@ def set_currency(db, value):
     return {'ok': True, 'currency': v}
 
 
+DEFAULT_SWITCH = '2026-10-20'  # v1.21.0 (beslutning 20-10-2026): det nye overblik gælder med det samme; datoen kan flyttes
+
+
+def switch_date(c):
+    """The day Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke, Kundekartotek og PMC-assistenten start using the
+    new overview instead of the PMC sheet. Can be moved under Indstillinger (fx til i dag for at prøve)."""
+    try:
+        row = c.execute("SELECT v FROM renewal_meta WHERE k='switch_date'").fetchone()
+    except sqlite3.OperationalError:
+        return DEFAULT_SWITCH
+    v = str(row[0] if row else '').strip()
+    try:
+        return datetime.date.fromisoformat(v).isoformat()
+    except ValueError:
+        return DEFAULT_SWITCH
+
+
+def active(c, today=None):
+    return (today or datetime.date.today()).isoformat() >= switch_date(c)
+
+
+def set_switch_date(db, value):
+    v = str(value or '').strip()
+    try:
+        v = datetime.date.fromisoformat(v).isoformat()
+    except ValueError:
+        raise ValueError('Angiv en dato, fx 2027-01-01')
+    setup(db)
+    with sqlite3.connect(db) as c:
+        c.execute("INSERT INTO renewal_meta(k,v) VALUES('switch_date',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (v,))
+    return {'ok': True, 'switch_date': v, 'active': v <= datetime.date.today().isoformat()}
+
+
+# Lines the other modules work with once the switch is active: main lines in the 12-month window (FYRR, PYRR incl.
+# booked/lost PYRR) plus lines deselected in Navision inside the window (they count as lost, as in the PMC sheet).
+WORK_RULES = ('active', 'expired', 'pyrr_booked', 'pyrr_lost')
+
+
+def work_where(today=None):
+    today = today or datetime.date.today()
+    lo, hi = recon.add_months(today, -12).isoformat(), recon.add_months(today, 12).isoformat()
+    return (f"minor=0 AND src='cisco' AND (rule IN ({','.join(repr(x) for x in WORK_RULES)}) "
+            f"OR (rule='optout' AND end_iso BETWEEN '{lo}' AND '{hi}'))")
+
+
+def work_lines(db, today=None):
+    """[{customer, owner, date, state, status, value, kind, gu, customer_id, instance, serial, product, ea}] for the modules."""
+    rebuild(db)
+    today = today or datetime.date.today()
+    out = []
+    with sqlite3.connect(db) as c:
+        c.row_factory = sqlite3.Row
+        for r in c.execute('SELECT customer,gu_name,gu,customer_id,owner,end_iso,rule,customer_status,value,category,instance,serial,product,'
+                           f'description,service_level,nav FROM renewal_rows WHERE {work_where(today)}'):
+            st = (r['customer_status'] or '').strip()
+            state = 'booked' if st in BOOKED else ('lost' if (st in LOST or r['rule'] == 'optout') else 'open')
+            try:
+                d = datetime.date.fromisoformat(r['end_iso']) if r['end_iso'] else None
+            except ValueError:
+                d = None
+            out.append({'customer': r['customer'] or '(ukendt kunde)', 'gu_name': r['gu_name'] or '', 'gu': r['gu'] or '', 'customer_id': r['customer_id'] or '',
+                        'owner': r['owner'] or '', 'date': d, 'state': state, 'status': st,
+                        # beslutning 4: licenser har intet beløb – de tælles som antal
+                        'value': float(r['value'] or 0) if r['category'] == 'service' else 0.0,
+                        'kind': 'license' if r['category'] == 'license' else 'service', 'instance': r['instance'] or '', 'serial': r['serial'] or '',
+                        'product': r['product'] or '', 'description': r['description'] or '', 'service': r['service_level'] or '', 'nav': r['nav'] or ''})
+    return out
+
+
+def ea_hidden(db, owner=''):
+    rebuild(db)
+    today = datetime.date.today()
+    lo, hi = recon.add_months(today, -12).isoformat(), recon.add_months(today, 12).isoformat()
+    with sqlite3.connect(db) as c:
+        q = "SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND rule='ea' AND end_iso BETWEEN ? AND ?"
+        return c.execute(q + (' AND owner=?' if owner else ''), [lo, hi] + ([owner] if owner else [])).fetchone()[0]
+
+
 def _restate(r):
     """PYRR-linjer der allerede er booket, er ikke åbne muligheder (review af v1.20.0). Forrang for status:
     teamets status (PMC-arket/programmet) afgør booket – Ciscos signaler er kun forslag under "Kræver handling".
     FYRR-linjer bliver i FYRR, også når de er booket (bruges til booket-procenten)."""
-    if r['rule'] in ('expired', 'pyrr_booked'):
-        r['rule'] = 'pyrr_booked' if (r.get('customer_status') or '') in BOOKED else 'expired'
+    if r['rule'] in ('expired', 'pyrr_booked', 'pyrr_lost'):
+        st = r.get('customer_status') or ''
+        # v1.21.0 (beslutning): PYRR-linjer med en tabt status er heller ikke åbne muligheder.
+        r['rule'] = 'pyrr_booked' if st in BOOKED else ('pyrr_lost' if st in LOST else 'expired')
         r['counts'] = 1 if r['rule'] == 'expired' and not r['minor'] else 0
         r['rule_label'] = RULE_LABEL.get(r['rule'], r['rule'])
     return r
@@ -141,7 +223,7 @@ def _restate_rows(c, where, params):
             for x in c.execute(f'SELECT rid,rule,minor,customer_status FROM renewal_rows WHERE {where}', params)]
     for r in rows:
         _restate(r)
-        c.execute('UPDATE renewal_rows SET rule=?,counts=?,rule_label=? WHERE rid=? AND rule IN (\'expired\',\'pyrr_booked\')',
+        c.execute('UPDATE renewal_rows SET rule=?,counts=?,rule_label=? WHERE rid=? AND rule IN (\'expired\',\'pyrr_booked\',\'pyrr_lost\')',
                   (r['rule'], r['counts'], r['rule_label'], r['rid']))
 
 
@@ -374,9 +456,11 @@ def rebuild(db, force=False):
 VIEWS = {  # quick filters from the cards (beslutning: click a number -> the list below is filtered)
     'counts': 'counts=1', 'all': '1', 'missing': "src='cisco' AND in_pmc='' AND counts=1", 'in_pmc': "in_pmc<>'' AND src='cisco' AND counts=1",
     'pmc_only': "src='pmc'", 'unassigned': "owner='' AND counts=1", 'action': "signal<>''",
-    'expired': "rule='expired'", 'pyrr_booked': "rule='pyrr_booked'", 'active': "rule='active'", 'ea': "rule='ea'", 'optout': "rule='optout'", 'cancelled': "rule='cancelled'",
+    'expired': "rule='expired'", 'pyrr_booked': "rule='pyrr_booked'", 'pyrr_lost': "rule='pyrr_lost'", 'active': "rule='active'", 'ea': "rule='ea'", 'optout': "rule='optout'", 'cancelled': "rule='cancelled'",
     'ldos': "rule='ldos'", 'history': "rule='history'", 'nodate': "rule='nodate'", 'later': "rule='later'",
     'dear': 'dear_optout IN (2,3)', 'est': 'value_est=1 AND counts=1', 'noest': "est_note<>'' AND counts=1",
+    # v1.21.0: datakvalitet – service-linjer der tæller, men hverken har kendt eller anslået listepris
+    'dq_noprice': "counts=1 AND category='service' AND value IS NULL AND value_est_amt IS NULL",
     'svc': "category='service' AND counts=1", 'lic': "category='license' AND counts=1",
     'owner_konto': "owner_src='Samme Cisco-konto' AND counts=1", 'owner_koncern': "owner_src='Samme koncern' AND counts=1",
     'owner_kartotek': "owner_src='Kundekartotek' AND counts=1",
@@ -466,7 +550,7 @@ def _cards(c):
     g = lambda sql: c.execute('SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND ' + sql).fetchone()[0]
     rules = dict(c.execute('SELECT rule,COUNT(*) FROM renewal_rows WHERE minor=0 GROUP BY rule').fetchall())
     out = {'rules': [{'key': k, 'label': RULE_LABEL[k], 'n': rules.get(k, 0), 'counts': k in recon.COUNTS} for k in recon.ORDER + ['pmc_only']]}
-    for k in ('counts', 'missing', 'in_pmc', 'unassigned', 'action', 'svc', 'lic', 'owner_konto', 'owner_koncern', 'owner_kartotek', 'dear', 'est', 'noest'):
+    for k in ('counts', 'missing', 'in_pmc', 'unassigned', 'action', 'svc', 'lic', 'owner_konto', 'owner_koncern', 'owner_kartotek', 'dear', 'est', 'noest', 'dq_noprice'):
         out[k] = g(VIEWS[k])
     out['minor'] = c.execute('SELECT COUNT(*) FROM renewal_rows WHERE minor=1').fetchone()[0]
     out['threshold'] = threshold(c)

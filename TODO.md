@@ -1,7 +1,7 @@
 # TODO – Cisco Renewals Manager
 
 Én samlet, prioriteret opgaveliste. Bygger på de dokumenterede planer og beslutninger (Fornyelsesoverblik-beslutninger,
-CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.20.0** (under gennemgang).
+CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.21.0** (under gennemgang).
 
 - Prioritet: **P1** = næste, **P2** = derefter, **P3** = senere / afventer data.
 - **⚠ Uafklaret** = må ikke bygges, før ejeren har afklaret det. Spørgsmålet står ved punktet.
@@ -11,15 +11,15 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.20.0** (un
 
 | # | Opgave | Status / afklaring |
 |---|---|---|
-| 1 | **v1.20.0 (bygget, under gennemgang) – tidsvindue; v1.21.0 – følgeændringer:** Fornyelsesoverblikket tæller kun FYRR (udløb næste 12 mdr.) og PYRR (udløbet seneste 12 mdr., ikke booket); udløb længere ude = "Senere", ældre end 12 mdr. = historik (beslutning B13). Derefter skal Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke, EA Finder, Kundekartotek og PMC-assistenten bruge det nye overblik. Licenslinjer tæller med. | Besluttet. Kør afstemningen igen med 12-måneders-vinduet som kontrol. Teamet skal varsles om, at tal ændrer sig; skift helst ved kvartalsstart. |
+| 1 | **v1.20.x (bygget) – tidsvindue; v1.21.0 (bygget, under gennemgang) – følgeændringer:** Fornyelsesoverblikket tæller kun FYRR (udløb næste 12 mdr.) og PYRR (udløbet seneste 12 mdr., ikke booket); udløb længere ude = "Senere", ældre end 12 mdr. = historik (beslutning B13). Derefter skal Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke, EA Finder, Kundekartotek og PMC-assistenten bruge det nye overblik. Licenslinjer tæller med. | Bygget i v1.21.0: Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke (ansvarlig), Kundekartotek og PMC-assistenten bruger overblikket fra en skiftedato (Indstillinger, standard i dag – beslutning 20-10-2026). Kvartalsmål og konkurrence kan nulstilles senere. EA Finder brugte allerede Ciscos data. Teamet skal varsles om, at tal ændrer sig. |
 | 2 | **Afprøvning af v1.19.0 på rigtige data:** "Kræver handling" efter anden Cisco-upload, PMC-upload hvor Excel vinder og tom celle ikke overskriver, massestatus med flueben. | Afventer ejerens test lokalt. |
-| 3 | **Værdi (B15):** kolonnen hedder "Listepris (PMC)" (SmartNet-listepris, ikke kundens pris). Service-linjer inden for 12 mdr., som ikke er i PMC, får en **anslået** listepris ud fra PMC på samme produkt og serviceniveau, altid markeret "anslået". Licenser: uden beløb. | Besluttet. Beregnes pr. stk. × Ciscos antal og kun med mindst 2 ens PMC-priser; ellers "kan ikke anslås". ⚠ Uafklaret: valuta for PMC-priserne (H-5) – sættes under Indstillinger, når den er bekræftet. |
+| 3 | **Værdi (B15):** kolonnen hedder "Listepris (PMC)" (SmartNet-listepris, ikke kundens pris). Service-linjer inden for 12 mdr., som ikke er i PMC, får en **anslået** listepris ud fra PMC på samme produkt og serviceniveau, altid markeret "anslået". Licenser: uden beløb. | Besluttet. Beregnes pr. stk. × Ciscos antal og kun med mindst 2 ens PMC-priser; ellers "kan ikke anslås". Valuta bekræftet: **USD** (H-5) – standard fra v1.21.0. PMC-beløbet er listepris for 12 mdr. (kontrolleret på én linje, H-6). |
 | 4 | **Minor-linjer (B14):** CCW-R eksporteres med fluebenet "Minor Lines". Minor-linjer vises kun foldet ind under hovedenheden og tæller ikke som egne fornyelser. | Besluttet. Kræver ny eksport med Minor Lines for at kunne testes. |
-| 4b | **Fravalgte dyre enheder (B17):** markering på kunden i kundekort og KAM-pakke, når kunden har fravalgt enheder med listepris over **1.000 USD** (grænsen kan ændres under Indstillinger). | Besluttet. Indtil valutaen er bekræftet, vises kun "mulige" dyre fravalg. |
-| 4c | **PYRR og tabte linjer:** bookede PYRR-linjer tæller ikke (bygget). Skal PYRR-linjer med en tabt status (fx "Kunden har fravalgt", "Anden partner") også ud af tællingen? | ⚠ Uafklaret: spørg ejeren/Helle. I dag tæller de stadig med. |
+| 4b | **Fravalgte dyre enheder (B17):** markering på kunden i kundekort og KAM-pakke, når kunden har fravalgt enheder med listepris over **1.000 USD** (grænsen kan ændres under Indstillinger). | Besluttet. Valuta USD er standard fra v1.21.0. |
+| 4c | **PYRR og tabte linjer:** bookede og tabte PYRR-linjer (fx "Kunden har fravalgt", "Anden partner") tæller ikke. | Besluttet og bygget i v1.21.0 ("PYRR tabt"). |
 | 4e | **"Migrated to EA" i CCW-R:** licenslinjer med dette mærke står stadig som aktive. Afstemningen viste 0 licenser "Under EA". Kontrollér på den nye licensimport, om programmets EA-regel fanger dem. | ⚠ Afventer ny licensimport. |
 | 4f | **Ciscos kolonne "In Commercial View"** kan måske erstatte vores egen regel for, hvilke minor-linjer der er relevante. | ⚠ Afventer kontrol på en rigtig eksport. |
-| 4d | **Datakvalitet:** kort for linjer, der tæller med, men mangler slutdato, listepris eller ansvarlig. | ⚠ Uafklaret: foreslået til v1.21.0, ikke bestilt. |
+| 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
 ## Beslutninger fra svar fra data analyst (20-10-2026)
 
@@ -29,13 +29,14 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.20.0** (un
 - **B16 Licenser:** Cisco er eneste kilde – der findes ingen anden liste.
 - **B17 Fravalgte dyre enheder:** grænse 1.000 USD til start.
 - Nyt instansnummer ved fornyelse findes både i CCW-R og PMC; udfordringen er kun i Navision.
-- ⚠ **Udestående:** kan teamet få FYRR- og PYRR-listerne direkte fra Cisco? ⚠ Valuta for PMC-priser?
+- **FYRR/PYRR fra Cisco:** ja – CCW-R → Coverage End Date → Custom Date (næste/seneste 12 mdr.). Tallene passer med programmet (undersøgt 20-10-2026).
+- **Valuta for PMC-priser:** USD. PMC-beløbet er listeprisen for 12 måneder (kontrolleret på én linje).
 
 ## P2 – derefter
 
 | # | Opgave | Status / afklaring |
 |---|---|---|
-| 5 | **v1.21.0 – Subscriptions-overblik:** samme model som Fornyelsesoverblik. Ciscos subscription-data er hoveddata, krydstjekkes mod teamets subscription-Excel (ansvarlig, status, notice) på Subscription ID. Samme regel: Excel vinder, tom celle overskriver ikke. | Besluttet. Kildevisningerne Subscriptions-ark og Cisco Subscriptions findes fra v1.19.0. |
+| 5 | **v1.22.0 – Subscriptions-overblik:** samme model som Fornyelsesoverblik. Ciscos subscription-data er hoveddata, krydstjekkes mod teamets subscription-Excel (ansvarlig, status, notice) på Subscription ID. Samme regel: Excel vinder, tom celle overskriver ikke. | Besluttet. Kildevisningerne Subscriptions-ark og Cisco Subscriptions findes fra v1.19.0. |
 | 6 | **Cisco CX Audit – MVP (CX-1 til CX-6b):** aktør "bruger på denne pc", central append-only aktivitetslog med hash-kæde, logning af ændringer der i dag overskrives (tilbud, PMC, subscriptions, EA, kundekort, importer), fast hændelseskatalog, eksportlog, historik-faner. | ⚠ Uafklaret: planen er ikke godkendt. Hvem må vælges som "bruger på denne pc"? Retention for loggen? |
 | 7 | **Cisco EA Team – tilbud som Tilbudsskema:** kundetilbud i samme opsætning som EA-teamets Excel (Suite, Land, Commit Level, pris pr. asset pr. måned, USD+DKK, subtotal pr. Suite), hovedfelter fra Cisco-filen, valgfrit felt "Licenskontakt e-mail", måneder pr. linje, skjul linjer med pris 0. | ⚠ Uafklaret, afventer EA-teamet: dagskurs (ECB) eller fast kurs med buffer? DG 15 % som standard? Skal kunden se månedspris? Kun DKK eller også USD? Hvordan sættes "Pris gældende til"? Excel og/eller PDF? Egen titel på PDF/Excel? |
 | 8 | **Atea-design del 3:** tabeller og filtre (D-3), knapper/formularer/modaler (D-4), Atea-ikoner i menu og knapper (D-5). | Planlagt, ikke prioriteret i tid. |

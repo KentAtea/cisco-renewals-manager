@@ -60,6 +60,18 @@ def _lines(db, key):
         except sqlite3.OperationalError:
             agents = {}
         nav = navstate.load(c)
+        # v1.21.0: after the switch date the responsible person also comes from the Fornyelsesoverblik (fallback via
+        # same Cisco account / koncern / Kundekartotek) for lines that are not in the PMC sheet.
+        rn_owner = {}
+        try:
+            import renewal
+            if renewal.active(c):
+                for inst, ser, own, src in c.execute("SELECT instance,serial,owner,owner_src FROM renewal_rows WHERE src='cisco' AND minor=0 AND owner<>''"):
+                    for k in (('I', (inst or '').strip().upper()), ('S', (ser or '').strip().upper())):
+                        if k[1] and k not in rn_owner:
+                            rn_owner[k] = (own, src)
+        except sqlite3.OperationalError:
+            rn_owner = {}
         emps = {}
         try:
             import json
@@ -83,6 +95,8 @@ def _lines(db, key):
                 hit = (('instans' if k[0] == 'I' else 'serie'), pmc[k])
                 break
         r['pmc'] = hit
+        r['rn_owner'] = next((rn_owner[k] for k in (('I', (r['instance'] or '').strip().upper()), ('S', (r['serial'] or '').strip().upper()))
+                              if k[1] and k in rn_owner), ('', ''))
         r['nav'] = navstate.lookup(nav[0], nav[1], r['instance'], r['serial'])
         r['ea_type'] = _ea_type(r['cat'], r['arch'])
         r['agent'] = canon(agents.get(contract, '')) if cat == 'subscription' else ''
@@ -370,7 +384,7 @@ def package(db, key, author=''):
             sheet.write_string(r_, 18, ln['po_number'] or '')
             sheet.write_string(r_, 19, ln['agent'] or '')
             sheet.write_string(r_, 20, ('Ja (' + ln['pmc'][0] + ')') if ln['pmc'] else 'Nej')
-            sheet.write_string(r_, 21, p.get('owner') or '')
+            sheet.write_string(r_, 21, p.get('owner') or (ln['rn_owner'][0] + (f" (via {ln['rn_owner'][1].lower()})" if ln['rn_owner'][0] and ln['rn_owner'][1] != 'PMC' else '')))
             sheet.write_string(r_, 22, p.get('kam') or '')
             sheet.write_string(r_, 23, p.get('customer_status') or '')
             mv = _money(p.get('opportunity'))

@@ -122,6 +122,8 @@ check(R['5014']['value_est_amt'] is None and 'antal mangler' in R['5014']['est_n
 check(R['5001']['value'] == 400 and R['5001']['value_est'] == 0 and R['5001']['value_est_amt'] is None, 'Linje i PMC bruger den kendte PMC-listepris')
 
 print('Dyre fravalg og valuta:')
+check(R['5003']['dear_optout'] == 2, 'Standard (v1.21.0): valuta USD -> dyrt fravalg markeres')
+renewal.set_currency(db, ''); R = load()
 check(R['5003']['dear_optout'] == 3 and R['5001']['dear_optout'] == 0, 'Valuta ikke bekræftet -> kun "mulig", kunden markeres ikke')
 renewal.set_currency(db, 'USD'); R = load()
 check(R['5003']['dear_optout'] == 2 and R['5001']['dear_optout'] == 1, 'Valuta USD bekræftet -> enheden og kunden markeres')
