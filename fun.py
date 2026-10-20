@@ -1,9 +1,13 @@
 """Min uge – friendly internal competition and today's joke (v1.12.0).
 
+v1.21.2: the competition measures the renewal PIPELINE (lines by expiry date and their status), not actual
+bookings by booking date. Actual bookings live in bookings.py and are not computed until verified data exists.
+
 Everything is computed locally from the PMC data (all owners) and the status-change log in pmc_status_events.
 Fair by design: rankings use percentages, only top 3 + your own position are shown, and the section can be hidden.
 """
 import sqlite3, datetime, collections
+import bookings
 
 BOOKED = {'Booket', 'Booket til EOS'}
 
@@ -171,6 +175,11 @@ def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or
                    'missing_lines': len(open_l), 'missing_value': round(sum(x['value'] for x in open_l)),
                    'missing_lic': sum(x.get('kind') == 'license' for x in open_l)}
 
+    # v1.21.2: konkurrencen ovenfor er en FORNYELSESPIPELINE (udløbsdato + status). Faktiske bookinger (bookingdato
+    # og -beløb) holdes adskilt og vises først, når der findes et verificeret datagrundlag – se bookings.py.
+    out['basis'] = 'pipeline'
+    out['bookings'] = bookings.summary(db, bounds, me)
+
     # 4) Badges (personal).
     mine = [x for x in all_lines if x['owner'] == me] if me else []
     my_ev = [e for e in all_events if e['owner'] == me] if me else []
@@ -180,14 +189,14 @@ def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or
     overdue_now = sum(1 for x in mine if x['state'] == 'open' and x['date'] and x['date'] < today)
     my_q_booked = sum(x['value'] for x in mine if in_focus(x['date']) and x['state'] == 'booked')
     badges = [
-        ('✅', 'Rent bord', 'Ingen udløbne linjer uden booking lige nu', bool(mine) and overdue_now == 0),
+        ('✅', 'Rent bord', 'Ingen udløbne linjer uden status Booket lige nu', bool(mine) and overdue_now == 0),
         ('🔥', 'I flammer', '4 uger i træk uden udløbne linjer', out['streak']['me'] >= 4 if me else False),
         ('🧹', 'Oprydder', 'Sat status på 10 linjer i denne uge', cleaned.get(me, 0) >= 10 if me else False),
-        ('🎯', '25 booket', '25 linjer booket', booked_now >= 25),
-        ('💯', '100 booket', '100 linjer booket', booked_now >= 100),
-        ('🐦', 'Tidlig fugl', '5 linjer booket mindst 60 dage før udløb', early >= 5),
-        ('🦸', 'Redningsmand', 'Booket en linje, der allerede var udløbet', rescued >= 1),
-        ('🏁', 'Mål nået', 'Personligt mål for de valgte kvartaler nået', bool(my_target) and my_q_booked >= (my_target or 0)),
+        ('🎯', '25 booket', '25 linjer med status Booket', booked_now >= 25),
+        ('💯', '100 booket', '100 linjer med status Booket', booked_now >= 100),
+        ('🐦', 'Tidlig fugl', '5 linjer sat til Booket mindst 60 dage før udløb', early >= 5),
+        ('🦸', 'Redningsmand', 'Sat Booket på en linje, der allerede var udløbet', rescued >= 1),
+        ('🏁', 'Mål nået', 'Personligt pipelinemål for de valgte kvartaler nået (booket af det, der udløber)', bool(my_target) and my_q_booked >= (my_target or 0)),
         ('🕵️', 'EA-jæger', 'Lavet en KAM-pakke eller mail i EA Finder', kam_acts >= 1),
     ]
     out['badges'] = [{'icon': i, 'name': n, 'desc': d, 'earned': bool(e)} for i, n, d, e in badges] if me else []

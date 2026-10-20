@@ -138,5 +138,51 @@ except ValueError:
 bad = home.overview(db, {'focus': 'xyz'})['fun']
 check(bad['focus'] == [cur], 'Ugyldigt fokus -> kvartalet vi er i')
 
+print('Fokusvalg, pipeline og faktiske bookinger (v1.21.2, efter gennemgang):')
+import bookings
+check(home._quarter(D(2026, 12, 31)) == 'FY27-Q2' and home._shift('FY27-Q4', 1) == 'FY28-Q1' and home._shift('FY27-Q1', -1) == 'FY26-Q4',
+      'Årsskifte: 31-12-2026 er FY27 Q2; Q4 -> næste års Q1; Q1 -> sidste års Q4')
+check(tuple(map(str, home._quarter_bounds('FY27-Q2'))) == ('2026-11-01', '2027-01-31') and str(home._quarter_bounds('FY27-Q3')[0]) == '2027-02-01',
+      'FY27 Q2 går fra 01-11-2026 til 31-01-2027 – på tværs af kalenderåret')
+with sqlite3.connect(db) as c:
+    keep = lambda: (c.execute('SELECT owner,quarter,amount FROM home_targets ORDER BY 1,2').fetchall(),
+                    c.execute('SELECT COUNT(*) FROM pmc_status_events').fetchone()[0],
+                    c.execute("SELECT instance,customer_status,comment FROM renewal_rows ORDER BY instance").fetchall() if c.execute("SELECT 1 FROM sqlite_master WHERE name='renewal_rows'").fetchone() else [])
+    before = keep()
+opts = [o['key'] for o in home.overview(db, {})['fun']['focus_options']]
+f = home.overview(db, {'focus': 'FY35-Q1'})['fun']
+check(f['focus'] == [cur] and f['focus_ignored'] == 1 and f['focus_default'], 'Kvartal uden for de seks viste ignoreres -> kvartalet vi er i')
+f = home.overview(db, {'focus': ','.join([home._shift(cur, 1), 'FY35-Q1', 'xyz', '2026-Q4'])})['fun']
+check(f['focus'] == [home._shift(cur, 1)] and f['focus_ignored'] == 3 and not f['focus_default'], 'Blandet gammelt valg: kun gyldige, viste kvartaler bruges')
+f = home.overview(db, {'focus': ','})['fun']
+check(f['focus'] == [cur] and f['focus_ignored'] == 0, 'Tomt valg -> altid mindst ét kvartal (det vi er i)')
+f = home.overview(db, {'focus': ','.join(opts + opts)})['fun']
+check(f['focus'] == opts, 'Alle seks kan vælges; dubletter tælles kun én gang')
+wl = [x for x in renewal.work_lines(db) if x['date']]
+def in_q(q, state): a, b = home._quarter_bounds(q); return sum(1 for x in wl if x['state'] == state and a <= x['date'] <= b)
+q1, q2 = cur, home._shift(cur, 1)
+t1 = home.overview(db, {'focus': q1})['fun']['team']; t2 = home.overview(db, {'focus': q2})['fun']['team']
+t12 = home.overview(db, {'focus': q1 + ',' + q2})['fun']['team']
+check(t1['booked'] == in_q(q1, 'booked') and t2['booked'] == in_q(q2, 'booked'), f"Pipeline bruger udløbsdato: bookede linjer lander i udløbskvartalet ({t1['booked']}/{t2['booked']})")
+check(t12['booked'] == t1['booked'] + t2['booked'] and t12['missing_lines'] == t1['missing_lines'] + t2['missing_lines']
+      and t12['booked_value'] == t1['booked_value'] + t2['booked_value'], 'To kvartaler = summen af hvert kvartal (ingen linje tælles to gange)')
+check(in_q(q1, 'booked') + in_q(q2, 'booked') >= 1, 'Testdata har mindst én booket linje i fokus')
+try:  # 6002 udløber om 40 dage (FYRR) – status på en FYRR-linje gav fejl før v1.21.2
+    renewal.update(db, {'rids': [R['6002']['rid']], 'field': 'customer_status', 'value': 'Booket'}); check(True, 'Status på en FYRR-linje gemmes uden fejl')
+except Exception as exc:
+    check(False, f'Status på en FYRR-linje gemmes uden fejl ({exc!r})')
+fb = home.overview(db, {'focus': q1 + ',' + q2})['fun']
+bk = fb['bookings']
+check(fb['basis'] == 'pipeline' and bk['available'] is False and bk['reason'] == bookings.WAITING,
+      'Faktiske bookinger: "Afventer verificeret datagrundlag" – selv med bookede linjer og statusskift i dag')
+check(not any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in bk.values()), 'Faktiske bookinger indeholder ingen tal (ingen gæt ud fra udløbsdato eller status)')
+check(set(bookings.REQUIRED) >= {'booking_ref', 'booking_date', 'amount', 'currency', 'owner'}, 'Krav til en bookingkilde: reference, dato, beløb, valuta, medarbejder')
+renewal.update(db, {'rids': [R['6002']['rid']], 'field': 'customer_status', 'value': ''})
+with sqlite3.connect(db) as c:
+    after = keep()
+check(before[0] == after[0], 'Kvartalsmål er uændrede efter alle visninger')
+check(before[2] == after[2], 'Statusser i overblikket er uændrede (testens egen ændring er rullet tilbage)')
+check(after[1] >= before[1], 'Ingen statusskift er slettet')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

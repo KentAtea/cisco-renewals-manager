@@ -220,7 +220,8 @@ def _restate(r):
 
 def _restate_rows(c, where, params):
     rows = [dict(zip(('rid', 'rule', 'minor', 'customer_status'), x))
-            for x in c.execute(f'SELECT rid,rule,minor,customer_status FROM renewal_rows WHERE {where}', params)]
+            for x in c.execute(f"SELECT rid,rule,minor,customer_status FROM renewal_rows WHERE ({where}) "
+                               "AND rule IN ('expired','pyrr_booked','pyrr_lost')", params)]  # v1.21.2: FYRR-linjer gav fejl
     for r in rows:
         _restate(r)
         c.execute('UPDATE renewal_rows SET rule=?,counts=?,rule_label=? WHERE rid=? AND rule IN (\'expired\',\'pyrr_booked\',\'pyrr_lost\')',

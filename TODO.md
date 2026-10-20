@@ -19,8 +19,25 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.21.2** (un
 | 4c | **PYRR og tabte linjer:** bookede og tabte PYRR-linjer (fx "Kunden har fravalgt", "Anden partner") tæller ikke. | Besluttet og bygget i v1.21.0 ("PYRR tabt"). |
 | 4e | **"Migrated to EA" i CCW-R:** licenslinjer med dette mærke står stadig som aktive. Afstemningen viste 0 licenser "Under EA". Kontrollér på den nye licensimport, om programmets EA-regel fanger dem. | ⚠ Afventer ny licensimport. |
 | 4f | **Ciscos kolonne "In Commercial View"** kan måske erstatte vores egen regel for, hvilke minor-linjer der er relevante. | ⚠ Afventer kontrol på en rigtig eksport. |
-| 4g | **Ciscos kvartaler (Q1 = aug–okt):** kvartalskort, kvartalsmål og konkurrence følger Ciscos regnskabsår. Konkurrencen viser det kvartal, vi er i, med valg af fokus-kvartaler og "Mangler at booke". | Bygget i v1.21.2. Kvartalsmål er endnu ikke sat (Kent, 20-10-2026). |
+| 4g | **Ciscos kvartaler (Q1 = aug–okt):** kvartalskort, kvartalsmål og konkurrence følger Ciscos regnskabsår. Konkurrencen viser det kvartal, vi er i, med valg af fokus-kvartaler og "Mangler at booke". | Bygget i v1.21.2. Kvartalsmål er endnu ikke sat (Kent, 20-10-2026). Konkurrence og kvartalsmål hedder nu "fornyelsespipeline" (efter udløbsdato) – se "To målemetoder" nedenfor. |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
+
+## Beslutning: to målemetoder (20-10-2026, efter gennemgang af PR #10)
+
+Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger**. De må aldrig blandes.
+
+- **Fornyelsespipeline – efter udløbsdato:** Fornyelsesoverblik, FYRR/PYRR, prognose, kvartalsmål og (indtil videre)
+  konkurrencen. En aftale, der udløber i januar 2027, ligger i FY27 Q2, uanset hvornår den bestilles. Viser udløber,
+  booket, mangler at booke og tabt/fravalgt efter de eksisterende regler.
+- **Faktiske bookinger – efter bookingdato:** salgsresultater, bookingmål og på sigt konkurrencen. Samme aftale booket i
+  oktober 2026 tæller i FY27 Q1. Hver booking tælles kun én gang.
+- Status "Booket", udløbsdatoen eller tidspunktet for et statusskift i programmet er **ikke** en bookingdato eller
+  bookingværdi. Indtil der er et verificeret datagrundlag, viser programmet "Afventer verificeret datagrundlag" (v1.21.2).
+
+| # | Opgave | Status / afklaring |
+|---|---|---|
+| 26 | **Datagrundlag for faktiske bookinger:** find en kilde med bookingdato, entydig reference (ordre-/SO-nr.), beløb, valuta, kunde og medarbejder – og hvordan delvise bookinger, ændringer og annulleringer ser ud. Kandidater: Navision-salgsordrer og Ciscos ordreoversigt i CCW (kobles via SO-nummer i CCW-R). | ⚠ Uafklaret: ejeren beslutter kilde, værdi og hvem bookingen tilhører. Undersøgelse: projektdokumentet "Bookingdata_undersøgelse". |
+| 27 | **Bookingresultater i Min uge:** eget område "Bookingresultater" (booket i kvartalet, beløb, hvem, mod bookingmål) ved siden af "Fornyelsespipeline". Egne bookingmål adskilt fra pipelinemål. Konkurrencen kan skifte til bookinger. | Forberedt i v1.21.2 (`bookings.py`, felt "Faktiske bookinger"). Bygges først efter punkt 26. |
 
 ## Beslutninger fra svar fra data analyst (20-10-2026)
 

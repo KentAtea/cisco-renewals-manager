@@ -235,12 +235,16 @@ def overview(db, args):
     # v1.21.2: the competition focuses on the quarter we are in – or the quarters picked under "Fokus" (comma separated).
     cur_q = _quarter(today)
     options = [_shift(cur_q, k) for k in range(-1, 5)]
-    focus = [q for q in str(args.get('focus', '')).split(',') if _valid_quarter(q)][:8] or [cur_q]
+    # Only the six quarters shown can be picked; old or unknown values are ignored, and at least one quarter is always in focus.
+    requested = {q.strip() for q in str(args.get('focus', '')).split(',') if q.strip()}
+    focus = [q for q in options if q in requested] or [cur_q]
     try:
         fun_data = fun.compute(db, me, all_lines, today, focus, [(_quarter_bounds(q)) for q in focus], canon,
                                labels=[_quarter_label(q) for q in focus], source=source)
         fun_data['focus_options'] = [{'key': q, 'label': _quarter_label(q), 'current': q == cur_q} for q in options]
         fun_data['focus'] = focus
+        fun_data['focus_ignored'] = len(requested - set(focus))   # the page cleans up its saved choice when > 0
+        fun_data['focus_default'] = not (requested & set(options))  # nothing valid picked -> the quarter we are in
     except Exception as exc:  # the fun part must never break the start page
         fun_data = {'error': str(exc)}
     return {'fun': fun_data, 'me': me, 'today': today.isoformat(), 'week': today.isocalendar()[1], 'owners': owners,
