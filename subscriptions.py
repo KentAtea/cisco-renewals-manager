@@ -19,7 +19,7 @@ def setup(db):
   for name in ('unit_net_price','unit_list_price','line_monthly','line_currency'):
    if name not in linecols:c.execute("ALTER TABLE sub_lines ADD COLUMN "+name+" TEXT DEFAULT ''")
   existing={x[1] for x in c.execute('PRAGMA table_info(sub_rows)')}
-  for name in ('last_seen','source_type','agent_source','auto_renew_term'):
+  for name in ('last_seen','source_type','agent_source','auto_renew_term','change_deadline'):
    if name not in existing:c.execute("ALTER TABLE sub_rows ADD COLUMN "+name+" TEXT DEFAULT ''")
 def _sheets(blob):
  if len(blob)>30000000:raise ValueError('Filen er for stor (maks. 30 MB)')
@@ -157,7 +157,7 @@ def parse(blob):
 
 def save(db,filename,parsed):
  items=parsed['items'];lines=parsed['lines'];source=parsed['source']
- keys=['sub_id','customer','offer','agent','renewal','end','start','currency','monthly','po','cisco_status','last_seen','source_type','agent_source','auto_renew_term']
+ keys=['sub_id','customer','offer','agent','renewal','end','start','currency','monthly','po','cisco_status','last_seen','source_type','agent_source','auto_renew_term','change_deadline']
  stamp=datetime.datetime.now().isoformat(timespec='seconds')
  with sqlite3.connect(db) as c:
   for x in items:
@@ -246,6 +246,35 @@ def _auto_renew_label(v):
  return n
 CF_GET={'customer':lambda x:x.get('customer'),'sub_id':lambda x:x.get('sub_id'),'offer':lambda x:x.get('offer'),'agent':lambda x:x.get('agent'),'renewal':lambda x:iso_date(x.get('renewal')) or str(x.get('renewal') or ''),'end':lambda x:iso_date(x.get('end')) or str(x.get('end') or ''),'auto_renew':lambda x:_auto_renew_label(x.get('auto_renew_term')),'monthly':lambda x:x.get('monthly'),'currency':lambda x:x.get('currency'),'status':lambda x:x.get('status'),'notice':lambda x:x.get('notice'),'po':lambda x:x.get('po')}
 CF_NUMERIC={'monthly'}
+WINDOWS=('all','counts','fyrr','pyrr','pyrr_done','later','history','nodate')
+WINDOW_LABELS={'fyrr':'Næste 12 mdr.','pyrr':'Udløbet seneste 12 mdr., ikke booket','pyrr_done':'Udløbet seneste 12 mdr., booket/fravalgt',
+               'later':'Senere end 12 mdr.','history':'Historik (ældre end 12 mdr.)','nodate':'Uden dato'}
+
+def window_of(d,group):
+ """Tidsvindue for én subscription (d = Renewal Date, ellers End Date, som 'YYYY-MM-DD')."""
+ import recon
+ if not d:return 'nodate'
+ today=datetime.date.today()
+ lo,hi=recon.add_months(today,-12).isoformat(),recon.add_months(today,12).isoformat()
+ if d>hi:return 'later'
+ if d<lo:return 'history'
+ if d>=today.isoformat():return 'fyrr'
+ return 'pyrr_done' if group in ('booked','declined','cancelled','expired') else 'pyrr'
+
+def work_lines(db,today=None):
+ """v1.22.0: subscriptions i tidsvinduet til Min uge (prognose, kvartaler, konkurrence) – tælles som antal (intet beløb,
+ fordi månedsprisen er i forskellige valutaer). Opsagte (Cancelled) tæller aldrig; udløbne (Expired) tæller som tabt."""
+ out=[]
+ for x in search(db,{'window':'counts','show_inactive':'1','show_declined':'1'},_raw=True)+search(db,{'window':'pyrr_done','show_inactive':'1','show_declined':'1'},_raw=True):
+  st=(x.get('status') or '').strip().casefold()
+  if st=='cancelled' or _cisco_state(x.get('cisco_status')) in ('CANCELLED','CANCELED'):continue
+  try:d=datetime.date.fromisoformat(x['renewal_iso'])
+  except (ValueError,TypeError):continue
+  state='booked' if st=='booket' else 'lost' if st in ('fravalgt','expired') else 'open'
+  out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '',
+              'value':0.0,'kind':'subscription','sub_id':x.get('sub_id'),'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':x.get('offer') or ''})
+ return out
+
 def column_values(db,args):
  col=str(args.get('col',''))
  if col not in CF_GET:raise ValueError('Ukendt kolonne')
@@ -277,6 +306,10 @@ def search(db,args,_skip=None,_raw=False):
  show_inactive=args.get('show_inactive','')=='1'
  if card not in ('','total','booked','in_progress','declined','unhandled','cancelled','expired','focus'):
   card=''
+ # v1.22.0: samme tidsvindue som Fornyelsesoverblikket, efter Renewal Date (mangler den: End Date).
+ # 'all' (standard for andre moduler) = ingen begrænsning; Subscriptions-overblikket sender 'counts'.
+ window=str(args.get('window','all'))
+ if window not in WINDOWS:window='all'
  today=datetime.date.today().isoformat()
  cutoff=(datetime.date.today()+datetime.timedelta(days=30)).isoformat()
  agents=sorted({x['agent'] for x in rows if x['agent']})
@@ -298,7 +331,7 @@ def search(db,args,_skip=None,_raw=False):
  cf={k:v for k,v in cf.items() if k!=_skip}
  only=args.get('_subs')  # v1.15.0: koncern/selskab (set by the server, never from the URL)
  if isinstance(only,set):rows=[x for x in rows if x.get('sub_id') in only]
- base=[]
+ base=[];pool=[]
  for x in rows:
   if cf and not all(colfilter.match(CF_GET[k](x),f) for k,f in cf.items()):continue
   if owner=='__unassigned__' and (x.get('agent') or '').strip():continue
@@ -312,7 +345,14 @@ def search(db,args,_skip=None,_raw=False):
   if from_date and (not d or d<from_date):continue
   if to_date and (not d or d>to_date):continue
   if not show_inactive and _cisco_state(x.get('cisco_status')) in ('EXPIRED','CANCELLED','CANCELED'):continue
-  base.append(x)
+  x['window']=window_of(d,status_group(x))
+  dl=x.get('change_deadline') or ''
+  x['deadline_days']=(datetime.date.fromisoformat(dl)-datetime.date.today()).days if len(dl)==10 else None
+  pool.append(x)
+ wcounts={k:sum(x['window']==k for x in pool) for k in ('fyrr','pyrr','pyrr_done','later','history','nodate')}
+ wcounts['counts']=wcounts['fyrr']+wcounts['pyrr'];wcounts['all']=len(pool)
+ for x in pool:
+  if window=='all' or x['window']==window or (window=='counts' and x['window'] in ('fyrr','pyrr')):base.append(x)
  stats={'total':len(base),'booked':sum(status_group(x)=='booked' for x in base),'declined':sum(status_group(x)=='declined' for x in base),'in_progress':sum(status_group(x)=='in_progress' for x in base),'unhandled':sum(status_group(x)=='unhandled' for x in base),'cancelled':sum(status_group(x)=='cancelled' for x in base),'expired':sum(status_group(x)=='expired' for x in base)}
  focus_due=[x for x in base if due(x)]
  focus_expired=sum(x['renewal_iso']<today for x in focus_due)
@@ -335,7 +375,7 @@ def search(db,args,_skip=None,_raw=False):
  try:offset=max(0,int(args.get('offset','0')))
  except ValueError:offset=0
  page=filtered[offset:offset+50]
- return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive}
+ return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts}
 
 
 def sheet(db,args):

@@ -452,12 +452,22 @@ def sync_subscriptions(db, filename='CCW-R Subscriptions'):
         ends = sorted(x['end_date_iso'] for x in rs if x['end_date_iso'])
         renewals = sorted(x['renewal_date_iso'] for x in rs if x['renewal_date_iso'])
         amounts = [a for a in (_amount(x['monthly_cost']) for x in rs) if a is not None]
+        # v1.22.0: sidste frist for ændring/opsigelse (kolonnen findes kun i rådata – ingen ny kolonne i ccwr_lines)
+        deadlines = []
+        for x in rs:
+            try:
+                v = json.loads(x.get('raw') or '{}').get('Subscription End of Change/Renew Date')
+            except ValueError:
+                v = None
+            if iso_date(v):
+                deadlines.append(iso_date(v))
         items.append({'sub_id': sid, 'customer': max(names, key=names.get) if names else '',
                       'offer': major['product'] or first('product'), 'agent': '', 'status': '', 'notice': '',
                       'renewal': renewals[-1] if renewals else '', 'end': ends[-1] if ends else '',
                       'start': starts[0] if starts else '', 'currency': first('currency'),
                       'monthly': (f'{sum(amounts):.2f}' if amounts else ''), 'po': first('po_number'),
-                      'cisco_status': status, 'auto_renew_term': first('auto_renewal_term')})
+                      'cisco_status': status, 'auto_renew_term': first('auto_renewal_term'),
+                      'change_deadline': min(deadlines) if deadlines else ''})
         for x in rs:
             lines.append((sid, x))
     if not items:

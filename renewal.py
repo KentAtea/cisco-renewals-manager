@@ -783,6 +783,12 @@ def search(db, args):
         if parent and not rows:
             rows = _cisco_minors(c, parent)
             total = len(rows)
+    if rows:  # v1.22.0: felter, hvor programmets værdi har forrang over PMC-arket (og om arket siger noget andet)
+        with sqlite3.connect(db) as c2:
+            info = pmc.override_info(c2, [r['pmc_id'] for r in rows if r.get('pmc_id') is not None])
+        for r in rows:
+            if r.get('pmc_id') in info:
+                r['ov'] = info[r['pmc_id']]
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r.pop('stext', None)
@@ -833,6 +839,9 @@ def update(db, data):
     value = str(data.get('value', ''))
     if action in ('confirm', 'dismiss'):
         field, value = ('customer_status', 'Booket') if action == 'confirm' else ('', '')
+    elif action == 'follow_pmc':  # v1.22.0: ophæv programmets forrang (felt eller begge)
+        if field not in ('', 'customer_status', 'comment'):
+            raise ValueError('Ugyldigt felt')
     elif field not in ('customer_status', 'comment'):
         raise ValueError('Ugyldigt felt')
     if field == 'customer_status' and value and value not in pmc.CUSTOMER_STATUSES:
@@ -858,7 +867,22 @@ def update(db, data):
         for k in range(0, len(rids), 500):
             part = rids[k:k + 500]
             rows += [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE rid IN ({",".join("?" for _ in part)})', part)]
+        followed = skipped = 0
         for r in rows:
+            if action == 'follow_pmc':
+                if r['pmc_id'] is None:
+                    skipped += 1  # linjer uden for PMC-arket har ingen PMC-værdi at følge
+                    continue
+                if r['pmc_id'] in done:
+                    continue
+                done.add(r['pmc_id'])
+                _mark(c, 'pmc', r['pmc_id'])
+                followed += bool(pmc.follow_pmc_c(c, r['pmc_id'], field))
+                p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (r['pmc_id'],)).fetchone()
+                c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', r['pmc_id']))
+                _restate_rows(c, 'pmc_id=?', (r['pmc_id'],))
+                _refresh_stext(c, 'pmc_id=?', (r['pmc_id'],))
+                continue
             if action == 'dismiss':
                 c.execute('INSERT INTO renewal_edits(ident,dismissed,changed) VALUES(?,?,?) ON CONFLICT(ident) DO UPDATE SET dismissed=excluded.dismissed,changed=excluded.changed',
                           (r['ident'], r['signal_key'], stamp))
@@ -898,6 +922,8 @@ def update(db, data):
     finally:
         c.close()
     _changed(db)
+    if action == 'follow_pmc':
+        return {'ok': True, 'updated': followed, 'skipped': skipped}
     return {'ok': True, 'updated': len(rows)}
 
 

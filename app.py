@@ -20,7 +20,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.21.3'
+VERSION='1.22.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -208,6 +208,35 @@ def latest_ecb_rates():
  logging.warning('FX all providers failed: %s',', '.join(errors))
  raise RuntimeError('Automatisk kurs kunne ikke hentes. Kontroller internet/proxy, eller brug manuel kurs. Se Systemlog.')
 
+def with_markup(d,markup):
+ """v1.22.0: kildekurser (ECB) + teamets tillæg. Kildekurserne bevares uændret i 'usd_dkk'/'rates'."""
+ m=D(str(markup))
+ f=lambda v:str((D(str(v))*(D('1')+m/D('100'))).quantize(D('0.000001')))
+ return d|{'markup':str(m),'with_markup':{'usd_dkk':f(d['usd_dkk']),'rates':{k:(v if k=='USD' else f(v)) for k,v in d['rates'].items()}}}
+
+def check_fx_meta(data):
+ """v1.22.0: kontrol af kursoplysninger på et tilbud. Automatisk kurs = kildekurs × (1 + tillæg); manuel kurs = den indtastede,
+ endelige kurs (intet tillæg) og kræver begrundelse. Ældre tilbud uden oplysninger gemmes som før ('legacy')."""
+ raw=data.get('fx_meta')
+ meta=raw if isinstance(raw,dict) else {}
+ mode=str(meta.get('mode','legacy'))
+ if mode not in ('auto','manual','legacy'):raise ValueError('Ukendt kurstype')
+ fx=D(str(data['fx']))
+ out={'mode':mode}
+ if mode=='auto':
+  src=D(str(meta.get('source_rate','0')));m=D(str(meta.get('markup','0')))
+  if not src.is_finite() or src<=0 or not m.is_finite() or not D('0')<=m<=D('20'):raise ValueError('Ugyldig kildekurs eller tillæg')
+  want=(src*(D('1')+m/D('100'))).quantize(D('0.000001'))
+  if abs(fx-want)>D('0.000002'):raise ValueError('Kursen passer ikke med kildekurs + tillæg. Hent kursen igen.')
+  out|={'source_rate':str(src),'markup':str(m),'source':str(meta.get('source',''))[:120]}
+ elif mode=='manual':
+  reason=str(meta.get('reason','')).strip()
+  if not reason:raise ValueError('Skriv en kort begrundelse for den manuelle kurs')
+  out|={'reason':reason[:300],'by':str(meta.get('by','')).strip()[:120],'at':str(meta.get('at','') or datetime.datetime.now().isoformat(timespec='seconds'))[:25],'markup':'0'}
+ hist=meta.get('history') if isinstance(meta.get('history'),list) else []
+ out['history']=[{k:str(h.get(k,''))[:300] for k in ('at','by','type','from','to','reason')} for h in hist[-100:] if isinstance(h,dict)]
+ return json.dumps(out,ensure_ascii=False)
+
 def money(value):
  return D(str(value)).quantize(CENT,rounding=decimal.ROUND_HALF_EVEN)
 
@@ -251,7 +280,7 @@ def init():
   c.execute('CREATE TABLE IF NOT EXISTS quotes (id INTEGER PRIMARY KEY, name TEXT, draft TEXT, dg TEXT, fx TEXT, fx_date TEXT, version INTEGER, created TEXT, source TEXT, lines TEXT)')
   columns={x[1] for x in c.execute('PRAGMA table_info(quotes)')}
   c.execute('CREATE TABLE IF NOT EXISTS owner_events (id INTEGER PRIMARY KEY, quote_id INTEGER NOT NULL, previous_owner TEXT, new_owner TEXT, changed_at TEXT NOT NULL)')
-  for col,kind,default in [('debtor_number','TEXT',"''"),('currency','TEXT',"'DKK'"),('currency_rate','TEXT',"''"),('language','TEXT',"'da'"),('owner','TEXT',"''"),('status','TEXT',"'Kladde'"),('archived','INTEGER','0'),('deleted','INTEGER','0'),('price_protection','TEXT',"''"),('kind','TEXT',"'renewal'")]:
+  for col,kind,default in [('fx_meta','TEXT',"'{}'"),('debtor_number','TEXT',"''"),('currency','TEXT',"'DKK'"),('currency_rate','TEXT',"''"),('language','TEXT',"'da'"),('owner','TEXT',"''"),('status','TEXT',"'Kladde'"),('archived','INTEGER','0'),('deleted','INTEGER','0'),('price_protection','TEXT',"''"),('kind','TEXT',"'renewal'")]:
    if col not in columns:c.execute(f'ALTER TABLE quotes ADD COLUMN {col} {kind} DEFAULT {default}')
 
 def employee_list():
@@ -767,8 +796,10 @@ class Handler(BaseHTTPRequestHandler):
    # Do not allow other websites to show the program inside a frame.
    self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"frame-ancestors 'none'")
    self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+  elif p=='/api/fx/markup':
+   self.respond(200,{'markup':fx_net.get_markup(DB)});return
   elif p=='/api/fx/latest':
-   try:self.respond(200,latest_ecb_rates())
+   try:self.respond(200,with_markup(latest_ecb_rates(),fx_net.get_markup(DB)))
    except Exception as exc:
     logging.warning('ECB reference rate lookup failed: %s: %s',type(exc).__name__,str(exc)[:180])
     self.respond(503,{'error':'Kursen kunne ikke hentes automatisk. Brug Indstillinger → Valutakurser → Test forbindelse for at se årsagen, eller angiv en kontrolleret manuel kurs.'})
@@ -1068,6 +1099,18 @@ class Handler(BaseHTTPRequestHandler):
     if 'currency' in data:out|=renewal.set_currency(DB,data.get('currency',''))
     if 'switch_date' in data:out|=renewal.set_switch_date(DB,data.get('switch_date',''))
     self.respond(200,out);return
+   if p=='/api/fx/markup':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<500:raise ValueError('Ugyldigt tillæg')
+    self.respond(200,{'markup':fx_net.set_markup(DB,json.loads(self.rfile.read(length)).get('markup'))});return
+   if p=='/api/pmc/follow':
+    # v1.22.0: "Følg PMC-arket igen" i PMC-ark-visningen (linjens id i det seneste PMC-ark er stabilt mellem visninger)
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>2000:raise ValueError('Ugyldig ændring')
+    data=json.loads(self.rfile.read(length))
+    done=pmc.follow_pmc(DB,int(data['id']),str(data.get('field','')))
+    renewal.sync_pmc_row(DB,int(data['id']))
+    self.respond(200,{'ok':True,'followed':done});return
    if p=='/api/renewal/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>200000:raise ValueError('Ugyldig ændring')
@@ -1133,6 +1176,7 @@ class Handler(BaseHTTPRequestHandler):
     if not name or not draft:raise ValueError('Kunde og Navision Gentegningskladde nummer er påkrævet')
     if not str(data.get('owner','')).strip():raise ValueError('Ansvarlig medarbejder skal vælges')
     if not str(data.get('fx_date','')).strip():raise ValueError('Kursdato skal udfyldes')
+    fx_meta=check_fx_meta(data)
     if len(debtor)>50:raise ValueError('Debitornummer er for langt')
     if len(name)>160 or len(draft)>80:raise ValueError('Kunde eller gentegningskladdenummer er for langt')
     language=str(data.get('language','da')).lower()
@@ -1151,6 +1195,7 @@ class Handler(BaseHTTPRequestHandler):
       old=c.execute('SELECT id,draft,version,archived,deleted FROM quotes WHERE id=?',(existing_id,)).fetchone()
       if old is None or old[3] or old[4]:raise ValueError('Tilbuddet findes ikke eller er arkiveret/slettet')
       if old[1]!=draft:raise ValueError('Kladdenummeret er ændret. Brug Gem som ny version for at undgå at overskrive forkert tilbud.')
+      c.execute('UPDATE quotes SET fx_meta=? WHERE id=?',(fx_meta,existing_id))
       c.execute('UPDATE quotes SET price_protection=?,debtor_number=?,name=?,dg=?,fx=?,fx_date=?,currency=?,currency_rate=?,language=?,source=?,lines=?,owner=?,status=? WHERE id=?',
        (pp,debtor,name,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '')),language,str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde')),existing_id))
       self.respond(200,{'version':old[2],'id':existing_id,'message':'Tilbud opdateret'});return
@@ -1158,6 +1203,7 @@ class Handler(BaseHTTPRequestHandler):
      version=previous+1
      c.execute('INSERT INTO quotes(kind,price_protection,debtor_number,name,draft,dg,fx,fx_date,currency,currency_rate,language,version,created,source,lines,owner,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(qkind,pp,debtor,name,draft,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '' )),language,version,datetime.datetime.now().isoformat(timespec='seconds'),str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde'))))
      saved_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+     c.execute('UPDATE quotes SET fx_meta=? WHERE id=?',(fx_meta,saved_id))
     self.respond(200,{'version':version,'id':saved_id,'message':'Tilbudsversion gemt lokalt'});return
    if p=='/api/quote-action':
     qid=int(data['id']);action=data['action']

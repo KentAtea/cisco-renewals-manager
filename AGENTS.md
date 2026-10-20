@@ -59,6 +59,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | EA Opportunity Finder | `python tests/ea_test.py` (kræver tom database) |
 | Opgradering af subscriptions | `python tests/v1105_test.py fresh` (kræver tom database) |
 | Hastighed, massesøgning, sikre skrivninger | `python tests/speed_test.py` (stor test: `python tests/speed_test.py 830000`) · med server: `python tests/speed_ui_test.py` |
+| PMC-forrang, valutakurs, subscriptions (v1.22.0) | `python tests/override_test.py` · `python tests/subs_window_test.py` · med server: `python tests/fx_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -69,6 +70,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
 
 - Bevar eksisterende data og brugerrettelser. Migreringer skal være bagudkompatible og må aldrig slette brugerdata.
 - Status og kommentar fra PMC-arket: et udfyldt felt i Excel vinder; en tom celle overskriver aldrig en værdi i programmet.
+  **Undtagelse (v1.22.0):** et felt, der er ændret i programmet fra v1.22.0 (registreret i `field_overrides`), beholder
+  programmets værdi ved nyt PMC-ark – også når arket har en anden værdi. Forrangen ophæves aldrig automatisk, kun når
+  brugeren vælger "Følg PMC-arket igen". Rettelser fra før v1.22.0 følger den gamle regel.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

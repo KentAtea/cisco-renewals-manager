@@ -46,6 +46,35 @@ def set_proxy(db, value):
 
 
 # ---------- environment facts (for diagnosis) ----------
+DEFAULT_MARKUP = '2'
+
+
+def get_markup(db):
+    """v1.22.0: tillæg i procent oven på ECB's dagskurs i tilbud (teamets ark: Danske Banks WMR × 1,02)."""
+    try:
+        with sqlite3.connect(db) as c:
+            row = c.execute("SELECT value FROM app_settings WHERE key='fx_markup'").fetchone()
+        return row[0] if row else DEFAULT_MARKUP
+    except sqlite3.OperationalError:
+        return DEFAULT_MARKUP
+
+
+def set_markup(db, value):
+    from decimal import Decimal, InvalidOperation
+    raw = str(value if value is not None else '').strip().replace(',', '.')
+    try:
+        d = Decimal(raw)
+    except InvalidOperation:
+        raise ValueError('Tillægget skal være et tal, fx 2')
+    if not d.is_finite() or d < 0 or d > 20:
+        raise ValueError('Tillægget skal være mellem 0 og 20 %')
+    text = format(d.normalize(), 'f')
+    setup(db)
+    with sqlite3.connect(db) as c:
+        c.execute("INSERT INTO app_settings(key,value) VALUES('fx_markup',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (text,))
+    return text
+
+
 def windows_proxy_info():
     """Read Windows' own proxy settings (no passwords exist here)."""
     info = {}

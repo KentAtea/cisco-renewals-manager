@@ -1,0 +1,78 @@
+"""v1.22.0: Subscriptions-overblik efter samme model som Fornyelsesoverblikket (Renewal Date, 12-måneders vindue, Min uge).
+Kun opdigtede data. Kør fra repo-roden: python tests/subs_window_test.py"""
+import os, sys, io, sqlite3, datetime
+sys.path.insert(0, os.path.abspath('.'))
+sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
+import openpyxl, xlsxwriter
+import ccwr_lines, pmc, renewal, home, subscriptions
+
+os.makedirs('tdb', exist_ok=True)
+db = os.path.abspath('tdb/subswin.db')
+for x in (db, db + '-wal', db + '-shm', db + '-journal'):
+    if os.path.exists(x): os.remove(x)
+ccwr_lines.setup(db); pmc.setup(db); renewal.setup(db); home.setup(db); subscriptions.setup(db)
+fails = []
+def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg); fails.append(msg) if not ok else None
+HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_ccwr_services.xlsx', read_only=True).active.iter_rows(values_only=True)
+                       if r and 'Product /Offer Name' in r) if h]
+check('Subscription End of Change/Renew Date' in HDR and 'Renewal Date' in HDR, 'Ciscos eksport har Renewal Date og frist-kolonnen')
+T = datetime.date.today()
+def d(days): return (T + datetime.timedelta(days=days)).strftime('%d-%b-%Y')
+def sub(n, renewal_days=None, end_days=None, deadline_days=None, status='ACTIVE'):
+    return {'Product /Offer Name': 'E3-N-AIRDNAA', 'Subscription ID/Contract Number': 'Sub%07d' % n, 'Status': status,
+            'Renewal Date': d(renewal_days) if renewal_days is not None else '', 'End Date': d(end_days if end_days is not None else (renewal_days or 0) - 1),
+            'Subscription End of Change/Renew Date': d(deadline_days) if deadline_days is not None else '',
+            'Instance Number': str(880000 + n), 'End Customer ID': '777', 'End Customer Name': 'TESTKUNDE OMEGA A/S', 'Item Type': 'Software',
+            'Major/Minor': 'Major', 'Quantity': '1', 'Currency': 'USD', 'Monthly Cost': '100'}
+rows = [sub(1, 30, deadline_days=12), sub(2, -30), sub(3, -30), sub(4, 500), sub(5, -500), sub(6, None, end_days=60), sub(7, 45, status='CANCELLED'),
+        sub(8, -60, status='EXPIRED'), sub(9, 70, deadline_days=-3), sub(10, None, end_days=None)]
+rows[9]['End Date'] = ''
+b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
+ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
+for n, r in enumerate(rows): ws.write_row(5 + n, 0, [r.get(h, '') for h in HDR])
+wb.close()
+p = ccwr_lines.preview(db, b.getvalue(), 'subs.xlsx')
+ccwr_lines.confirm(db, p['token'], 'subs.xlsx', '', 'subscription')
+subscriptions.edit(db, 'Sub0000003', 'status', 'Booket')
+subscriptions.edit(db, 'Sub0000001', 'agent', 'Anna')
+subscriptions.edit(db, 'Sub0000002', 'agent', 'Anna')
+
+print('1) Tidsvindue efter Renewal Date:')
+allr = {x['sub_id']: x for x in subscriptions.search(db, {'window': 'all', 'show_inactive': '1', 'show_declined': '1'}, _raw=True)}
+W = {k: v['window'] for k, v in allr.items()}
+check(W['Sub0000001'] == 'fyrr' and W['Sub0000002'] == 'pyrr' and W['Sub0000003'] == 'pyrr_done', 'Næste 12 mdr. / udløbet ikke booket / udløbet og booket')
+check(W['Sub0000004'] == 'later' and W['Sub0000005'] == 'history' and W['Sub0000010'] == 'nodate', 'Senere / historik / uden dato')
+check(W['Sub0000006'] == 'fyrr', 'Mangler Renewal Date: End Date bruges')
+r = subscriptions.search(db, {'window': 'counts'})
+ids = {x['sub_id'] for x in r['rows']}
+check(ids == {'Sub0000001', 'Sub0000002', 'Sub0000006', 'Sub0000009'}, f'Standardvisning: næste 12 mdr. + ubookede seneste 12 mdr. ({sorted(ids)})')
+check(r['window_counts']['counts'] == 4 and r['window_counts']['later'] == 1 and r['window_counts']['history'] == 1, f"Kort med antal pr. vindue: {r['window_counts']}")
+check(subscriptions.search(db, {})['total'] == subscriptions.search(db, {'window': 'all'})['total'] and subscriptions.search(db, {})['total'] > 4,
+      'Andre moduler (fx Kundekartotek) ser stadig alle subscriptions')
+
+print('2) Frist for ændring/opsigelse:')
+check(allr['Sub0000001']['change_deadline'] == (T + datetime.timedelta(days=12)).isoformat() and allr['Sub0000001']['deadline_days'] == 12, 'Frist hentes fra Ciscos eksport (om 12 dage)')
+check(allr['Sub0000009']['deadline_days'] == -3, 'Overskredet frist kan ses (-3 dage)')
+check(allr['Sub0000002']['deadline_days'] is None, 'Uden frist i eksporten: intet mærke')
+
+print('3) Min uge:')
+wl = {x['sub_id']: x for x in subscriptions.work_lines(db)}
+check(set(wl) == {'Sub0000001', 'Sub0000002', 'Sub0000003', 'Sub0000006', 'Sub0000008', 'Sub0000009'}, f'Med i Min uge: vinduet inkl. booket/udløbet ({sorted(wl)})')
+check('Sub0000007' not in wl, 'Opsagt (CANCELLED) tæller aldrig')
+check(wl['Sub0000003']['state'] == 'booked' and wl['Sub0000008']['state'] == 'lost' and wl['Sub0000002']['state'] == 'open', 'Booket / udløbet = tabt / åben')
+check(all(x['value'] == 0 and x['kind'] == 'subscription' for x in wl.values()), 'Tælles som antal (intet beløb)')
+ov = home.overview(db, {})
+qs = ov['quarters']
+nsub = sum(q['sub_lines'] for q in qs)
+want = sum(1 for x in wl.values() for q in qs if q['start'] <= x['date'].isoformat() <= q['end'])
+check(nsub == want and nsub >= 1, f'Kvartalskortene tæller subscriptions ({nsub})')
+check(sum(f['sub'] for f in ov['forecast']) >= 4, 'Prognosen tæller subscriptions pr. måned')
+check(ov['kpi']['overdue']['count'] == 0, 'Kortene øverst (som åbner Fornyelsesoverblikket) tæller ikke subscriptions')
+check(ov['fun']['team']['missing_sub'] >= 1, 'Konkurrencens "Mangler at booke" tæller subscriptions for sig')
+check('Anna' in ov['owners'], 'Agent på en subscription kan vælges under "Vis for"')
+mine = home.overview(db, {'me': 'Anna'})
+check(sum(q['sub_lines'] for q in mine['quarters']) >= 1 and sum(f['sub'] for f in mine['forecast']) == 2, 'Vis for: kun egne subscriptions')
+check(ov['subscriptions']['all'] == 4, f"Kortet 'Subscriptions kræver handling' bruger tidsvinduet ({ov['subscriptions']})")
+
+print('RESULTAT:', 'ALLE OK' if not fails else fails)
+sys.exit(1 if fails else 0)

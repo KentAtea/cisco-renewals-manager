@@ -173,7 +173,8 @@ def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or
                    'booked': sum(x['state'] == 'booked' for x in q_lines), 'lines': sum(x['state'] != 'lost' for x in q_lines),
                    # v1.21.2: "Mangler at booke" i de valgte kvartaler (Helles fokus); licenser tælles som antal
                    'missing_lines': len(open_l), 'missing_value': round(sum(x['value'] for x in open_l)),
-                   'missing_lic': sum(x.get('kind') == 'license' for x in open_l)}
+                   'missing_lic': sum(x.get('kind') == 'license' for x in open_l),
+                   'missing_sub': sum(x.get('kind') == 'subscription' for x in open_l)}
 
     # v1.21.2: konkurrencen ovenfor er en FORNYELSESPIPELINE (udløbsdato + status). Faktiske bookinger (bookingdato
     # og -beløb) holdes adskilt og vises først, når der findes et verificeret datagrundlag – se bookings.py.

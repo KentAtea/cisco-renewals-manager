@@ -125,6 +125,16 @@ def overview(db, args):
     for x in all_lines:
         x.setdefault('kind', 'service')
     lines = [x for x in all_lines if not me or x['owner'] == me]
+    # v1.22.0: subscriptions i tidsvinduet tæller med i prognose, kvartaler og konkurrence (som antal – intet beløb).
+    # Kortene øverst og "Kunder at tage fat i" åbner Fornyelsesoverblikket og bygger derfor kun på service og licenser.
+    sub_all = []
+    if use_new:
+        try:
+            sub_all = [dict(x, owner=canon(x['owner'])) for x in subscriptions.work_lines(db, today)]
+        except Exception:
+            sub_all = []
+        owners = sorted(set(owners) | {x['owner'] for x in sub_all if x['owner']}, key=str.casefold)
+    plines = lines + [x for x in sub_all if not me or x['owner'] == me]
 
     def bucket(lo, hi):
         sel = [x for x in lines if x['state'] == 'open' and x['date'] and lo <= (x['date'] - today).days <= hi]
@@ -155,9 +165,9 @@ def overview(db, args):
         months.append(datetime.date(first.year + y, m + 1, 1))
     idx = {(d.year, d.month): i for i, d in enumerate(months)}
     forecast = [{'month': d.isoformat()[:7], 'booked': 0, 'open': 0, 'lost': 0, 'booked_value': 0.0, 'open_value': 0.0, 'lost_value': 0.0,
-                 'lic': 0} for d in months]
+                 'lic': 0, 'sub': 0} for d in months]
     undated = 0
-    for x in lines:
+    for x in plines:
         if not x['date']:
             undated += 1
             continue
@@ -168,6 +178,7 @@ def overview(db, args):
         f[x['state']] += 1
         f[x['state'] + '_value'] += x['value']
         f['lic'] += x['kind'] == 'license'  # beslutning 4: licenser tælles som antal (intet beløb)
+        f['sub'] += x['kind'] == 'subscription'
     for f in forecast:
         for k in ('booked_value', 'open_value', 'lost_value'):
             f[k] = round(f[k])
@@ -178,7 +189,7 @@ def overview(db, args):
     quarters = []
     for q in (cur, _quarter(nq_start)):
         start, end = _quarter_bounds(q)
-        sel = [x for x in lines if x['date'] and start <= x['date'] <= end]
+        sel = [x for x in plines if x['date'] and start <= x['date'] <= end]
         booked = sum(x['value'] for x in sel if x['state'] == 'booked')
         open_v = sum(x['value'] for x in sel if x['state'] == 'open')
         target = targets.get(q)
@@ -191,11 +202,14 @@ def overview(db, args):
                          'booked_percent': round(100 * sum(x['state'] == 'booked' for x in sel) / len(sel), 1) if sel else 0,
                          'lic_lines': sum(x['kind'] == 'license' for x in sel),
                          'lic_booked': sum(x['kind'] == 'license' and x['state'] == 'booked' for x in sel),
-                         'lic_open': sum(x['kind'] == 'license' and x['state'] == 'open' for x in sel)})
+                         'lic_open': sum(x['kind'] == 'license' and x['state'] == 'open' for x in sel),
+                         'sub_lines': sum(x['kind'] == 'subscription' for x in sel),
+                         'sub_booked': sum(x['kind'] == 'subscription' and x['state'] == 'booked' for x in sel),
+                         'sub_open': sum(x['kind'] == 'subscription' and x['state'] == 'open' for x in sel)})
 
     # ---- Subscriptions that need action (same rule as the Subscriptions focus card) ----
     try:
-        s = subscriptions.search(db, {'agent': me, 'card': 'focus'})
+        s = subscriptions.search(db, {'agent': me, 'card': 'focus', 'window': 'counts' if use_new else 'all'})
         subs = {'total': s['focus_total'], 'expired': s['focus_expired_total'], 'next30': s['focus_next30_total'], 'all': s['stats']['total']}
     except Exception:
         subs = {'total': 0, 'expired': 0, 'next30': 0, 'all': 0}
@@ -239,7 +253,7 @@ def overview(db, args):
     requested = {q.strip() for q in str(args.get('focus', '')).split(',') if q.strip()}
     focus = [q for q in options if q in requested] or [cur_q]
     try:
-        fun_data = fun.compute(db, me, all_lines, today, focus, [(_quarter_bounds(q)) for q in focus], canon,
+        fun_data = fun.compute(db, me, all_lines + sub_all, today, focus, [(_quarter_bounds(q)) for q in focus], canon,
                                labels=[_quarter_label(q) for q in focus], source=source)
         fun_data['focus_options'] = [{'key': q, 'label': _quarter_label(q), 'current': q == cur_q} for q in options]
         fun_data['focus'] = focus

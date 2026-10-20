@@ -56,8 +56,11 @@ def setup(db):
   c.execute('CREATE TABLE IF NOT EXISTS pmc_imports (id INTEGER PRIMARY KEY,filename TEXT, imported TEXT, row_count INTEGER, mapping TEXT)')
   c.execute('CREATE TABLE IF NOT EXISTS pmc_rows (id INTEGER PRIMARY KEY, import_id INTEGER, row_number INTEGER, customer TEXT, product TEXT, serial TEXT, instance TEXT, service TEXT, expiry TEXT, owner TEXT, kam TEXT, status TEXT, offer TEXT, description TEXT, comment TEXT, quantity TEXT, cancelled TEXT, renewal_status TEXT)')
   existing={r[1] for r in c.execute('PRAGMA table_info(pmc_rows)')}
-  for name in ('customer_status','opportunity','d_item_end','n_item_end','selection','source_table'):
+  for name in ('customer_status','opportunity','d_item_end','n_item_end','selection','source_table','xl_status','xl_comment'):
    if name not in existing:c.execute(f'ALTER TABLE pmc_rows ADD COLUMN {name} TEXT DEFAULT \'\'')
+  # v1.22.0 (TODO 28): felter ændret i programmet efter v1.22.0 beholder programmets værdi ved nyt PMC-ark, indtil
+  # brugeren vælger "Følg PMC-arket igen". Én række pr. linje og felt. Ældre rettelser (pmc_edits) får IKKE forrang.
+  c.execute('CREATE TABLE IF NOT EXISTS field_overrides (line_key TEXT, field TEXT, value TEXT, changed TEXT, PRIMARY KEY(line_key,field))')
   c.execute('CREATE TABLE IF NOT EXISTS pmc_edits (line_key TEXT PRIMARY KEY, customer_status TEXT, comment TEXT, changed TEXT)')
   # v1.12.0: log of status changes (edit in the program or difference between two PMC imports) – used by Min uge.
   c.execute('CREATE TABLE IF NOT EXISTS pmc_status_events (id INTEGER PRIMARY KEY, line_key TEXT, owner TEXT, customer TEXT, old_status TEXT, new_status TEXT, expiry TEXT, opportunity TEXT, changed TEXT, source TEXT)')
@@ -81,7 +84,9 @@ def _apply_edits(c,iid,stats):
   if se.strip():by_ser[(se.strip().upper(),pr.strip().upper())].append(e)
  used=set();applied=0;moved=0
  rows=c.execute("SELECT id,customer,product,serial,instance,customer_status,comment FROM pmc_rows WHERE import_id=?",(iid,)).fetchall()
- overruled=0
+ overruled=0;kept=0;differs=0
+ ov={}
+ for k,f,v in c.execute('SELECT line_key,field,value FROM field_overrides'):ov.setdefault(k,{})[f]=v
  for rid,cu,pr,se,ins,x_status,x_comment in rows:
   key='|'.join(str(v or '') for v in (cu,pr,se,ins))
   e=by_key.get(key)
@@ -94,21 +99,25 @@ def _apply_edits(c,iid,stats):
   if e is None:continue
   # v1.19.0 (beslutning 8): Excel bestemmer. Et udfyldt felt i det nye PMC-ark vinder; kun et TOMT felt i arket
   # udfyldes med programmets værdi, så en tom celle aldrig sletter det, der er skrevet.
-  sets=[];vals=[]
-  if e[1] is not None and not str(x_status or '').strip():sets.append('customer_status=?');vals.append(e[1])
-  elif e[1] is not None and str(x_status or '').strip()!=str(e[1] or '').strip():
-   overruled+=1;c.execute('UPDATE pmc_edits SET customer_status=? WHERE line_key=?',(str(x_status).strip(),e[0]))
-  if e[2] is not None and not str(x_comment or '').strip():sets.append('comment=?');vals.append(e[2])
-  elif e[2] is not None and str(x_comment or '').strip()!=str(e[2] or '').strip():
-   overruled+=1;c.execute('UPDATE pmc_edits SET comment=? WHERE line_key=?',(str(x_comment).strip(),e[0]))
+  sets=[];vals=[];lo=ov.get(e[0],{})
+  # v1.22.0: et felt, der er ændret i programmet (field_overrides), beholder programmets værdi – også når arket har en
+  # anden værdi. Arkets værdi gemmes i xl_status/xl_comment, så forskellen kan vises. Kun "Følg PMC-arket igen" ophæver.
+  for fld,ev,xv in (('customer_status',e[1],x_status),('comment',e[2],x_comment)):
+   if fld in lo:
+    kept+=1;sets.append(fld+'=?');vals.append(lo[fld] or '')
+    if str(xv or '').strip() and str(xv or '').strip()!=str(lo[fld] or '').strip():differs+=1
+   elif ev is not None and not str(xv or '').strip():sets.append(fld+'=?');vals.append(ev)
+   elif ev is not None and str(xv or '').strip()!=str(ev or '').strip():
+    overruled+=1;c.execute(f'UPDATE pmc_edits SET {fld}=? WHERE line_key=?',(str(xv).strip(),e[0]))
   if sets:c.execute('UPDATE pmc_rows SET '+','.join(sets)+' WHERE id=?',vals+[rid])
   applied+=1;used.add(e[0])
   if e[0]!=key:
    # Re-key the edit to the new line key so the next import matches exactly.
    c.execute('INSERT OR REPLACE INTO pmc_edits(line_key,customer_status,comment,changed) SELECT ?,customer_status,comment,changed FROM pmc_edits WHERE line_key=?',(key,e[0]))
    c.execute('DELETE FROM pmc_edits WHERE line_key=?',(e[0],))
+   c.execute('UPDATE OR REPLACE field_overrides SET line_key=? WHERE line_key=?',(key,e[0]))
    moved+=1
- stats.update({'edits_overruled_by_excel':overruled,'edits_total':len(edits),'edits_applied':applied,'edits_rekeyed':moved,'edits_unmatched':len([e for e in edits if e[0] not in used])})
+ stats.update({'local_kept':kept,'local_differs':differs,'edits_overruled_by_excel':overruled,'edits_total':len(edits),'edits_applied':applied,'edits_rekeyed':moved,'edits_unmatched':len([e for e in edits if e[0] not in used])})
 
 def save_import(db,filename,items,meta,stats=None):
  if stats is None:stats={}
@@ -122,6 +131,8 @@ def save_import(db,filename,items,meta,stats=None):
   # Preserve user edits (columns AD Kommentar / AE Status på kunden) across imports.
   # v1.12.1: match on the exact line key first, then instance number, then serial + product – so a changed
   # customer name (Debitor Navn) in the new file does not lose the edit.
+  # v1.22.0: arkets egne værdier (før programmets rettelser lægges på) – bruges til mærket "Excel: …" og "Følg PMC-arket igen"
+  c.execute('UPDATE pmc_rows SET xl_status=COALESCE(customer_status,\'\'),xl_comment=COALESCE(comment,\'\') WHERE import_id=?',(iid,))
   _apply_edits(c,iid,stats)
   if before:
    now=datetime.datetime.now().isoformat(timespec='seconds')
@@ -151,8 +162,54 @@ def update_line_c(c,line_id,field,value):
    if (o[0] or '')!=value:
     c.execute('INSERT INTO pmc_status_events(line_key,owner,customer,old_status,new_status,expiry,opportunity,changed,source) VALUES(?,?,?,?,?,?,?,?,?)',(key,o[1],o[2],o[0] or '',value,o[3],o[4],datetime.datetime.now().isoformat(timespec='seconds'),'edit'))
   c.execute(f'UPDATE pmc_rows SET {field}=? WHERE id=?',(value,line_id))
+  # v1.22.0: feltet er nu ændret i programmet og beholder sin værdi ved nyt PMC-ark (til "Følg PMC-arket igen")
+  c.execute('INSERT INTO field_overrides(line_key,field,value,changed) VALUES(?,?,?,?) ON CONFLICT(line_key,field) DO UPDATE SET value=excluded.value,changed=excluded.changed',
+            (key,field,value,datetime.datetime.now().isoformat(timespec='seconds')))
   c.execute('INSERT OR IGNORE INTO pmc_edits(line_key,changed) VALUES(?,?)',(key,datetime.datetime.now().isoformat(timespec='seconds')))
   c.execute(f'UPDATE pmc_edits SET {field}=?,changed=? WHERE line_key=?',(value,datetime.datetime.now().isoformat(timespec='seconds'),key))
+
+def _line_key(c,line_id):
+ row=c.execute('SELECT customer,product,serial,instance FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
+ if not row:raise ValueError('Linjen findes ikke')
+ return '|'.join(str(v or '') for v in row)
+
+def follow_pmc_c(c,line_id,field=''):
+ """v1.22.0: "Følg PMC-arket igen" – ophæver programmets forrang for status og/eller kommentar på én PMC-linje.
+ Har arket en værdi, bruges den; er arkets felt tomt, beholdes den nuværende værdi (en tom celle overskriver aldrig).
+ Returnerer de felter, der havde forrang."""
+ fields=[field] if field in ('customer_status','comment') else ['customer_status','comment']
+ key=_line_key(c,line_id)
+ done=[]
+ for fld in fields:
+  if not c.execute('SELECT 1 FROM field_overrides WHERE line_key=? AND field=?',(key,fld)).fetchone():continue
+  c.execute('DELETE FROM field_overrides WHERE line_key=? AND field=?',(key,fld))
+  xl=(c.execute(f"SELECT COALESCE({'xl_status' if fld=='customer_status' else 'xl_comment'},'') FROM pmc_rows WHERE id=?",(line_id,)).fetchone()[0] or '').strip()
+  if xl:
+   if fld=='customer_status':
+    o=c.execute('SELECT customer_status,owner,customer,expiry,opportunity FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
+    if (o[0] or '')!=xl:
+     c.execute('INSERT INTO pmc_status_events(line_key,owner,customer,old_status,new_status,expiry,opportunity,changed,source) VALUES(?,?,?,?,?,?,?,?,?)',(key,o[1],o[2],o[0] or '',xl,o[3],o[4],datetime.datetime.now().isoformat(timespec='seconds'),'follow_pmc'))
+   c.execute(f'UPDATE pmc_rows SET {fld}=? WHERE id=?',(xl,line_id))
+   c.execute(f'UPDATE pmc_edits SET {fld}=? WHERE line_key=?',(xl,key))
+  done.append(fld)
+ return done
+
+def follow_pmc(db,line_id,field=''):
+ with sqlite3.connect(db) as c:return follow_pmc_c(c,int(line_id),field)
+
+def override_info(c,ids):
+ """{pmc_id: {felt: {'local': True, 'pmc': arkets værdi, 'differs': bool}}} for linjer med programmets forrang."""
+ ids=[int(x) for x in ids if x is not None]
+ if not ids:return {}
+ out={}
+ try:
+  q=f"SELECT r.id,o.field,o.value,r.xl_status,r.xl_comment FROM pmc_rows r JOIN field_overrides o ON o.line_key=COALESCE(r.customer,'')||'|'||COALESCE(r.product,'')||'|'||COALESCE(r.serial,'')||'|'||COALESCE(r.instance,'') WHERE r.id IN ({','.join('?'*len(ids))})"
+  for rid,fld,val,xs,xc in c.execute(q,ids):
+   xl=(xs if fld=='customer_status' else xc) or ''
+   out.setdefault(rid,{})[fld]={'local':True,'pmc':xl,'differs':bool(xl.strip()) and xl.strip()!=(val or '').strip()}
+ except sqlite3.OperationalError:
+  return {}
+ return out
 
 def quote_links(db):
  """Index active quote lines by Cisco instance, falling back to serial; never match by customer name alone."""
@@ -317,6 +374,9 @@ def search(db,filters):
    row['ea']=eastate.lookup(ea_i,ea_s,row.get('instance'),row.get('serial'),row.get('service'))
    row.update(link_for_row(row,links))
    row['owner']=mapping.get(str(row.get('owner') or '').strip().casefold(),row.get('owner',''))
+  info=override_info(c,[r['id'] for r in rows])  # v1.22.0: programmets forrang + arkets værdi
+  for r in rows:
+   if r['id'] in info:r['ov']=info[r['id']]
   owners=sorted({mapping.get(str(r[0]).strip().casefold(),r[0]) for r in c.execute("SELECT DISTINCT owner FROM pmc_rows WHERE import_id=? AND owner<>'' ORDER BY owner",(imp['id'],))})
   customers=c.execute('SELECT COUNT(DISTINCT customer) FROM pmc_rows WHERE '+clause,params).fetchone()[0]
   ea_total=c.execute("SELECT COUNT(*) FROM pmc_rows WHERE import_id=? AND EASTATE(instance,serial,service)<>''",(imp['id'],)).fetchone()[0]
