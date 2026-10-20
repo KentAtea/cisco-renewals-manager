@@ -58,6 +58,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Backend, import, PMC, subscriptions, tilbud | start `python app.py`, kør `python tests/http_test.py`, stop med `python tests/stop_server.py` |
 | EA Opportunity Finder | `python tests/ea_test.py` (kræver tom database) |
 | Opgradering af subscriptions | `python tests/v1105_test.py fresh` (kræver tom database) |
+| Hastighed, massesøgning, sikre skrivninger | `python tests/speed_test.py` (stor test: `python tests/speed_test.py 830000`) · med server: `python tests/speed_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.

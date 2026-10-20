@@ -20,7 +20,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.21.2'
+VERSION='1.21.3'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -28,6 +28,32 @@ API_TOKEN=secrets.token_urlsafe(32)
 ALLOWED_HOSTS={'127.0.0.1:8765','localhost:8765'}
 ALLOWED_ORIGINS={'http://127.0.0.1:8765','http://localhost:8765'}
 import os, sys, subprocess, hashlib, shutil, time, json, zipfile, xml.etree.ElementTree as ET, io, sqlite3, datetime, decimal, webbrowser, threading, re, tempfile
+_sqlite_connect = sqlite3.connect
+def _connect_wait(*args, **kwargs):
+ kwargs.setdefault('timeout', 30)
+ return _sqlite_connect(*args, **kwargs)
+sqlite3.connect = _connect_wait
+
+def db_wal(db):
+ """v1.21.3: WAL – søgninger (læsning) og gem (skrivning) blokerer ikke hinanden. Indstillingen gemmes i databasefilen."""
+ try:
+  with _sqlite_connect(db, timeout=30) as c:return c.execute('PRAGMA journal_mode=WAL').fetchone()[0]
+ except sqlite3.Error as exc:
+  logging.warning('WAL kunne ikke slås til: %s', exc);return ''
+
+def db_checkpoint(db, tries=10):
+ """Skriv alt fra WAL-filen ind i renewals.db (før opdatering). Returnerer True kun, hvis det lykkedes helt.
+ Kører en søgning eller import samtidig, prøves igen i op til ca. 5 sek."""
+ for _ in range(tries):
+  try:
+   c=_sqlite_connect(db, timeout=30)
+   try:busy,log,done=c.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
+   finally:c.close()
+  except sqlite3.Error as exc:
+   logging.warning('Checkpoint fejlede: %s', exc);busy,log,done=1,0,0
+  if not busy and (log==-1 or log==done):return True   # -1 = databasen kører ikke i WAL-tilstand (intet at skrive over)
+  time.sleep(0.5)
+ return False
 ROOT=Path(__file__).parent
 DB=ROOT/'renewals.db'
 # v1.14.0: Atea-designfiler. Kun disse faste filer kan hentes – ingen fri adgang til mappen.
@@ -72,7 +98,10 @@ def backup_database(force=False):
   if target.exists() and not force:return target
   tmp=target.with_suffix('.tmp')
   try:
-   with sqlite3.connect(DB) as src, sqlite3.connect(tmp) as dst:src.backup(dst)
+   src,dst=sqlite3.connect(DB),sqlite3.connect(tmp)
+   try:src.backup(dst)   # SQLites backup – tager også det med, der endnu kun ligger i WAL-filen
+   finally:
+    dst.close();src.close()   # v1.21.3: lukkes før omdøbning (Windows kan ikke omdøbe en åben fil)
    os.replace(tmp,target)
   except Exception as exc:
    try:tmp.unlink(missing_ok=True)
@@ -199,6 +228,7 @@ def journal_unit_price(total,qty):
 NS={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 
 def init():
+ db_wal(DB)
  pmc.setup(DB)
  ea_finder.setup(DB)
  subscriptions.setup(DB)
@@ -926,6 +956,9 @@ class Handler(BaseHTTPRequestHandler):
     payload=self.rfile.read(length)
     from updater import validate_package, stage_update
     version=validate_package(payload,VERSION)
+    # v1.21.3: databasen skal være sikkert gemt, før programmet stopper. Lykkes det ikke, stoppes opdateringen.
+    if not backup_database(force=True):raise ValueError('Opdateringen er stoppet: der kunne ikke laves en sikkerhedskopi af databasen. Intet er ændret. Se Systemloggen.')
+    if not db_checkpoint(DB):raise ValueError('Opdateringen er stoppet: databasen er optaget (fx en import eller søgning). Intet er ændret. Vent et øjeblik og prøv igen.')
     staged=stage_update(payload,ROOT,version)
     self.respond(200,{'ok':True,'version':version,'message':'Pakken er kontrolleret. Programmet genstarter og opdaterer.'})
     threading.Thread(target=lambda: (time.sleep(1.0),subprocess.Popen([sys.executable,str(staged),str(ROOT)],cwd=str(ROOT),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
@@ -1038,7 +1071,12 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/renewal/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>200000:raise ValueError('Ugyldig ændring')
-    self.respond(200,renewal.update(DB,json.loads(self.rfile.read(length))));return
+    data=json.loads(self.rfile.read(length))
+    # v1.21.3: markeringer skal høre til den udgave af overblikket, der blev vist – renewal.update afviser manglende,
+    # tomme og forældede udgavenumre (409), så gamle linje-ID'er aldrig kan ramme andre linjer
+    try:self.respond(200,renewal.update(DB,data))
+    except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True})
+    return
    if p=='/api/pmc/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>5000:raise ValueError('Ugyldig ændring')

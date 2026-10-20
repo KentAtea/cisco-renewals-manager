@@ -74,6 +74,61 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.21.3 – Hurtigere søgning og gem, søg på mange numre (20-10-2026)
+- **Fejlen "database is locked" er rettet.** Årsagen var, at hver søgning læste hele overblikket (op til 8 sek. med store
+  data), og at programmet kun ventede 5 sek., før et gem gav op. Nu:
+  - databasen kører i WAL-tilstand, så søgning og gem ikke blokerer hinanden (slås til automatisk ved start)
+  - søgning på et helt serie- eller instansnummer slår direkte op i et indeks; anden søgning bruger én samlet søgetekst
+  - en massestatus gemmes i én kort transaktion – enten gemmes alt, eller intet
+  - overblikket bygges i en ny tabel og byttes ud til sidst; imens kan man søge og gemme, og ændringer gemt under
+    ombygningen kommer med
+  - kun den nyeste søgning vises – et sent svar fra en ældre søgning overskriver den ikke
+  - ventetid ved en optaget database hævet til 30 sek. som sikkerhedsnet
+- Målt på en testdatabase med 830.000 opdigtede Cisco-linjer: første side 0,3 sek. (før 2,7), et helt nummer 0,001 sek.
+  (før 7,8), kundenavn 0,8 sek. (før 7,8), status på 500 linjer 0,03 sek. (før 1,5), og 30 gem under samtidig søgning
+  uden fejl (før 3 fejl).
+- **Søg på mange numre:** markér serie- og/eller instansnumre i Excel, kopiér og sæt ind i søgefeltet i
+  Fornyelsesoverblikket (eller i Find enhed, som så åbner overblikket). Op til 1.000 numre. Dubletter fjernes, og der
+  vises fundet, ikke fundet, numre på flere linjer, skjulte/historiske linjer og numre, der kun findes i Ciscos data
+  (fx en del under en linje, der ikke tæller). "Vælg alle fundne linjer" giver flueben på dem alle til massestatus, og
+  "Eksportér til Excel" tager de samme linjer med.
+- Første gang efter opdateringen bygges overblikket om én gang (kan tage et minut med store data).
+- **Sikker ombygning:** Ændringer registreres i tabellen `renewal_dirty` i samme transaktion som selve ændringen. En
+  ombygning, der fejler, efterlader ingen tilstand – den gamle liste bruges, og ændringerne tages med næste gang.
+- **Gamle markeringer:** Hver udgave af overblikket har et udgavenummer, og det er **obligatorisk** ved al ændring af
+  status og kommentar (også "Bekræft booket" og "Ikke fornyet"). Mangler det, er det tomt, eller er listen bygget om,
+  siden linjerne blev vist, afvises gem med beskeden "Intet er gemt", markeringerne ryddes, og listen hentes igen –
+  status kan aldrig ramme forkerte linjer.
+- **Ens regler for numre** i overblikket og i Ciscos rå data: store/små bogstaver, bindestreger, mellemrum, hårde
+  mellemrum, anførselstegn, '.0' og tusindtalspunktum fra Excel. Tal, som Excel har afrundet (fx 5,82262E+09), vises for
+  sig med forklaring. Mellemrum, tabulator, linjeskift, komma og semikolon adskiller numre.
+- **Sikker opdatering:** Før en programopdatering laves en sikkerhedskopi (SQLites backup) og alt skrives fra WAL-filen
+  ind i `renewals.db`. Lykkes det ikke, stoppes opdateringen, og intet ændres. Opdateringens kopi af databasen tager nu
+  også WAL-filerne med. Den daglige backup lukker filerne, før de omdøbes (krævet på Windows).
+
+### Før den første opgradering til v1.21.3 med rigtige data
+- **Opgraderingen udføres af den gamle opdateringskode** – den, der ligger i den version, der er installeret nu. Den
+  nye sikre opdatering (backup + checkpoint, ellers stop) virker først fra næste opdatering efter v1.21.3. Den gamle kode
+  kopierer kun `renewals.db` (ikke WAL-filer); det er sikkert i dag, fordi ældre versioner ikke bruger WAL.
+- **Tag derfor en separat sikkerhedskopi først:** luk programmet, og kopiér `renewals.db` (og evt. `renewals.db-wal` /
+  `renewals.db-shm`, hvis de findes) til en mappe uden for programmappen. Eller brug "Tag backup nu" under Indstillinger
+  og kopiér filen fra `backups` et sikkert sted hen.
+- **Prøv først på Windows med en kopi af den rigtige database** (fx i en separat programmappe): opdatér, åbn
+  Fornyelsesoverblikket (første gang tager det et minut), søg, sæt status, indsæt mange numre, og genstart programmet.
+  Først derefter i den rigtige installation.
+
+### Kendte begrænsninger (v1.21.3)
+- **Kun lokal mappe:** Med WAL skal programmappen ligge på pc'ens egen disk – ikke på et netværksdrev eller i en mappe,
+  der synkroniseres af OneDrive/SharePoint. Ligger den der, kan SQLite ikke dele låsene sikkert.
+- **Antivirus:** Store databasefiler (1–2 GB med alle Cisco-data) kan blive scannet ved hver ændring og gøre programmet
+  langsomt. Atea IT kan undtage programmappen fra løbende scanning.
+- **To ekstra filer** (`renewals.db-wal`, `renewals.db-shm`) ligger ved siden af databasen. De må ikke slettes eller
+  kopieres alene, mens programmet kører. Brug knappen "Tag backup nu" under Indstillinger i stedet.
+- **Én pc ad gangen:** Samtidige læsninger og skrivninger er testet inden for ét program. To programmer på samme database
+  (fx via et fællesdrev) understøttes ikke – det kræver den fælles database (TODO 10).
+- Målingerne er lavet i Linux med opdigtede data. Versionen skal prøves på en kopi af den rigtige database på Windows,
+  før den tages i brug.
+
 # v1.21.2 – Ciscos kvartaler og fokus i konkurrencen (20-10-2026)
 - Kvartaler følger nu **Ciscos regnskabsår**: Q1 = aug–okt, Q2 = nov–jan, Q3 = feb–apr, Q4 = maj–jul (fx "FY27 Q2 (nov–jan)").
   Det gælder kvartalskortene i Min uge, kvartalsmål og konkurrencen.
