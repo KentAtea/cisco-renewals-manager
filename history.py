@@ -27,6 +27,17 @@ def setup(c):
               'ident TEXT, field TEXT, old TEXT, new TEXT)')
     c.execute('CREATE INDEX IF NOT EXISTS ccwr_history_ident_idx ON ccwr_history(category, ident)')
     c.execute('CREATE INDEX IF NOT EXISTS ccwr_history_import_idx ON ccwr_history(import_id)')
+    # v1.20.2 (beslutning B): new / disappeared MINOR lines are only counted per import, not stored line by line.
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE name='ccwr_history_counts'").fetchone():
+        c.execute('CREATE TABLE ccwr_history_counts (import_id INTEGER, field TEXT, n INTEGER, PRIMARY KEY(import_id, field))')
+        # One time: rows already stored for new/gone minor lines are relabelled (kept, never deleted), so the totals
+        # can show them separately from real changes.
+        try:
+            minor_idents = ("SELECT 'I:'||upper(trim(instance)) FROM ccwr_lines WHERE trim(COALESCE(instance,''))<>'' "
+                            "AND lower(COALESCE(major_minor,'')) LIKE 'minor%'")
+            c.execute(f"UPDATE ccwr_history SET field=field||'_minor' WHERE field IN ('new','gone') AND ident IN ({minor_idents})")
+        except sqlite3.OperationalError:
+            pass
 
 
 def _norm(v):
@@ -62,13 +73,16 @@ def _rank(status):
 
 
 def _collect(rows):
-    """rows: (category, instance, serial, product, end_iso, status, contract, raw) -> {(cat, ident): state}."""
+    """rows: (category, instance, serial, product, end_iso, status, contract, raw[, major_minor]) -> {(cat, ident): state}."""
     out = {}
-    for cat, inst, ser, prod, end, status, contract, raw in rows:
+    for row in rows:
+        cat, inst, ser, prod, end, status, contract, raw = row[:8]
+        minor = len(row) > 8 and str(row[8] or '').strip().casefold().startswith('minor')
         k = ident(inst, ser, prod)
         if not k:
             continue
-        st = out.setdefault((cat, k), {'end_date': '', 'status': '', 'contract': set(), 'renewed_to': set()})
+        st = out.setdefault((cat, k), {'end_date': '', 'status': '', 'contract': set(), 'renewed_to': set(), 'minor': minor})
+        st['minor'] = st['minor'] and minor  # a key that is a main line anywhere counts as a main line
         end = str(end or '')
         if end > st['end_date']:
             st['end_date'] = end
@@ -90,29 +104,32 @@ def before(c, cats):
     if not cats:
         return {}
     # v1.20.2: rows are read one at a time (no fetchall), so a big export is never held in memory twice.
-    rows = c.execute(f'SELECT category,instance,serial,product,end_date_iso,status,contract_id,raw FROM ccwr_lines '
+    rows = c.execute(f'SELECT category,instance,serial,product,end_date_iso,status,contract_id,raw,major_minor FROM ccwr_lines '
                      f'WHERE in_latest=1 AND category IN ({",".join("?" for _ in cats)})', list(cats))
     return _collect(rows)
 
 
 def staged(c, token, iso):
-    rows = ((cat, inst, ser, prod, iso(end), status, contract, raw) for cat, inst, ser, prod, end, status, contract, raw in
-            c.execute('SELECT category,instance,serial,product,end_date,status,contract_id,raw FROM ccwr_stage WHERE token=?', (token,)))
+    rows = ((cat, inst, ser, prod, iso(end), status, contract, raw, mm) for cat, inst, ser, prod, end, status, contract, raw, mm in
+            c.execute('SELECT category,instance,serial,product,end_date,status,contract_id,raw,major_minor FROM ccwr_stage WHERE token=?', (token,)))
     return _collect(rows)
 
 
 def record(c, import_id, stamp, old, new, full_cats):
     """Write differences; returns counts per field. 'gone' only for categories imported as a full export."""
     out = []
-    counts = {f: 0 for f in WATCH + ('new', 'gone', 'end_forward')}
+    counts = {f: 0 for f in WATCH + ('new', 'gone', 'end_forward', 'new_minor', 'gone_minor')}
     seen_before = {cat for cat, _ in old}  # first import of a category: nothing to compare with, so no 'new' rows
     for key, st in new.items():
         cat, k = key
         prev = old.get(key)
         if prev is None:
             if cat in seen_before:
-                out.append((import_id, stamp, cat, k, 'new', '', st['end_date']))
-                counts['new'] += 1
+                if st.get('minor'):
+                    counts['new_minor'] += 1  # beslutning B: only counted
+                else:
+                    out.append((import_id, stamp, cat, k, 'new', '', st['end_date']))
+                    counts['new'] += 1
             continue
         for f in WATCH:
             if (st[f] or '') != (prev[f] or '') and (st[f] or prev[f]):
@@ -122,9 +139,15 @@ def record(c, import_id, stamp, old, new, full_cats):
                     counts['end_forward'] += 1
     for key, prev in old.items():
         if key[0] in full_cats and key not in new:
-            out.append((import_id, stamp, key[0], key[1], 'gone', prev['end_date'], ''))
-            counts['gone'] += 1
+            if prev.get('minor'):
+                counts['gone_minor'] += 1
+            else:
+                out.append((import_id, stamp, key[0], key[1], 'gone', prev['end_date'], ''))
+                counts['gone'] += 1
     c.executemany('INSERT INTO ccwr_history(import_id,changed,category,ident,field,old,new) VALUES(?,?,?,?,?,?,?)', out)
+    for f in ('new_minor', 'gone_minor'):
+        if counts[f]:
+            c.execute('INSERT OR REPLACE INTO ccwr_history_counts(import_id,field,n) VALUES(?,?,?)', (import_id, f, counts[f]))
     return counts
 
 
@@ -136,7 +159,11 @@ def summary(db, limit=5):
         out = []
         for iid, fn, ts in imports:
             per = dict(c.execute('SELECT field,COUNT(*) FROM ccwr_history WHERE import_id=? GROUP BY field', (iid,)).fetchall())
+            for f, n in c.execute('SELECT field,n FROM ccwr_history_counts WHERE import_id=?', (iid,)):
+                per[f] = per.get(f, 0) + n
             fwd = c.execute("SELECT COUNT(*) FROM ccwr_history WHERE import_id=? AND field='end_date' AND old<>'' AND new>old", (iid,)).fetchone()[0]
             out.append({'import_id': iid, 'filename': fn, 'imported': ts, 'changes': per, 'end_forward': fwd})
-        total = c.execute('SELECT COUNT(*) FROM ccwr_history').fetchone()[0]
-    return {'imports': out, 'total': total}
+        total = c.execute("SELECT COUNT(*) FROM ccwr_history WHERE field NOT LIKE '%\\_minor' ESCAPE '\\'").fetchone()[0]
+        minor = (c.execute("SELECT COUNT(*) FROM ccwr_history WHERE field LIKE '%\\_minor' ESCAPE '\\'").fetchone()[0]
+                 + c.execute('SELECT COALESCE(SUM(n),0) FROM ccwr_history_counts').fetchone()[0])
+    return {'imports': out, 'total': total, 'minor_total': minor}

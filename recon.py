@@ -94,6 +94,12 @@ def report(db, canon=None):
             imports[cat] = row[0][:16] if row else ''
         rows = [dict(r) for r in c.execute("SELECT category,rule,counts,minor,in_pmc,instance,parent_instance,owner,owner_src,customer_id "
                                            "FROM renewal_rows WHERE src='cisco'")]
+        # v1.20.2: the overview only keeps the minor lines under main lines that count; all minor lines are counted here.
+        try:
+            minor_all = dict(c.execute("SELECT category,COUNT(*) FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license') "
+                                       "AND lower(COALESCE(major_minor,'')) LIKE 'minor%' GROUP BY category").fetchall())
+        except sqlite3.OperationalError:
+            minor_all = {}
 
     majors_in_pmc = {_n(r['instance']) for r in rows if not r['minor'] and r['in_pmc'] and _n(r['instance'])}
     rules = {cat: collections.Counter() for cat in CATS}
@@ -109,7 +115,7 @@ def report(db, canon=None):
         if r['minor']:
             # beslutning 14: minor-linjer tæller ikke som egne fornyelser – de vises for sig
             minors[cat][r['rule']] += 1
-            if r['rule'] in COUNTS and not r['in_pmc']:
+            if not r['in_pmc']:  # v1.20.2: kept minors follow their main line, not their own date
                 m[cat]['none_minor'] += 1
                 missing_total += 1
                 if _n(r['parent_instance']) in majors_in_pmc:
@@ -143,9 +149,9 @@ def report(db, canon=None):
         mc = m[cat]
         total = mc['instance'] + mc['serial'] + mc['none']
         found = mc['instance'] + mc['serial']
-        return {'lines': sum(rules[cat].values()), 'minor_lines': sum(minors[cat].values()), 'imported': imports[cat],
+        return {'lines': sum(rules[cat].values()), 'minor_lines': minor_all.get(cat, 0), 'imported': imports[cat],
                 'rules': [{'key': k, 'label': LABELS[k], 'n': rules[cat][k], 'counts': k in COUNTS} for k in ORDER],
-                'minor_in_window': sum(v for k, v in minors[cat].items() if k in COUNTS),
+                'minor_in_window': sum(minors[cat].values()),  # minor lines under main lines that count
                 'counting': total, 'found': found, 'pct': round(100 * found / total, 1) if total else None,
                 'by_instance': mc['instance'], 'by_serial': mc['serial'],
                 'missing_major': mc['none'], 'missing_minor': mc['none_minor']}
@@ -172,16 +178,16 @@ def as_text(r):
             out.append(f"  {'*' if x['counts'] else ' '} {x['label']}: {x['n']}")
         out.append(f"  Tæller med (*): {b['counting']} · fundet i PMC {b['found']} ({str(b['pct']).replace('.', ',') if b['pct'] is not None else '–'} %) "
                    f"[instans {b['by_instance']}, serie {b['by_serial']}] · mangler i PMC: {b['missing_major']} major + {b['missing_minor']} minor")
-        out.append(f"  Minor-linjer i vinduet (tæller ikke selv, vises under hovedenheden): {b.get('minor_in_window', 0)}")
+        out.append(f"  Minor-linjer under linjer der tæller med (tæller ikke selv, vises under hovedenheden): {b.get('minor_in_window', 0)}")
     mi = r['missing']
     out.append(f"\nMangler i PMC i alt: {mi['total']} (heraf minor-linjer under en enhed, der er i PMC: {mi['minor_with_parent_in_pmc']})")
     o = mi['owner']
     out.append(f"  Ansvarlig kan findes via samme konto {o['account']} · samme koncern {o['koncern']} · kundekartotek {o['kartotek']} · ingen {o['none']}")
     out.append(f"  Konti med flere ansvarlige i PMC: {mi['accounts_with_several_owners']}")
     h = r['history']
-    out.append(f"\nCisco-historik: {h['total']} registrerede ændringer")
+    out.append(f"\nCisco-historik: {h['total']} registrerede ændringer" + (f" (+ {h.get('minor_total', 0)} nye/forsvundne minor-linjer, kun antal)" if h.get('minor_total') else ''))
     for i in h['imports']:
         ch = i['changes']
         out.append(f"  {i['imported'][:16].replace('T', ' ')} · slutdato flyttet frem {i['end_forward']} · status ændret {ch.get('status', 0)} · "
-                   f"ny {ch.get('new', 0)} · forsvundet {ch.get('gone', 0)}")
+                   f"ny {ch.get('new', 0)} · forsvundet {ch.get('gone', 0)}" + (f" · minor-linjer ny {ch.get('new_minor', 0)} / forsvundet {ch.get('gone_minor', 0)}" if ch.get('new_minor') or ch.get('gone_minor') else ''))
     return '\n'.join(out)

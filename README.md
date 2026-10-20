@@ -79,6 +79,15 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
   kolonner for hver linje, og tallene ved siden af listen (statusser, serviceniveauer, antal) huskes, indtil der kommer en
   ny Cisco- eller PMC-import. Testet med 830.000 linjer: fra ca. 20 sek. til ca. 2 sek. første gang og under 1 sek. derefter.
 - Mindre hukommelse ved import og ved opbygning af Fornyelsesoverblikket (830.000 linjer: 1,6 → 0,9 GB og 2,1 → 1,3 GB).
+- Minor-linjer (dele af en enhed eller licens – kabler, strømforsyninger, moduler, permanent "Network Stack", den
+  tidsbegrænsede del af en DNA-licens …): Fornyelsesoverblikket tager kun dem med, der hører til en linje, der tæller med
+  (FYRR/PYRR). Deres egne datoer bruges ikke, fordi Ciscos datoer på minor-linjer kan være ældre end enhedens. ＋ på en
+  skjult linje (fx "Senere") viser stadig delene – de hentes direkte fra Ciscos data, kun til visning. Intet slettes.
+- Cisco-historik: nye og forsvundne minor-linjer gemmes kun som antal pr. import (ændringer i slutdato og status
+  registreres stadig for alle linjer). Allerede gemte rækker beholdes og vises for sig.
+- EA Opportunity Finder tæller enheder og licenser kun på hovedlinjer (som Ciscos "Commercial View"). Før talte dele og
+  DNA-licensdele med, så samme enhed eller licens kunne tælle 2–15 gange. Subscriptions er uændrede. Det giver også lavere
+  (rigtigere) tal i KAM-pakken.
 - Første opstart efter opdateringen kan tage lidt længere tid, mens det nye indeks bygges.
 
 # v1.20.1 – Licens-eksport med minor-linjer og store eksporter (20-10-2026)

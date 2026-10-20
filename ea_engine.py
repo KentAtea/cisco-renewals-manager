@@ -5,6 +5,8 @@ engine looks at licences (Term Software), devices with service (Services), subsc
 PMC, per architecture (Networking, Security, Collaboration, Data Center), and produces
 transparent indicator scores with plain-Danish reasons.
 
+v1.20.2: only main lines count for devices and licences (minor lines are parts of the main line).
+
 The scores are leads, never a Cisco EA eligibility decision. Minimum spend, suite coverage and
 programme rules must always be confirmed with Cisco.
 """
@@ -74,7 +76,12 @@ def _load(db):
             lines = [dict(r) for r in c.execute(
                 "SELECT category,end_customer_gu,end_customer_gu_name,end_customer_id,end_customer_name,product,description,"
                 "product_sub_type,service_level,service_sku,item_type,contract_id,instance,serial,status,end_date_iso,"
-                "last_date_of_support_iso,quantity,major_minor FROM ccwr_lines WHERE in_latest=1")]
+                "last_date_of_support_iso,quantity,major_minor FROM ccwr_lines WHERE in_latest=1 "
+                # v1.20.2: devices and licences are counted on main lines only (as in Cisco's Commercial View). Minor
+                # lines are parts of the main line (cables, power supplies, permanent network stack, the term part of a
+                # DNA licence …) and would count the same device or licence 2-15 times. Subscriptions keep all lines.
+                "AND NOT (category IN ('service','license','uncovered') AND lower(COALESCE(major_minor,'')) LIKE 'minor%' "
+                "AND upper(COALESCE(contract_id,'')) NOT LIKE 'SUB%' AND upper(COALESCE(contract_id,'')) NOT LIKE 'SR%')")]
         except sqlite3.OperationalError:
             lines = []
         try:

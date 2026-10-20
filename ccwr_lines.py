@@ -108,7 +108,8 @@ def setup(db):
         c.execute(f'CREATE TABLE IF NOT EXISTS ccwr_stage (token TEXT, line_key TEXT, category TEXT, {cols}, raw TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS ccwr_imports (id INTEGER PRIMARY KEY, filename TEXT, imported TEXT, report_date TEXT, row_count INTEGER, counts TEXT)')
         for idx, col in [('cat', 'category'), ('inst', 'instance'), ('serial', 'serial'), ('contract', 'contract_id'),
-                         ('cust', 'end_customer_id'), ('gu', 'end_customer_gu'), ('end', 'end_date_iso')]:
+                         ('cust', 'end_customer_id'), ('gu', 'end_customer_gu'), ('end', 'end_date_iso'),
+                         ('parent', 'parent_instance')]:  # v1.20.2: minor lines of one main line (＋ in Fornyelsesoverblik)
             c.execute(f'CREATE INDEX IF NOT EXISTS ccwr_{idx}_idx ON ccwr_lines({col})')
         c.execute('CREATE INDEX IF NOT EXISTS ccwr_stage_token_idx ON ccwr_stage(token)')
         # v1.20.2: one "covering" index with the columns the Cisco views filter and count on. The lists can then be

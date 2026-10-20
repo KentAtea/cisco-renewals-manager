@@ -17,6 +17,8 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.20.0** (un
 | 4 | **Minor-linjer (B14):** CCW-R eksporteres med fluebenet "Minor Lines". Minor-linjer vises kun foldet ind under hovedenheden og tæller ikke som egne fornyelser. | Besluttet. Kræver ny eksport med Minor Lines for at kunne testes. |
 | 4b | **Fravalgte dyre enheder (B17):** markering på kunden i kundekort og KAM-pakke, når kunden har fravalgt enheder med listepris over **1.000 USD** (grænsen kan ændres under Indstillinger). | Besluttet. Indtil valutaen er bekræftet, vises kun "mulige" dyre fravalg. |
 | 4c | **PYRR og tabte linjer:** bookede PYRR-linjer tæller ikke (bygget). Skal PYRR-linjer med en tabt status (fx "Kunden har fravalgt", "Anden partner") også ud af tællingen? | ⚠ Uafklaret: spørg ejeren/Helle. I dag tæller de stadig med. |
+| 4e | **"Migrated to EA" i CCW-R:** licenslinjer med dette mærke står stadig som aktive. Afstemningen viste 0 licenser "Under EA". Kontrollér på den nye licensimport, om programmets EA-regel fanger dem. | ⚠ Afventer ny licensimport. |
+| 4f | **Ciscos kolonne "In Commercial View"** kan måske erstatte vores egen regel for, hvilke minor-linjer der er relevante. | ⚠ Afventer kontrol på en rigtig eksport. |
 | 4d | **Datakvalitet:** kort for linjer, der tæller med, men mangler slutdato, listepris eller ansvarlig. | ⚠ Uafklaret: foreslået til v1.21.0, ikke bestilt. |
 
 ## Beslutninger fra svar fra data analyst (20-10-2026)
