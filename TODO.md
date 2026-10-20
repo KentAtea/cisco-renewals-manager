@@ -1,7 +1,7 @@
 # TODO – Cisco Renewals Manager
 
 Én samlet, prioriteret opgaveliste. Bygger på de dokumenterede planer og beslutninger (Fornyelsesoverblik-beslutninger,
-CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.19.0**.
+CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.20.0** (under gennemgang).
 
 - Prioritet: **P1** = næste, **P2** = derefter, **P3** = senere / afventer data.
 - **⚠ Uafklaret** = må ikke bygges, før ejeren har afklaret det. Spørgsmålet står ved punktet.
@@ -11,7 +11,7 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.19.0**.
 
 | # | Opgave | Status / afklaring |
 |---|---|---|
-| 1 | **v1.20.0 – tidsvindue og følgeændringer:** Fornyelsesoverblikket tæller kun FYRR (udløb næste 12 mdr.) og PYRR (udløbet seneste 12 mdr., ikke booket); udløb længere ude = "Senere", ældre end 12 mdr. = historik (beslutning B13). Derefter skal Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke, EA Finder, Kundekartotek og PMC-assistenten bruge det nye overblik. Licenslinjer tæller med. | Besluttet. Kør afstemningen igen med 12-måneders-vinduet som kontrol. Teamet skal varsles om, at tal ændrer sig; skift helst ved kvartalsstart. |
+| 1 | **v1.20.0 (bygget, under gennemgang) – tidsvindue; v1.21.0 – følgeændringer:** Fornyelsesoverblikket tæller kun FYRR (udløb næste 12 mdr.) og PYRR (udløbet seneste 12 mdr., ikke booket); udløb længere ude = "Senere", ældre end 12 mdr. = historik (beslutning B13). Derefter skal Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke, EA Finder, Kundekartotek og PMC-assistenten bruge det nye overblik. Licenslinjer tæller med. | Besluttet. Kør afstemningen igen med 12-måneders-vinduet som kontrol. Teamet skal varsles om, at tal ændrer sig; skift helst ved kvartalsstart. |
 | 2 | **Afprøvning af v1.19.0 på rigtige data:** "Kræver handling" efter anden Cisco-upload, PMC-upload hvor Excel vinder og tom celle ikke overskriver, massestatus med flueben. | Afventer ejerens test lokalt. |
 | 3 | **Værdi (B15):** kolonnen hedder "Listepris (PMC)" (SmartNet-listepris, ikke kundens pris). Service-linjer inden for 12 mdr., som ikke er i PMC, får en **anslået** listepris ud fra PMC på samme produkt og serviceniveau, altid markeret "anslået". Licenser: uden beløb. | Besluttet. ⚠ Uafklaret: valuta for PMC-priserne er ikke verificeret. |
 | 4 | **Minor-linjer (B14):** CCW-R eksporteres med fluebenet "Minor Lines". Minor-linjer vises kun foldet ind under hovedenheden og tæller ikke som egne fornyelser. | Besluttet. Kræver ny eksport med Minor Lines for at kunne testes. |

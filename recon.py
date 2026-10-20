@@ -19,12 +19,13 @@ import history
 import navstate
 
 CATS = ('service', 'license')
-ORDER = ['ea', 'optout', 'cancelled', 'ldos', 'history', 'expired', 'active', 'nodate']
+ORDER = ['ea', 'optout', 'cancelled', 'ldos', 'history', 'expired', 'active', 'later', 'nodate']
 LABELS = {'ea': 'Under EA', 'optout': 'Fravalgt i Navision', 'cancelled': 'Opsagt (CANCELLED)',
           'ldos': 'Last Date of Support passeret (tech refresh)', 'history': 'Historik – udløbet for mere end 12 mdr. siden',
-          'expired': 'Udløbet inden for 12 mdr. – kan vindes tilbage', 'active': 'Aktiv / kommende fornyelse',
-          'nodate': 'Uden slutdato'}
-COUNTS = {'expired', 'active', 'nodate'}  # the lines that count in the new overview
+          'expired': 'PYRR – udløbet de seneste 12 mdr., kan vindes tilbage', 'active': 'FYRR – udløber de næste 12 mdr.',
+          'later': 'Senere – udløber om mere end 12 mdr.', 'nodate': 'Uden slutdato'}
+# v1.20.0 (beslutning 13): only FYRR (next 12 months) and PYRR (last 12 months) count – the same window as the PMC sheet.
+COUNTS = {'expired', 'active'}
 
 
 def _n(v):
@@ -48,6 +49,8 @@ def classify(line, ea, nav, today):
         return 'history'
     if end < today.isoformat():
         return 'expired'
+    if end > (today + datetime.timedelta(days=365)).isoformat():
+        return 'later'
     return 'active'
 
 

@@ -38,7 +38,8 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'gu_name TEXT', 'product TEXT', 'description TEXT', 'serial TEXT', 'instance TEXT', 'parent_instance TEXT', 'minor INTEGER',
         'n_minor INTEGER', 'contract TEXT', 'cisco_status TEXT', 'end_iso TEXT', 'ldos_iso TEXT', 'service_level TEXT', 'rule TEXT',
         'counts INTEGER', 'ea TEXT', 'nav TEXT', 'in_pmc TEXT', 'pmc_id INTEGER', 'owner TEXT', 'owner_src TEXT', 'value REAL',
-        'customer_status TEXT', 'comment TEXT', 'signal TEXT', 'signal_key TEXT', 'line_key TEXT', 'quantity TEXT']
+        'customer_status TEXT', 'comment TEXT', 'signal TEXT', 'signal_key TEXT', 'line_key TEXT', 'quantity TEXT',
+        'value_est INTEGER', 'inelig TEXT', 'dear_optout INTEGER']
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
 CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', 'description': 'description', 'serial': 'serial',
@@ -67,7 +68,33 @@ def _fingerprint(c):
             parts.append(str(c.execute(sql).fetchone()[0]))
         except sqlite3.OperationalError:
             parts.append('-')
-    return 'v1|' + '|'.join(parts)
+    parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
+    parts.append(str(threshold(c)))
+    return 'v2|' + '|'.join(parts)
+
+
+DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
+
+
+def threshold(c):
+    try:
+        row = c.execute("SELECT v FROM renewal_meta WHERE k='dear_threshold'").fetchone()
+        return float(row[0]) if row and str(row[0]).strip() else DEFAULT_THRESHOLD
+    except (sqlite3.OperationalError, ValueError):
+        return DEFAULT_THRESHOLD
+
+
+def set_threshold(db, value):
+    try:
+        v = float(str(value).replace(' ', '').replace(',', '.'))
+    except ValueError:
+        raise ValueError('Angiv et beløb, fx 1000')
+    if not 0 <= v <= 10_000_000:
+        raise ValueError('Beløbet skal være mellem 0 og 10.000.000')
+    setup(db)
+    with sqlite3.connect(db) as c:
+        c.execute("INSERT INTO renewal_meta(k,v) VALUES('dear_threshold',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (str(v),))
+    return {'ok': True, 'threshold': v}
 
 
 def _employees(c):
@@ -137,7 +164,8 @@ def rebuild(db, force=False):
         try:
             lines = [dict(r) for r in c.execute(
                 'SELECT line_key,category,end_customer_name,end_customer_id,end_customer_gu,end_customer_gu_name,product,description,serial,'
-                'instance,parent_instance,parent_serial,major_minor,contract_id,status,end_date_iso,last_date_of_support_iso,service_level,quantity '
+                'instance,parent_instance,parent_serial,major_minor,contract_id,status,end_date_iso,last_date_of_support_iso,service_level,quantity,'
+                "COALESCE(json_extract(raw,'$.\"Reason for ineligibility\"'),'') AS inelig "
                 "FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')")]
         except sqlite3.OperationalError:
             lines = []
@@ -158,18 +186,23 @@ def rebuild(db, force=False):
                 used_pmc.add(p['id'])
             rule = recon.classify(ln, ea, nav, today)
             minor = 1 if str(ln['major_minor'] or '').strip().casefold().startswith('minor') else 0
+            if minor and rule in recon.COUNTS:
+                rule_counts = 0  # beslutning 14: minor-linjer vises kun under hovedenheden og tæller ikke selv
+            else:
+                rule_counts = 1 if rule in recon.COUNTS else 0
             rows.append({'ident': ident, 'src': 'cisco', 'category': ln['category'], 'customer': ln['end_customer_name'] or '',
                          'customer_id': str(ln['end_customer_id'] or ''), 'gu': str(ln['end_customer_gu'] or ''),
                          'gu_name': ln['end_customer_gu_name'] or '', 'product': ln['product'] or '', 'description': ln['description'] or '',
                          'serial': ln['serial'] or '', 'instance': ln['instance'] or '', 'parent_instance': ln['parent_instance'] or '',
                          'minor': minor, 'contract': ln['contract_id'] or '', 'cisco_status': ln['status'] or '', 'end_iso': ln['end_date_iso'] or '',
                          'ldos_iso': ln['last_date_of_support_iso'] or '', 'service_level': ln['service_level'] or '', 'rule': rule,
-                         'counts': 1 if rule in recon.COUNTS else 0,
+                         'counts': rule_counts,
                          'ea': eastate.lookup(ea[0], ea[1], ln['instance'], ln['serial'], ln['service_level']) or '',
                          'nav': navstate.lookup(nav[0], nav[1], ln['instance'], ln['serial']) or '', 'in_pmc': how,
                          'pmc_id': p['id'] if p else None, 'owner': canon(p['owner']) if p else '', 'owner_src': 'PMC' if p and str(p['owner'] or '').strip() else '',
                          'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p else '',
-                         'comment': (p['comment'] or '') if p else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or ''})
+                         'comment': (p['comment'] or '') if p else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',
+                         'value_est': 0, 'inelig': str(ln['inelig'] or '').strip(), 'dear_optout': 0})
         # PMC rows that are not in Cisco's latest Service/Licenser export.
         for p in prow:
             if p['id'] in used_pmc:
@@ -182,7 +215,8 @@ def rebuild(db, force=False):
                          'minor': 0, 'contract': '', 'cisco_status': '', 'end_iso': end, 'ldos_iso': '', 'service_level': p['service'] or '',
                          'rule': 'pmc_only', 'counts': 0, 'ea': '', 'nav': navstate.label(p['selection']), 'in_pmc': 'pmc', 'pmc_id': p['id'],
                          'owner': canon(p['owner']), 'owner_src': 'PMC' if str(p['owner'] or '').strip() else '', 'value': _f(p['opportunity']),
-                         'customer_status': p['customer_status'] or '', 'comment': p['comment'] or '', 'line_key': '', 'quantity': ''})
+                         'customer_status': p['customer_status'] or '', 'comment': p['comment'] or '', 'line_key': '', 'quantity': '',
+                         'value_est': 0, 'inelig': '', 'dear_optout': 0})
 
         # Responsible for lines not in PMC: most PMC lines on the same account -> koncern -> Kundekartotek (beslutning 1).
         by_acc, by_gu = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
@@ -201,6 +235,36 @@ def rebuild(db, force=False):
                 r['owner'], r['owner_src'] = by_gu[r['gu']].most_common(1)[0][0], 'Samme koncern'
             elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
                 r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
+        # Beslutning 15: estimated list price for service lines in the window that are not in PMC – the PMC list price of the
+        # same product and service level (median), else the same product. Licences get no estimate (no source).
+        def _med(vals):
+            vals = sorted(vals)
+            n = len(vals)
+            return (vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2) if n else None
+        by_ps, by_p = collections.defaultdict(list), collections.defaultdict(list)
+        for p in prow:
+            v = _f(p['opportunity'])
+            if v is not None and v > 0:
+                by_ps[(history._norm(p['product']), history._norm(p['service']))].append(v)
+                by_p[history._norm(p['product'])].append(v)
+        for r in rows:
+            if r['src'] == 'cisco' and r['category'] == 'service' and r['pmc_id'] is None and r['counts'] and r['value'] is None:
+                est = _med(by_ps.get((history._norm(r['product']), history._norm(r['service_level'])), [])) or _med(by_p.get(history._norm(r['product']), []))
+                if est is not None:
+                    r['value'], r['value_est'] = est, 1
+        # Beslutning 17: customers who have deselected (Fravalgt i Navision) units above the threshold.
+        lim = threshold(c)
+        dear_acc, dear_gu = set(), set()
+        for r in rows:
+            if r['nav'] == navstate.FRAVALGT and r['value'] is not None and r['value'] >= lim and not r['value_est']:
+                r['dear_optout'] = 2  # this unit itself
+                if r['customer_id']:
+                    dear_acc.add(r['customer_id'])
+                if r['gu']:
+                    dear_gu.add(r['gu'])
+        for r in rows:
+            if not r['dear_optout'] and ((r['customer_id'] and r['customer_id'] in dear_acc) or (r['gu'] and r['gu'] in dear_gu)):
+                r['dear_optout'] = 1  # same customer
         # Own status/comment for lines not in PMC; Cisco 'renewed' signals.
         minors = collections.Counter(history._norm(r['parent_instance']) for r in rows if r['minor'] and r['parent_instance'])
         for r in rows:
@@ -232,7 +296,8 @@ VIEWS = {  # quick filters from the cards (beslutning: click a number -> the lis
     'counts': 'counts=1', 'all': '1', 'missing': "src='cisco' AND in_pmc='' AND counts=1", 'in_pmc': "in_pmc<>'' AND src='cisco' AND counts=1",
     'pmc_only': "src='pmc'", 'unassigned': "owner='' AND counts=1", 'action': "signal<>''",
     'expired': "rule='expired'", 'active': "rule='active'", 'ea': "rule='ea'", 'optout': "rule='optout'", 'cancelled': "rule='cancelled'",
-    'ldos': "rule='ldos'", 'history': "rule='history'", 'nodate': "rule='nodate'",
+    'ldos': "rule='ldos'", 'history': "rule='history'", 'nodate': "rule='nodate'", 'later': "rule='later'",
+    'dear': 'dear_optout=2', 'est': 'value_est=1 AND counts=1',
     'svc': "category='service' AND counts=1", 'lic': "category='license' AND counts=1",
     'owner_konto': "owner_src='Samme Cisco-konto' AND counts=1", 'owner_koncern': "owner_src='Samme koncern' AND counts=1",
     'owner_kartotek': "owner_src='Kundekartotek' AND counts=1",
@@ -303,9 +368,12 @@ def _cards(c):
     g = lambda sql: c.execute('SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND ' + sql).fetchone()[0]
     rules = dict(c.execute('SELECT rule,COUNT(*) FROM renewal_rows WHERE minor=0 GROUP BY rule').fetchall())
     out = {'rules': [{'key': k, 'label': RULE_LABEL[k], 'n': rules.get(k, 0), 'counts': k in recon.COUNTS} for k in recon.ORDER + ['pmc_only']]}
-    for k in ('counts', 'missing', 'in_pmc', 'unassigned', 'action', 'svc', 'lic', 'owner_konto', 'owner_koncern', 'owner_kartotek'):
+    for k in ('counts', 'missing', 'in_pmc', 'unassigned', 'action', 'svc', 'lic', 'owner_konto', 'owner_koncern', 'owner_kartotek', 'dear', 'est'):
         out[k] = g(VIEWS[k])
     out['minor'] = c.execute('SELECT COUNT(*) FROM renewal_rows WHERE minor=1').fetchone()[0]
+    out['threshold'] = threshold(c)
+    out['value_counts'] = round(c.execute('SELECT COALESCE(SUM(value),0) FROM renewal_rows WHERE counts=1').fetchone()[0] or 0)
+    out['value_est'] = round(c.execute('SELECT COALESCE(SUM(value),0) FROM renewal_rows WHERE counts=1 AND value_est=1').fetchone()[0] or 0)
     return out
 
 
@@ -377,8 +445,9 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
                ('Produkt', 'product'), ('Beskrivelse', 'description'), ('Serienummer', 'serial'), ('Instansnummer', 'instance'),
                ('Kontrakt', 'contract'), ('Cisco-status', 'cisco_status'), ('Slutdato', 'end_iso'), ('Last Date of Support', 'ldos_iso'),
                ('Service level', 'service_level'), ('Regel', 'rule_label'), ('I PMC', 'in_pmc_label'), ('Ansvarlig', 'owner'),
-               ('Ansvarlig fundet via', 'owner_src'), ('Værdi (PMC)', 'value'), ('Status på kunden', 'customer_status'), ('Kommentar', 'comment'),
-               ('Servicetilstand', 'nav'), ('EA', 'ea'), ('Cisco viser fornyet', 'signal')]
+               ('Ansvarlig fundet via', 'owner_src'), ('Listepris (PMC)', 'value'), ('Listepris anslået', 'est_label'), ('Status på kunden', 'customer_status'), ('Kommentar', 'comment'),
+               ('Servicetilstand', 'nav'), ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
+               ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig')]
 
 
 def export_xlsx(db, args):
@@ -397,6 +466,8 @@ def export_xlsx(db, args):
     for i, r in enumerate(rows, 1):
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r['in_pmc_label'] = 'Kun i PMC' if r['src'] == 'pmc' else ('Ja' if r['in_pmc'] else 'Nej')
+        r['est_label'] = 'Ja' if r.get('value_est') else ''
+        r['dear_label'] = 'Denne enhed' if r.get('dear_optout') == 2 else ('Ja' if r.get('dear_optout') == 1 else '')
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)
             if k == 'value' and v is not None:
@@ -405,7 +476,7 @@ def export_xlsx(db, args):
                 ws.write_string(i, j, str(v))
     ws.freeze_panes(1, 0)
     ws.autofilter(0, 0, max(1, len(rows)), len(EXPORT_COLS) - 1)
-    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 18, 40, 12, 18, 34]):
+    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 10, 18, 40, 12, 18, 34, 14, 30]):
         ws.set_column(j, j, w)
     wb.close()
     return out.getvalue()

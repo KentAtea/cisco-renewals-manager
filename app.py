@@ -20,7 +20,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.19.0'
+VERSION='1.20.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -773,6 +773,9 @@ class Handler(BaseHTTPRequestHandler):
    except ValueError as e:self.respond(400,{'error':str(e)});return
    name='Fornyelsesoverblik_'+datetime.date.today().isoformat()+'.xlsx'
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+  elif p=='/api/renewal/threshold':
+   with sqlite3.connect(DB) as c:
+    renewal.setup(DB);self.respond(200,{'threshold':renewal.threshold(c)});return
   elif p=='/api/recon':
    with sqlite3.connect(DB) as c:mapping,_=home._employees(c)
    r=recon.report(DB,lambda v:mapping.get(str(v or '').strip().casefold(),str(v or '').strip()))
@@ -1007,6 +1010,10 @@ class Handler(BaseHTTPRequestHandler):
     data=json.loads(self.rfile.read(length))
     ea_finder.update(DB,str(data.get('customer','')),str(data.get('status','')),str(data.get('note','')))
     self.respond(200,{'ok':True});return
+   if p=='/api/renewal/threshold':
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>2000:raise ValueError('Ugyldig værdi')
+    self.respond(200,renewal.set_threshold(DB,json.loads(self.rfile.read(length)).get('value','')));return
    if p=='/api/renewal/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>200000:raise ValueError('Ugyldig ændring')

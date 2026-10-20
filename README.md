@@ -74,6 +74,17 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.20.0 – Fornyelsesoverblik: FYRR/PYRR, minor-linjer, listepris og dyre fravalg (20-10-2026)
+- Kun FYRR (udløber de næste 12 mdr.) og PYRR (udløbet de seneste 12 mdr., ikke booket) tæller med – samme vindue som PMC-arket.
+  Nye kort: "Senere" (udløber om mere end 12 mdr.) og "Uden slutdato". Vinduet flytter sig dagligt.
+- Minor-linjer (CCW-R eksporteret med "Minor Lines") vises kun under hovedenheden (＋) og tæller ikke selv.
+- Værdien hedder nu "Listepris (PMC)" (SmartNet-listepris, ikke kundens pris). Service-linjer i vinduet, som ikke står i PMC, får en
+  anslået listepris (median af PMC på samme produkt og serviceniveau, ellers samme produkt), vist som "≈ … anslået". Licenser: intet beløb.
+- Dyre fravalg: enheder fravalgt i Navision med listepris over grænsen (standard 1.000 USD, Indstillinger) markeres, og kundens
+  øvrige linjer får mærket "Kunde har fravalgt dyre enheder".
+- Ciscos "Reason for ineligibility" vises ved linjen. "Renewed To Instance" bruges allerede i "Kræver handling".
+- Afstemningen PMC ↔ Cisco bruger samme 12-måneders-vindue.
+
 # v1.19.0 – Nyt samlet Fornyelsesoverblik (20-10-2026)
 - Fornyelsesoverblik viser nu ALLE linjer fra Cisco Service og Cisco Licenser, krydstjekket med PMC-arket, plus PMC-rækker,
   der ikke findes i Ciscos eksport ("Kun i PMC"). Ciscos slutdato og status gælder.
