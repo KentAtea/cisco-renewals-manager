@@ -234,6 +234,39 @@ def _pmc_stats(c, names):
     return out
 
 
+def _renewal_stats(c, ids, gu):
+    """v1.21.0: same numbers as _pmc_stats, but from the Fornyelsesoverblik (Cisco Service + Licenser, FYRR/PYRR) for the
+    koncern's Cisco accounts – also lines that are not in the PMC sheet."""
+    import renewal
+    out = {'lines': 0, 'booked': 0, 'open': 0, 'overdue': 0, 'next': None, 'licenses': 0, 'source': 'Fornyelsesoverblik'}
+    cond, params = [], []
+    if ids:
+        cond.append('customer_id IN (%s)' % ','.join('?' * len(ids)))
+        params += list(ids)
+    if gu:
+        cond.append('gu=?')
+        params.append(gu)
+    if not cond:
+        return out
+    today = datetime.date.today().isoformat()
+    try:
+        for end, st, rule, cat in c.execute(f"SELECT end_iso,customer_status,rule,category FROM renewal_rows WHERE {renewal.work_where()} AND ({' OR '.join(cond)})", params):
+            out['lines'] += 1
+            out['licenses'] += cat == 'license'
+            st = (st or '').strip()
+            if st in renewal.BOOKED:
+                out['booked'] += 1
+            elif st not in renewal.LOST and rule != 'optout':
+                out['open'] += 1
+                if end and end < today:
+                    out['overdue'] += 1
+                elif end and (out['next'] is None or end < out['next']):
+                    out['next'] = end
+    except sqlite3.OperationalError:
+        pass
+    return out
+
+
 def list_groups(db, q=''):
     migrate_old_cards(db)
     d = _build(db)
@@ -306,6 +339,13 @@ def detail(db, key):
         names = sorted(g['names'], key=str.casefold)
         contacts = [dict(r) for r in c.execute("SELECT * FROM customer_contacts WHERE group_key=? ORDER BY entity_key<>'', name", (key,))]
         pmc_stats = _pmc_stats(c, names)
+        try:
+            import renewal
+            if renewal.active(c):
+                renewal.rebuild(db)
+                pmc_stats = _renewal_stats(c, [d['entities'][e]['id'] for e in g['entities'] if d['entities'][e]['id']], g['gu'])
+        except sqlite3.OperationalError:
+            pass
         subs, sub_by_entity = [], collections.Counter()
         try:
             for r in c.execute('SELECT sub_id,customer,offer,agent,status,renewal,end FROM sub_rows ORDER BY renewal'):

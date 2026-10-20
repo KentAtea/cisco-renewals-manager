@@ -1,4 +1,8 @@
-"""'Min uge' – personal start page for a renewal manager. Local data only (PMC, Subscriptions, quotes)."""
+"""'Min uge' – personal start page for a renewal manager. Local data only.
+
+v1.21.0: from the switch date (Indstillinger, default today) the renewal lines come from the new Fornyelsesoverblik
+(Cisco Service + Licenser, FYRR/PYRR, ansvarlig også for linjer der ikke er i PMC) instead of the PMC sheet.
+Licences have no amount: they are counted as lines, service lines carry the list price (beslutning 4)."""
 import sqlite3, json, datetime, collections
 import pmc, subscriptions, ccwr_lines, navstate, eastate, fun
 
@@ -66,6 +70,9 @@ def overview(db, args):
             quotes = []
         targets = {r['quarter']: r['amount'] for r in c.execute('SELECT quarter,amount FROM home_targets WHERE owner=?', (me,))}
         ea_inst, ea_ser = eastate.load(c)
+        import renewal
+        renewal.setup(db)
+        use_new = renewal.active(c)
 
     # ---- PMC lines (all owners – the competition needs everybody; the page itself shows me / team) ----
     all_lines = []
@@ -86,6 +93,14 @@ def overview(db, args):
         # v1.11.9: deselected in Navision (Servicetilstand = Fravalgt) counts as declined, never as outstanding.
         state = 'booked' if st in BOOKED else 'lost' if (st in LOST or navstate.is_optout(r['selection'])) else 'open'
         all_lines.append({'customer': r['customer'] or '(ukendt kunde)', 'owner': owner, 'date': d, 'state': state, 'status': st, 'value': _money(r['opportunity'])})
+    source = 'PMC-ark'
+    if use_new:
+        source = 'Fornyelsesoverblik'
+        all_lines = [dict(x, owner=canon(x['owner'])) for x in renewal.work_lines(db)]
+        ea_hidden = renewal.ea_hidden(db, me)
+        owners = sorted({x['owner'] for x in all_lines if x['owner']} | set(names), key=str.casefold)
+    for x in all_lines:
+        x.setdefault('kind', 'service')
     lines = [x for x in all_lines if not me or x['owner'] == me]
 
     def bucket(lo, hi):
@@ -116,7 +131,8 @@ def overview(db, args):
         y, m = divmod(first.month - 1 + k, 12)
         months.append(datetime.date(first.year + y, m + 1, 1))
     idx = {(d.year, d.month): i for i, d in enumerate(months)}
-    forecast = [{'month': d.isoformat()[:7], 'booked': 0, 'open': 0, 'lost': 0, 'booked_value': 0.0, 'open_value': 0.0, 'lost_value': 0.0} for d in months]
+    forecast = [{'month': d.isoformat()[:7], 'booked': 0, 'open': 0, 'lost': 0, 'booked_value': 0.0, 'open_value': 0.0, 'lost_value': 0.0,
+                 'lic': 0} for d in months]
     undated = 0
     for x in lines:
         if not x['date']:
@@ -128,6 +144,7 @@ def overview(db, args):
         f = forecast[i]
         f[x['state']] += 1
         f[x['state'] + '_value'] += x['value']
+        f['lic'] += x['kind'] == 'license'  # beslutning 4: licenser tælles som antal (intet beløb)
     for f in forecast:
         for k in ('booked_value', 'open_value', 'lost_value'):
             f[k] = round(f[k])
@@ -148,7 +165,10 @@ def overview(db, args):
                          'booked': sum(x['state'] == 'booked' for x in sel), 'open': sum(x['state'] == 'open' for x in sel),
                          'lines': len(sel), 'target': target,
                          'progress': round(100 * booked / target, 1) if target else None,
-                         'booked_percent': round(100 * sum(x['state'] == 'booked' for x in sel) / len(sel), 1) if sel else 0})
+                         'booked_percent': round(100 * sum(x['state'] == 'booked' for x in sel) / len(sel), 1) if sel else 0,
+                         'lic_lines': sum(x['kind'] == 'license' for x in sel),
+                         'lic_booked': sum(x['kind'] == 'license' and x['state'] == 'booked' for x in sel),
+                         'lic_open': sum(x['kind'] == 'license' and x['state'] == 'open' for x in sel)})
 
     # ---- Subscriptions that need action (same rule as the Subscriptions focus card) ----
     try:
@@ -186,14 +206,16 @@ def overview(db, args):
     except Exception:
         src = []
     stale = [x for x in src if x['age_days'] is not None and x['age_days'] > 8]
-    if not imp:
+    if not imp and not use_new:
         stale.insert(0, {'source': 'PMC / Renewal-ark', 'age_days': None, 'detail': 'Ikke importeret'})
 
     try:
         fun_data = fun.compute(db, me, all_lines, today, _quarter(today), _quarter_bounds(_quarter(today)), canon)
     except Exception as exc:  # the fun part must never break the start page
         fun_data = {'error': str(exc)}
-    return {'fun': fun_data, 'me': me, 'today': today.isoformat(), 'week': today.isocalendar()[1], 'owners': owners, 'pmc_loaded': bool(imp),
+    return {'fun': fun_data, 'me': me, 'today': today.isoformat(), 'week': today.isocalendar()[1], 'owners': owners,
+            'pmc_loaded': bool(imp) or (use_new and bool(all_lines)), 'source': source,
+            'lic_lines': sum(x['kind'] == 'license' for x in lines),
             'pmc_import': {'filename': imp['filename'], 'imported': imp['imported']} if imp else None,
             'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'forecast': forecast, 'undated': undated,
             'quarters': quarters, 'subscriptions': subs, 'quotes': {'waiting': waiting[:15], 'waiting_total': len(waiting), 'drafts': drafts},

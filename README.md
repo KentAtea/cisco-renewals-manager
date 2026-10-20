@@ -74,6 +74,17 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.21.0 – Hele programmet bruger det nye Fornyelsesoverblik (20-10-2026)
+- **Min uge, prognose, kvartalsmål, konkurrence, KAM-pakke, Kundekartotek og PMC-assistenten** bruger nu Fornyelsesoverblikket
+  (Cisco Service + Licenser, FYRR/PYRR) i stedet for PMC-arket. Det betyder flere linjer: licenser og linjer, der ikke står i
+  PMC-arket, kommer med – med ansvarlig fundet via samme Cisco-konto, koncern eller Kundekartotek. Tallene for indeværende
+  kvartal ændrer sig derfor; se kvartalsmålene efter.
+- Skiftedatoen kan ændres under Indstillinger. Sættes den frem i tiden, bruges PMC-arket indtil da. Intet slettes.
+- **Licenser** har intet beløb og vises som **antal** i prognose og kvartalsmål; service-linjer har listepris (USD).
+- **PYRR tabt:** udløbne linjer med en tabt status (fx "Kunden har fravalgt", "Anden partner") tæller ikke længere som åbne.
+- **Datakvalitet:** nye kort i Fornyelsesoverblikket – mangler listepris (service), mangler ansvarlig, mangler slutdato.
+- **Valuta:** PMC-priserne er bekræftet som USD og er nu standard (kan stadig sættes til "Ikke bekræftet" under Indstillinger).
+
 # v1.20.2 – Hurtigere med store Cisco-eksporter (20-10-2026)
 - Cisco Service, Licenser og Subscriptions åbner hurtigere: et nyt indeks gør, at listerne ikke skal læse alle Ciscos
   kolonner for hver linje, og tallene ved siden af listen (statusser, serviceniveauer, antal) huskes, indtil der kommer en

@@ -20,7 +20,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.20.2'
+VERSION='1.21.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -775,7 +775,7 @@ class Handler(BaseHTTPRequestHandler):
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p=='/api/renewal/threshold':
    with sqlite3.connect(DB) as c:
-    renewal.setup(DB);self.respond(200,{'threshold':renewal.threshold(c),'currency':renewal.currency(c)});return
+    renewal.setup(DB);self.respond(200,{'threshold':renewal.threshold(c),'currency':renewal.currency(c),'switch_date':renewal.switch_date(c),'active':renewal.active(c)});return
   elif p=='/api/recon':
    with sqlite3.connect(DB) as c:mapping,_=home._employees(c)
    r=recon.report(DB,lambda v:mapping.get(str(v or '').strip().casefold(),str(v or '').strip()))
@@ -1031,8 +1031,9 @@ class Handler(BaseHTTPRequestHandler):
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>2000:raise ValueError('Ugyldig værdi')
     data=json.loads(self.rfile.read(length))
-    out=renewal.set_threshold(DB,data.get('value',''))
+    out=renewal.set_threshold(DB,data.get('value','')) if 'value' in data else {'ok':True}
     if 'currency' in data:out|=renewal.set_currency(DB,data.get('currency',''))
+    if 'switch_date' in data:out|=renewal.set_switch_date(DB,data.get('switch_date',''))
     self.respond(200,out);return
    if p=='/api/renewal/edit':
     length=int(self.headers.get('Content-Length','0'))

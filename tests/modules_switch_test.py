@@ -1,0 +1,106 @@
+"""v1.21.0: Min uge, kvartalsmål, konkurrence, KAM-pakke, Kundekartotek og PMC-assistenten bruger Fornyelsesoverblikket fra
+skiftedatoen – plus tabte PYRR-linjer, datakvalitet og licenser som antal. Kun opdigtede data.
+Kør fra repo-roden: python tests/modules_switch_test.py"""
+import os, sys, io, sqlite3, datetime
+sys.path.insert(0, os.path.abspath('.'))
+sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
+import openpyxl, xlsxwriter
+import ccwr_lines, pmc, renewal, recon, home, koncern, pmc_assistant, kam
+
+os.makedirs('tdb', exist_ok=True)
+db = os.path.abspath('tdb/switch.db')
+for x in (db, db + '-wal', db + '-shm', db + '-journal'):
+    if os.path.exists(x): os.remove(x)
+ccwr_lines.setup(db); pmc.setup(db); renewal.setup(db); home.setup(db)
+fails = []
+def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg); fails.append(msg) if not ok else None
+HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_ccwr_services.xlsx', read_only=True).active.iter_rows(values_only=True)
+                       if r and 'Product /Offer Name' in r) if h]
+T = datetime.date.today()
+def d(days): return (T + datetime.timedelta(days=days)).strftime('%d-%b-%Y')
+def line(i, days, **kw):
+    r = {'Product /Offer Name': 'C9300-24P-E', 'Subscription ID/Contract Number': '9300%d' % i, 'Status': 'ACTIVE', 'End Date': d(days),
+         'PAK/Serial Number': 'FOCS%04d' % i, 'Instance Number': str(6000 + i), 'Service SKU': 'CON-SNT-C93002PE', 'Service Level/Offer Type': 'SNT',
+         'End Customer ID': '444', 'End Customer GU': '400', 'End Customer Name': 'TESTKUNDE DELTA A/S', 'End Customer GU Name': 'TESTKUNDE DELTA KONCERN',
+         'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
+    r.update(kw); return r
+def imp(rows, name, cat):
+    b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
+    ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
+    for n, r in enumerate(rows): ws.write_row(5 + n, 0, [r.get(h, '') for h in HDR])
+    wb.close()
+    p = ccwr_lines.preview(db, b.getvalue(), name)
+    return ccwr_lines.confirm(db, p['token'], name, '', cat)
+imp([line(1, 20), line(2, 40), line(3, -30), line(4, -60), line(5, 50)], 'svc.xlsx', 'service')     # 6005 ikke i PMC
+imp([line(10, 25, **{'Product /Offer Name': 'C9300-DNA-E-24', 'Item Type': 'Software', 'Service SKU': 'C9300-DNA-E-24-3Y',
+                      'Service Level/Offer Type': 'SSTC', 'Instance Number': '6010'})], 'lic.xlsx', 'license')
+with sqlite3.connect(db) as c:
+    cols = {x[1] for x in c.execute('PRAGMA table_info(pmc_rows)')}
+    iid = c.execute("INSERT INTO pmc_imports(filename,imported,row_count,mapping) VALUES('pmc.xlsx',?,4,'{}')", (T.isoformat(),)).lastrowid
+    def prow(inst, ser, val, status=''):
+        v = {'import_id': iid, 'customer': 'TESTKUNDE DELTA A/S', 'product': 'C9300-24P-E', 'serial': ser, 'instance': inst, 'expiry': d(20),
+             'owner': 'ANDA', 'opportunity': str(val), 'selection': 'Tilvalgt', 'service': 'SNT', 'quantity': '1', 'customer_status': status}
+        v = {k: x for k, x in v.items() if k in cols}
+        c.execute(f'INSERT INTO pmc_rows({",".join(v)}) VALUES({",".join("?" for _ in v)})', list(v.values()))
+    prow('6001', 'FOCS0001', 667, 'Booket'); prow('6002', 'FOCS0002', 667); prow('6003', 'FOCS0003', 500, 'Anden partner'); prow('6004', 'FOCS0004', 400)
+
+print('Beslutning 2–4 i Fornyelsesoverblikket:')
+renewal.rebuild(db, force=True)
+with sqlite3.connect(db) as c:
+    c.row_factory = sqlite3.Row
+    R = {r['instance']: dict(r) for r in c.execute('SELECT * FROM renewal_rows')}
+check(R['6003']['rule'] == 'pyrr_lost' and R['6003']['counts'] == 0, 'PYRR med status "Anden partner" -> "PYRR tabt", tæller ikke')
+check(R['6004']['rule'] == 'expired' and R['6004']['counts'] == 1, 'PYRR uden status tæller stadig')
+renewal.update(db, {'rids': [R['6004']['rid']], 'field': 'customer_status', 'value': 'Kunden har fravalgt'})
+check(renewal.search(db, {'view': 'pyrr_lost'})['total'] == 2, 'Tabt status sat i programmet -> straks "PYRR tabt"')
+renewal.update(db, {'rids': [R['6004']['rid']], 'field': 'customer_status', 'value': ''})
+cards = renewal.search(db, {})['cards']
+check(cards['dq_noprice'] == 1, f"Datakvalitet: 1 service-linje uden listepris (6005 – ingen sammenlignelig PMC-pris) ({cards['dq_noprice']})")
+check(cards['unassigned'] == 0, 'Datakvalitet: ingen linjer uden ansvarlig (ansvarlig fundet via samme Cisco-konto)')
+
+print('Skiftedato:')
+with sqlite3.connect(db) as c:
+    check(renewal.switch_date(c) == renewal.DEFAULT_SWITCH and renewal.active(c), f'Standard: det nye overblik bruges fra {renewal.DEFAULT_SWITCH}')
+renewal.set_switch_date(db, (T + datetime.timedelta(days=30)).isoformat())
+old = home.overview(db, {})
+check(old['source'] == 'PMC-ark' and old['lines'] == 4, f"Dato frem i tiden: Min uge bruger PMC-arket (4 linjer) ({old['source']}, {old['lines']})")
+try:
+    renewal.set_switch_date(db, 'i morgen'); check(False, 'Ugyldig dato afvises')
+except ValueError:
+    check(True, 'Ugyldig dato afvises')
+renewal.set_switch_date(db, T.isoformat())
+
+print('Min uge, kvartalsmål og konkurrence:')
+new = home.overview(db, {})
+check(new['source'] == 'Fornyelsesoverblik', 'Min uge bruger Fornyelsesoverblikket')
+check(new['lines'] == 6, f"Alle 6 hovedlinjer i vinduet er med – også licensen og linjen der ikke er i PMC ({new['lines']})")
+check(new['lic_lines'] == 1, 'Licensen tælles som 1 linje')
+q = new['quarters']
+tot_lic = sum(x['lic_lines'] for x in q)
+check(tot_lic <= 1 and all('lic_open' in x for x in q), 'Kvartalskortene har licenser for sig (antal)')
+fc = new['forecast']
+check(sum(f['lic'] for f in fc) == 1, 'Prognosen viser licenser som antal')
+check(sum(f['booked_value'] for f in fc) == 667 and sum(f['lost_value'] for f in fc) == 500, 'Beløb: booket 667, tabt 500 – kun service har beløb')
+mine = home.overview(db, {'me': 'ANDA'})
+check(mine['lines'] == 6, f"ANDA har alle 6 linjer – også dem uden PMC-linje (ansvarlig via samme konto) ({mine['lines']})")
+check('error' not in (new.get('fun') or {}), 'Konkurrencen regner uden fejl på de nye linjer')
+
+print('Kundekartotek:')
+with sqlite3.connect(db) as c:
+    st = koncern._renewal_stats(c, ['444'], '400')
+check(st['lines'] == 6 and st['licenses'] == 1 and st['booked'] == 1, f"Koncernens fornyelser fra overblikket: 6 linjer, 1 licens, 1 booket ({st})")
+check(st['open'] == 4 and st['overdue'] == 1, 'Åbne 4 (heraf 1 udløbet) – booket og tabt tæller ikke som åbne')
+
+print('PMC-assistenten:')
+a = pmc_assistant.ask(db, 'Hvilke fornyelser mangler at blive booket de næste 90 dage for hele teamet')
+check(a['count'] == 3 and 'Fornyelsesoverblikket' in a['answer'], f"Svarer fra overblikket: 3 åbne linjer de næste 90 dage ({a['count']})")
+check('USD' in a['answer'] and 'ikke verificeret' not in a['answer'], 'Beløb vises som listepris i USD')
+
+print('KAM-pakke:')
+rows = kam._lines(db, 'GU:400')
+own = {r['instance']: r['rn_owner'][0] for r in rows}
+check(own.get('6005') == 'ANDA' and not next(r for r in rows if r['instance'] == '6005')['pmc'],
+      'Linje uden PMC får ansvarlig fra overblikket i KAM-pakken')
+
+print('RESULTAT:', 'ALLE OK' if not fails else fails)
+sys.exit(1 if fails else 0)

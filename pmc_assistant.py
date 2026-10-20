@@ -8,6 +8,12 @@ def ask(db, question, selected_owner=''):
  q=' '.join(str(question or '').strip().lower().split())
  if not q or len(q)>500: raise ValueError('Skriv et spørgsmål på højst 500 tegn.')
  today=datetime.date.today()
+ # v1.21.0: after the switch date the questions are answered from the Fornyelsesoverblik (Cisco Service + Licenser,
+ # FYRR/PYRR, ansvarlig også for linjer der ikke er i PMC) instead of the PMC sheet. Same rules and filters.
+ import renewal
+ renewal.setup(db)
+ with sqlite3.connect(db) as c0:use_new=renewal.active(c0)
+ if use_new:renewal.rebuild(db)
  with sqlite3.connect(db) as c:
   c.row_factory=sqlite3.Row
   import pmc as _pmc
@@ -15,10 +21,18 @@ def ask(db, question, selected_owner=''):
   import eastate as _ea
   _ei,_es=_ea.load(c)
   c.create_function('EASTATE',3,lambda i,se,lvl:_ea.lookup(_ei,_es,i,se,lvl),deterministic=True)
-  imp=c.execute('SELECT id FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
-  if not imp:return {'answer':'Importér et PMC-ark først, så kan jeg søge i dine fornyelsesdata.','rows':[],'filters':{},'count':0,'mode':'lokal regelsøgning'}
-  where=['import_id=?',"EASTATE(instance,serial,service)=''"]; params=[imp['id']]; notes=['uden linjer under EA']
-  owners=[x[0] for x in c.execute('SELECT DISTINCT owner FROM pmc_rows WHERE import_id=? AND owner<>? ORDER BY owner',(imp['id'],''))]
+  T='pmc_rows'
+  if use_new:
+   c.execute('CREATE TEMP VIEW rn_src AS SELECT 0 AS import_id,customer,product,description,end_iso AS expiry,owner,customer_status,'
+             "CAST(COALESCE(value,0) AS TEXT) AS opportunity,nav AS selection,instance,serial,service_level AS service,ea FROM renewal_rows WHERE "+renewal.work_where(today))
+   T='rn_src';imp={'id':0}
+   where=['import_id=?',"ea=''"]
+  else:
+   imp=c.execute('SELECT id FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
+   if not imp:return {'answer':'Importér et PMC-ark først, så kan jeg søge i dine fornyelsesdata.','rows':[],'filters':{},'count':0,'mode':'lokal regelsøgning'}
+   where=['import_id=?',"EASTATE(instance,serial,service)=''"]
+  params=[imp['id']]; notes=['uden linjer under EA']
+  owners=[x[0] for x in c.execute(f'SELECT DISTINCT owner FROM {T} WHERE import_id=? AND owner<>? ORDER BY owner',(imp['id'],''))]
   owner=selected_owner.strip()
   explicit=re.search(r'\b(?:agent|ansvarlig|medarbejder)\s+([\w-]+)',q)
   if explicit:
@@ -66,18 +80,18 @@ def ask(db, question, selected_owner=''):
   if customer_match:
    where.append('customer LIKE ?');params.append('%'+customer_match.group(1).strip()+'%');notes.append('kunde: '+customer_match.group(1).strip())
   clause=' AND '.join(where)
-  count=c.execute('SELECT COUNT(*) FROM pmc_rows WHERE '+clause,params).fetchone()[0]
-  customers=c.execute('SELECT COUNT(DISTINCT customer) FROM pmc_rows WHERE '+clause,params).fetchone()[0]
-  value=c.execute('SELECT opportunity FROM pmc_rows WHERE '+clause,params).fetchall()
+  count=c.execute(f'SELECT COUNT(*) FROM {T} WHERE '+clause,params).fetchone()[0]
+  customers=c.execute(f'SELECT COUNT(DISTINCT customer) FROM {T} WHERE '+clause,params).fetchone()[0]
+  value=c.execute(f'SELECT opportunity FROM {T} WHERE '+clause,params).fetchall()
   def money(x):
    try:return float(str(x or '0').replace(',','.'))
    except ValueError:return 0
   total=sum(money(x[0]) for x in value)
-  by_customer=[dict(r) for r in c.execute('SELECT customer, COUNT(*) AS lines, SUM(CAST(REPLACE(opportunity,\',\',\'.\') AS REAL)) AS value FROM pmc_rows WHERE '+clause+' GROUP BY customer ORDER BY value DESC, lines DESC LIMIT 10',params)]
+  by_customer=[dict(r) for r in c.execute('SELECT customer, COUNT(*) AS lines, SUM(CAST(REPLACE(opportunity,\',\',\'.\') AS REAL)) AS value FROM '+T+' WHERE '+clause+' GROUP BY customer ORDER BY value DESC, lines DESC LIMIT 10',params)]
   ranking=bool(re.search(r'\b(størst|top|flest|højeste|mest)\b',q))
-  title='Topkunder efter PMC-opportunity' if ranking else 'Resultat i PMC'
+  title=('Topkunder efter listepris' if ranking else 'Resultat i Fornyelsesoverblikket') if use_new else ('Topkunder efter PMC-opportunity' if ranking else 'Resultat i PMC')
   intro=f'{count:,} linjer hos {customers:,} kunder'.replace(',','.')
-  answer=f'{title}: {intro}. Samlet Adjusted Opportunity: {total:,.0f} (valuta ikke verificeret).'.replace(',','.')
+  answer=(f'{title}: {intro}. Samlet listepris (PMC): {total:,.0f} USD – licenser har intet beløb.' if use_new else f'{title}: {intro}. Samlet Adjusted Opportunity: {total:,.0f} USD (listepris).').replace(',','.')
   if notes:answer+=' Filtre: '+', '.join(notes)+'.'
   if not notes and not ranking:answer+=' Jeg kunne ikke udlede specifikke filtre, så jeg viser hele datagrundlaget. Prøv fx "Hvilke ISE-fornyelser mangler at blive booket de næste 90 dage?"'
   return {'answer':answer,'rows':by_customer,'count':count,'customers':customers,'mode':'lokal regelsøgning','criteria':notes,'limited':True}
