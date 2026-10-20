@@ -1,0 +1,65 @@
+"""v1.21.3: brugerfladen i Fornyelsesoverblikket – nyeste søgning vinder, massesøgning og Find enhed med flere numre.
+Kræver kørende server (python app.py) i en mappe uden rigtig renewals.db. Svarene fra serveren simuleres (opdigtede data).
+Kør fra repo-roden: python tests/speed_ui_test.py"""
+import json, sys, time
+from urllib.parse import urlparse, parse_qs
+from playwright.sync_api import sync_playwright
+
+fails = []
+def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
+
+def row(rid, customer, serial):
+    return {'rid': rid, 'customer': customer, 'gu_name': '', 'product': 'C9300-48P', 'description': '', 'serial': serial, 'instance': str(1000 + rid),
+            'category': 'service', 'category_label': 'Service', 'end_iso': '2027-01-15', 'cisco_status': 'ACTIVE', 'src': 'cisco', 'in_pmc': '', 'owner': 'Bo',
+            'owner_src': '', 'customer_status': '', 'comment': '', 'value': None, 'value_est_amt': None, 'est_note': '', 'rule': 'active', 'counts': 1,
+            'minor': 0, 'n_minor': 0, 'parent_instance': '', 'ea': '', 'nav': '', 'signal': '', 'inelig': '', 'dear_optout': 0, 'rule_label': 'FYRR'}
+def reply(rows, multi=None):
+    return {'rows': rows, 'total': len(rows), 'value': 0, 'value_est': 0, 'offset': 0, 'cards': {'rules': []}, 'owners': ['Bo'],
+            'statuses': ['Booket', 'Tilbud sendt'], 'built': '2026-10-20T08:00:00', 'multi': multi}
+
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1400, 'height': 1000})
+    errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+    def handle(route):
+        q = parse_qs(urlparse(route.request.url).query).get('q', [''])[0]
+        if q == 'TESTKUNDE A':  # gammel, langsom søgning
+            time.sleep(1.5)
+            route.fulfill(status=200, content_type='application/json', body=json.dumps(reply([row(1, 'GAMMELT RESULTAT', 'FOCAAA00001')])))
+        elif q.startswith('TESTKUNDE ALFA'):
+            route.fulfill(status=200, content_type='application/json', body=json.dumps(reply([row(2, 'TESTKUNDE ALFA A/S', 'FOCAAA00002')])))
+        elif ' ' in q.strip():
+            m = {'asked': 3, 'dupes': 1, 'found': 2, 'not_found': ['FOCZZZ99999'], 'only_cisco': [], 'several': ['FOCAAA00003'], 'hidden': 1, 'rids': [3, 4, 5]}
+            route.fulfill(status=200, content_type='application/json', body=json.dumps(reply([row(3, 'TESTKUNDE BETA A/S', 'FOCAAA00003'), row(4, 'TESTKUNDE BETA A/S', 'FOCAAA00004')], m)))
+        else:
+            route.fulfill(status=200, content_type='application/json', body=json.dumps(reply([row(9, 'TESTKUNDE GAMMA A/S', 'FOCAAA00009')])))
+    pg.route('**/api/renewal?*', handle)
+    pg.goto('http://127.0.0.1:8765/')
+    pg.evaluate("localStorage.setItem('crm_show_collection_modules','1')")
+    pg.reload(); pg.wait_for_timeout(800); pg.click('a.nav-item[href="#renewalPanel"]'); pg.wait_for_timeout(1200)
+
+    print('Nyeste søgning vinder:')
+    pg.fill('#rnQ', 'TESTKUNDE A'); pg.wait_for_timeout(450)      # den langsomme søgning starter
+    pg.fill('#rnQ', 'TESTKUNDE ALFA'); pg.wait_for_timeout(2500)  # den nye svarer straks; den gamle svarer senere
+    body = pg.inner_text('#rnRows')
+    check('TESTKUNDE ALFA A/S' in body and 'GAMMELT RESULTAT' not in body, 'Et sent svar fra en ældre søgning overskriver ikke den nyeste')
+
+    print('Massesøgning:')
+    pg.fill('#rnQ', 'FOCAAA00003\nFOCAAA00004 FOCZZZ99999 FOCAAA00003'); pg.wait_for_timeout(800)
+    txt = pg.inner_text('#rnMulti')
+    check(pg.is_visible('#rnMulti') and '2 fundet' in txt and '1 ikke fundet' in txt and '1 dubletter fjernet' in txt, f'Opsummering vises: {txt.splitlines()[0][:110]}')
+    check('på flere linjer' in txt and 'skjulte/historiske' in txt, 'Numre på flere linjer og skjulte linjer nævnes')
+    pg.click('#rnMultiAll'); pg.wait_for_timeout(200)
+    check(pg.inner_text('#rnSel').startswith('3 valgt'), f"Vælg alle fundne linjer: {pg.inner_text('#rnSel')}")
+    pg.fill('#rnQ', ''); pg.wait_for_timeout(800)
+    check(not pg.is_visible('#rnMulti'), 'Opsummeringen forsvinder ved almindelig søgning')
+
+    print('Find enhed med flere numre:')
+    pg.click('a.nav-item[href="#homePanel"]'); pg.wait_for_timeout(800)
+    pg.fill('#findInput', 'FOCAAA00003 FOCAAA00004'); pg.press('#findInput', 'Enter'); pg.wait_for_timeout(900)
+    check(pg.is_visible('#renewalPanel') and pg.input_value('#rnQ') == 'FOCAAA00003 FOCAAA00004', 'Flere numre i Find enhed åbner Fornyelsesoverblikket med numrene')
+    check(pg.is_visible('#rnMulti'), 'Massesøgningen vises')
+    check(not errs, f'Ingen JS-fejl ({errs[:2]})')
+    b.close()
+
+print('RESULTAT:', 'ALLE OK' if not fails else fails)
+sys.exit(1 if fails else 0)

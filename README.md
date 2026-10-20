@@ -74,6 +74,26 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.21.3 – Hurtigere søgning og gem, søg på mange numre (20-10-2026)
+- **Fejlen "database is locked" er rettet.** Årsagen var, at hver søgning læste hele overblikket (op til 8 sek. med store
+  data), og at programmet kun ventede 5 sek., før et gem gav op. Nu:
+  - databasen kører i WAL-tilstand, så søgning og gem ikke blokerer hinanden (slås til automatisk ved start)
+  - søgning på et helt serie- eller instansnummer slår direkte op i et indeks; anden søgning bruger én samlet søgetekst
+  - en massestatus gemmes i én kort transaktion – enten gemmes alt, eller intet
+  - overblikket bygges i en ny tabel og byttes ud til sidst; imens kan man søge og gemme, og ændringer gemt under
+    ombygningen kommer med
+  - kun den nyeste søgning vises – et sent svar fra en ældre søgning overskriver den ikke
+  - ventetid ved en optaget database hævet til 30 sek. som sikkerhedsnet
+- Målt på en testdatabase med 830.000 opdigtede Cisco-linjer: første side 0,3 sek. (før 2,7), et helt nummer 0,001 sek.
+  (før 7,8), kundenavn 0,8 sek. (før 7,8), status på 500 linjer 0,03 sek. (før 1,5), og 30 gem under samtidig søgning
+  uden fejl (før 3 fejl).
+- **Søg på mange numre:** markér serie- og/eller instansnumre i Excel, kopiér og sæt ind i søgefeltet i
+  Fornyelsesoverblikket (eller i Find enhed, som så åbner overblikket). Op til 1.000 numre. Dubletter fjernes, og der
+  vises fundet, ikke fundet, numre på flere linjer, skjulte/historiske linjer og numre, der kun findes i Ciscos data
+  (fx en del under en linje, der ikke tæller). "Vælg alle fundne linjer" giver flueben på dem alle til massestatus, og
+  "Eksportér til Excel" tager de samme linjer med.
+- Første gang efter opdateringen bygges overblikket om én gang (kan tage et minut med store data).
+
 # v1.21.2 – Ciscos kvartaler og fokus i konkurrencen (20-10-2026)
 - Kvartaler følger nu **Ciscos regnskabsår**: Q1 = aug–okt, Q2 = nov–jan, Q3 = feb–apr, Q4 = maj–jul (fx "FY27 Q2 (nov–jan)").
   Det gælder kvartalskortene i Min uge, kvartalsmål og konkurrencen.

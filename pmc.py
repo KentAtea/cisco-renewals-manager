@@ -138,7 +138,11 @@ def update_line(db,line_id,field,value):
  if field not in ('customer_status','comment'):raise ValueError('Ugyldigt felt')
  if field=='customer_status' and value and value not in CUSTOMER_STATUSES:raise ValueError('Ukendt kundestatus')
  if len(value)>3000:raise ValueError('Teksten er for lang')
- with sqlite3.connect(db) as c:
+ with sqlite3.connect(db) as c:update_line_c(c,line_id,field,value)
+
+def update_line_c(c,line_id,field,value):
+ """Same as update_line on an open connection, so a mass update can run in one transaction (v1.21.3)."""
+ if True:
   row=c.execute('SELECT id,customer,product,serial,instance FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
   if not row:raise ValueError('Linjen findes ikke')
   key='|'.join(str(v or '') for v in row[1:])

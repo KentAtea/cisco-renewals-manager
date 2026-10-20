@@ -20,7 +20,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.21.2'
+VERSION='1.21.3'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -28,6 +28,25 @@ API_TOKEN=secrets.token_urlsafe(32)
 ALLOWED_HOSTS={'127.0.0.1:8765','localhost:8765'}
 ALLOWED_ORIGINS={'http://127.0.0.1:8765','http://localhost:8765'}
 import os, sys, subprocess, hashlib, shutil, time, json, zipfile, xml.etree.ElementTree as ET, io, sqlite3, datetime, decimal, webbrowser, threading, re, tempfile
+_sqlite_connect = sqlite3.connect
+def _connect_wait(*args, **kwargs):
+ kwargs.setdefault('timeout', 30)
+ return _sqlite_connect(*args, **kwargs)
+sqlite3.connect = _connect_wait
+
+def db_wal(db):
+ """v1.21.3: WAL – søgninger (læsning) og gem (skrivning) blokerer ikke hinanden. Indstillingen gemmes i databasefilen."""
+ try:
+  with _sqlite_connect(db, timeout=30) as c:return c.execute('PRAGMA journal_mode=WAL').fetchone()[0]
+ except sqlite3.Error as exc:
+  logging.warning('WAL kunne ikke slås til: %s', exc);return ''
+
+def db_checkpoint(db):
+ """Skriv alt fra WAL-filen ind i renewals.db (før opdatering og kopi af databasen)."""
+ try:
+  with _sqlite_connect(db, timeout=30) as c:c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+ except sqlite3.Error as exc:
+  logging.warning('Checkpoint fejlede: %s', exc)
 ROOT=Path(__file__).parent
 DB=ROOT/'renewals.db'
 # v1.14.0: Atea-designfiler. Kun disse faste filer kan hentes – ingen fri adgang til mappen.
@@ -199,6 +218,7 @@ def journal_unit_price(total,qty):
 NS={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 
 def init():
+ db_wal(DB)
  pmc.setup(DB)
  ea_finder.setup(DB)
  subscriptions.setup(DB)
@@ -927,6 +947,7 @@ class Handler(BaseHTTPRequestHandler):
     from updater import validate_package, stage_update
     version=validate_package(payload,VERSION)
     staged=stage_update(payload,ROOT,version)
+    db_checkpoint(DB)
     self.respond(200,{'ok':True,'version':version,'message':'Pakken er kontrolleret. Programmet genstarter og opdaterer.'})
     threading.Thread(target=lambda: (time.sleep(1.0),subprocess.Popen([sys.executable,str(staged),str(ROOT)],cwd=str(ROOT),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
     return
