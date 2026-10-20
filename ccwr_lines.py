@@ -33,8 +33,11 @@ import xml.etree.ElementTree as ET
 
 NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
       'r': 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
-MAX_BYTES = 90_000_000
-MAX_ROWS = 400_000
+# v1.20.1: Service-eksporten med "Minor Lines" kan fylde over 200 MB. Filen gemmes midlertidigt på disken under
+# indlæsning (ikke i hukommelsen), så grænsen kan være høj.
+MAX_BYTES = 600_000_000
+MAX_MB = MAX_BYTES // 1_000_000
+MAX_ROWS = 2_500_000
 CATEGORIES = ('service', 'license', 'subscription', 'uncovered', 'unknown')
 LABELS = {'service': 'Service', 'license': 'Licenser', 'subscription': 'Subscriptions', 'uncovered': 'Udækkede enheder', 'unknown': 'Ukendt kategori'}
 
@@ -181,11 +184,12 @@ def _col_index(ref):
 
 
 def _rows(blob):
-    """Yield (row_number, {column_index: value}) from the LineDetails sheet, streamed."""
-    if len(blob) > MAX_BYTES:
-        raise ValueError('Filen er for stor (maks. 90 MB)')
+    """Yield (row_number, {column_index: value}) from the LineDetails sheet, streamed.
+    blob: the file as bytes, or the path of a temporary file on disk (large exports, v1.20.1)."""
+    if isinstance(blob, (bytes, bytearray)) and len(blob) > MAX_BYTES:
+        raise ValueError(f'Filen er for stor (maks. {MAX_MB} MB)')
     try:
-        z = zipfile.ZipFile(io.BytesIO(blob))
+        z = zipfile.ZipFile(io.BytesIO(blob) if isinstance(blob, (bytes, bytearray)) else blob)
     except zipfile.BadZipFile:
         raise ValueError('Filen er ikke en gyldig Excel-fil (.xlsx)')
     with z:
