@@ -1,0 +1,328 @@
+"""Local PMC Excel import and searchable renewal data. No external services."""
+import zipfile, io, json, sqlite3, datetime, re, collections
+import navstate
+import eastate, xml.etree.ElementTree as ET
+from pathlib import Path
+NS={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main','r':'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
+FIELDS={'selection':['Servicetilstand'],'source_table':['TableName'],'customer':['Debitor Navn','Look-Up Customer Name','D Install-Site Name','[D Install-Site Global Name]'], 'product':['[D Item Name]'],'serial':['SerieNummer'],'instance':['InstansId'],'service':['D Service Level'],'d_item_end':['[D Item End Date]'],'n_item_end':['[N Item End Date]'],'expiry':['[D Item End Date]','ContractExpirationDate','[N Item End Date]'],'owner':['Service Ansvarlig'],'kam':['KAM'],'status':['Status'],'customer_status':['Status på kunden'],'opportunity':['[Adjusted Opportunity]'],'offer':['Tilbuds nr.'],'description':['Beskrivelse'],'comment':['Kommentar'],'quantity':['Quantity'],'cancelled':['Line Cancelled'],'renewal_status':['[Adjusted Renewal Status]']}
+def normalized(s):return re.sub(r'\s+',' ',str(s or '').strip()).casefold()
+def cell_value(cell, strings):
+ v=cell.find('m:v',NS); inline=cell.find('m:is',NS)
+ value=v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
+ if cell.get('t')=='s' and value:return strings[int(value)]
+ return value
+
+def import_pmc(blob):
+ if len(blob)>35_000_000:raise ValueError('PMC-filen er for stor (maks. 35 MB)')
+ with zipfile.ZipFile(io.BytesIO(blob)) as z:
+  if len(z.namelist())>500:raise ValueError('For mange filer i Excel-arkivet')
+  ss=[]
+  if 'xl/sharedStrings.xml' in z.namelist():
+   ss=[''.join(x.itertext()) for x in ET.fromstring(z.read('xl/sharedStrings.xml'))]
+  wb=ET.fromstring(z.read('xl/workbook.xml'))
+  sheets=wb.findall('.//m:sheet',NS)
+  sheet=next((s for s in sheets if normalized(s.get('name'))=='data'),None)
+  if sheet is None:raise ValueError('PMC-arket skal have en fane med navnet Data')
+  rid=sheet.get('{%s}id'%NS['r']);rels=ET.fromstring(z.read('xl/_rels/workbook.xml.rels'))
+  target=next((r.get('Target') for r in rels if r.get('Id')==rid),None)
+  if not target:raise ValueError('Kunne ikke finde fanen Data i filen')
+  import posixpath
+  path=target.lstrip('/') if target.startswith('/') else posixpath.normpath('xl/'+target)
+  if path not in z.namelist():raise ValueError('Data-fanen mangler i Excel-arkivet')
+  headers={};mapped={};items=[]
+  with z.open(path) as fh:
+   for event,el in ET.iterparse(fh,events=('end',)):
+    if not el.tag.endswith('}row'):continue
+    rowno=int(el.get('r','0'))
+    cells={re.match(r'[A-Z]+',c.get('r','')).group():cell_value(c,ss) for c in el.findall('m:c',NS) if re.match(r'[A-Z]+',c.get('r',''))}
+    if rowno==1:
+     headers=cells
+     for key,aliases in FIELDS.items():
+      col=next((c for alias in aliases for c,h in headers.items() if normalized(alias)==normalized(h)),None)
+      if col:mapped[key]=col
+     for required in ('product','serial','instance','expiry','owner'):
+      if required not in mapped:raise ValueError('PMC Data mangler forventet kolonne: '+FIELDS[required][0])
+    elif rowno>1 and cells:
+     x={key:str(cells.get(col,'') or '').strip() for key,col in mapped.items()}
+     if not any(x.get(k) for k in ('product','serial','instance')):el.clear();continue
+     x['row_number']=rowno
+     items.append(x)
+    el.clear()
+  if not items:raise ValueError('Ingen PMC-datalinjer fundet')
+  return items,{'columns':headers,'mapping':mapped,'rows':len(items),'sheets':[s.get('name') for s in sheets]}
+
+def setup(db):
+ with sqlite3.connect(db) as c:
+  c.execute('CREATE TABLE IF NOT EXISTS pmc_imports (id INTEGER PRIMARY KEY,filename TEXT, imported TEXT, row_count INTEGER, mapping TEXT)')
+  c.execute('CREATE TABLE IF NOT EXISTS pmc_rows (id INTEGER PRIMARY KEY, import_id INTEGER, row_number INTEGER, customer TEXT, product TEXT, serial TEXT, instance TEXT, service TEXT, expiry TEXT, owner TEXT, kam TEXT, status TEXT, offer TEXT, description TEXT, comment TEXT, quantity TEXT, cancelled TEXT, renewal_status TEXT)')
+  existing={r[1] for r in c.execute('PRAGMA table_info(pmc_rows)')}
+  for name in ('customer_status','opportunity','d_item_end','n_item_end','selection','source_table'):
+   if name not in existing:c.execute(f'ALTER TABLE pmc_rows ADD COLUMN {name} TEXT DEFAULT \'\'')
+  c.execute('CREATE TABLE IF NOT EXISTS pmc_edits (line_key TEXT PRIMARY KEY, customer_status TEXT, comment TEXT, changed TEXT)')
+  # v1.12.0: log of status changes (edit in the program or difference between two PMC imports) – used by Min uge.
+  c.execute('CREATE TABLE IF NOT EXISTS pmc_status_events (id INTEGER PRIMARY KEY, line_key TEXT, owner TEXT, customer TEXT, old_status TEXT, new_status TEXT, expiry TEXT, opportunity TEXT, changed TEXT, source TEXT)')
+  c.execute('CREATE INDEX IF NOT EXISTS pmc_status_events_changed ON pmc_status_events(changed)')
+  c.execute('CREATE INDEX IF NOT EXISTS pmc_customer_idx ON pmc_rows(import_id,customer)')
+  c.execute('CREATE INDEX IF NOT EXISTS pmc_owner_idx ON pmc_rows(import_id,owner)')
+
+def _split_key(k):
+ parts=str(k or '').rsplit('|',3)
+ return parts if len(parts)==4 else None
+
+def _apply_edits(c,iid,stats):
+ edits=[r for r in c.execute('SELECT line_key,customer_status,comment FROM pmc_edits')]
+ by_key={e[0]:e for e in edits}
+ by_inst=collections.defaultdict(list);by_ser=collections.defaultdict(list)
+ for e in edits:
+  p=_split_key(e[0])
+  if not p:continue
+  cu,pr,se,ins=p
+  if ins.strip():by_inst[ins.strip().upper()].append(e)
+  if se.strip():by_ser[(se.strip().upper(),pr.strip().upper())].append(e)
+ used=set();applied=0;moved=0
+ rows=c.execute("SELECT id,customer,product,serial,instance,customer_status,comment FROM pmc_rows WHERE import_id=?",(iid,)).fetchall()
+ overruled=0
+ for rid,cu,pr,se,ins,x_status,x_comment in rows:
+  key='|'.join(str(v or '') for v in (cu,pr,se,ins))
+  e=by_key.get(key)
+  if e is None and str(ins or '').strip():
+   cand=by_inst.get(str(ins).strip().upper(),[])
+   e=cand[0] if len(cand)==1 else None
+  if e is None and str(se or '').strip():
+   cand=by_ser.get((str(se).strip().upper(),str(pr or '').strip().upper()),[])
+   e=cand[0] if len(cand)==1 else None
+  if e is None:continue
+  # v1.19.0 (beslutning 8): Excel bestemmer. Et udfyldt felt i det nye PMC-ark vinder; kun et TOMT felt i arket
+  # udfyldes med programmets værdi, så en tom celle aldrig sletter det, der er skrevet.
+  sets=[];vals=[]
+  if e[1] is not None and not str(x_status or '').strip():sets.append('customer_status=?');vals.append(e[1])
+  elif e[1] is not None and str(x_status or '').strip()!=str(e[1] or '').strip():
+   overruled+=1;c.execute('UPDATE pmc_edits SET customer_status=? WHERE line_key=?',(str(x_status).strip(),e[0]))
+  if e[2] is not None and not str(x_comment or '').strip():sets.append('comment=?');vals.append(e[2])
+  elif e[2] is not None and str(x_comment or '').strip()!=str(e[2] or '').strip():
+   overruled+=1;c.execute('UPDATE pmc_edits SET comment=? WHERE line_key=?',(str(x_comment).strip(),e[0]))
+  if sets:c.execute('UPDATE pmc_rows SET '+','.join(sets)+' WHERE id=?',vals+[rid])
+  applied+=1;used.add(e[0])
+  if e[0]!=key:
+   # Re-key the edit to the new line key so the next import matches exactly.
+   c.execute('INSERT OR REPLACE INTO pmc_edits(line_key,customer_status,comment,changed) SELECT ?,customer_status,comment,changed FROM pmc_edits WHERE line_key=?',(key,e[0]))
+   c.execute('DELETE FROM pmc_edits WHERE line_key=?',(e[0],))
+   moved+=1
+ stats.update({'edits_overruled_by_excel':overruled,'edits_total':len(edits),'edits_applied':applied,'edits_rekeyed':moved,'edits_unmatched':len([e for e in edits if e[0] not in used])})
+
+def save_import(db,filename,items,meta,stats=None):
+ if stats is None:stats={}
+ with sqlite3.connect(db) as c:
+  cur=c.execute('INSERT INTO pmc_imports(filename,imported,row_count,mapping) VALUES(?,?,?,?)',(filename,datetime.datetime.now().isoformat(timespec='seconds'),len(items),json.dumps(meta,ensure_ascii=False)))
+  iid=cur.lastrowid
+  KEY="customer||'|'||product||'|'||serial||'|'||instance"
+  before={r[0]:r[1] or '' for r in c.execute(f'SELECT {KEY},customer_status FROM pmc_rows WHERE import_id<>?',(iid,))}
+  keys=['row_number','customer','product','serial','instance','service','expiry','owner','kam','status','offer','description','comment','quantity','cancelled','renewal_status','customer_status','opportunity','d_item_end','n_item_end','selection','source_table']
+  c.executemany('INSERT INTO pmc_rows(import_id,'+','.join(keys)+') VALUES('+','.join(['?']*(len(keys)+1))+')',((iid,)+tuple(x.get(k,'') for k in keys) for x in items))
+  # Preserve user edits (columns AD Kommentar / AE Status på kunden) across imports.
+  # v1.12.1: match on the exact line key first, then instance number, then serial + product – so a changed
+  # customer name (Debitor Navn) in the new file does not lose the edit.
+  _apply_edits(c,iid,stats)
+  if before:
+   now=datetime.datetime.now().isoformat(timespec='seconds')
+   ev=[(k,o,cu,before[k],st or '',ex,op,now,'import') for k,o,cu,st,ex,op in c.execute(f'SELECT {KEY},owner,customer,customer_status,expiry,opportunity FROM pmc_rows WHERE import_id=?',(iid,)) if k in before and (st or '')!=before[k]]
+   c.executemany('INSERT INTO pmc_status_events(line_key,owner,customer,old_status,new_status,expiry,opportunity,changed,source) VALUES(?,?,?,?,?,?,?,?,?)',ev)
+  # Only keep the latest PMC snapshot; quote versions remain untouched.
+  c.execute('DELETE FROM pmc_rows WHERE import_id<>?',(iid,))
+  c.execute('DELETE FROM pmc_imports WHERE id<>?',(iid,))
+ return iid
+
+CUSTOMER_STATUSES=['Afventer kunden','Anden partner','AP’er fravalgt','Afventer salg','Booket','Booket til EOS','Cisco Case','Cisco Case Tabt','Cisco Case Vundet','Kunden har fravalgt','Kvalificeret','Linje annulleret','SFC/SEA','Sendt Til Riga','Take Over','Tilbud sendt','Tech refresh','Udbud','Ingen svar fra kunden']
+BOOKED={'Booket','Booket til EOS'}
+def update_line(db,line_id,field,value):
+ if field not in ('customer_status','comment'):raise ValueError('Ugyldigt felt')
+ if field=='customer_status' and value and value not in CUSTOMER_STATUSES:raise ValueError('Ukendt kundestatus')
+ if len(value)>3000:raise ValueError('Teksten er for lang')
+ with sqlite3.connect(db) as c:
+  row=c.execute('SELECT id,customer,product,serial,instance FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
+  if not row:raise ValueError('Linjen findes ikke')
+  key='|'.join(str(v or '') for v in row[1:])
+  if field=='customer_status':
+   o=c.execute('SELECT customer_status,owner,customer,expiry,opportunity FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
+   if (o[0] or '')!=value:
+    c.execute('INSERT INTO pmc_status_events(line_key,owner,customer,old_status,new_status,expiry,opportunity,changed,source) VALUES(?,?,?,?,?,?,?,?,?)',(key,o[1],o[2],o[0] or '',value,o[3],o[4],datetime.datetime.now().isoformat(timespec='seconds'),'edit'))
+  c.execute(f'UPDATE pmc_rows SET {field}=? WHERE id=?',(value,line_id))
+  c.execute('INSERT OR IGNORE INTO pmc_edits(line_key,changed) VALUES(?,?)',(key,datetime.datetime.now().isoformat(timespec='seconds')))
+  c.execute(f'UPDATE pmc_edits SET {field}=?,changed=? WHERE line_key=?',(value,datetime.datetime.now().isoformat(timespec='seconds'),key))
+
+def quote_links(db):
+ """Index active quote lines by Cisco instance, falling back to serial; never match by customer name alone."""
+ with sqlite3.connect(db) as c:
+  c.row_factory=sqlite3.Row
+  quotes=c.execute("SELECT id,draft,name,version,status,lines FROM quotes WHERE COALESCE(deleted,0)=0 ORDER BY id DESC").fetchall()
+ links={}
+ for q in quotes:
+  try: lines=json.loads(q['lines'] or '[]')
+  except (ValueError,TypeError): continue
+  for line in lines:
+   if line.get('excluded') is True:continue
+   instance=str(line.get('instance') or '').strip().upper()
+   serial=str(line.get('serial') or '').strip().upper()
+   if not instance and not serial:continue
+   key=('I',instance) if instance else ('S',serial)
+   links.setdefault(key,[]).append({'id':q['id'],'draft':q['draft'],'name':q['name'],'version':q['version'],'status':q['status'] or 'Kladde'})
+ return links
+
+def link_for_row(row,links):
+ instance=str(row.get('instance') or '').strip().upper()
+ serial=str(row.get('serial') or '').strip().upper()
+ # Prefer exact instance; fallback to serial only if the quote line has no instance.
+ matches=links.get(('I',instance),[]) if instance else []
+ if not matches and serial:matches=links.get(('S',serial),[])
+ if not matches:return {'treatment':'not_started','quote_links':[]}
+ statuses=[str(q['status']).lower() for q in matches]
+ if any(st in ('godkendt',) for st in statuses): treatment='approved'
+ elif any(st in ('sendt til kunden','afventer svar') for st in statuses):treatment='sent'
+ elif any(st=='kladde' for st in statuses):treatment='in_quote'
+ else:treatment='closed'
+ return {'treatment':treatment,'quote_links':matches[:8]}
+
+COLUMN_EXPR={'customer':'customer','product':'product','serial':'serial','instance':'instance','service':'service','selection':'selection','source_table':'source_table','expiry':'ISODATE(expiry)','d_item_end':'ISODATE(d_item_end)','n_item_end':'ISODATE(n_item_end)','owner':'OWNERMAP(owner)','kam':'kam','status':'status','customer_status':'customer_status','treatment':'TREATMENT(instance,serial)','comment':'comment','offer':'offer'}
+TREATMENT_LABELS={'not_started':'Ikke startet','in_quote':'I tilbud','sent':'Sendt til kunde','approved':'Godkendt','closed':'Afsluttet'}
+def iso_date(value):
+ v=str(value or '').strip()
+ if re.match(r'\d{4}-\d{2}-\d{2}',v):return v[:10]
+ try:
+  n=float(v.replace(',','.'))
+  if 1<=n<=80000:return (datetime.date(1899,12,30)+datetime.timedelta(days=int(n))).isoformat()
+ except ValueError:pass
+ for fmt in ('%d-%b-%Y','%d-%b-%y','%d-%m-%Y','%d.%m.%Y','%d/%m/%Y'):
+  try:return datetime.datetime.strptime(v[:11].strip(),fmt).date().isoformat()
+  except ValueError:pass
+ return v
+def _col_expr(col):
+ return 'COALESCE(TRIM('+COLUMN_EXPR[col]+'),\'\')'
+def _parse_column_filters(raw):
+ if not raw:return {}
+ try:data=json.loads(raw)
+ except ValueError:raise ValueError('Ugyldigt kolonnefilter')
+ if not isinstance(data,dict):raise ValueError('Ugyldigt kolonnefilter')
+ out={}
+ for col,f in data.items():
+  if col not in COLUMN_EXPR or not isinstance(f,dict):continue
+  if isinstance(f.get('in'),list):out[col]={'in':[str(x)[:500] for x in f['in'][:20000]]}
+  elif isinstance(f.get('out'),list):out[col]={'out':[str(x)[:500] for x in f['out'][:20000]]}
+  elif str(f.get('contains','')).strip():out[col]={'contains':str(f['contains']).strip()[:200]}
+ return out
+def _prepare(c,db):
+ c.row_factory=sqlite3.Row
+ # SQLite LIKE is not Unicode-case-insensitive (e.g. Ø/ø).
+ c.create_function('UNICODE_CASEFOLD',1,lambda value: str(value or '').casefold(),deterministic=True)
+ mapping={}
+ try:
+  for emp in c.execute('SELECT display_name,initials,aliases FROM employees WHERE active=1'):
+   for token in [emp['display_name'],emp['initials'],*json.loads(emp['aliases'] or '[]')]:
+    if token and token.strip():mapping[token.strip().casefold()]=emp['display_name']
+ except sqlite3.OperationalError:pass
+ links=quote_links(db)
+ c.create_function('OWNERMAP',1,lambda v: mapping.get(str(v or '').strip().casefold(),v or ''),deterministic=True)
+ c.create_function('ISODATE',1,iso_date,deterministic=True)
+ ea_inst,ea_ser=eastate.load(c)
+ c.create_function('EASTATE',3,lambda i,se,lvl: eastate.lookup(ea_inst,ea_ser,i,se,lvl),deterministic=True)
+ c.create_function('TREATMENT',2,lambda i,s: TREATMENT_LABELS[link_for_row({'instance':i,'serial':s},links)['treatment']],deterministic=True)
+ return mapping,links
+def _where(filters,imp_id,mapping,skip_col=None):
+ where=['import_id=?'];params=[imp_id]
+ q=str(filters.get('q','')).strip()[:120]
+ if q:
+  qn=''.join(ch for ch in q.casefold() if ch not in '- ')
+  norm=[f"instr(replace(replace(lower({col}),'-',''),' ',''),?)>0" for col in ('serial','instance')] if len(qn)>=4 else []
+  where.append('('+' OR '.join([f'instr(UNICODE_CASEFOLD({col}), ?) > 0' for col in ['customer','product','serial','instance','description','offer']]+norm)+')');params.extend([q.casefold()]*6+[qn]*len(norm))
+ owner=str(filters.get('owner','')).strip()[:120]
+ if owner:
+  equivalents=[key for key,val in mapping.items() if val==owner]
+  if equivalents:where.append('UNICODE_CASEFOLD(owner) IN ('+','.join('?' for _ in equivalents)+')');params.extend(equivalents)
+  else:where.append('owner=?');params.append(owner)
+ customer=str(filters.get('customer','')).strip()[:160]
+ if customer:where.append('customer=?');params.append(customer)
+ expiry=str(filters.get('expiry','')).strip()
+ if expiry in ('30','90','365'):
+  # v1.11.9: compare normalised dates (ISO text, Excel serials and text dates like 16-Nov-2026).
+  today=datetime.date.today()
+  end=today+datetime.timedelta(days=int(expiry))
+  where.append("(ISODATE(expiry) LIKE '____-__-__' AND ISODATE(expiry) BETWEEN ? AND ?)")
+  params.extend([today.isoformat(),end.isoformat()])
+ # Optional inclusive date bounds. Missing from-date means earliest record.
+ date_from=str(filters.get('from','')).strip()
+ date_to=str(filters.get('to','')).strip()
+ for label,value,op in [('Fra dato',date_from,'>='),('Til dato',date_to,'<=')]:
+  if value:
+   try:date=datetime.date.fromisoformat(value)
+   except ValueError:raise ValueError(label+' er ugyldig')
+   where.append(f"(ISODATE(expiry) LIKE '____-__-__' AND ISODATE(expiry) {op} ?)")
+   params.append(date.isoformat())
+ if date_from and date_to and date_from>date_to:raise ValueError('Fra dato er efter Til dato')
+ # v1.11.11: lines covered by an Enterprise Agreement are renewed through the EA – hidden unless asked for.
+ ea=str(filters.get('ea',''))
+ if ea=='only':where.append("EASTATE(instance,serial,service)<>''")
+ elif ea!='show':where.append("EASTATE(instance,serial,service)=''")
+ # Excel-style column filters (selected values, excluded values or "contains").
+ for col,f in _parse_column_filters(filters.get('cf','')).items():
+  if col==skip_col:continue
+  expr=_col_expr(col)
+  if 'in' in f:
+   if not f['in']:where.append('0');continue
+   where.append(expr+' IN (SELECT value FROM json_each(?))');params.append(json.dumps(f['in']))
+  elif 'out' in f:
+   if f['out']:where.append(expr+' NOT IN (SELECT value FROM json_each(?))');params.append(json.dumps(f['out']))
+  else:
+   where.append('instr(UNICODE_CASEFOLD('+expr+'), ?) > 0');params.append(f['contains'].casefold())
+ return ' AND '.join(where),params
+
+def column_values(db,filters):
+ """Distinct values for one column, respecting every other active filter (like Excel)."""
+ col=str(filters.get('col',''))
+ if col not in COLUMN_EXPR:raise ValueError('Ukendt kolonne')
+ with sqlite3.connect(db) as c:
+  mapping,_=_prepare(c,db)
+  imp=c.execute('SELECT id FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
+  if not imp:return {'values':[],'more':False,'distinct':0}
+  clause,params=_where(filters,imp['id'],mapping,skip_col=col)
+  expr=_col_expr(col)
+  search=str(filters.get('search','')).strip()[:200]
+  inner='SELECT '+expr+' AS v FROM pmc_rows WHERE '+clause
+  sql='SELECT v,COUNT(*) AS n FROM ('+inner+')'+(' WHERE instr(UNICODE_CASEFOLD(v), ?) > 0' if search else '')+' GROUP BY v ORDER BY v=\'\', UNICODE_CASEFOLD(v)'
+  args=params+([search.casefold()] if search else [])
+  rows=c.execute(sql+' LIMIT 1001',args).fetchall()
+  distinct=c.execute('SELECT COUNT(*) FROM ('+sql+')',args).fetchone()[0] if len(rows)>1000 else len(rows)
+ return {'col':col,'values':[{'v':r['v'],'n':r['n']} for r in rows[:1000]],'more':len(rows)>1000,'distinct':distinct}
+
+def search(db,filters):
+ with sqlite3.connect(db) as c:
+  mapping,links=_prepare(c,db)
+  imp=c.execute('SELECT * FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
+  if not imp:return {'import':None,'total':0,'rows':[],'customers':0,'owners':[]}
+  clause,params=_where(filters,imp['id'],mapping)
+  total=c.execute('SELECT COUNT(*) FROM pmc_rows WHERE '+clause,params).fetchone()[0]
+  offset=max(0,min(100000,int(filters.get('offset',0) or 0)))
+  limit=20000 if str(filters.get('all',''))=='1' else 50
+  order='customer,expiry,product'
+  sort=str(filters.get('sort',''))
+  if sort in COLUMN_EXPR:
+   direction='DESC' if str(filters.get('dir',''))=='desc' else 'ASC'
+   expr=_col_expr(sort)
+   order=f"{expr}='' ,UNICODE_CASEFOLD({expr}) {direction},customer,product"
+  rows=[dict(r) for r in c.execute('SELECT * FROM pmc_rows WHERE '+clause+' ORDER BY '+order+' LIMIT ? OFFSET ?',params+[limit,0 if limit==20000 else offset])]
+  ea_i,ea_s=eastate.load(c)
+  for row in rows:
+   row['ea']=eastate.lookup(ea_i,ea_s,row.get('instance'),row.get('serial'),row.get('service'))
+   row.update(link_for_row(row,links))
+   row['owner']=mapping.get(str(row.get('owner') or '').strip().casefold(),row.get('owner',''))
+  owners=sorted({mapping.get(str(r[0]).strip().casefold(),r[0]) for r in c.execute("SELECT DISTINCT owner FROM pmc_rows WHERE import_id=? AND owner<>'' ORDER BY owner",(imp['id'],))})
+  customers=c.execute('SELECT COUNT(DISTINCT customer) FROM pmc_rows WHERE '+clause,params).fetchone()[0]
+  ea_total=c.execute("SELECT COUNT(*) FROM pmc_rows WHERE import_id=? AND EASTATE(instance,serial,service)<>''",(imp['id'],)).fetchone()[0]
+  summary=c.execute('SELECT customer_status,opportunity,selection FROM pmc_rows WHERE '+clause,params).fetchall()
+  def money(v):
+   try:return float(str(v or '0').replace(',','.'))
+   except (ValueError,TypeError):return 0.0
+  booked=[x for x in summary if x['customer_status'] in BOOKED]
+  outstanding=[x for x in summary if x['customer_status'] not in BOOKED and x['customer_status'] not in ('Kunden har fravalgt','Linje annulleret','AP’er fravalgt') and not navstate.is_optout(x['selection'])]
+  optout=sum(1 for x in summary if navstate.is_optout(x['selection']) and x['customer_status'] not in BOOKED)
+  dashboard={'lines':len(summary),'booked':len(booked),'outstanding':len(outstanding),'booked_value':sum(money(x['opportunity']) for x in booked),'outstanding_value':sum(money(x['opportunity']) for x in outstanding),'total_value':sum(money(x['opportunity']) for x in summary),'booked_percent':round(100*len(booked)/len(summary),1) if summary else 0,'optout':optout}
+
+  return {'import':{'filename':imp['filename'],'imported':imp['imported'],'row_count':imp['row_count'],'mapping':json.loads(imp['mapping'])},'total':total,'rows':rows,'customers':customers,'owners':owners,'offset':offset,'dashboard':dashboard,'statuses':CUSTOMER_STATUSES,'ea_total':ea_total}

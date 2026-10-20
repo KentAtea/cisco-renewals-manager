@@ -1,0 +1,360 @@
+"""Local subscription snapshot import; no cloud integration."""
+import colfilter
+import json
+import csv
+import sqlite3,zipfile,io,xml.etree.ElementTree as ET,re,datetime,posixpath
+N={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main','r':'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
+FIELDS={'customer':'End Customer','offer':'Offer Name','sub_id':'Subscription ID','agent':'Service Agent','status':'Status','notice':'Notice','renewal':'Renewal Date','end':'End Date','start':'Start Date','currency':'Currency','monthly':'Monthly Charge','po':'Purchase Order Number','cisco_status':'Status'}
+STATES=('Booket','Fravalgt','I gang','Cancelled','Expired')
+def setup(db):
+ with sqlite3.connect(db) as c:
+  c.execute('CREATE TABLE IF NOT EXISTS sub_rows (sub_id TEXT PRIMARY KEY,customer TEXT,offer TEXT,agent TEXT,status TEXT,notice TEXT,renewal TEXT,end TEXT,start TEXT,currency TEXT,monthly TEXT,po TEXT,cisco_status TEXT)')
+  c.execute('CREATE TABLE IF NOT EXISTS sub_edits (sub_id TEXT PRIMARY KEY,status TEXT,notice TEXT,agent TEXT)')
+  editcols={x[1] for x in c.execute('PRAGMA table_info(sub_edits)')}
+  if 'agent' not in editcols:c.execute('ALTER TABLE sub_edits ADD COLUMN agent TEXT')
+  c.execute('CREATE TABLE IF NOT EXISTS sub_imports (id INTEGER PRIMARY KEY,filename TEXT,imported TEXT,count INTEGER)')
+  if 'source' not in {x[1] for x in c.execute('PRAGMA table_info(sub_imports)')}:c.execute("ALTER TABLE sub_imports ADD COLUMN source TEXT DEFAULT ''")
+  c.execute('CREATE TABLE IF NOT EXISTS sub_lines (sub_id TEXT,line_key TEXT,item TEXT,major_minor TEXT,quantity TEXT,description TEXT,renewal TEXT,end TEXT,PRIMARY KEY(sub_id,line_key))')
+  linecols={x[1] for x in c.execute('PRAGMA table_info(sub_lines)')}
+  for name in ('unit_net_price','unit_list_price','line_monthly','line_currency'):
+   if name not in linecols:c.execute("ALTER TABLE sub_lines ADD COLUMN "+name+" TEXT DEFAULT ''")
+  existing={x[1] for x in c.execute('PRAGMA table_info(sub_rows)')}
+  for name in ('last_seen','source_type','agent_source','auto_renew_term'):
+   if name not in existing:c.execute("ALTER TABLE sub_rows ADD COLUMN "+name+" TEXT DEFAULT ''")
+def _sheets(blob):
+ if len(blob)>30000000:raise ValueError('Filen er for stor (maks. 30 MB)')
+ with zipfile.ZipFile(io.BytesIO(blob)) as z:
+  if len(z.namelist())>500:raise ValueError('Ugyldig Excel-fil')
+  ss=[]
+  if 'xl/sharedStrings.xml' in z.namelist():ss=[''.join(x.itertext()) for x in ET.fromstring(z.read('xl/sharedStrings.xml'))]
+  wb=ET.fromstring(z.read('xl/workbook.xml'))
+  rels=ET.fromstring(z.read('xl/_rels/workbook.xml.rels'))
+  targets={x.get('Id'):x.get('Target') for x in rels}
+  for sh in wb.findall('m:sheets/m:sheet',N):
+   target=targets.get(sh.get('{%s}id'%N['r']))
+   if not target:continue
+   path=target.lstrip('/') if target.startswith('/') else posixpath.normpath('xl/'+target)
+   if path not in z.namelist():continue
+   root=ET.fromstring(z.read(path));rows=[]
+   for row in root.findall('.//m:sheetData/m:row',N):
+    vals={}
+    for cell in row.findall('m:c',N):
+     ref=re.match(r'[A-Z]+',cell.get('r',''))
+     if not ref:continue
+     v=cell.find('m:v',N);inline=cell.find('m:is',N)
+     val=v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
+     if cell.get('t')=='s' and val:val=ss[int(val)]
+     vals[ref.group()]=str(val).strip()
+    if vals:rows.append(vals)
+   yield sh.get('name',''),rows
+
+def _csv_rows(blob):
+ """Decode Cisco/Atea CSV (UTF-8 BOM or Windows-1252), detect common delimiters."""
+ if len(blob)>30000000:raise ValueError('Filen er for stor (maks. 30 MB)')
+ try:raw=blob.decode('utf-8-sig')
+ except UnicodeDecodeError:raw=blob.decode('cp1252')
+ sample=raw[:16384]
+ try:delimiter=csv.Sniffer().sniff(sample,delimiters=',;\t|').delimiter
+ except csv.Error:delimiter=';' if sample.count(';')>sample.count(',') else ','
+ reader=csv.reader(io.StringIO(raw,newline=''),delimiter=delimiter)
+ data=[]
+ for i,row in enumerate(reader):
+  if i>150000:raise ValueError('CSV-filen har for mange rækker')
+  if any(v.strip() for v in row):data.append({str(j):v.strip() for j,v in enumerate(row)})
+ return data
+
+def _clean_export_value(value):
+ """Unwrap Cisco CSV cells serialized as JSON arrays, preserving ordinary values."""
+ value=str(value or '').strip()
+ if value.startswith('[') and value.endswith(']'):
+  try:
+   parsed=json.loads(value)
+   if isinstance(parsed,list):return ', '.join(str(v) for v in parsed if v is not None)
+  except (ValueError,TypeError):pass
+ return value
+
+def _cisco_state(value):
+ """Normalize explicit Cisco lifecycle states; do not infer expiry from dates."""
+ return _clean_export_value(value).strip().upper()
+
+def _parse_csv(blob):
+ rows=_csv_rows(blob)
+ if not rows:raise ValueError('CSV-filen er tom')
+ # Cisco exports can start with report metadata above the actual column headings.
+ header_index=next((i for i,r in enumerate(rows[:30]) if any(v.casefold().strip()=='subscription id' for v in r.values())),None)
+ if header_index is None:raise ValueError('CSV mangler kolonnen Subscription ID')
+ header=rows[header_index]
+ cols={v.strip().casefold():k for k,v in header.items() if v.strip()}
+ def get(r,*labels):
+  for label in labels:
+   key=cols.get(label.casefold())
+   if key is not None:return _clean_export_value(r.get(key,''))
+  return ''
+ body=rows[header_index+1:]
+ if 'item name' in cols or 'major/minor' in cols:
+  items={};lines=[]
+  for i,r in enumerate(body,header_index+2):
+   sid=get(r,'Subscription ID');item=get(r,'Item Name')
+   if not sid:continue
+   if sid not in items:
+    items[sid]={'sub_id':sid,'customer':get(r,'End Customer','End Customer Name'),'offer':get(r,'Offer Name'),'agent':'','status':'','notice':'','renewal':get(r,'Renewal Date'),'end':get(r,'End Date'),'start':get(r,'Start Date'),'currency':get(r,'Currency'),'monthly':get(r,'Monthly Charge'),'po':get(r,'Purchase Order Number','PO Number'),'cisco_status':get(r,'Subscription Status','Status'),'auto_renew_term':get(r,'Auto Renewal Term')}
+   if item:
+    lines.append({'sub_id':sid,'line_key':str(i),'item':item,'major_minor':get(r,'Major/Minor'),'quantity':get(r,'Quantity'),'description':get(r,'Suite Name','TF Groups','Description'),'renewal':get(r,'Renewal Date'),'end':get(r,'End Date'),'unit_net_price':get(r,'Unit Net Price'),'unit_list_price':get(r,'Unit List Price'),'line_monthly':get(r,'Monthly Charge'),'line_currency':get(r,'Currency')})
+  if not items:raise ValueError('Ingen subscriptions fundet i CSV')
+  return {'source':'Cisco Line Level CSV','items':list(items.values()),'lines':lines}
+ # Header-level Cisco CSV must never inject Cisco employees into our Atea service agents.
+ # Atea-specific CSV exports are identified by their explicit Service Agent column.
+ atea='service agent' in cols
+ items={}
+ for r in body:
+  sid=get(r,'Subscription ID')
+  if not sid:continue
+  items[sid]={'sub_id':sid,'customer':get(r,'End Customer','End Customer Name'),'offer':get(r,'Offer Name'),'agent':get(r,'Service Agent') if atea else '', 'status':get(r,'Status') if atea else '', 'notice':get(r,'Notice') if atea else '', 'renewal':get(r,'Renewal Date'),'end':get(r,'End Date'),'start':get(r,'Start Date'),'currency':get(r,'Currency'),'monthly':get(r,'Monthly Charge','Monthly Cost'),'po':get(r,'Purchase Order Number','PO Number'),'cisco_status':get(r,'Subscription Status','Status'),'auto_renew_term':get(r,'Auto Renewal Term')}
+ if not items:raise ValueError('Ingen subscriptions fundet i CSV')
+ return {'source':'Atea Header' if atea else 'Cisco Header CSV','items':list(items.values()),'lines':None}
+
+def parse_file(blob,filename):
+ if filename.lower().endswith('.csv'):return _parse_csv(blob)
+ if filename.lower().endswith('.xlsx'):return parse(blob)
+ raise ValueError('Vælg en .xlsx- eller .csv-fil')
+
+def parse(blob):
+ """Accept Cisco's line-level export and Atea's existing Header workbook."""
+ for name,rows in _sheets(blob):
+  if not rows:continue
+  headers=rows[0]
+  def col(label,occurrence=0):
+   found=[c for c,v in headers.items() if v.strip().casefold()==label.casefold()]
+   return found[occurrence] if len(found)>occurrence else None
+  if name.casefold()=='subscription details-line level':
+   if not col('Subscription ID') or not col('Item Name'):raise ValueError('Cisco-filen mangler Subscription ID eller Item Name')
+   def get(v,label):return v.get(col(label),'') if col(label) else ''
+   items={};lines=[]
+   for index,v in enumerate(rows[1:],2):
+    sid=get(v,'Subscription ID');item=get(v,'Item Name')
+    if not sid:continue
+    if sid not in items:
+     items[sid]={'sub_id':sid,'customer':get(v,'End Customer'),'offer':get(v,'Offer Name'),'agent':'','status':'','notice':'','renewal':get(v,'Renewal Date'),'end':get(v,'End Date'),'start':get(v,'Start Date'),'currency':get(v,'Currency'),'monthly':get(v,'Monthly Charge'),'po':get(v,'Purchase Order Number'),'cisco_status':get(v,'Status'),'auto_renew_term':get(v,'Auto Renewal Term')}
+    else:
+     for field,label in [('start','Start Date'),('end','End Date')]:
+      if not items[sid][field] and get(v,label):items[sid][field]=get(v,label)
+    if item:
+     lines.append({'sub_id':sid,'line_key':str(index),'item':item,'major_minor':get(v,'Major/Minor'),'quantity':get(v,'Quantity'),'description':get(v,'Suite Name') or get(v,'TF Groups'),'renewal':get(v,'Renewal Date'),'end':get(v,'End Date'),'unit_net_price':get(v,'Unit Net Price'),'unit_list_price':get(v,'Unit List Price'),'line_monthly':get(v,'Monthly Charge'),'line_currency':get(v,'Currency')})
+   if not items:raise ValueError('Ingen subscriptions fundet')
+   return {'source':'Cisco Line Level','items':list(items.values()),'lines':lines}
+  if name.casefold()=='subscription details-header':
+   if not col('Subscription ID'):raise ValueError('Mangler Subscription ID')
+   items={}
+   for v in rows[1:]:
+    def get(label,occ=0):return v.get(col(label,occ),'') if col(label,occ) else ''
+    sid=get('Subscription ID')
+    if not sid:continue
+    x={k:get(label) for k,label in FIELDS.items()};x['cisco_status']=get('Status',1) or get('Subscription Status');x['sub_id']=sid;x['auto_renew_term']=get('Auto Renewal Term')
+    items[sid]=x
+   if not items:raise ValueError('Ingen subscriptions fundet')
+   return {'source':'Atea Header','items':list(items.values()),'lines':None}
+ raise ValueError('Ukendt Subscription Excel-format. Forventet fane: Subscription Details-Line Level (Cisco) eller Subscription Details-Header (Atea).')
+
+def save(db,filename,parsed):
+ items=parsed['items'];lines=parsed['lines'];source=parsed['source']
+ keys=['sub_id','customer','offer','agent','renewal','end','start','currency','monthly','po','cisco_status','last_seen','source_type','agent_source','auto_renew_term']
+ stamp=datetime.datetime.now().isoformat(timespec='seconds')
+ with sqlite3.connect(db) as c:
+  for x in items:
+   sid=x['sub_id'];existing=c.execute('SELECT sub_id,status,cisco_status,agent,agent_source FROM sub_rows WHERE sub_id=?',(sid,)).fetchone()
+   vals=[(stamp if k=='last_seen' else source if k=='source_type' else ('atea' if source=='Atea Header' and x.get('agent') else '') if k=='agent_source' else x.get(k,'')) for k in keys]
+   if existing:
+    updates=[k for k in keys if k not in ('sub_id','agent','agent_source')]
+    # Cisco may never assign Atea service agents; Atea workbook may fill/update non-manual agents.
+    updatevals=[vals[keys.index(k)] for k in updates]
+    # Missing fields in one export must not blank values learned from the other source.
+    c.execute('UPDATE sub_rows SET '+','.join(k+"=COALESCE(NULLIF(?,''),"+k+")" for k in updates)+' WHERE sub_id=?',updatevals+[sid])
+    manual=c.execute('SELECT agent FROM sub_edits WHERE sub_id=?',(sid,)).fetchone()
+    if source=='Atea Header' and not (manual and manual[0] is not None):
+     # Blank Atea assignments mean unassigned, including when Cisco supplied a legacy agent.
+     c.execute('UPDATE sub_rows SET agent=?,agent_source=? WHERE sub_id=?',(x.get('agent',''),'atea' if x.get('agent') else '',sid))
+    elif source=='Cisco Line Level' and not (manual and manual[0] is not None) and existing[4] not in ('atea','manual') and existing[3]:
+     # Remove legacy Cisco-sourced agents, but never touch confirmed Atea/manual assignments.
+     c.execute("UPDATE sub_rows SET agent='',agent_source='' WHERE sub_id=?",(sid,))
+    if source=='Atea Header':
+     # v1.10.0: the internal sheet also updates status/notes when the subscription already exists
+     # (e.g. Workbench imported first). Fields edited manually in the tool (sub_edits) still win.
+     ed=c.execute('SELECT status,notice FROM sub_edits WHERE sub_id=?',(sid,)).fetchone()
+     for i,f in enumerate(('status','notice')):
+      if not (ed and ed[i] is not None):c.execute(f'UPDATE sub_rows SET {f}=? WHERE sub_id=?',(x.get(f,''),sid))
+   else:
+    c.execute('INSERT INTO sub_rows ('+','.join(keys)+') VALUES ('+','.join('?' for _ in keys)+')',vals)
+   # Keep locally edited status/notes; imported legacy fields are only initial defaults.
+   edit=c.execute('SELECT status,notice,agent FROM sub_edits WHERE sub_id=?',(sid,)).fetchone()
+   if edit:
+    c.execute('UPDATE sub_rows SET status=COALESCE(?,status),notice=COALESCE(?,notice),agent=COALESCE(?,agent) WHERE sub_id=?',(*edit,sid))
+    if edit[2] is not None:c.execute("UPDATE sub_rows SET agent_source='manual' WHERE sub_id=?",(sid,))
+   elif not existing:
+    c.execute('UPDATE sub_rows SET status=?,notice=? WHERE sub_id=?',(x.get('status',''),x.get('notice',''),sid))
+   # Cisco lifecycle status is authoritative for Cancelled/Expired; never change agent or notes.
+   cs=_cisco_state(x.get('cisco_status'))
+   lifecycle={'CANCELLED':'Cancelled','CANCELED':'Cancelled','EXPIRED':'Expired'}.get(cs)
+   if lifecycle:
+    c.execute('UPDATE sub_rows SET status=? WHERE sub_id=?',(lifecycle,sid))
+   elif existing and existing[1] in ('Cancelled','Expired') and cs:
+    # Clear only the old Cisco-derived lifecycle status when Cisco reactivates.
+    # v1.10.5: when the internal sheet reactivates a subscription, its own status is used (manual edits still win).
+    c.execute("UPDATE sub_rows SET status=COALESCE((SELECT status FROM sub_edits WHERE sub_id=?),?) WHERE sub_id=?",(sid,x.get('status','') if source=='Atea Header' else '',sid))
+  if lines is not None:
+   # Replace line details only for subscriptions included in this export.
+   c.executemany('DELETE FROM sub_lines WHERE sub_id=?',[(x['sub_id'],) for x in items])
+   # Stable per-subscription duplicate SKU counter rather than sheet row index.
+   seen={};payload=[]
+   for x in lines:
+    base=(x['sub_id'],x['item'],x['major_minor']);seen[base]=seen.get(base,0)+1
+    payload.append((x['sub_id'],x['item']+'|'+x['major_minor']+'|'+str(seen[base]),x['item'],x['major_minor'],x['quantity'],x['description'],x['renewal'],x['end'],x.get('unit_net_price',''),x.get('unit_list_price',''),x.get('line_monthly',''),x.get('line_currency','')))
+   c.executemany('INSERT INTO sub_lines(sub_id,line_key,item,major_minor,quantity,description,renewal,end,unit_net_price,unit_list_price,line_monthly,line_currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',payload)
+  c.execute('INSERT INTO sub_imports(filename,imported,count,source) VALUES(?,?,?,?)',(filename,stamp,len(items),source))
+  if source=='Atea Header':
+   # v1.19.0: keep the team's own sheet exactly as uploaded (kilde-visningen "Subscriptions-ark").
+   c.execute('CREATE TABLE IF NOT EXISTS sub_sheet_rows (sub_id TEXT,customer TEXT,offer TEXT,agent TEXT,status TEXT,notice TEXT,renewal TEXT,end TEXT,start TEXT,monthly TEXT,currency TEXT,po TEXT,filename TEXT,imported TEXT)')
+   c.execute('DELETE FROM sub_sheet_rows')
+   c.executemany('INSERT INTO sub_sheet_rows VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[(x.get('sub_id',''),x.get('customer',''),x.get('offer',''),x.get('agent',''),x.get('status',''),x.get('notice',''),x.get('renewal',''),x.get('end',''),x.get('start',''),x.get('monthly',''),x.get('currency',''),x.get('po',''),filename,stamp) for x in items])
+ return {'count':len(items),'line_count':len(lines) if lines is not None else None,'source':source}
+
+def details(db,sid):
+ with sqlite3.connect(db) as c:
+  c.row_factory=sqlite3.Row
+  return [dict(r) for r in c.execute("SELECT item,major_minor,quantity,description,renewal,end,unit_net_price,unit_list_price,line_monthly,line_currency FROM sub_lines WHERE sub_id=? ORDER BY CASE WHEN major_minor='Major' THEN 0 ELSE 1 END,item",(sid,))]
+
+def edit(db,sid,field,value):
+ if field not in ('status','notice','agent'):raise ValueError('Ugyldigt felt')
+ if field=='status' and value not in STATES and value!='':raise ValueError('Ukendt status')
+ if len(value)>3000:raise ValueError('Teksten er for lang')
+ if field=='agent' and len(value)>120:raise ValueError('Agentnavnet er for langt')
+ with sqlite3.connect(db) as c:
+  if not c.execute('SELECT 1 FROM sub_rows WHERE sub_id=?',(sid,)).fetchone():raise ValueError('Subscription ikke fundet')
+  c.execute('UPDATE sub_rows SET '+field+'=? WHERE sub_id=?',(value,sid))
+  c.execute('INSERT OR IGNORE INTO sub_edits(sub_id) VALUES(?)',(sid,))
+  c.execute('UPDATE sub_edits SET '+field+'=? WHERE sub_id=?',(value,sid))
+  if field=='agent':c.execute("UPDATE sub_rows SET agent_source='manual' WHERE sub_id=?",(sid,))
+def iso_date(s):
+ for fmt in ('%d %b %Y','%Y-%m-%d','%d-%m-%Y'):
+  try:return datetime.datetime.strptime(s,fmt).date().isoformat()
+  except ValueError:pass
+ return ''
+def _auto_renew_label(v):
+ n=str(v if v is not None else '').strip()
+ if not n:return ''
+ if n=='0':return 'Nej'
+ if re.fullmatch(r'\d+(?:\.0+)?',n):return str(int(float(n)))+' mdr.'
+ return n
+CF_GET={'customer':lambda x:x.get('customer'),'sub_id':lambda x:x.get('sub_id'),'offer':lambda x:x.get('offer'),'agent':lambda x:x.get('agent'),'renewal':lambda x:iso_date(x.get('renewal')) or str(x.get('renewal') or ''),'end':lambda x:iso_date(x.get('end')) or str(x.get('end') or ''),'auto_renew':lambda x:_auto_renew_label(x.get('auto_renew_term')),'monthly':lambda x:x.get('monthly'),'currency':lambda x:x.get('currency'),'status':lambda x:x.get('status'),'notice':lambda x:x.get('notice'),'po':lambda x:x.get('po')}
+CF_NUMERIC={'monthly'}
+def column_values(db,args):
+ col=str(args.get('col',''))
+ if col not in CF_GET:raise ValueError('Ukendt kolonne')
+ rows=search(db,args,_skip=col,_raw=True)
+ return colfilter.py_values((CF_GET[col](x) for x in rows),str(args.get('search','')).strip()[:200])
+def search(db,args,_skip=None,_raw=False):
+ with sqlite3.connect(db) as c:
+  c.row_factory=sqlite3.Row
+  rows=[dict(x) for x in c.execute('SELECT * FROM sub_rows')]
+  # Display and filter with canonical Atea employee names; keep original imported values in DB.
+  mapping={}
+  try:
+   for emp in c.execute('SELECT display_name,initials,aliases FROM employees WHERE active=1'):
+    try:alias=json.loads(emp['aliases'] or '[]')
+    except (ValueError,TypeError):alias=[]
+    for name in [emp['display_name'],emp['initials'],*alias]:
+     if name and name.strip():mapping[name.strip().casefold()]=emp['display_name']
+  except sqlite3.OperationalError:pass
+  for row in rows:
+   raw=(row.get('agent') or '').strip()
+   row['agent']=mapping.get(raw.casefold(),raw)
+
+ q=args.get('q','').casefold().strip()
+ owner=args.get('agent','')
+ from_date=args.get('from','')
+ to_date=args.get('to','')
+ card=args.get('card','')
+ show_declined=args.get('show_declined','')=='1'
+ show_inactive=args.get('show_inactive','')=='1'
+ if card not in ('','total','booked','in_progress','declined','unhandled','cancelled','expired','focus'):
+  card=''
+ today=datetime.date.today().isoformat()
+ cutoff=(datetime.date.today()+datetime.timedelta(days=30)).isoformat()
+ agents=sorted({x['agent'] for x in rows if x['agent']})
+ def status_group(x):
+  st=(x.get('status') or '').strip().casefold()
+  if st=='cancelled':return 'cancelled'
+  if st=='expired':return 'expired'
+  if st=='booket':return 'booked'
+  if st=='fravalgt':return 'declined'
+  if st=='i gang':return 'in_progress'
+  return 'unhandled'
+ def due(x):
+  d=x['renewal_iso']
+  return status_group(x) not in ('booked','declined','cancelled','expired') and bool(d) and d<=cutoff
+ # Visibility is based ONLY on Cisco lifecycle status, never an old renewal/end date.
+ # ACTIVE/OVERDUE subscriptions remain visible even years after their dates.
+ # All cards count the SAME base population: agent, search and selected date range.
+ cf=colfilter.parse(args.get('cf',''),CF_GET)
+ cf={k:v for k,v in cf.items() if k!=_skip}
+ only=args.get('_subs')  # v1.15.0: koncern/selskab (set by the server, never from the URL)
+ if isinstance(only,set):rows=[x for x in rows if x.get('sub_id') in only]
+ base=[]
+ for x in rows:
+  if cf and not all(colfilter.match(CF_GET[k](x),f) for k,f in cf.items()):continue
+  if owner=='__unassigned__' and (x.get('agent') or '').strip():continue
+  elif owner and owner!='__unassigned__' and x['agent']!=owner:continue
+  if q and not any(q in str(x.get(k,'')).casefold() for k in ('customer','offer','sub_id','notice','po')):continue
+  x['renewal_iso']=iso_date(x['renewal']) or iso_date(x['end'])
+  end_iso=iso_date(x.get('end',''))
+  x['overdue_days']=max(0,(datetime.date.today()-datetime.date.fromisoformat(end_iso)).days) if end_iso else 0
+  x['overdue_level']='red' if x['overdue_days']>30 else 'yellow' if x['overdue_days']>0 else ''
+  d=x['renewal_iso']
+  if from_date and (not d or d<from_date):continue
+  if to_date and (not d or d>to_date):continue
+  if not show_inactive and _cisco_state(x.get('cisco_status')) in ('EXPIRED','CANCELLED','CANCELED'):continue
+  base.append(x)
+ stats={'total':len(base),'booked':sum(status_group(x)=='booked' for x in base),'declined':sum(status_group(x)=='declined' for x in base),'in_progress':sum(status_group(x)=='in_progress' for x in base),'unhandled':sum(status_group(x)=='unhandled' for x in base),'cancelled':sum(status_group(x)=='cancelled' for x in base),'expired':sum(status_group(x)=='expired' for x in base)}
+ focus_due=[x for x in base if due(x)]
+ focus_expired=sum(x['renewal_iso']<today for x in focus_due)
+ if card=='focus':filtered=focus_due
+ elif card and card!='total':filtered=[x for x in base if status_group(x)==card]
+ else:filtered=base if show_declined else [x for x in base if status_group(x)!='declined']
+ if _raw:return filtered
+ filtered.sort(key=lambda x:(x['renewal_iso'] or '9999-99-99',x['customer'],x['sub_id']))
+ sort=str(args.get('sort',''))
+ if sort in CF_GET:
+  desc=str(args.get('dir',''))=='desc'
+  def skey(x):
+   v=str(CF_GET[sort](x) or '').strip()
+   if sort in CF_NUMERIC:
+    n=colfilter.num(v);return (n if n is not None else 0,)
+   return (v.casefold(),)
+  filled=[x for x in filtered if str(CF_GET[sort](x) or '').strip()]
+  empty=[x for x in filtered if not str(CF_GET[sort](x) or '').strip()]
+  filtered=sorted(filled,key=skey,reverse=desc)+empty
+ try:offset=max(0,int(args.get('offset','0')))
+ except ValueError:offset=0
+ page=filtered[offset:offset+50]
+ return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive}
+
+
+def sheet(db,args):
+ """v1.19.0: the team's subscription sheet as uploaded (read-only source view)."""
+ q=str(args.get('q','')).strip().casefold()[:120]
+ try:off=max(0,int(args.get('offset','0') or 0))
+ except ValueError:off=0
+ cols=['sub_id','customer','offer','agent','status','notice','renewal','end','start','monthly','currency','po']
+ with sqlite3.connect(db) as c:
+  try:rows=c.execute('SELECT '+','.join(cols)+',filename,imported FROM sub_sheet_rows').fetchall()
+  except sqlite3.OperationalError:rows=[]
+ meta={'filename':rows[0][-2],'imported':rows[0][-1]} if rows else {}
+ data=[dict(zip(cols,r[:len(cols)])) for r in rows]
+ if q:data=[d for d in data if any(q in str(v or '').casefold() for v in d.values())]
+ sort=str(args.get('sort','end'));sort=sort if sort in cols else 'end'
+ rev=str(args.get('dir',''))=='desc'
+ def key(d):
+  v=str(d.get(sort) or '')
+  if sort in ('renewal','end','start'):v=iso_date(v) or v
+  return (v=='',v.casefold())
+ data.sort(key=key,reverse=rev)
+ return {'rows':data[off:off+50],'total':len(data),'offset':off,'meta':meta}

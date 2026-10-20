@@ -1,0 +1,1118 @@
+# Cisco Renewals Manager
+
+Lokalt værktøj til Atea Danmarks Cisco Renewal-team: fornyelsesoverblik (Cisco CCW-R + PMC-ark), Subscriptions,
+EA Opportunity Finder, kundekartotek og tilbudsgenerering. Programmet kører på brugerens egen pc (Windows) på
+http://127.0.0.1:8765. **Alle data bliver på pc'en** i `renewals.db` – den må aldrig lægges på GitHub.
+
+## Start programmet
+
+Krav: Windows med Python 3.10 eller nyere (`py -3 --version`). Ingen ekstra pakker – xlsxwriter og truststore ligger
+som `*_vendor.zip` i mappen.
+
+1. Dobbeltklik på `START_WINDOWS.bat` (eller kør `py -3 app.py` i mappen).
+2. Browseren åbner http://127.0.0.1:8765. Luk det sorte vindue for at stoppe programmet.
+3. Data importeres i programmet: CCW-R-eksporter under Indstillinger, PMC-arket under PMC-ark,
+   subscription-Excel under Subscriptions-overblik.
+
+Kun én version kan køre ad gangen (port 8765). Starter en ny version ikke, så luk alle Python-processer først.
+PDF-eksport kræver `INSTALL_PDF.bat` én gang.
+
+## Opdatering hos brugerne
+
+Nye versioner leveres som ZIP og installeres under **Indstillinger → Opdatér programmet** (derefter Ctrl+F5).
+`renewals.db` overskrives aldrig; der tages backup før opdatering.
+
+Byg en pakke (versionsnummer skal også stå i `VERSION` i `app.py`):
+
+```
+python tools/package.py . 1.19.0
+```
+
+Pakken skrives til `release/` og indeholder kun programfiler – aldrig tests, testdata, databaser, logs eller backups.
+
+## Tests
+
+Al testdata i `testdata/` er **opdigtet** (TESTKUNDE ALFA A/S, example.com osv.). Brug aldrig rigtige kundefiler i repoet.
+
+Uden server (Python + openpyxl):
+
+```
+pip install openpyxl
+python tests/history_test.py
+python tests/uncovered_test.py
+```
+
+Mod en kørende server (start `python app.py` i en anden terminal, i en mappe uden rigtig `renewals.db`):
+
+```
+python tests/http_test.py        # import, PMC, CCW-R, subscriptions, tilbud
+python tests/ea_test.py          # EA Opportunity Finder (kræver tom database)
+python tests/v1105_test.py fresh   (kræver tom database)
+python tests/stop_server.py      # stopper testserveren
+```
+
+Browsertests (kræver Playwright: `pip install playwright` og `playwright install chromium`):
+
+```
+python tests/ui_test.py
+python tests/renewal_ui.py       # nyt Fornyelsesoverblik
+python tests/recon_ui.py         # afstemning PMC <-> Cisco
+python tests/sidebar_test.py
+python tests/kam_ui_test.py
+python tests/cf_ui_test2.py
+```
+
+Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begge holdes ude af Git (`.gitignore`).
+
+## Sikkerhed og data
+
+- Programmet lytter kun på 127.0.0.1 og kræver en nøgle pr. opstart for alle ændringer (X-CRM-Token).
+- Kundedata, priser og kontrakter må ikke deles med eksterne tjenester uden Ateas godkendelse.
+- `.gitignore` holder databaser, logs, backups, Excel/CSV/PDF-eksporter og `.env`/nøglefiler ude af repoet.
+
+---
+
+# Versionshistorik
+
+# v1.19.0 – Nyt samlet Fornyelsesoverblik (20-10-2026)
+- Fornyelsesoverblik viser nu ALLE linjer fra Cisco Service og Cisco Licenser, krydstjekket med PMC-arket, plus PMC-rækker,
+  der ikke findes i Ciscos eksport ("Kun i PMC"). Ciscos slutdato og status gælder.
+- Klikbare tal øverst filtrerer listen: Tæller med · Udløbet ≤ 12 mdr. · Aktiv · Mangler i PMC · I PMC · Kræver handling ·
+  Ikke tildelt · Service · Licenser – og skjulte: Under EA · Fravalgt · Opsagt · LDoS (tech refresh) · Historik · Kun i PMC · Alle.
+- Ansvarlig: fra PMC; ellers den med flest PMC-linjer på samme Cisco-konto → koncern → kundekartotek (vises "via …").
+- Status på kunden og kommentar kan rettes i listen og med flueben på mange linjer ad gangen. Linjer i PMC opdateres på
+  PMC-rækken (samme som PMC-ark); andre linjer gemmes i programmet.
+- "Kræver handling": Cisco viser linjen som fornyet (slutdato flyttet frem, SIGNED/RENEWED, Renewed To), men status er ikke booket.
+  "✓ Bekræft booket" eller "Ikke fornyet". Virker fra anden Cisco-upload efter v1.18.0.
+- Excel-filtre og sortering på kolonnerne, søgning (finder også skjulte linjer), minor-linjer kan foldes ud (＋), eksport til Excel
+  (fx LDoS-kortet → tech refresh-udtræk). Afstemningen PMC ↔ Cisco ligger nederst.
+- PMC-upload (beslutning 8): et udfyldt felt i Excel vinder; en TOM celle overskriver aldrig status/kommentar fra programmet.
+- Menu: Fornyelsesoverblik og Subscriptions-overblik kan foldes ind/ud (▾/▸). Nye kildevisninger: Subscriptions-ark (teamets Excel,
+  gemmes fra første upload efter v1.19.0) og Cisco Subscriptions (CCW-R).
+- CCW-R-import: filteret forvælges ud fra filnavnet (Licenser / Service / Subscriptions).
+- Min uge, konkurrence, KAM-pakke m.m. bruger endnu PMC-arket – flyttes i v1.20.0.
+
+# v1.18.0 – Fundament for det nye Fornyelsesoverblik (19-10-2026)
+- Ny menu: FORNYELSER → Fornyelsesoverblik · PMC-ark · Cisco Service · Cisco Licenser (kilderne). Subscriptions og EA Finder under ØVRIGE DATA.
+  Den tidligere "Fornyelsesoverblik"-side hedder nu "PMC-ark" – indholdet er uændret.
+- Fornyelsesoverblik indeholder i denne version Afstemning PMC ↔ Cisco (kun læsning, kun tal – ingen kundenavne):
+  hvordan Cisco-linjerne fordeler sig efter de aftalte regler (EA, fravalgt, opsagt, LDoS, historik > 12 mdr., udløbet ≤ 12 mdr., aktiv),
+  hvor mange der findes i PMC-arket (instans- eller serienummer), hvor mange der mangler, og om en ansvarlig kan findes
+  (samme Cisco-konto → koncern → kundekartotek). "Kopiér tal" giver en tekst, der kan deles.
+- Historik ved Cisco-import: hver CCW-R-upload gemmer nu ændringer pr. enhed (slutdato, status, kontrakt, Renewed To/Replacement Instance,
+  nye og forsvundne enheder). Det er grundlaget for "Cisco viser fornyet"-forslag i næste version.
+  Historikken starter ved første upload efter installationen – ældre ændringer kan ikke genskabes.
+- Ingen eksisterende data eller beregninger er ændret.
+
+# v1.17.0 – Cisco EA Team: forenklet tilbudsgenerering (19-10-2026)
+- Ny menu "CISCO EA TEAM" med Opret EA-tilbud · EA-linjer · Gemte EA-tilbud. Samme tilbudsmotor som Renewal-tilbud
+  (DG, valuta, sprog, kurs, Price Protection, ansvarlig, status, Excel- og PDF-kundetilbud, versioner).
+- Forenklet: ingen Debitor nr. (Navision), intet Navision Gentegningskladde nummer og ingen Navision-journal.
+  Tilbuddet får automatisk referencen EA-<CX EA Proposal Number> fra Cisco-filen.
+- Læser Cisco CX EA-eksporten (IB Assessment): overskrifter findes ud fra navn, kunden aflæses fra End Customer GU Name,
+  og alle selskaber i koncernen kommer med. Cisco EA Proposal og IB Assessment-nummer vises ved import.
+- EA-tilbud og Renewal-tilbud holdes adskilt: Gemte tilbud viser kun tilbud af den valgte type. Eksisterende tilbud er Renewal.
+
+# v1.16.0 – Udækkede enheder fra CCW-R → Assets (19-10-2026)
+- Enheder uden servicekontrakt (status NEVER COVERED) findes kun under fanen Assets i CCW-R. De kan nu indlæses:
+  CCW-R → søg (fx End Customer Name) → fanen Assets → vælg linjer → Export (Standard Report, XLSX) → træk filen ind under Indstillinger.
+- De gemmes som en ny kategori, "Udækkede enheder", og blandes aldrig ind i Service – uanset hvilket filter der vælges.
+- Find enhed finder dem og forklarer: "Udækket enhed – installeret uden servicekontrakt. Mulighed for at tilbyde service".
+- Sikkerhed for delvise eksporter: en Assets-eksport dækker kun de kunder, man har søgt på.
+  Udækkede enheder opdateres kun for kunderne i filen. Dækkede linjer i en delvis fil tilføjes/opdateres, men intet andet
+  markeres som "ikke i seneste eksport". Dine fulde Service-, Licens- og Subscriptions-data røres ikke.
+- Importbeskeden viser nu kun "ikke i seneste eksport" for de kategorier, der faktisk blev importeret.
+
+# v1.15.2 – Rettelse: design og logo manglede efter v1.15.1 (19-10-2026)
+- Opdateringspakken til v1.15.1 manglede mappen assets (Atea-farver, skrift og logo), fordi pakkeværktøjet kun tog filer i hovedmappen med.
+  Hvis programmet ikke allerede havde mappen fra v1.15.0, mistede siden al opsætning. v1.15.2 indeholder alle 41 filer inkl. assets.
+- Ingen andre ændringer i forhold til v1.15.1.
+
+# v1.15.1 – Find enhed (serie-/instansnummer på tværs af alt) (19-10-2026)
+- Nyt søgefelt øverst: "🔎 Find serie- eller instansnummer". Søger i ALLE CCW-R-linjer (Service, Licenser og Subscriptions –
+  også linjer, der ikke er med i seneste eksport, og linjer fravalgt i Navision), i PMC og i gemte tilbud.
+- Resultatet viser hvor enheden ligger og hvorfor den evt. er skjult i de normale visninger
+  (fx "Ligger under Subscriptions i CCW-R (Meraki-hardware)", "Ikke i seneste eksport", "Fravalgt i Navision", "Under EA").
+  "Vis" åbner den rigtige visning med de nødvendige filtre slået til; tilbud kan åbnes direkte.
+- Årsag til fejlen med Meraki-serienumre: Meraki-hardware (fx MS250) ligger i CCW-R under Subscriptions. Den vises ikke i Service,
+  og Subscriptions-visningen søgte ikke på serienummer. Nu findes de via Find enhed.
+- Søgning på serie- og instansnummer ignorerer bindestreger og mellemrum i Service, Licenser, Fornyelsesoverblik og Find enhed
+  (Q2MW-GJUN-RXLB = Q2MWGJUNRXLB).
+
+# v1.15.0 – Kundekartotek: samlet kundeoverblik (19-10-2026)
+- Kundekortet har nu fanerne Overblik · Service · Licenser · Subscriptions, så alt på kunden kan ses ét sted.
+- Konto-vælger: Cisco samler kunden under én koncern (End Customer GU) med flere konti (End Customer ID).
+  Vælg "Hele koncernen" eller én konto – Service, Licenser og Subscriptions følger valget, og fanerne viser antal.
+- Service og Licenser: samme visning som under Service/Licenser (CCW-R), men kun kundens linjer – med de samme filtre,
+  søgning, nøgletal og Excel-lignende kolonnefiltre/sortering (klik på en kolonneoverskrift).
+- Subscriptions: samme visning som under Subscriptions – klik på kundenavnet for at se licenslinjerne. Status, Service Agent og
+  Notice/kommentar kan rettes direkte og ses også under Subscriptions. Statuskort og "Kræver handling" virker på kundens subscriptions.
+- Subscriptions kobles til kunde og konto via Subscription ID i CCW-R; ellers via det koblede kundenavn (samme regler som i v1.13.0).
+- På datafanerne skjules kundelisten til venstre automatisk for at give plads til tabellerne. "☰ Kundeliste" viser den igen.
+- Overblik: tallene for Service-, Licens- og Subscription-linjer har et "vis"-link direkte til fanen.
+- Teknisk: afgrænsningen sættes på serveren (koncern.scope) og kan ikke styres fra URL'en. Ingen ændringer i data.
+
+# v1.14.1 – Atea-design, del 2: Excel og PDF (18-10-2026)
+- PDF-kundetilbud: Ateas skrift Inter er nu indlejret (følger med programmet i assets/fonts – kræver ikke at Inter er installeret).
+  Overskrifter i Atea grey-800, tekst i grey-600, tabeller med grey-50-overskrift og diskrete grey-25-striber. Grøn bruges som accent
+  (slogan, linje i sidefoden og totalbjælke). Skarpere logo lavet ud fra Ateas officielle SVG. Webadresse skrives "atea.dk" (uden www).
+- Excel-kundetilbud: samme farver; Arial som før (Ateas regel for Office-filer – findes på alle pc'er). Skarpere logo.
+- KAM-pakke og EA-kandidater (Excel): Arial og Atea-farver. Grafen "Udløb pr. måned" bruger Ateas sekundærfarver.
+  "INTERNT"-markeringen er stadig rød.
+- Kundeoverblik og "Eksportér filtrerede til Excel" (PMC): fik før ingen formatering. Nu: fed overskriftsrække på lysegrå baggrund,
+  låst overskrift, filtre på alle kolonner og fornuftige kolonnebredder.
+- Uændret med vilje: Navision-journalen (skal indlæses i Navision med præcis samme opbygning).
+- Teknisk: nyt modul atea_style.py med fælles farver/skrift til eksporter. Inter TTF-filer tilføjet i assets/fonts (SIL OFL-licens).
+
+# v1.14.0 – Atea-design, del 1: fundament og statusmærker (18-10-2026)
+- Programmet følger nu Ateas designsystem (design.atea.com). Kun udseendet er ændret – ingen funktioner, beregninger eller data.
+- Farver: alle 234 tidligere farvekoder er erstattet af Ateas palet (grøn, grå, teal, rød, gul, blå, orange) via fælles
+  farvevariabler i assets/atea-tokens.css. Grøn bruges som accent (primærknapper, aktiv menu, markering) – ikke til overskrifter.
+- Kontrast: al tekst opfylder WCAG AA (mindst 4,5:1). Lysegrå hjælpetekst er gjort mørkere, gul tekst på lys gul ligeså.
+- Skrifttype: Inter (Ateas skrift) ligger nu lokalt i programmappen (assets/fonts) og virker uden internet. Licens: SIL OFL.
+- Logo: Ateas officielle grå SVG-logo i topbjælken og menuen.
+- Statusmærker: fælles farver for Booket (grøn), Fravalgt/tabt (rød), Udestående (gul), Under EA (blå), Info/PMC (teal),
+  Udløbet/neutral (grå) og Risiko/overdue (orange). Statusvalget i Fornyelsesoverblik og Subscriptions farves efter gruppe
+  (samme grupper som Min uge). Teksten bærer stadig betydningen – farven er en hjælp.
+- Min uge: "Fravalgt / tabt" i grafen er nu rød (før grå), så grafen følger statusfarverne.
+- Hjørner, skygger, fokusmarkering (2,5 px sort ramme ved tastaturbrug) og modal-baggrund følger Atea. Mindre "hop" ved hover.
+- Teknisk: nye filer i mappen assets/ (serveres kun fra en fast liste). Excel/PDF-eksporter er uændrede.
+- Næste del (v1.15): tabeller og filtre, knapper/formularer, modaler og Atea-ikoner i stedet for tegn i menuen.
+
+# v1.13.0 – Kundekartotek på koncernniveau (18-10-2026)
+- Kundekartoteket er bygget om: Koncern (Cisco End Customer GU) → selskaber (End Customer ID) – samme opbygning som EA Finder.
+- Kundenavne fra PMC, Subscriptions og tilbud kobles automatisk via instans-, serie- og subscription-nummer (ikke gæt på navne);
+  eksakte navne og godkendte aliaser bruges som reserve. Navne, der ikke kan kobles sikkert, står under fanen "Ikke koblet",
+  hvor de kan knyttes til en koncern eller oprettes som egen kunde.
+- Koncernkortet viser: åbne/udløbne/bookede fornyelser (uden linjer under EA og fravalgte), service- og licenslinjer, subscriptions,
+  tilbud (klik for at åbne), EA-status, selskaber og hvilke kundenavne der er koblet. Genveje: "Vis fornyelser" og "Vis i EA Finder".
+- Ansvarlig og noter på koncernniveau. Kontaktpersoner ligger på koncernen som standard og kan knyttes til et bestemt selskab ("Gælder for").
+- Selskaber kan flyttes til en anden koncern (fx ved opkøb), hvis Ciscos GU ikke passer.
+- Eksisterende kundekort (ansvarlig, noter) og kontaktpersoner flyttes automatisk med til den rigtige koncern, når de kan kobles.
+  Intet slettes; de gamle data ligger fortsat i databasen. Forberedt til Navision-debitornummer pr. selskab senere.
+
+# v1.12.1 – Sikrere genbrug af egne rettelser ved ny PMC-import (18-10-2026)
+- Egne rettelser i "Status på kunden" (AE) og "Kommentar" (AD) genkendes nu på instansnummer og derefter serienummer + produkt,
+  hvis kunde/produkt-nøglen ikke matcher – fx når Debitor Navn er ændret i den nye fil. Tidligere gik rettelsen tabt i det tilfælde.
+- Efter import vises en kvittering: antal genbrugte rettelser, hvor mange der blev fundet via instans/serie, og hvor mange der hører til linjer,
+  som ikke er i den nye fil (de gemmes og bruges igen, hvis linjerne kommer tilbage).
+
+# v1.12.0 – Konkurrence og Dagens joke på Min uge (18-10-2026)
+- Nyt afsnit "🎉 Konkurrence" på Min uge (kan skjules med "Skjul" – huskes i browseren):
+  🏆 Top 3 – booket % af egne linjer med udløb i kvartalet (min. 3 linjer; viser top 3 + din placering),
+  🧹 Oprydningspokalen – flest linjer fra tom status til rigtig status i denne uge,
+  🔥 Streak – uger i træk uden udløbne linjer uden booking,
+  🌡️ Teamets termometer – booket værdi mod teamets kvartalsmål (konfetti når målet nås, én gang pr. kvartal),
+  ⭐ Ugens highlights – største booking, ugens redning (booket en udløbet linje) og flest bookinger.
+- Badges: Rent bord, I flammer, Oprydder, 25/100 booket, Tidlig fugl, Redningsmand, Mål nået, EA-jæger.
+- 😄 Dagens joke (ny hver dag).
+- Nyt: programmet registrerer statusskift i PMC – når status ændres i programmet, og når en ny PMC-fil har en anden status end den forrige.
+  Det er grundlaget for ugens tal. Linjer under EA tæller ikke med.
+
+# v1.11.11 – Linjer under EA vises ikke som almindelig fornyelse (18-10-2026)
+- Nyt: programmet genkender linjer under en Cisco Enterprise Agreement ud fra seneste CCW-R-import:
+  1) linjen er selv en EA-subscription (fx E3-N-…), 2) Related Subscription ID peger på en EA-subscription,
+  3) Service Level = EAEMB (også PMC's D Service Level), 4) Next True Forward er udfyldt. Match på instans-, ellers serienummer.
+- Fornyelsesoverblik (PMC): ny vælger "Skjul linjer under EA" (standard) / "Vis også linjer under EA" / "Kun linjer under EA",
+  et "EA"-mærke i Service-kolonnen (hold musen over for EA-type og subscription) og kortet "Under EA (skjult)".
+  Dashboard, Excel-eksport og kopiering følger vælgeren.
+- Min uge og "Spørg Renewal-data" tæller ikke linjer under EA med; Min uge skriver hvor mange der er udeladt.
+
+# v1.11.10 – KAM-pakke: sortering pr. EA-type (18-10-2026)
+- Ny første kolonne "EA-type" i fanen Data: Networking EA, Security EA, Collaboration EA, Data Center EA (licenser/subscriptions efter arkitektur) eller Services EA (servicekontrakter).
+- Én fane pr. EA-type med kun de linjer (uden linjer fravalgt i Navision), sorteret efter slutdato – med filtre.
+- Overblik: ny tabel "EA-typer i koncernen" øverst – score, har EA, antal linjer, licens- og servicelinjer, kontrakter, næste udløb, PMC-værdi og hvilken fane.
+
+# v1.11.9 – Fravalg fra Navision følger serie-/instansnummer på tværs (18-10-2026)
+- PMC-kolonne E "Servicetilstand" bruges nu overalt: Fravalgt (fravalgt i Navision), Tilvalgt, PMC (= set hos Cisco, men ikke fundet i Navision – vises som "Ikke i Navision").
+- Match på instansnummer, ellers serienummer (samme regel som PMC-kolonnen i Service).
+- Service og Licenser: ny kolonne "Navision" (kan filtreres), ny vælger "Skjul fravalgte i Navision" (standard) / "Vis også fravalgte" / "Kun fravalgte", og et kort med antal fravalgte.
+- EA Finder: linjer fravalgt i Navision tæller ikke med i scorerne; kortet viser "X linjer er fravalgt i Navision og tæller ikke med".
+- KAM-pakke: fanen Data har kolonnen "Navision (Servicetilstand)"; udløbskalenderen udelader fravalgte.
+- Min uge og PMC-dashboardet: Servicetilstand "Fravalgt" tæller som fravalgt/tabt – aldrig som udestående. Klik fra Min uge giver samme tal i Fornyelsesoverblik.
+- Rettelse: PMC-datofiltre (Fra/Til, Næste 30/90/365 dage) og "Spørg Renewal-data" forstår nu også tekstdatoer som 16-Nov-2026 – tidligere blev de tolket forkert.
+
+# v1.11.8 – Min uge + KAM-pakke i EA Finder (18-10-2026)
+
+## KAM-pakke i EA Opportunity Finder
+- Nye knapper på hvert kundekort: "📊 KAM-pakke (Excel)" og "✉ Mail til KAM".
+- Excel-arket (mærket INTERNT – må ikke videresendes til kunden) har fire faner:
+  Overblik (koncern, selskaber, bedste EA-muligheder, argumenter, næste skridt, tabel pr. EA-område),
+  Udløbskalender (antal linjer pr. måned og område + diagram + PMC-værdi), Data (alle CCW-R-linjer for koncernen
+  med PMC-match, ansvarlig, status og Adjusted Opportunity – med filtre og frosne overskrifter) og Forbehold.
+- "Mail til KAM": færdig mailtekst (emne, hvorfor nu, forslag til næste skridt), Kopiér tekst, Åbn i Outlook,
+  Hent KAM-pakke og "Markér Sendt til KAM" (sætter EA-status på kortet).
+- Afsender hentes fra "Vis for" på Min uge.
+
+## Min uge: personlig startside med prognose og kvartalsmål
+- Nyt menupunkt øverst: "Min uge" (Overblik). Siden åbner automatisk, når Dataindsamling er slået til.
+- "Vis for": vælg dig selv eller Hele teamet (huskes i browseren).
+- Nøgletal (klikbare – åbner den filtrerede visning): Udløbet uden booking, Udløber inden 30 / 31–60 / 61–90 dage, Mangler status (≤ 90 dage), Subscriptions der kræver handling, Tilbud der afventer kunden.
+- "Kunder at tage fat i": kunder med åbne linjer, der er udløbet eller udløber inden 90 dage (klik = kundens linjer i Fornyelsesoverblik).
+- "Tilbud der afventer kunden": seneste version af tilbud med status Sendt til kunden / Afventer svar, ældste først (klik = åbn tilbuddet).
+- Prognose: booket / udestående / fravalgt pr. udløbsmåned (2 måneder tilbage, 12 frem), værdi eller antal, tooltip og tabelvisning.
+- Kvartalsmål for indeværende og næste kvartal pr. medarbejder eller team: booket mod mål, mangler til mål, udestående i kvartalet.
+- Advarsel, hvis en importeret datakilde er mere end 8 dage gammel, eller PMC mangler.
+- Fravalgt/tabt = Kunden har fravalgt, Linje annulleret, AP’er fravalgt, Anden partner, Cisco Case Tabt. Ingen ændringer i tilbud, beregninger eller import.
+
+# v1.11.7 – slutkunde, Price Protection, valuta, backup og fejllog (17-10-2026)
+- Flere slutkunder i samme CCW-R-fil: kun den valgte slutkundes servicelinjer importeres. Programmet afviser importen, hvis filen har flere slutkunder, og der ikke er valgt én.
+- Nyt felt "Cisco Price Protection udløber" på tilbuddet. Tilbud er gyldige i 30 dage, dog højst til 5 dage før Price Protection udløber. PDF og Excel-kundetilbud bruger samme regel, og Excel viser nu også "Gyldigt til".
+- Feltet udfyldes automatisk, hvis CCW-R-filen har et felt/kolonne med "Price Protection" i navnet og en entydig dato. Ellers indtastes datoen manuelt. Tvetydige datoer (fx 03/04/2027) gættes aldrig.
+- Er Price Protection for tæt på tilbudsdatoen, kan tilbuddet ikke oprettes/gemmes/eksporteres, før datoen er rettet.
+- Valutakurser: programmet prøver Python med Windows-certifikater (truststore), Windows curl og PowerShell med Windows-login/proxy. Certifikatkontrol er altid slået til. Den metode, der virker, huskes.
+- Indstillinger → Valutakurser: "Test forbindelse" viser trin for trin, hvad der virker (proxy, DNS, forbindelse, hver metode). Valgfrit proxyfelt (http://server:port).
+- Automatisk backup: databasen kopieres hver dag til mappen backups (seneste 30 gemmes). Knap "Tag backup nu" i Indstillinger.
+- Fejlloggen skriver nu fejlbesked og hvor i koden fejlen skete – stadig uden kunde- og tilbudsdata.
+- Stavningen af et medarbejdernavn er rettet; den gamle stavemåde tilføjes som alias, så data med den stavemåde stadig matches.
+
+# v1.11.6 – sikkerhed: kun programmets egen side kan styre programmet (17-10-2026)
+- Programmet laver en ny hemmelig sikkerhedsnøgle ved hver opstart. Alle ændringer (gem, import, opdatering m.m.) kræver nøglen.
+- Andre hjemmesider, der er åbne i browseren, kan ikke længere sende kommandoer eller opdateringer til programmet.
+- Forespørgsler med fremmed adresse (Host/Origin) afvises, så programmets data heller ikke kan læses fra andre sider.
+- Programmet kan ikke vises inde i en anden hjemmeside (beskyttelse mod skjulte klik).
+- Afviste forsøg skrives i Systemloggen som "Security: blocked …" (uden kunde- eller tilbudsdata).
+- Hvis programmet er genstartet, mens siden var åben, beder programmet om at siden genindlæses (F5).
+- Versionsnummeret står nu ét sted i app.py; diagnosefilen har korrekt versionsnavn.
+- Ingen ændringer i tilbud, beregninger, filtre, import eller eksport.
+
+# v1.11.5 – Excel-filtre i alle datatabeller (17-10-2026)
+- Samme Excel-lignende kolonnefiltre som i Fornyelsesoverblik er nu også i Subscriptions, Licenser og Service: sortér, søg, afkryds værdier, (Tomme).
+- Filtrene gælder alle linjer (ikke kun den viste side), kan kombineres med søgefelt, dropdowns og kort, og værdilisterne tager højde for de andre filtre.
+- Rød knap "✕ Fjern filtre" til venstre over tabellen, når der er filter på; Nulstil fjerner også kolonnefiltre.
+- Service: der kan filtreres på PMC-kolonnen (✓ instans / ✓ serie / Ikke i PMC). Datoer sorteres som datoer, Antal og Monthly Charge som tal.
+- Fælles filterkomponent (colfilter.py + makeColFilter) bruges af alle fire tabeller.
+
+# v1.11.4 – Excel-filtre i Fornyelsesoverblik (17-10-2026)
+- Alle kolonneoverskrifter i PMC-tabellen har nu et filter som i Excel (klik på overskriften eller ▾): sortér A→Å / Å→A (datoer ældste/nyeste), søg i værdier, afkryds værdier, (Tomme).
+- Filtrene virker på alle linjer (ikke kun den viste side) og kan kombineres; værdilisterne tager højde for de andre aktive filtre.
+- Aktive filtre vises som grønne overskrifter og som chips over tabellen. Rød knap "✕ Filter" i Vælg-kolonnen fjerner alle filtre; Nulstil gør det samme.
+- Eksport, kopiering og dashboard følger kolonnefiltrene.
+- Excel-datotal (fx 46200) vises som dd-mm-åååå.
+
+# v1.11.3 – Fuld skærmbredde (17-10-2026)
+
+- Programmet bruger nu hele skærmbredden (tidligere maks. 1800 px for hele siden og 1320 px for indholdet).
+  Tabeller med mange kolonner (PMC, Service, Licenser, Subscriptions, EA) får mere plads; tekstceller må være op til 420 px brede.
+- Indstillinger → "Brug hele skærmbredden" kan slås fra for den tidligere visning (gemmes i browseren).
+- På meget brede skærme (1900 px+) vises import-felterne i Indstillinger i tre kolonner.
+
+# v1.11.2 – EA Finder: hjælpeguide (17-10-2026)
+
+- Nyt "?"-ikon ved Excel-knappen i EA Opportunity Finder åbner en kort guide til kollegaer:
+  arbejdsgang, hvordan et kort læses, scorer og farver, genveje, EA-statusser og vigtige forbehold.
+
+# v1.11.1 – EA Finder: klikbare tal (17-10-2026)
+
+- Kasserne øverst i EA Opportunity Finder er nu hurtigfiltre:
+  Networking / Security / Collaboration / Data Center / Services EA viser kun den type, sorteret efter dens score;
+  "Har allerede EA" viser koncerner med eksisterende EA; "Kandidater"/"Koncerner analyseret" viser alle. Klik igen for at nulstille.
+- Tallene i typekasserne er nu uafhængige af de valgte EA-typer, så alle kasser altid vises.
+
+# v1.11.0 – EA Opportunity Finder v2 (17-10-2026)
+
+Ny EA Finder, der kigger på tværs af CCW-R (Service, Licenser, Subscriptions), Subscriptions-listen og PMC.
+
+- Kunder samles på koncernniveau (Cisco End Customer GU). Hver koncern kan foldes ud pr. selskab (End Customer ID).
+- Fire EA-typer vurderes hver for sig: Networking, Security, Collaboration og Services EA (Data Center vises også).
+- Arkitektur bestemmes ud fra produkt, produktgruppe (Product Sub Type), beskrivelse og serviceniveau
+  (testet mod 241 rigtige produktgrupper: 210 placeres; generiske koder som SSTC/SW placeres via produktnavnet).
+- Eksisterende EA genkendes: E3-…, EA 3.0, ELA, EAEMB m.fl. Har en koncern allerede EA i en arkitektur, er den ikke kandidat dér,
+  men kan findes med filteret "Har EA (fornyelse/udvidelse)". Services EA regnes som eksisterende, når mindst halvdelen af enhederne har EAEMB.
+- Score 0–100 pr. type med forklaring på dansk:
+  Software EA: licensvolumen (40), antal slutdatoer (25), antal kontrakter (15), subscriptions uden for EA (10), udløb inden 12 mdr. (10).
+  Services EA: antal enheder med service (40), antal kontrakter (25), antal slutdatoer (20), mindst 10 % udløber inden 12 mdr. (15).
+- Advarsler: høj andel med Last Date of Support passeret (tech refresh først), Cisco Networking Subscriptions, eksisterende EAEMB.
+- Ansvarlig vises fra Subscriptions (agent) og PMC (Service Ansvarlig/KAM, via instans-/serienummer). PMC-match og bookede linjer vises.
+- Filtre: søgning (koncern eller selskab), EA-typer, min. licenser (standard 25), min. enheder (standard 50), med/uden EA,
+  næste fornyelse inden 90/180/365 dage, ansvarlig og EA-status.
+- EA-status og note gemmes pr. koncern. Excel-eksport af den filtrerede liste med begrundelser og en forklaringsfane.
+- Analysen mellemlagres og regnes kun igen, når data ændres (ca. 4 sek. ved 125.000 linjer, derefter øjeblikkeligt).
+- Scorerne er indikatorer, ikke en afgørelse om Cisco EA-kvalifikation. Minimumsbeløb og programregler skal bekræftes med Cisco.
+- Den tidligere EA Finder-logik (ea_finder.py) er bevaret til kundeopsummeringen i Fornyelsesoverblik.
+
+# v1.10.5 – Subscriptions bygger på CCW-R (17-10-2026)
+
+- Nyt: Subscriptions-visningen bruger Ciscos subscriptions fra CCW-R som grundliste (én række pr. Subscription ID).
+  Import af CCW-R med filteret Subscriptions opdaterer listen automatisk. Tidligere importerede CCW-R-subscriptions tilføjes ved første opstart.
+- Det interne Subscriptions-ark tilføjer fortsat Service Agent, status og noter (match på Subscription ID). CCW-R ændrer aldrig agent, status eller noter;
+  Cisco EXPIRED/CANCELLED sætter dog livscyklusstatus som før. Workbench-filen kan stadig bruges og tilføjer Renewal Date, pris og linjedetaljer.
+- Rettet: Item Type "Software"/"SOFTWARE" behandles ens (Excels filterliste viser kun én stavemåde). Software uden CON-servicekode = Licens.
+- Diagnosetabellen viser nu alle linjer uden for filens hovedkategori.
+- Datakilder: Workbench og internt ark registreres hver for sig (CCW-R tælles ikke som Workbench).
+
+# v1.10.4 – CCW-R: hver kategori er sit eget øjebliksbillede (17-10-2026)
+
+- Diagnose fra den rigtige Services-eksport viste: (a) 452 "ukendte" linjer er softwaresupport knyttet til en licens/enhed
+  (numerisk kontrakt + serviceniveau som SSB, SSTCB, SWC, L1SWP, SW, ISV1 eller en parent). De genkendes nu automatisk som Service.
+  (b) ca. 1.600 linjer er subscriptions med indbygget support (Sub…/SR… med EA 3.0, Cisco Networking Solution, ELA2, EAEMB, L0SPT).
+  Cisco viser dem både under Services og Subscriptions.
+- Rettet: En linje, der findes i både Services- og Subscriptions-eksporten, blev "flyttet" af den sidst importerede fil.
+  Nu er kategorien en del af linjenøglen, så hver kategori afspejler sin egen CCW-R-liste. Eksisterende linjer omskrives automatisk.
+
+# v1.10.3 – CCW-R-import: vælg Ciscos kategori (17-10-2026)
+
+- Første test med den rigtige Services-eksport gav 88.881 Service, 1.618 Subscriptions og 452 Ukendt. Den automatiske fordeling pr. linje
+  er derfor ikke sikker nok alene.
+- Nyt: I forhåndsvisningen vælger man, hvilket filter (Line Category) der blev brugt i CCW-R: Services, Term Software eller Subscriptions.
+  Så gemmes alle linjer i filen i den kategori (Ciscos egen kategori). "Automatisk pr. linje" kan stadig vælges ved blandede filer.
+  Valget er forvalgt, når mindst 80 % af linjerne peger på én kategori.
+- Nyt: Forhåndsvisningen viser en diagnosetabel over de linjer, der ikke automatisk blev Service/Licens (Item Type, status, serviceniveau,
+  SKU-præfiks, Major/Minor, kontraktpræfiks, parent). Ingen kundedata.
+- Teknisk: Linjenøglen indeholder ikke længere kategorien. Eksisterende nøgler omskrives automatisk ved opstart.
+
+# v1.10.2 – Rettelser i brugerfladen (17-10-2026)
+
+- Rettet: Teksten "\n" blev vist under "Trin 2 · Tilbudsoplysninger" på Opret tilbud.
+- Rettet: Samme fejl i stylingen gjorde, at boksen "Trin 1 · Importér" på Opret tilbud ikke fik sit design.
+- Ingen ændringer i data, import, beregninger eller tilbud.
+
+# v1.10.1 – Venstremenu kan scrolles (17-10-2026)
+
+- Rettet: Venstremenuen kunne ikke scrolles, når alle moduler var slået til, så nederste punkter kunne forsvinde på mindre skærme.
+- Menupunkterne fylder lidt mindre i højden.
+
+# v1.10.0 – Datagrundlag: Cisco CCW-R Service og Licenser (17-10-2026)
+
+Nyt
+- Ny import under Indstillinger: "Cisco CCW-R · Service, Licenser og Subscriptions".
+  Brug CCW-R → Subscriptions & Services → Assets → Select All on All Pages → Export → Custom Report (alle kolonner gemt med Save) → XLSX.
+- Forhåndsvisning før import: antal linjer pr. kategori, statusser og advarsler. Intet gemmes, før der trykkes "Importér".
+- Kategorier pr. linje: Service SKU "CON-…" eller Item Type CABLE/CARD/CHASSIS/SOFTWARE = Service; Item Type "Software" = Licens;
+  tom Item Type + Subscription ID "Sub…/SR…" = Subscription; øvrige = "Ukendt kategori" (gættes aldrig).
+- Linjer slettes aldrig. Linjer, der mangler i en ny eksport af samme kategori, markeres "Ikke i seneste eksport".
+- Alle CCW-R-kolonner gemmes (nøglefelter som kolonner, resten som rådata), inkl. Cisco End Customer ID og koncern (GU).
+- Nye menupunkter under Dataindsamling: Licenser og Service – med søgning, filtre (status, serviceniveau/licenstype,
+  produktgruppe, slutdato, Last Date of Support, ikke i seneste eksport) og sideinddeling.
+- Service viser, om linjen også findes i seneste PMC-import (match på instansnummer, ellers serienummer).
+- Indstillinger: "Datakilder · sidst opdateret" for CCW-R (3 kategorier), Workbench, internt Subscriptions-ark og PMC. Ældre end 8 dage markeres.
+- Upload-grænse for CCW-R-filer: 90 MB. Store filer læses løbende (testet med 90.000 linjer: ca. 1 minut).
+
+Rettet
+- Subscriptions: Når Workbench-filen blev importeret før det interne Subscriptions-ark, blev Status og Notice fra det interne ark ignoreret
+  (kun agenten blev overført). Nu overføres de også. Manuelle ændringer i værktøjet går fortsat forud.
+- Navigation: funktionen history() overskrev browserens history-objekt, så adresselinjen ikke blev opdateret ved klik i menuen.
+  Funktionen er omdøbt; F5 bliver nu i den valgte visning.
+- Diagnostikfil viste versionsnummer 1.9.58; viser nu den aktuelle version.
+- renewals-system.log er fjernet fra installationspakken (logfilen på pc'en bevares).
+
+Uændret
+- Tilbudsmodulet, PMC-import, Subscriptions-import, EA Finder og Kundekartotek fungerer som i v1.9.59.
+- renewals.db overskrives ikke. Nye tabeller (ccwr_lines, ccwr_stage, ccwr_imports) oprettes automatisk.
+
+Testet (med syntetiske data, ikke rigtige kundedata)
+- 35 automatiske tests: eksisterende importer, forhåndsvisning, kategorier, genimport, filtre, PMC-match, datakilder, fejlhåndtering, 90.000 linjer.
+- Browser-test af nye og eksisterende visninger; opdatering fra v1.9.59 med eksisterende database.
+- Skal testes af brugeren på Windows med de rigtige CCW-R-filer: tal pr. kategori skal stemme med CCW-R (fx Services 86.684, Term Software 34.217, Subscriptions 2.839).
+
+Version 1.9.51 – PDF: forbedret afstand i tilbudshovedet, Dato som separat felt.
+Version 1.9.50 – rettet placering af Cisco-logo og Preferred Partner i PDF-footer.
+Version 1.9.48 – rettet opdateringskompatibilitet med bibliotek i undermappe.
+
+# v1.9.47 – PDF og Excel ensartet, Debitor nr. og faste felter (TEST)
+
+- Kundetilbud PDF og Excel har samme Atea-grønne farve (#008000), slogan og layoutstruktur.
+- Debitor nr. (Navision) gemmes med tilbuddet og medtages i PDF/Excel.
+- Opret tilbud-felter har fast gitter og ens højde.
+- Fjernet generisk afsenderhilsen fra PDF.
+- Navision Journal-eksportens eksisterende kolonner er bevaret.
+- TEST: Ingen eksport må sendes til kunder eller importeres i Navision uden kontrol.
+- Opdater via Indstillinger > Opdatér programmet. renewals.db må ikke overskrives.
+
+# v1.9.45 – samlet tilbudsside og scroll (15-10-2026)
+
+- Opret tilbud, Servicelinjer og Gemte tilbud vises på samme sammenhængende side.
+- Venstremenuens tre tilbudspunkter scroller til sektionen; klik på Opret tilbud nulstiller ikke længere data.
+- En særskilt 'Start nyt tilbud'-knap nulstiller efter bekræftelse.
+- Alle filtrerede servicelinjer vises i en selvstændig tabel med lodret/vandret scrolling og fast tabeloverskrift.
+- Fjerner tidligere visning med kun fem linjer; markering, filtre og redigering bibeholdes.
+- Roadmap leveres som separat dokument; fase 2 af 360° er planlagt, ikke implementeret i denne udgave.
+- Testversion. Eksport, Cisco-mapping og priser skal kontrolleres før kundeafsendelse.
+
+# v1.9.44 – testopdatering (15-10-2026)
+
+- Fjernet Tilføj medarbejder fra Opret tilbud; medarbejdere vedligeholdes kun under Indstillinger.
+- Standardmedarbejdere oprettes kun hvis de ikke allerede findes. Eksisterende medarbejdere ændres ikke. (Fra v1.19.0: kun et fiktivt eksempelhold i en helt ny installation.)
+- Design C PDF: enhedspris og linjetotal i separate kolonner, samt varenummer, beskrivelse, serienummer, instans og Subscription ID når disse findes i tilbudslinjen.
+- Priser ekskl. moms og forbehold om fejl og prisændringer.
+- Tilbud, kundenummer, CVR og faktureringsadresse kan endnu ikke vises, hvis data ikke findes i programmets tilbudsmodel. Disse kræver særskilt datamodel/import og er ikke opfundet.
+- Price Protection-regel virker kun, når datoen er gemt på tilbuddet; CCW-R import skal fortsat verificeres.
+- Stadig lokal testversion, ikke godkendt til kundeafsendelse.
+
+VERSION 1.9.43 – Design C (Premium) PDF-test
+- Nyt premium-layout med landskabsillustration.
+- Instance vises på separat linje under S/N.
+- Fjernet fire dekorative bokse.
+- Gyldighed 30 kalenderdage, eller Price Protection minus 5 dage når feltet findes.
+- PDF er testudgave og skal gennemgås før kundebrug.
+
+## v1.9.33 – fejlrettelser og tydelig medarbejderoversigt (15-10-2026)
+- Rettet fejl i Kundekartotek: manglende HTML-elementer til visning og oprettelse af kundealiaser.
+- Medarbejderregister viser nu tydelige rækker med navn, initialer, aliaser, status, Redigér og Deaktivér.
+- Viser antal registrerede medarbejdere og ukendte importerede navne.
+- Forsøg på at gemme eksisterende visningsnavn opdaterer eksisterende medarbejder frem for at oprette dublet.
+- Ukendte navne kan godkendes som alias eller oprettes som nye medarbejdere.
+- Eksisterende renewals.db skal genbruges, men tag backup før test.
+- Ingen ændringer i Navision Journal eller databasens eksisterende poster.
+
+# Cisco Renewals Manager v1.9.32
+
+## Ændringer i v1.9.32
+- CCW-R drag-and-drop læser **End Customer Name** fra kolonne AE (ikke Atea Bill to Name) og udfylder Kunde-feltet, når filen har én entydig slutkunde.
+- Kundenavne sammenholdes med kundekartoteket. Godkendte aliaser og sikre tegnvarianter som Orsted a/s / Ørsted a/s genkendes.
+- Kundekartoteket kan gemme manuelt godkendte aliaser. Forskellige juridiske selskaber sammenlægges ikke automatisk.
+- Flere slutkunder i samme eksport kræver manuelt valg. Det oprindelige Cisco-kundenavn vises ved import.
+- Eksisterende database og data bevares. Testversion; Navision/PDF stadig ikke produktionsgodkendt.
+
+## v1.9.31 – Kundekartotek (testversion)
+- Fælles kundeliste fra Subscriptions, tilbud og manuelt oprettede kunder.
+- Kundeansvarlig, interne noter, flere kontaktpersoner, produktområder og valgfrit Subscription ID.
+- Kundeoplysninger gemmes separat og overskrives ikke ved import.
+- Viser relaterede subscriptions og tilbud. Ingen automatisk kundesammenfletning; forskellige stavemåder kræver senere afklaring.
+- DG-forslag, kontaktvalg ved tilbudsafsendelse og integration med PMC er ikke implementeret endnu.
+- Lokal testversion; ikke godkendt til fælles drift.
+
+# Cisco Renewals Manager v1.9.30
+
+## Nyt i v1.9.30 – medarbejderstyring
+- Registrerer navne fra seneste PMC-import, Subscriptions og gemte tilbud, med datakilde og antal. Ingen automatisk sammenblanding.
+- Ukendte navne kan oprettes som nye medarbejdere eller knyttes som alias til en eksisterende medarbejder.
+- Navn, initialer, aliaser og aktiv/deaktiveret administreres i Indstillinger.
+- Overdragelse af nuværende subscriptions til en aktiv medarbejder; manuelt valg bevares ved Cisco-genimport og logges i employee_transfer_log.
+- Deaktivering sletter ikke historik. Nye medarbejdere kan oprettes før import.
+- Ingen standard-/demo-medarbejdere indsættes længere automatisk i nye installationer.
+
+### Begrænsninger
+- PMC-overdragelse er endnu ikke implementeret; PMC-kildedata og historiske tilbud ændres ikke ved overdragelse.
+- Alias-sammenkædning ændrer visning og filtrering, men ikke originalværdier i importerede filer.
+- Lokal testversion: ingen adgangskontrol. Central drift kræver Atea IT-godkendelse.
+- Tag backup af renewals.db før opdatering. Eksport til Navision/kunder er stadig testfunktion.
+
+---
+
+# Cisco Renewals Manager – samlet README
+
+## v1.9.29 – 14. oktober 2026
+
+- **Servicelinjer:** Viser nu tydelig overskrift `Kunde – Navision Gentegningskladde nummer`, automatisk opdateret ved import, redigering og åbning af gemte tilbud.
+- **Automatisk kladde:** Ændringer gemmes med kort forsinkelse i den lokale SQLite-database (`quote_autosave`). Ingen nye officielle tilbudsversioner oprettes automatisk. Ved genstart tilbydes gendannelse af kladden. Status viser afventende/gemmer/gemt/fejl. `Gem og opdater (ny version)` opretter fortsat en officiel version og rydder kladden efter vellykket gemning.
+- **Navision Journal:** Sammenlignet mod `Tilbud 1015351_Y1 Orsted as 25-09-26.xlsb`, fanen `Journal`, og CCW-R `252332707 (3).xlsx`: 52 servicelinjer matcher på produkt, serie, instans, antal, servicelevel og salgspris efter rettelse af **Atea Basic**-mapping fra Cisco PSRT til `AS BASIC EU 8X5XNBD`. Cisco nettopris 8.432,11 USD, beregnet salg 62.844,86 DKK med kurs 6,707724 og 10 % DG. Den gamle Excel-total er 62.844,74 DKK (12 øres afrundingsforskel, fordi vi afrunder per linje).
+- **Sikkerhed:** Journal-eksport med Premium stoppes med en tydelig fejl, indtil Premium-servicelevel er verificeret. Journal forbliver TEST og må ikke importeres i Navision uden manuel kontrol.
+- **Teknisk test:** Python-kompilering, JavaScript-syntaks, lokal HTTP-test af kladde-API, sammenligning af 52 Journal-linjer. Praktisk browsertest, genstartsgendannelse i Windows, og Navision-import er ikke testet.
+
+## Installation og opdatering
+
+1. Luk den gamle programversion og tag backup af `renewals.db`.
+2. Pak den nye ZIP ud i en ny mappe.
+3. Kopiér `renewals.db` fra den gamle mappe til den nye.
+4. Start `START_WINDOWS.bat`.
+5. Kontroller automatisk gemning ved at ændre DG, vente på teksten `Alle ændringer gemt automatisk (kladde)` og genstarte programmet.
+
+## Kendte begrænsninger
+
+- PDF, kunde-Excel og Journal er fortsat TEST-eksporter.
+- Premium-mapping til Navision er endnu ikke verificeret.
+- Journalens enhedspris kan have flere decimaler end Navision accepterer; test i Navision mangler.
+- Kladde-gendannelse gemmer kun ét aktuelt arbejdsudkast ad gangen (ikke flere parallelle udkast).
+
+---
+
+## v1.9.28
+- Overdue på Subscriptions efter End Date: 1–30 dage gul, over 30 dage rød. Datoen alene skjuler ikke en subscription.
+- Auto Renewal-kolonne fra Cisco Auto Renewal Term: 0 = Nej, 12/36 = måneder.
+- Eksisterende Service Agents, noter og arbejdsstatus bevares ved import.
+- Importér Cisco-filen igen for at udfylde de nye datafelter.
+
+## v1.9.27
+- PMC Fornyelsesoverblik viser Servicetilstand (kolonne E) og TableName/datamarkering (kolonne A) pr. linje, også i Excel-eksport.
+- Kolonne A er kun kildens markering; programmet kan ikke bekræfte, om en linje mangler i Navision uden et Navision-udtræk.
+- Genimportér PMC-filen for at udfylde de nye kolonner. Eksisterende brugerrettelser bevares.
+
+## v1.9.26 – PMC datoer fra kolonne L og M
+
+- Fornyelsesoverblik viser nu både `[D Item End Date]` (kolonne L) og `[N Item End Date]` (kolonne M) som særskilte kolonner ved siden af Udløber.
+- Begge felter importeres fra PMC-arkets `Data`-fane og medtages i PMC Excel-eksporten.
+- Eksisterende databaser opgraderes automatisk; genimportér PMC-filen for at udfylde de nye datoer.
+- Interne kommentarer, statusser og tilbud bevares ved opdatering.
+
+## v1.9.25 – Cisco-status og udløbsfiltrering
+
+- Standardvisning skjuler kun subscriptions med Ciscos eksplicitte status EXPIRED eller CANCELLED/CANCELED. Gamle datoer alene skjuler **aldrig** en subscription. ACTIVE/OVERDUE med overskredet fornyelsesdato forbliver synlige.
+- Søgefeltet kan fortsat vise EXPIRED/CANCELLED, og afkrydsningen gendannes, når søgningen ryddes.
+- Cisco CSV-værdier, som er kodet som JSON-lister (fx `["UMBRELLA-SUB"]`), vises som normale værdier.
+- Interne Service Agents, statusser og noter bevares ved import. Ændringer er ikke testet med en ny fuld Cisco CSV fra brugeren.
+- Eksporter er stadig TEST og skal kontrolleres inden brug i Navision/kundekommunikation.
+
+## v1.9.24 – CSV-import til Subscriptions
+
+- Under Indstillinger → Subscriptions kan du nu uploade eller trække og slippe både `.xlsx` og `.csv`. PMC-import er fortsat `.xlsx`.
+- CSV genkendes ud fra kolonneoverskrifter: Cisco line-level, Cisco header eller Atea header (med kolonnen Service Agent).
+- Understøtter UTF-8 (og BOM), Windows-1252, komma, semikolon og tabulator.
+- Cisco-medarbejdere tildeles ikke som Atea Service Agent. Eksisterende interne noter, statusser og manuelle agentvalg bevares ved import.
+- Header-only CSV opdaterer ikke eksisterende licenslinjer; linjevis CSV opdaterer licenslinjer for de inkluderede subscriptions.
+- **Vigtigt:** Tag backup af `renewals.db` og kopier den fra den tidligere installation. CSV-eksporters kolonner kan variere, så test med en konkret Cisco CSV-fil anbefales.
+
+---
+
+# Cisco Renewals Manager – v1.9.23
+
+## Nyheder v1.9.23 – medarbejdere, initialer og aliaser
+- Indstillinger > Brugere / medarbejdere: opret, redigér og deaktivér medarbejdere.
+- Frit visningsnavn, initialer og kommaseparerede aliaser, fx Anna / ANDA / Anna Andersen.
+- Medarbejderregister gemmes i renewals.db, så det følger med ved versionsskift.
+- Kendte aliaser vises under samme visningsnavn i PMC og Subscriptions, også ved filtrering. Originale kildeværdier bevares i databasen.
+- Alias-kollisioner mellem aktive medarbejdere afvises.
+- Eksisterende historik, noter og manuelt tildelte serviceagenter ændres ikke ved oprettelse af aliaser.
+- Ukendte navne fra lokalt medarbejdervalg og gemte tilbud listes i Indstillinger til manuel afklaring. Automatisk genkendelse af alle ukendte PMC/Cisco-navne i brugerfladen er endnu ikke fuldt implementeret.
+- Eksisterende medarbejderliste i browserens localStorage kan stadig forekomme i dropdowns; opret de korrekte medarbejdere i Indstillinger og knyt gamle værdier via aliaser.
+
+## Test
+- Python-kompilering, JavaScript-syntaks og medarbejder-API / alias-match testet med midlertidig SQLite-database.
+- Browser-UI og større PMC-import skal fortsat brugertestes.
+
+## Opdatering
+1. Luk programmet.
+2. Tag backup af renewals.db.
+3. Pak ZIP-filen ud i en ny mappe og kopiér renewals.db til den nye mappe.
+4. Start START_WINDOWS.bat.
+
+---
+
+# Cisco Renewals Manager
+
+## Seneste version: v1.9.22 (14. oktober 2026)
+
+- Adskilt navigation: Fornyelsesoverblik, Subscriptions, EA, Indstillinger og hvert tilbudspunkt vises separat.
+- Fornyelsesoverblik er startside. Navigationsskift bevarer formularens data i browserens aktive session.
+- Tydelig kundeoverskrift ved åbning og redigering af tilbud.
+- Tydelig knap **Gem og opdater (ny version)** samt status under gemning.
+- **Ikke færdigt:** Automatisk servergemning, medarbejder-aliaser og deaktivering af medarbejdere. Disse kræver særskilt implementering og test.
+- **Testversion:** Navision-eksport og kundetilbud kræver fortsat manuel kontrol.
+
+## Opdatering
+
+1. Luk den tidligere version.
+2. Pak ZIP ud i en ny mappe.
+3. Tag backup af og kopiér `renewals.db` fra den gamle mappe til den nye.
+4. Start `START_WINDOWS.bat`.
+
+## Tidligere README-tekster og versionsnoter
+
+## README.txt
+
+CISCO RENEWALS MANAGER v0.4 – LOKAL TESTPROTOTYPE
+
+START:
+1. Udpak hele ZIP-filen til en mappe på din Windows-computer.
+2. Dobbeltklik START_WINDOWS.bat (kræver Python installeret).
+3. Åbn http://127.0.0.1:8765 hvis browseren ikke åbner automatisk.
+4. Før første PDF-eksport: kør INSTALL_PDF.bat (installerer reportlab fra PyPI).
+   Excel-import og Excel-eksport virker uden ekstra Python-pakker.
+
+NYT I v0.4:
+- DG på hver linje. Basic følger overordnet DG medmindre linjen er manuelt ændret.
+- Premium foreslår DG 40%; kan ændres manuelt.
+- Søg og filtrér på produkt, beskrivelse, serie, service, Basic/Premium og fravalgte linjer.
+- Markér alle filtrerede linjer og masseændr DG eller Atea-service.
+- Kun fem servicelinjer vises i standardvisning; fold ud efter behov.
+- Tilbudsansvarlig, status, arkiv og papirkurv (blød sletning).
+- PDF-testtilbud og Excel-testtilbud; minor lines skjules i kundeeksport.
+- Eksisterende import, Journal-testeksport og versionshistorik videreført.
+
+VIGTIGE BEGRÆNSNINGER:
+- TEST: Journal og kundetilbud er IKKE valideret til produktion.
+- Atea-logo er kun typografisk ATEA-tekst. Officielt logo/brandguide skal godkendes.
+- PDF kræver reportlab; installation kræver eventuelt IT-rettigheder/netværksadgang.
+- 'Service level' i CCW-R er en separat Cisco-kolonne; Atea Basic/Premium er et nyt tilbudsvalg.
+- Programmet kan ikke skrive til Navision, Cisco, P:-drev eller Microsoft 365.
+- Status og arkivering er per gemt VERSION. De er ikke samlet på tværs af versioner.
+- Ingen automatisk import af ansvarlig fra Cisco/PMC/Navision endnu.
+- Ingen automatisk beskyttelse mod gentagen import af tidligere fravalgte produkter endnu.
+- Ingen automatisk genkendelse af kundens kontraktvilkår eller Cisco-best-practice.
+- Kun én lokal bruger; database gemmes i renewals.db ved siden af app.py.
+- Lokal server er bundet til 127.0.0.1 og er ikke tilgængelig på netværket.
+
+OBS: Start med en frisk mappe. Der følger ikke en renewals.db med.
+
+---
+
+## README_v0.5.txt
+
+CISCO RENEWALS MANAGER v0.5 — LOKAL TESTVERSION
+
+Start: dobbeltklik START_WINDOWS.bat og åbn http://127.0.0.1:8765.
+Luk en tidligere version først (samme port 8765).
+
+NYT:
+- Ansvarlig medarbejder vælges i dropdown i tilbudsindstillinger.
+- Tilføj egne medarbejdere (gemmes lokalt i browserens localStorage).
+- Tildel og overdrag tilbud direkte i oversigten, uden ny prisversion.
+- Ansvarshistorik for hvert tilbud (klik på ↺).
+- Filtrer tilbud på ansvarlig medarbejder.
+- Kundetilbud flyttet til punkt 5, vises kun ved klik på Vis kundetilbud.
+- Store grafiske eksportknapper.
+
+VIGTIGT:
+- Eksisterende v0.4-database kan kopieres til denne mappe som renewals.db.
+- Uden database starter programmet med tomt arkiv.
+- Medarbejderlisten er lokal i den enkelte browser; den er IKKE fælles på tværs af computere.
+- Cisco/PMC/Navision automatisk ansvarlig-identifikation er IKKE implementeret endnu.
+- PDF/Excel/Journal er TEST-eksporter og må ikke bruges uden validering.
+- Programmet er kun beregnet til lokal afprøvning; ingen brugerautentifikation.
+
+---
+
+## README_v0.6.txt
+
+CISCO RENEWALS MANAGER v0.6 — LOKAL TESTVERSION
+
+Start: dobbeltklik START_WINDOWS.bat, åbn http://127.0.0.1:8765.
+Luk tidligere version før start (port 8765).
+
+NYT I v0.6
+- Punkt 1 hedder "Opret tilbud" med underoverskriften "Importér Cisco CCW-R".
+- Vælg .xlsx ved klik i dropzone, eller træk og slip filen.
+- Først når filen er valgt, aktiveres knappen "Opret tilbud".
+- Importfejl vises under uploadfeltet; det aktuelle tilbud overskrives ikke ved mislykket import.
+- Ved ny import oven i et åbent tilbud spørger programmet om bekræftelse.
+- Eksportknapperne (Vis tilbud, PDF, Excel, Navision) er flyttet til punkt 3 og gjort kompakte.
+- Punkt 5 er fjernet; punkt 4 er fortsat "Gemte tilbud og ansvarlige".
+- Eksport kræver gemt tilbudsversion; ændringer i servicelinjer kræver ny gemning.
+
+INSTALLATION
+- Pak ZIP ud i ny mappe, og kør START_WINDOWS.bat.
+- Ønsker du at bevare tidligere tilbud, kopier renewals.db fra den gamle mappe.
+- PDF kræver muligvis INSTALL_PDF.bat én gang.
+
+BEGRÆNSNINGER
+- PDF, Excel og Navision Journal er TEST-eksporter, ikke godkendt til kundebrug eller Navision.
+- Cisco/PMC/Navision automatisk medarbejderidentifikation mangler.
+- Lokal prototype uden brugerlogin og uden ekstern hosting.
+
+---
+
+## README_v0.7.txt
+
+Cisco Renewals Manager v0.7 – Atea/Cisco designopdatering
+
+Nyt: Brugerleverede Atea- og Cisco-logoer, lyst design, grønne Atea-accenter, sidemenu og kompakte eksportkontroller.
+Alle beregnings- og eksportfunktioner fra v0.6 er bevaret.
+
+Start: START_WINDOWS.bat (Python kræves).
+Testversion: Kundetilbud og Navision Journal er ikke valideret.
+Hvis du vil beholde gamle tilbud, kopier renewals.db fra forrige programmappe.
+
+---
+
+## README_v0.8.txt
+
+Cisco Renewals Manager v0.8 – lokal testversion
+
+NYT
+- Punkt 1 samler alle tilbudsindstillinger med CCW-R drag-and-drop.
+- Obligatoriske felter: Kunde, Navision Gentegningskladde nummer, Ansvarlig, DG, valutakurs/kursdato og CCW-R fil.
+- Tilbudsstatus starter som Kladde.
+- Opret tilbud kan først vælges når formularen er udfyldt.
+- Ved genbrug af gentegningskladdenummer advares brugeren om eksisterende versioner.
+- 3 hovedsektioner: Opret tilbud, Servicelinjer og eksport, Gemte tilbud.
+- Ingen automatisk ændring af valutakurs.
+
+INSTALLATION
+Pak ZIP ud og start START_WINDOWS.bat. Python skal være installeret.
+Eksisterende tilbud kan beholdes ved at kopiere renewals.db fra gammel mappe.
+
+ADVARSEL
+Kunde- og Navision-eksporter er TEST og må ikke bruges produktivt før validering.
+
+---
+
+## README_v0.9.txt
+
+Cisco Renewals Manager v0.9 – automatisk CCW-R forhåndsanalyse ved filvalg og drag & drop.
+Cisco Quote Number, antal linjer og Quote Created By (fx anna.andersen@example.com) aflæses. Ansvarlig foreslås kun ved entydigt match i medarbejderlisten. Kunde og Navision Gentegningskladde nummer kræver manuel indtastning, hvis ikke dokumenteret i eksporten. Eksisterende manuelle værdier overskrives ikke. Opret tilbud er først aktiv efter vellykket filkontrol og obligatoriske felter.
+PDF, Excel og Journal er fortsat TEST og ikke valideret til produktion.
+
+---
+
+## README_v1.0.1.txt
+
+Rettelse: GET /api/pmc manglede i v1.0. PMC import lykkedes, men tabellen kunne ikke hente linjerne. v1.0.1 retter dette.
+
+---
+
+## README_v1.0.txt
+
+Cisco Renewals Manager v1.0 – lokal testversion
+
+NYT: Fornyelsesoverblik med import af PMC Excel, fanen Data.
+- Importér Renewal 02-09-2026_test.xlsx eller senere PMC-filer med tilsvarende kolonneoverskrifter.
+- Søg efter kunde, produkt, serienummer, instance-nummer, beskrivelse eller tilbudsnummer.
+- Filtrér på Service Ansvarlig og udløb inden for 30/90/365 dage.
+- Vis 50 linjer pr. side og klik på en kunde for at filtrere på kunden.
+- Import af nyere PMC erstatter kun den lokale PMC-kopi; gemte tilbud berøres ikke.
+- Kolonner matches ved overskrift, ikke position. Importen kræver en fane med navnet Data.
+
+VIGTIGT: Testfilens Data-fane har 17.073 formaterede rækker, men kun 58 datalinjer med produkt/serienummer/instance. Derfor viser importen 58 reelle fornyelseslinjer. Den samme import understøtter større PMC-filer.
+
+Programmet kører kun på 127.0.0.1:8765 og bruger ingen cloud- eller Atea-integration.
+Start med START_WINDOWS.bat. Python skal være installeret.
+
+Dette er en prototype. PDF/Excel/Journal er fortsat TEST-eksporter; valider dem før brug.
+PMC er planlægningsdata og erstatter ikke verifikation i Cisco CCW-R og Navision.
+
+---
+
+## README_v1.1.txt
+
+v1.1: Separate Fornyelsesoverblik og Tilbud via venstremenu. PMC: rækkevalg, kopier serienumre/instansnumre, kopier alle filtrerede instansnumre og Excel XLSX eksport. Ved ingen markering bruges alle filtrerede rækker. Markering bevares ved sideskift; ved eksport anvendes kun markerede rækker som også matcher de aktive filtre.
+
+---
+
+## README_v1.2.txt
+
+Cisco Renewals Manager v1.2 – PMC-status, kommentarer og dashboard
+
+- 'Status på kunden' (kolonne AE) kan redigeres på hver linje via dropdown.
+- 'Kommentar' (kolonne AD) kan redigeres direkte. Gemmes, når feltet forlades.
+- Dashboard følger de aktive filtre, herunder ansvarlig medarbejder.
+- Status/kommentarer bevares ved næste PMC-import via en nøgle baseret på kunde, produkt, serienummer og instansnummer.
+- Dashboardets beløb kommer fra [Adjusted Opportunity]. Valutaen er ikke verificeret.
+- 'Booket' og 'Booket til EOS' tæller som booket. Fravalgte og annullerede linjer tæller ikke som udestående.
+
+OBS: Hvis kunde, produkt, serienummer eller instansnummer ændrer sig i kildedata, kan en tidligere note ikke automatisk kobles til den nye linje.
+Programmet er en lokal testversion; test venligst på en kopi af data.
+
+---
+
+## README_v1.3.txt
+
+Cisco Renewals Manager v1.3 – Spørg Renewal-data
+
+NYT: Lokalt dansk søgefelt øverst i Fornyelsesoverblik.
+Eksempler: "Hvilke kunder har størst fornyelsesværdi?", "Hvilke ISE-fornyelser mangler booking de næste 90 dage?", "Hvad mangler at blive booket resten af året?".
+Svar viser antal linjer, kunder, summeret Adjusted Opportunity og op til 10 kunder.
+
+VIGTIGT: Dette er en lokal regelbaseret forespørgselsassistent, IKKE en generativ AI-model. Den kan kun fortolke understøttede nøgleord, produktnavne, statusser og perioder. Den sender ingen data til eksterne tjenester. Opportunity-valutaen er ikke verificeret.
+
+Installation: Pak ud i ny mappe og kør START_WINDOWS.bat. Bevar tidligere data ved at kopiere renewals.db fra din eksisterende mappe, mens programmet er lukket.
+
+---
+
+## README_v1.4.txt
+
+Cisco Renewals Manager v1.4 (lokal testversion)
+
+Nyt:
+- EA Opportunity Finder i venstremenuen: separate heuristiske scores for Software EA og Services EA.
+- Filtrer EA-kandidater på medarbejder og kundenavn, registrer status og EA-note. Status/noter bevares ved PMC-genimport, hvis kundenavnet er uændret.
+- 'Kundeoverblik på 10 sekunder' i EA Finder: statusfordeling, antal linjer, produkter, bookinger, ansvarlig, KAM, udløb og produktnoter.
+- Dobbeltklik på kundenavn i PMC for at åbne samme kundeoverblik.
+- Eget fra-/til-datofilter i PMC. Tom fra-dato betyder alle tidligere datoer; begge datoer er inklusive.
+
+VIGTIGT:
+- EA-scoring er lokal, regelbaseret og kun en screening. Ingen eksterne AI-kald og ingen Cisco-validering.
+- Der er ingen bekræftelse af Cisco EA-berettigelse eller minimumsbeløb. Adjusted Opportunity må IKKE behandles som verificeret ACV/TCV.
+- Kundeoverblik er en datadrevet opsummering, ikke generativ AI.
+- Test på en kopi af databasen. Gem gerne en sikkerhedskopi af renewals.db før opgradering.
+- Installer: pak ZIP ud, start START_WINDOWS.bat, importer PMC-data og vælg EA Opportunity Finder.
+
+---
+
+## README_v1.5.txt
+
+Cisco Renewals Manager v1.5 – Kundeoverblik på 10 sekunder
+
+NYT:
+- Automatisk, lokalt resumé af kundens fornyelseslinjer, kommende udløb inden for 90 dage, bookingstatus og opfølgning.
+- Regelbaseret opsummering af emner i produktkommentarer (tilbud, afventer svar, KAM-dialog, fravalg og EA).
+- Konkrete forslag til næste handling baseret på kundens PMC-data.
+- Indikation af mulig co-term/konsolidering ved mindst tre forskellige udløbsdatoer.
+- Kundeoverblikket åbnes ved dobbeltklik på kundenavnet i PMC eller fra EA Finder.
+
+Bemærk: Dette er IKKE generativ AI. Ingen eksterne AI-kald foretages. Reglerne er kun beslutningsstøtte og kan ikke bekræfte EA-berettigelse eller faktisk tilbudsstatus uden verificerede data.
+
+Start START_WINDOWS.bat og behold eventuelt renewals.db fra tidligere version.
+
+---
+
+## README_v1.6.txt
+
+v1.6: Automatisk kobling af PMC-linjer til gemte tilbud via Cisco instance/serienummer. Farvemarkeringer: gul kladde, blå sendt/afventer, grøn godkendt, grå afsluttet. Kun aktive tilbudslinjer tæller; slettede tilbud ignoreres. Status på kunden ændres ikke. Bemærk: hvis samme serienummer bruges på flere enheder, anbefales entydigt instance-nummer.
+
+---
+
+## README_v1.7.txt
+
+v1.7: Separat Subscriptions-område under Fornyelsesoverblik. Import fra Subscription Details-Header, søgning, agent/status/dato-filtre, KPI, status og noter. Gemte redigeringer bevares ved genimport. Start START_WINDOWS.bat.
+
+---
+
+## README_v1.8.txt
+
+v1.8: EA Opportunity Finder analyserer både seneste PMC-snapshot og Subscriptions. Software EA-score inddrager softwarelignende subscriptions. Services EA bygger fortsat på PMC-servicelinjer. Konservativ navnematching (store/små bogstaver og tegn); ingen automatisk sammenlægning af forskellige firmanavne. Visning af subscription-beviser på kundekort. Ingen ekstern AI eller Cisco eligibility-verifikation.\n
+
+---
+
+## README_v1.9.10.txt
+
+v1.9.10 – Sprogvalg på kundetilbud
+
+Vælg Dansk (standard) eller English under Opret tilbud. Valget gemmes pr. tilbudsversion og styrer kunde-PDF, kunde-Excel og tilbudsvisning. Navision Journal ændres ikke. Eksporter er fortsat TEST.
+
+Ved opgradering: kopiér din eksisterende renewals.db til den nye programmappe, inden du starter.
+
+---
+
+## README_v1.9.11.txt
+
+Cisco Renewals Manager v1.9.11 — 14 October 2026
+
+Changes:
+- Round selling amounts per line to two decimals using Decimal ROUND_HALF_EVEN.
+- Customer Excel and PDF totals sum the displayed rounded line prices.
+- Navision Journal unit selling prices retain enough decimal places to reconcile quantity x unit price to each rounded DKK line amount.
+- Journal stays TEST pending actual Navision import validation, especially permitted unit-price precision.
+- Navision Journal always uses DKK; foreign-currency customer quotes use selected currency.
+
+Upgrading: copy renewals.db from the previous app directory into this directory before starting.
+
+---
+
+## README_v1.9.12.txt
+
+v1.9.12: Servicelinjer i punkt 2 har kolonnerne fra den fremsendte skabelon. Kundens Excel-tilbud indeholder samme kundeegnede kolonner, men aldrig kostpris eller DG. PDF indeholder fortsat ingen kostpriser. Manglende felter (adresse, by, last support) vises tomme indtil datakilde foreligger. Navision TEST.
+
+---
+
+## README_v1.9.13.txt
+
+v1.9.13: PMC fritekstsøgning er Unicode-case-insensitiv, herunder Ø/ø, Æ/æ og Å/å. Søgning omfatter kunde, produkt, serienummer, instans, beskrivelse og tilbud.
+
+---
+
+## README_v1.9.14.txt
+
+v1.9.14 – Cisco CCW-R import
+- Henter adresse fra AF/AG og by fra AH pr. servicelinje.
+- Henter Last Date of Support fra C når feltet er udfyldt.
+- Eksisterende gemte tilbud ændres ikke automatisk; genimportér CCW-R for at udfylde felterne.
+- Kundetilbud eksporterer aldrig kostpriser eller DG.
+
+---
+
+## README_v1.9.15.txt
+
+Cisco Renewals Manager v1.9.15
+- Subscription import genkender Cisco 'Subscription Details-Line Level' og Atea 'Subscription Details-Header'.
+- Import opdaterer via Subscription ID uden at slette andre subscriptions eller lokale noter/statusser.
+- Cisco-licenslinjer vises ved klik på kunden; klik igen skjuler dem.
+- Subscription ID åbner direkte i Cisco Commerce Workspace.
+- EXPIRED/CANCELLED skjules som standard og kan vises via filter.
+- Importstatus viser genkendt filtype og antal licenslinjer.
+- Kopiér din renewals.db til den nye mappe inden opstart. Tag backup først.
+Bemærk: Testversion. Større eksportfiler og direkte Cisco-login er ikke testet i kundemiljø.
+
+---
+
+## README_v1.9.16.txt
+
+Cisco Renewals Manager v1.9.16
+- Service Agent kan tildeles eller ændres direkte i Subscriptions-oversigten.
+- Dropdown viser både lokale medarbejdere fra Indstillinger og agenter fra importeret Cisco-data.
+- Lokale agentvalg gemmes separat og overskrives ikke af efterfølgende Cisco-/Atea-importer.
+- Eksisterende renewals.db opgraderes automatisk med en ny kolonne i sub_edits.
+
+---
+
+## README_v1.9.17.txt
+
+v1.9.17: Eksisterende Service Agent i tool bevares altid ved genimport fra Cisco eller Atea. Kun nye subscriptions får importeret agent. Agent kan ændres manuelt.
+
+---
+
+## README_v1.9.18.txt
+
+Cisco Renewals Manager v1.9.18
+- Subscription status choices now include Cancelled and Expired.
+- Cisco CANCELLED/CANCELED/EXPIRED values update local status on reimport.
+- When Cisco becomes active again, previous lifecycle status is cleared (or manual status restored).
+- Service Agent and internal notes are preserved.
+- Choosing Cancelled/Expired in status filter automatically shows inactive subscriptions.
+Remember to copy your existing renewals.db into the new version folder.
+
+---
+
+## README_v1.9.19.txt
+
+v1.9.19: Ved søgning i Subscriptions vises EXPIRED/CANCELLED automatisk. Tidligere visningsvalg gendannes når søgningen tømmes.
+
+---
+
+## README_v1.9.2.txt
+
+Fokusvisning i Subscriptions: viser ikke-fravalgte og ikke-bookede subscriptions, som er udløbet eller udløber inden for 30 dage. Renewal Date bruges, ellers End Date. Agent- og søgefiltre virker samtidig. Knap kan slås fra igen.
+
+---
+
+## README_v1.9.20.txt
+
+Cisco Renewals Manager v1.9.20
+- Service Agent i Subscriptions kommer fra Atea Header-Excel eller manuel tildeling, ikke Cisco Line Level.
+- Prioritet: manuel tildeling (også tomt valg) > seneste Atea Header > Ikke tildelt.
+- Agentfilter har nu 'Ikke tildelt'.
+- Ved Cisco-genimport bevares Atea-tildelinger og manuelle valg.
+- VIGTIGT: Importér seneste Atea Header-fil igen for at fastslå korrekte agenter i en eksisterende database, særligt hvis tidligere versioner har importeret Cisco-medarbejdere.
+- Tag altid backup af renewals.db før opdatering. Databasen er ikke inkluderet.
+
+---
+
+## README_v1.9.21.txt
+
+v1.9.21: Subscription ID linker til Cisco i ny fane. Klik på kunden for at vise/skjule licenslinjer. Linjer viser antal, Unit Net Price, Monthly Charge og valuta når de findes i Cisco-udtrækket. Genimportér Cisco Line Level-filen for at udfylde prisfelter. Interne noter og agenter bevares.
+
+---
+
+## README_v1.9.3.txt
+
+v1.9.3: Klikbar sjette dashboard-boks i Subscriptions: Kræver handling (udløbet eller næste 30 dage), ekskluderer Booket/Fravalgt. Boksen viser antal udløbne og kommende og reagerer på agent/søgefilter. Klik slår fokusfilter til/fra. Dato: Renewal Date, alternativt End Date.
+
+---
+
+## README_v1.9.4.txt
+
+Dashboard-bokse i Subscriptions er klikbare og filtrerer tabellen til de præcise linjer bag tallet. Klik igen for at nulstille. Dashboardtællere baseres på søgning, agent og datoperiode og påvirkes ikke af aktivt kortfilter. Kritiske subscriptions sorteres ældst først.
+
+---
+
+## README_v1.9.5.txt
+
+Subscriptions: Fravalgte skjules som standard fra tabellen. Checkbox Vis fravalgte inkluderer dem. Klik på dashboard-boksen Fravalgt viser dem automatisk. Dashboard-tal viser hele filtrerede datagrundlag, også når fravalgte er skjult i tabellen. Nulstil skjuler fravalgte igen.
+
+---
+
+## README_v1.9.6.txt
+
+v1.9.6: PMC og Subscriptions import er flyttet til Indstillinger. Drag-and-drop og filvælger bruger eksisterende importendpoints. Serviceagenter kan tilføjes og fjernes fra den lokale medarbejderliste (browserens localStorage). Historiske data ændres ikke.
+
+---
+
+## README_v1.9.7.txt
+
+Rettet manglende Vis fravalgte-afkrydsningsfelt, som fik Subscriptions-visningen til at fejle efter import.
+
+---
+
+## README_v1.9.8.txt
+
+v1.9.8 – Tilbudsvaluta: DKK (standard), USD, NOK, SEK og EUR.
+- Cisco-netto forbliver USD. Kundens salgspriser beregnes direkte fra USD og DG.
+- DKK-kurs fastholdes separat til Navision, og kundens kurs registreres manuelt for NOK/SEK/EUR. Ingen automatiske eller opdigtede kurser.
+- Valuta og kurs gemmes på hver tilbudsversion. Kunde-PDF, kunde-Excel, forhåndsvisning og servicelinjer viser den valgte valuta.
+- Navision Journal beholder DKK-salgspriser; dette er fortsat en TEST-eksport.
+- TEST: Prisberegninger og dokumenter er endnu ikke godkendt til kundeafsendelse.
+
+---
+
+## README_v1.9.9.txt
+
+v1.9.9 – beregningskontrol (opgave 1.1)
+- Rettet: genåbning af gemt tilbud nulstillede tidligere gemt tilbuds-ID og deaktiverede eksport.
+- Rettet: skift mellem NOK/SEK/EUR kunne genbruge en forkert valutakurs fra tidligere valgt valuta.
+- Rettet: tom valutakurs bliver nu afvist før gemning.
+- Strammere kontrol af ugyldige/ikke-endelige værdier for kurser, DG, antal og kostpris.
+- Cisco CCW-R Extended Net Price (kolonne Z) anvendes som samlet USD-kostpris pr. linje.
+- TEST: Navision Journal er ikke produktionsvalideret.
+
+---
+
+## README_v1.9.txt
+
+v1.9: Nyt professionelt PDF-design med Atea- og Cisco-logo, ensartet typografi, farver, tilbudsreference, serviceperioder, DKK-priser og total. TEST-stempel bevares indtil beregninger og vilkår er godkendt. Ingen kostpriser/DG i PDF.
+
+
+## v1.9.35 – service og manuel ZIP-opdatering (TEST)
+- CCW-R PSRT: eksplicit Basic/Premium-valg og visning på servicelinjer, tilbudsvisning, kunde-Excel og PDF.
+- Navision Service Level Type: Basic `AS BASIC EU 8X5XNBD`, Premium `AS PREM DK 8X5XNBD` (varenummer bekræftet af bruger, Premium import skal testes).
+- Andre Cisco-servicekoder vises uændret i tilbuddet. Journal eksport afviser ikke-validerede Cisco-servicekoder fremfor at gætte et Navision-varenummer.
+- Indstillinger: manuel ZIP-opdatering via drag-and-drop, med versions- og checksumkontrol. Ingen automatisk søgning efter opdateringer.
+- Samme ZIP kan udpakkes og startes med START_WINDOWS.bat som en ny tom installation. `renewals.db` medsendes ikke.
+- Sikkerhed: kun localhost, 25 MB uploadgrænse, versionsmanifest, backup og genstart. Test opdatering på kopi af database før produktion.
+
+
+## v1.9.37 – Adskilte tilbud og servicelinjer
+- Klik på Opret tilbud i sidemenuen for at starte en tom kladde (bekræft ved ikke-gemte ændringer).
+- Ny kladde rydder tidligere kundedata, servicelinjer, servicevalg, søgning og filimport; gemte tilbud berøres ikke.
+- Åbn tidligere versioner under Gemte tilbud; hele tilbuddet inkl. servicelinjer indlæses samlet.
+- Gem tilbud / Opdater opretter en ny version med ændringerne.
+- Eksporter er deaktiveret indtil ændringerne er gemt, så eksport ikke bruger forrige version.
+- Test med en kopi af renewals.db før produktionsbrug.
+
+
+## v1.9.37 – Opdater eksisterende tilbud
+Under Servicelinjer opdaterer **Opdater tilbud** den åbne gemte version uden at oprette flere rækker i Gemte tilbud. **Gem som ny version** opretter eksplicit en ekstra version. For et nyt tilbud opretter Opdater tilbud version 1. Eksisterende database bevares.
+
+
+## v1.9.38 – Knapper til tilbud
+Ved nyt tilbud vises kun grøn **Gem tilbud**. Efter første gem vises grøn **Opdater tilbud** og sekundær **Gem som ny version**. En kopi oprettes kun ved bevidst valg.
+
+
+## v1.9.39
+Service level-beskrivelser vises for Cisco Smartnet, licenser, CX og Meraki i servicelinjer og kundeeksporter. Cisco-kode bevares. Navision Service Level Type vælges fra mappingen. Ukendte koder stopper Navision-eksport.
+
+
+## v1.9.40 – LDOS og CX-service
+- Last Date of Support fra CCW-R Excel-serienumre konverteres til dd-mm-åååå ved import. Eksisterende gemte numeriske datoer vises også som datoer i servicelinjerne og ved kunde-Excel-eksport.
+- Cisco L1SW er mappet til Navision CX STD SW og beskrivelsen Cisco Smartnet Standard Software Licens.
+- Eksporter er fortsat testfunktioner og skal valideres før anvendelse.
+
+
+## v1.9.41 – 360° kundeoverblik, fase 1
+Under Kundekartotek vises nu PMC og Subscriptions som to separate skrivebeskyttede faner, med markering af gemte tilbud, filtrering på Ikke tilbudt, kopiering af serienumre/instansnumre og Excel-eksport. Tilbudskoblinger kræver både kundematch og instans-/serienummer (PMC) eller eksplicit Subscription ID (Subscriptions). Manglende match er ikke bevis for manglende tilbud. Tilbud kan åbnes via deres links.
+
+
+## v1.9.42 – Tilbud PDF Design B (test)
+Moderniseret PDF med mørk Atea-inspireret header, servicekort, prisoversigt, grøn total, næste skridt og kort serviceinformation ved relevante koder. Layouttest, ingen ændring af database.
+
+## v1.9.47
+Kunde-PDF og Excel uden TEST-tekst, korrekt tilbudsnummer, 0-kr-regel med serie/instance, blå Cisco Preferred Partner tekst. Kunde-Excel genereres med medfølgende XlsxWriter. Navision Journal-format uændret.
+
+## v1.9.52
+Rettet: Prisførende Minor-linjer medtages nu i kundetilbud (visning, PDF og Excel). Nulprisl injer vises kun ved serie- eller instansnummer. Kontrollér altid faktiske beløb inden kundesendelse.
+
+
+v1.9.53: Atea corporate identity update. Primary colours #008A00, #4D575D, #EDEEEE; customer Excel now uses original grey Atea logo image and Arial; PDF uses Inter when available locally, otherwise Helvetica. No font files distributed. No changes to quote calculations or database.
+
+
+v1.9.54: Customer Excel translations follow quote language (DA/EN); customer Excel shows currency in unit/line headers and total, plus a currency label; PDF logo slogan is centered and closer to logo; customer name larger.
+
+
+v1.9.55: ECB reference exchange rate fetched for new quotes (online required); existing quotes retain their rates; explicit refresh on service lines requires saving as new version; Danish/English slogan in PDF and Excel; collection menu hidden by default (existing browser preference preserved); employee name spelling corrected; collapsible employee settings; downloadable technical diagnostics. ECB reference rates are indicative and may differ from Navision rates.
+\n\nv1.9.56: CCW-R drag-and-drop is now the first step of Opret tilbud. Removed old sample exchange-rate/date defaults, added retry button and clear error messaging. ECB fetch parses daily XML robustly and falls back to official 90-day XML; no invented fallback rate. Existing saved quote exchange rates remain unchanged.\n
+
+v1.9.57: New quotes default to 20% DG, while existing quotes retain saved DG. Multi-end-customer selection appears directly beneath CCW-R drag-and-drop, with prominent mandatory warning and a selection gate before quote creation.\n
+
+v1.9.58: FX connection diagnostic detail (URLError reason, proxy presence, no credentials). Fix broken JavaScript newline in v1.9.57. On ECB outage, manual verified USD/DKK reference rate and date can be entered; no stale default is ever used. New offers require both values and manual confirmation. Existing saved offers remain unchanged.
+
+
+v1.9.59: Exchange rate fetch tries ECB daily, ECB 90-day, then Frankfurter ECB-derived rates; each attempts native Windows PowerShell networking after Python HTTPS failure. Rates are date-checked and never fabricated. UI shows actual source.
+
+v1.10.0: CCW-R import (Service, Licenser, Subscriptions) med forhåndsvisning, nye visninger Licenser og Service, PMC-match, datakilder sidst opdateret. Rettet: internt Subscriptions-ark status/noter efter Workbench, browser-history-navigation. Se toppen af filen.
+
+v1.10.1: Venstremenuen kan scrolles; mere kompakte menupunkter.
+v1.10.2: Fjernet synligt "\n" på Opret tilbud og rettet styling af Trin 1-boksen.
+
+v1.10.3: Valg af CCW-R Line Category ved import samt diagnosetabel.
+
+v1.10.4: Kategori del af linjenøgle; softwaresupport med parent genkendes som Service.
+
+v1.10.5: Subscriptions bygger på CCW-R; internt ark tilføjer agent/status/noter; Software-regel rettet.
+
+v1.11.0: EA Opportunity Finder v2 på koncernniveau med Networking/Security/Collaboration/Services EA, forklaringer og Excel-eksport.
+
+v1.11.1: Klikbare hurtigfiltre i EA Finder.
+
+v1.11.2: Hjælpeguide i EA Finder.
+
+v1.11.3: Fuld skærmbredde med mulighed for klassisk visning.
+v1.11.4: Excel-lignende kolonnefiltre i Fornyelsesoverblik.
+v1.11.5: Kolonnefiltre i Subscriptions, Licenser og Service.

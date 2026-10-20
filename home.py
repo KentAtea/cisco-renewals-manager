@@ -1,0 +1,221 @@
+"""'Min uge' – personal start page for a renewal manager. Local data only (PMC, Subscriptions, quotes)."""
+import sqlite3, json, datetime, collections
+import pmc, subscriptions, ccwr_lines, navstate, eastate, fun
+
+BOOKED = {'Booket', 'Booket til EOS'}
+# Lines that need no further action: declined, cancelled or lost to another partner.
+LOST = {'Kunden har fravalgt', 'Linje annulleret', 'AP’er fravalgt', 'Anden partner', 'Cisco Case Tabt'}
+OPEN_QUOTE_STATES = ('Sendt til kunden', 'Afventer svar')
+
+
+def setup(db):
+    with sqlite3.connect(db) as c:
+        c.execute('CREATE TABLE IF NOT EXISTS home_targets (owner TEXT NOT NULL, quarter TEXT NOT NULL, amount REAL NOT NULL, changed TEXT, PRIMARY KEY(owner, quarter))')
+        c.execute('CREATE TABLE IF NOT EXISTS home_snapshots (day TEXT NOT NULL, owner TEXT NOT NULL, overdue INTEGER, booked INTEGER, open INTEGER, PRIMARY KEY(day, owner))')
+        c.execute('CREATE TABLE IF NOT EXISTS home_activity (id INTEGER PRIMARY KEY, owner TEXT, kind TEXT, ref TEXT, ts TEXT)')
+
+
+def _money(v):
+    try:
+        return float(str(v or '0').replace(',', '.'))
+    except ValueError:
+        return 0.0
+
+
+def _quarter(d):
+    return f'{d.year}-Q{(d.month - 1) // 3 + 1}'
+
+
+def _quarter_bounds(q):
+    year, n = int(q[:4]), int(q[-1])
+    start = datetime.date(year, 3 * (n - 1) + 1, 1)
+    end = datetime.date(year + (n == 4), 1 if n == 4 else 3 * n + 1, 1) - datetime.timedelta(days=1)
+    return start, end
+
+
+def _employees(c):
+    mapping, names = {}, []
+    try:
+        for name, initials, aliases in c.execute('SELECT display_name,initials,aliases FROM employees WHERE active=1 ORDER BY display_name COLLATE NOCASE'):
+            names.append(name)
+            try:
+                extra = json.loads(aliases or '[]')
+            except ValueError:
+                extra = []
+            for token in [name, initials, *extra]:
+                if token and str(token).strip():
+                    mapping[str(token).strip().casefold()] = name
+    except sqlite3.OperationalError:
+        pass
+    return mapping, names
+
+
+def overview(db, args):
+    me = str(args.get('me', '')).strip()[:120]
+    today = datetime.date.today()
+    with sqlite3.connect(db) as c:
+        c.row_factory = sqlite3.Row
+        mapping, names = _employees(c)
+        canon = lambda v: mapping.get(str(v or '').strip().casefold(), str(v or '').strip())
+        imp = c.execute('SELECT id,filename,imported FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
+        rows = [dict(r) for r in c.execute('SELECT customer,product,expiry,owner,customer_status,opportunity,selection,instance,serial,service FROM pmc_rows WHERE import_id=?', (imp['id'],))] if imp else []
+        owners = sorted({canon(r['owner']) for r in rows if str(r['owner'] or '').strip()} | set(names), key=str.casefold)
+        try:
+            quotes = [dict(r) for r in c.execute('SELECT id,name,draft,version,owner,status,created,archived,deleted FROM quotes ORDER BY id DESC LIMIT 3000')]
+        except sqlite3.OperationalError:
+            quotes = []
+        targets = {r['quarter']: r['amount'] for r in c.execute('SELECT quarter,amount FROM home_targets WHERE owner=?', (me,))}
+        ea_inst, ea_ser = eastate.load(c)
+
+    # ---- PMC lines (all owners – the competition needs everybody; the page itself shows me / team) ----
+    all_lines = []
+    ea_hidden = 0
+    for r in rows:
+        owner = canon(r['owner'])
+        # v1.11.11: lines covered by an EA are renewed through the EA, not as ordinary renewals.
+        if eastate.lookup(ea_inst, ea_ser, r['instance'], r['serial'], r['service']):
+            if not me or owner == me:
+                ea_hidden += 1
+            continue
+        iso = pmc.iso_date(r['expiry'])
+        try:
+            d = datetime.date.fromisoformat(iso) if len(iso) == 10 else None
+        except ValueError:
+            d = None
+        st = (r['customer_status'] or '').strip()
+        # v1.11.9: deselected in Navision (Servicetilstand = Fravalgt) counts as declined, never as outstanding.
+        state = 'booked' if st in BOOKED else 'lost' if (st in LOST or navstate.is_optout(r['selection'])) else 'open'
+        all_lines.append({'customer': r['customer'] or '(ukendt kunde)', 'owner': owner, 'date': d, 'state': state, 'status': st, 'value': _money(r['opportunity'])})
+    lines = [x for x in all_lines if not me or x['owner'] == me]
+
+    def bucket(lo, hi):
+        sel = [x for x in lines if x['state'] == 'open' and x['date'] and lo <= (x['date'] - today).days <= hi]
+        return {'count': len(sel), 'value': round(sum(x['value'] for x in sel))}
+    overdue = [x for x in lines if x['state'] == 'open' and x['date'] and x['date'] < today]
+    no_status = [x for x in lines if x['state'] == 'open' and not x['status'] and x['date'] and (x['date'] - today).days <= 90]
+    kpi = {'overdue': {'count': len(overdue), 'value': round(sum(x['value'] for x in overdue))},
+           'd30': bucket(0, 30), 'd60': bucket(31, 60), 'd90': bucket(61, 90),
+           'no_status': {'count': len(no_status), 'value': round(sum(x['value'] for x in no_status))}}
+
+    # ---- Customers to act on: open lines overdue or due within 90 days ----
+    groups = collections.OrderedDict()
+    for x in sorted((x for x in lines if x['state'] == 'open' and x['date'] and (x['date'] - today).days <= 90), key=lambda x: x['date']):
+        g = groups.setdefault(x['customer'], {'customer': x['customer'], 'lines': 0, 'no_status': 0, 'overdue': 0, 'value': 0.0, 'first': x['date'].isoformat()})
+        g['lines'] += 1
+        g['value'] += x['value']
+        g['no_status'] += not x['status']
+        g['overdue'] += x['date'] < today
+    customers = sorted(groups.values(), key=lambda g: (-(g['overdue'] > 0), g['first'], -g['value']))[:12]
+    for g in customers:
+        g['value'] = round(g['value'])
+
+    # ---- Forecast per month: 2 months back, 12 ahead ----
+    first = datetime.date(today.year, today.month, 1)
+    months = []
+    for k in range(-2, 13):
+        y, m = divmod(first.month - 1 + k, 12)
+        months.append(datetime.date(first.year + y, m + 1, 1))
+    idx = {(d.year, d.month): i for i, d in enumerate(months)}
+    forecast = [{'month': d.isoformat()[:7], 'booked': 0, 'open': 0, 'lost': 0, 'booked_value': 0.0, 'open_value': 0.0, 'lost_value': 0.0} for d in months]
+    undated = 0
+    for x in lines:
+        if not x['date']:
+            undated += 1
+            continue
+        i = idx.get((x['date'].year, x['date'].month))
+        if i is None:
+            continue
+        f = forecast[i]
+        f[x['state']] += 1
+        f[x['state'] + '_value'] += x['value']
+    for f in forecast:
+        for k in ('booked_value', 'open_value', 'lost_value'):
+            f[k] = round(f[k])
+
+    # ---- Quarter targets: booked value of renewals expiring in the quarter ----
+    cur = _quarter(today)
+    nq_start = _quarter_bounds(cur)[1] + datetime.timedelta(days=1)
+    quarters = []
+    for q in (cur, _quarter(nq_start)):
+        start, end = _quarter_bounds(q)
+        sel = [x for x in lines if x['date'] and start <= x['date'] <= end]
+        booked = sum(x['value'] for x in sel if x['state'] == 'booked')
+        open_v = sum(x['value'] for x in sel if x['state'] == 'open')
+        target = targets.get(q)
+        quarters.append({'quarter': q, 'label': f'Q{q[-1]} {q[:4]}', 'start': start.isoformat(), 'end': end.isoformat(),
+                         'booked_value': round(booked), 'open_value': round(open_v),
+                         'lost_value': round(sum(x['value'] for x in sel if x['state'] == 'lost')),
+                         'booked': sum(x['state'] == 'booked' for x in sel), 'open': sum(x['state'] == 'open' for x in sel),
+                         'lines': len(sel), 'target': target,
+                         'progress': round(100 * booked / target, 1) if target else None,
+                         'booked_percent': round(100 * sum(x['state'] == 'booked' for x in sel) / len(sel), 1) if sel else 0})
+
+    # ---- Subscriptions that need action (same rule as the Subscriptions focus card) ----
+    try:
+        s = subscriptions.search(db, {'agent': me, 'card': 'focus'})
+        subs = {'total': s['focus_total'], 'expired': s['focus_expired_total'], 'next30': s['focus_next30_total'], 'all': s['stats']['total']}
+    except Exception:
+        subs = {'total': 0, 'expired': 0, 'next30': 0, 'all': 0}
+
+    # ---- Quotes waiting for the customer (latest version per draft) ----
+    latest = {}
+    for q in quotes:
+        key = (q['draft'] or '', q['name'] or '')
+        if key not in latest:
+            latest[key] = q
+    waiting = []
+    drafts = 0
+    for q in latest.values():
+        if q['deleted'] or q['archived']:
+            continue
+        if me and canon(q['owner']) != me:
+            continue
+        if (q['status'] or 'Kladde') == 'Kladde':
+            drafts += 1
+        if q['status'] in OPEN_QUOTE_STATES:
+            try:
+                age = (today - datetime.date.fromisoformat(str(q['created'])[:10])).days
+            except ValueError:
+                age = None
+            waiting.append({'id': q['id'], 'name': q['name'], 'draft': q['draft'], 'version': q['version'], 'status': q['status'], 'owner': canon(q['owner']), 'created': str(q['created'] or '')[:10], 'age': age})
+    waiting.sort(key=lambda q: -(q['age'] or 0))
+
+    # ---- Data freshness: imported sources older than 8 days, or PMC missing ----
+    try:
+        src = ccwr_lines.sources(db)['sources']
+    except Exception:
+        src = []
+    stale = [x for x in src if x['age_days'] is not None and x['age_days'] > 8]
+    if not imp:
+        stale.insert(0, {'source': 'PMC / Renewal-ark', 'age_days': None, 'detail': 'Ikke importeret'})
+
+    try:
+        fun_data = fun.compute(db, me, all_lines, today, _quarter(today), _quarter_bounds(_quarter(today)), canon)
+    except Exception as exc:  # the fun part must never break the start page
+        fun_data = {'error': str(exc)}
+    return {'fun': fun_data, 'me': me, 'today': today.isoformat(), 'week': today.isocalendar()[1], 'owners': owners, 'pmc_loaded': bool(imp),
+            'pmc_import': {'filename': imp['filename'], 'imported': imp['imported']} if imp else None,
+            'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'forecast': forecast, 'undated': undated,
+            'quarters': quarters, 'subscriptions': subs, 'quotes': {'waiting': waiting[:15], 'waiting_total': len(waiting), 'drafts': drafts},
+            'stale': [{'source': x['source'], 'age_days': x['age_days'], 'detail': x.get('detail', '')} for x in stale]}
+
+
+def set_target(db, data):
+    owner = str(data.get('owner', '')).strip()[:120]
+    quarter = str(data.get('quarter', '')).strip()
+    if len(quarter) != 7 or quarter[4:6] != '-Q' or quarter[-1] not in '1234' or not quarter[:4].isdigit():
+        raise ValueError('Ugyldigt kvartal')
+    raw = data.get('amount')
+    with sqlite3.connect(db) as c:
+        if raw in (None, ''):
+            c.execute('DELETE FROM home_targets WHERE owner=? AND quarter=?', (owner, quarter))
+            return {'ok': True, 'amount': None}
+        try:
+            amount = float(str(raw).replace('.', '').replace(',', '.')) if isinstance(raw, str) else float(raw)
+        except ValueError:
+            raise ValueError('Målet skal være et beløb')
+        if not 0 < amount < 1e12:
+            raise ValueError('Målet skal være et positivt beløb')
+        c.execute('INSERT INTO home_targets(owner,quarter,amount,changed) VALUES(?,?,?,?) ON CONFLICT(owner,quarter) DO UPDATE SET amount=excluded.amount,changed=excluded.changed',
+                  (owner, quarter, amount, datetime.datetime.now().isoformat(timespec='seconds')))
+    return {'ok': True, 'amount': amount}

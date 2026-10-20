@@ -1,0 +1,102 @@
+/* Atea design tokens – Cisco Renewals Manager v1.14.0
+   Kilde: design.atea.com (Foundations), hentet 18-10-2026.
+   Kun variabler, skrifttype og statusmærker. Udseendet af elementer styres i index.html. */
+
+@font-face { font-family:'Inter'; font-style:normal; font-weight:400; font-display:swap; src:url('fonts/Inter-Regular.woff2') format('woff2'); }
+@font-face { font-family:'Inter'; font-style:normal; font-weight:500; font-display:swap; src:url('fonts/Inter-Medium.woff2') format('woff2'); }
+@font-face { font-family:'Inter'; font-style:normal; font-weight:600; font-display:swap; src:url('fonts/Inter-SemiBold.woff2') format('woff2'); }
+@font-face { font-family:'Inter'; font-style:normal; font-weight:700; font-display:swap; src:url('fonts/Inter-Bold.woff2') format('woff2'); }
+
+:root {
+  /* ---------- Farver (Atea Foundations) ---------- */
+  --color-green-700:#005300; --color-green-600:#006E00; --color-green-500:#008A00; --color-green-400:#33A133; --color-green-200:#99D099;
+  --color-grey-800:#1F2325; --color-grey-700:#2E3438; --color-grey-600:#3E464A; --color-grey-500:#4D575D; --color-grey-400:#71797D;
+  --color-grey-300:#949A9E; --color-grey-200:#B8BCBE; --color-grey-100:#DBDDDF; --color-grey-50:#EDEEEE; --color-grey-25:#F7F7F7;
+  --color-teal-700:#054452; --color-teal-600:#075B6D; --color-teal-500:#097288; --color-teal-400:#3A8EA0; --color-teal-200:#9DC7CF;
+  --color-red-700:#801619; --color-red-600:#AB1D21; --color-red-500:#D62429; --color-red-400:#DE5054; --color-red-200:#EFA7A9;
+  --color-yellow-700:#94710E; --color-yellow-600:#C59713; --color-yellow-500:#F6BD18; --color-yellow-400:#F8CA46; --color-yellow-200:#FBE5A3;
+  --color-blue-700:#053D6A; --color-blue-600:#07518E; --color-blue-500:#0965B1; --color-blue-400:#3A84C1; --color-blue-200:#9DC1E0;
+  --color-orange-700:#8E491C; --color-orange-600:#BD6225; --color-orange-500:#EC7A2E; --color-orange-400:#F09558; --color-orange-200:#F7CAAB;
+  --color-white:#FFFFFF; --color-black:#000000;
+
+  /* Lyse tints til baggrunde – lavet fra 500-vægten blandet med hvid, som Atea anbefaler.
+     100 ≈ 20 % farve, 50 ≈ 10 % farve. */
+  --color-green-100:#CCE8CC; --color-green-50:#E6F3E6;
+  --color-red-100:#F7D3D4;   --color-red-50:#FBE9EA;
+  --color-yellow-100:#FDF2D1;--color-yellow-50:#FEF8E8;
+  --color-blue-100:#CEE0EF;  --color-blue-50:#E6F0F7;
+  --color-teal-100:#CEE3E7;  --color-teal-50:#E6F1F3;
+  --color-orange-100:#FBE4D5;--color-orange-50:#FDF2EA;
+
+  /* ---------- Semantiske tokens ---------- */
+  --color-text-primary: var(--color-grey-800);
+  --color-text-secondary: var(--color-grey-600);
+  --color-text-muted: var(--color-grey-500);
+  --color-text-error: var(--color-red-500);
+  --color-text-disabled: var(--color-grey-300);
+  --color-text-link: var(--color-teal-500);
+  --color-text-link-hover: var(--color-teal-700);
+  --color-background-primary-default: var(--color-green-500);
+  --color-background-primary-hover: var(--color-green-600);
+  --color-background-primary-disabled: var(--color-green-200);
+  --color-border-primary-default: var(--color-green-500);
+  --color-border-subtle: var(--color-grey-100);
+  --color-border-strong: var(--color-grey-200);
+  --color-surface: var(--color-white);
+  --color-surface-muted: var(--color-grey-25);
+  --color-surface-strong: var(--color-grey-50);
+  --focus-outline: 2.5px solid var(--color-black);
+
+  /* ---------- Typografi ---------- */
+  --font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+  --font-weight-regular:400; --font-weight-medium:500; --font-weight-semibold:600; --font-weight-bold:700;
+
+  /* ---------- Afstande, hjørner, kanter ---------- */
+  --spacing-space-1:2px; --spacing-space-2:4px; --spacing-space-3:8px; --spacing-space-4:16px; --spacing-space-5:24px;
+  --spacing-space-6:32px; --spacing-space-7:40px; --spacing-space-8:48px; --spacing-space-9:56px; --spacing-space-10:64px;
+  --spacing-irregular-space-1:6px; --spacing-irregular-space-2:12px; --spacing-irregular-space-3:20px;
+  --radius-none:0; --radius-sm:4px; --radius-md:8px; --radius-lg:16px; --radius-xl:32px; --radius-round:100%;
+  --border-width-thin:1px; --border-width-regular:2px; --border-width-strong:3px;
+
+  /* ---------- Skygger (smooth shadows) ---------- */
+  --elevation-level-1: 0 4px 8px 0 rgba(0,0,0,.01), 0 2px 4px 0 rgba(0,0,0,.05), 0 1px 2px 0 rgba(0,0,0,.03);
+  --elevation-level-2: 0 4px 8px 0 rgba(0,0,0,.05), 0 2px 4px 0 rgba(0,0,0,.03), 0 1px 2px 0 rgba(0,0,0,.05);
+  --elevation-level-3: 0 8px 16px 0 rgba(0,0,0,.05), 0 4px 8px 0 rgba(0,0,0,.05), 0 2px 4px 0 rgba(0,0,0,.03);
+  --elevation-level-4: 0 12px 20px 0 rgba(0,0,0,.07), 0 6px 12px 0 rgba(0,0,0,.05), 0 4px 6px 0 rgba(0,0,0,.03);
+  --elevation-level-5: 0 14px 24px 0 rgba(0,0,0,.08), 0 8px 16px 0 rgba(0,0,0,.08), 0 4px 8px 0 rgba(0,0,0,.06);
+
+  /* ---------- Bevægelse ---------- */
+  --motion-easing-linear: cubic-bezier(0,0,1,1);
+  --motion-easing-ease-out: cubic-bezier(0,0,.58,1);
+  --motion-easing-ease-in-out: cubic-bezier(.42,0,.58,1);
+  --motion-duration-level-1:50ms; --motion-duration-level-2:75ms; --motion-duration-level-3:100ms;
+  --motion-duration-level-4:150ms; --motion-duration-level-5:200ms; --motion-duration-level-7:300ms;
+
+  /* ---------- Statusmærker (Renewal-værktøjet) ----------
+     Baggrund = ca. 15 % af 500-farven i hvid; tekst i mørk vægt. Alle kombinationer ≥ 4,5:1. */
+  --status-booked-bg:#D9EDD9;   --status-booked-fg: var(--color-green-700);
+  --status-lost-bg:#F9DEDF;     --status-lost-fg: var(--color-red-700);
+  --status-pending-bg:#FEF5DC;  --status-pending-fg:#5C4609;
+  --status-ea-bg:#DAE8F3;       --status-ea-fg: var(--color-blue-700);
+  --status-info-bg:#DAEAED;     --status-info-fg: var(--color-teal-700);
+  --status-neutral-bg:#E4E6E7;  --status-neutral-fg: var(--color-grey-700);
+  --status-risk-bg:#FCEBE0;     --status-risk-fg: var(--color-orange-700);
+  /* Mættede farver til grafer og kantstriber */
+  --status-booked: var(--color-green-500);
+  --status-pending: var(--color-yellow-500);
+  --status-lost: var(--color-red-400);
+  --status-ea: var(--color-blue-500);
+  --status-info: var(--color-teal-500);
+  --status-risk: var(--color-orange-500);
+}
+
+/* Statusmærke: altid tekst + farve (farve må ikke stå alene) */
+.status{display:inline-flex;align-items:center;gap:var(--spacing-space-2);padding:1px var(--spacing-space-3);
+  border-radius:var(--radius-sm);font:500 12px/20px var(--font-family);letter-spacing:-.15px;white-space:nowrap}
+.status--booked {background:var(--status-booked-bg); color:var(--status-booked-fg)}
+.status--lost   {background:var(--status-lost-bg);   color:var(--status-lost-fg)}
+.status--pending{background:var(--status-pending-bg);color:var(--status-pending-fg)}
+.status--ea     {background:var(--status-ea-bg);     color:var(--status-ea-fg)}
+.status--info   {background:var(--status-info-bg);   color:var(--status-info-fg)}
+.status--neutral{background:var(--status-neutral-bg);color:var(--status-neutral-fg)}
+.status--risk   {background:var(--status-risk-bg);   color:var(--status-risk-fg)}

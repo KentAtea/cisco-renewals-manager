@@ -1,0 +1,682 @@
+"""Cisco CCW-R LineDetails import (Services, Term Software, Subscriptions).
+
+Local only. The export from CCW-R -> Subscriptions & Services -> Assets -> Export
+(Custom Report, all columns) is read in two steps:
+
+1. preview(): the file is streamed into a staging table and categorised per line.
+   Nothing in the existing data is changed.
+2. confirm(): the staged lines are merged into ccwr_lines. Lines are never deleted;
+   lines missing from a new export of the same category are only marked
+   "ikke i seneste eksport" (in_latest=0).
+
+Category rules (confirmed against the three real exports, 17.10.2026):
+- Service SKU starting with CON-                      -> service
+- Item Type CABLE/CARD/CHASSIS/... (hardware)         -> service
+- Item Type 'SOFTWARE' (upper case, Services export)  -> service
+- Item Type 'Software' (mixed case, Term Software)    -> license
+- Empty Item Type and Subscription ID 'Sub...'/'SR...'-> subscription
+- Anything else                                       -> unknown (shown, never guessed)
+- v1.16.0: no contract and status NEVER/NOT COVERED     -> uncovered (installed device without service,
+  from the CCW-R Assets tab). Checked first, so it never lands in Service.
+
+Partial exports (v1.16.0): an Assets export is made per search (e.g. one customer). For 'uncovered', and for
+any category where the file holds less than half of the customers already known, only the lines of the
+customers in the file are marked "ikke i seneste eksport" for 'uncovered'; covered lines in a partial file are
+only added/updated, never flagged – other customers and lines are left untouched.
+"""
+import colfilter
+import navstate
+import history
+import sqlite3, zipfile, io, re, json, datetime, posixpath, uuid
+import xml.etree.ElementTree as ET
+
+NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+      'r': 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
+MAX_BYTES = 90_000_000
+MAX_ROWS = 400_000
+CATEGORIES = ('service', 'license', 'subscription', 'uncovered', 'unknown')
+LABELS = {'service': 'Service', 'license': 'Licenser', 'subscription': 'Subscriptions', 'uncovered': 'Udækkede enheder', 'unknown': 'Ukendt kategori'}
+
+# Database column -> CCW-R column heading (row 6 of the export).
+FIELDS = {
+    'product': 'Product /Offer Name',
+    'description': 'Description',
+    'contract_id': 'Subscription ID/Contract Number',
+    'termination_date': 'Termination Date',
+    'auto_renewal_term': 'Auto Renewal Term',
+    'billing_frequency': 'Billing Frequency',
+    'covered_line': 'Covered Line Number',
+    'currency': 'Currency',
+    'eligible_quoting': 'Eligible for quoting',
+    'end_customer_country': 'End Customer Country/Region',
+    'end_customer_gu': 'End Customer GU',
+    'end_customer_gu_name': 'End Customer GU Name',
+    'end_customer_id': 'End Customer ID',
+    'end_customer_name': 'End Customer Name',
+    'end_customer_party_id': 'End Customer Party ID',
+    'end_customer_party_name': 'End Customer Party Name',
+    'end_date': 'End Date',
+    'contract_bill_to_id': 'Contract Bill to ID',
+    'contract_bill_to_name': 'Contract Bill to Name',
+    'installed_base_status': 'Installed Base Status',
+    'instance': 'Instance Number',
+    'item_type': 'Item Type',
+    'last_date_of_sale': 'Last Date of Sale',
+    'last_date_of_support': 'Last Date of Support',
+    'maintenance_po': 'Maintenance PO Number',
+    'maintenance_so': 'Maintenance SO Number',
+    'major_minor': 'Major/Minor',
+    'monthly_cost': 'Monthly Cost',
+    'serial': 'PAK/Serial Number',
+    'parent_instance': 'Parent Instance Number',
+    'parent_serial': 'Parent PAK/Serial Number',
+    'po_number': 'PO Number',
+    'product_family': 'Product Family',
+    'product_group': 'Product Group',
+    'product_sub_type': 'Product Sub Type',
+    'quantity': 'Quantity',
+    'related_sub_id': 'Related Subscription ID',
+    'renewal_date': 'Renewal Date',
+    'reseller_gu_name': 'Reseller GU Name',
+    'service_level': 'Service Level/Offer Type',
+    'service_sku': 'Service SKU',
+    'service_description': 'Service/Offer Description',
+    'ship_date': 'Ship Date',
+    'smart_account': 'Smart Account / Virtual Account',
+    'so_number': 'SO Number',
+    'start_date': 'Start Date',
+    'status': 'Status',
+    'warranty_end': 'Warranty End Date',
+    'warranty_status': 'Warranty Status',
+    'web_order_id': 'WebOrderID',
+}
+DATE_FIELDS = ('termination_date', 'end_date', 'last_date_of_sale', 'last_date_of_support',
+               'renewal_date', 'ship_date', 'start_date', 'warranty_end')
+REQUIRED = ('Product /Offer Name', 'Subscription ID/Contract Number')
+COLS = list(FIELDS)
+
+
+def setup(db):
+    cols = ','.join(f'{k} TEXT' for k in COLS) + ',' + ','.join(f'{k}_iso TEXT' for k in DATE_FIELDS)
+    with sqlite3.connect(db) as c:
+        c.execute(f'CREATE TABLE IF NOT EXISTS ccwr_lines (line_key TEXT PRIMARY KEY, category TEXT NOT NULL, {cols}, raw TEXT, first_seen TEXT, last_seen TEXT, last_import_id INTEGER, in_latest INTEGER DEFAULT 1)')
+        c.execute(f'CREATE TABLE IF NOT EXISTS ccwr_stage (token TEXT, line_key TEXT, category TEXT, {cols}, raw TEXT)')
+        c.execute('CREATE TABLE IF NOT EXISTS ccwr_imports (id INTEGER PRIMARY KEY, filename TEXT, imported TEXT, report_date TEXT, row_count INTEGER, counts TEXT)')
+        for idx, col in [('cat', 'category'), ('inst', 'instance'), ('serial', 'serial'), ('contract', 'contract_id'),
+                         ('cust', 'end_customer_id'), ('gu', 'end_customer_gu'), ('end', 'end_date_iso')]:
+            c.execute(f'CREATE INDEX IF NOT EXISTS ccwr_{idx}_idx ON ccwr_lines({col})')
+        c.execute('CREATE INDEX IF NOT EXISTS ccwr_stage_token_idx ON ccwr_stage(token)')
+        # v1.10.3: line_key no longer contains the category ('K|service|...' -> 'K|...').
+        for cat in CATEGORIES:
+            prefix = f'K|{cat}|'
+            c.execute("UPDATE OR IGNORE ccwr_lines SET line_key='K|'||substr(line_key,?) WHERE line_key LIKE ?", (len(prefix) + 1, prefix + '%'))
+        # v1.10.4: each category is its own snapshot of Cisco's list. The same CCW-R line may appear in
+        # both the Services and the Subscriptions export (subscriptions with built-in support), so the
+        # category is part of the key: 'service|I|...', 'subscription|I|...'.
+        c.execute("UPDATE OR IGNORE ccwr_lines SET line_key=category||'|'||line_key WHERE line_key LIKE 'I|%' OR line_key LIKE 'K|%'")
+
+
+def iso_date(value):
+    """Excel serial numbers and Cisco text dates (31-Dec-2026, 2026-12-31, 31-12-2026)."""
+    raw = str(value or '').strip()
+    if not raw or raw in ('--', '-'):
+        return ''
+    try:
+        number = float(raw)
+        if 20000 <= number <= 80000:
+            return (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(number))).isoformat()
+    except ValueError:
+        pass
+    for fmt in ('%d-%b-%Y', '%Y-%m-%d', '%d-%m-%Y', '%m/%d/%Y', '%d %b %Y', '%Y-%m-%dT%H:%M:%S'):
+        try:
+            return datetime.datetime.strptime(raw[:19] if 'T' in raw else raw, fmt).date().isoformat()
+        except ValueError:
+            pass
+    return ''
+
+
+def is_uncovered(row):
+    contract = (row.get('contract_id') or '').strip()
+    status = (row.get('status') or '').strip().upper()
+    return not contract and 'COVERED' in status  # NEVER COVERED / NOT COVERED
+
+
+def classify(row):
+    sku = (row.get('service_sku') or '').strip().upper()
+    item_type = (row.get('item_type') or '').strip()
+    contract = (row.get('contract_id') or '').strip().upper()
+    if is_uncovered(row):
+        return 'uncovered'
+    if sku.startswith('CON-'):
+        return 'service'
+    if item_type:
+        # v1.10.5: Excel shows one spelling in its filter list, so case cannot be trusted.
+        # Software without a CON- service SKU is a licence; hardware types (CABLE, CARD, CHASSIS ...) are service.
+        if item_type.upper() == 'SOFTWARE':
+            return 'license'
+        return 'service'
+    # v1.10.4: software support attached to a licence/device (numeric contract + service level or parent),
+    # e.g. SSB, SSTCB, SWC, L1SWP, SW, ISV1 – seen in the real Services export.
+    has_parent = bool((row.get('parent_instance') or '').strip() or (row.get('parent_serial') or '').strip())
+    if contract.isdigit() and ((row.get('service_level') or '').strip() or has_parent):
+        return 'service'
+    if contract.startswith('SUB') or contract.startswith('SR'):
+        return 'subscription'
+    return 'unknown'
+
+
+def _col_index(ref):
+    letters = re.match(r'[A-Z]+', ref or '')
+    if not letters:
+        return None
+    n = 0
+    for ch in letters.group():
+        n = n * 26 + ord(ch) - 64
+    return n
+
+
+def _rows(blob):
+    """Yield (row_number, {column_index: value}) from the LineDetails sheet, streamed."""
+    if len(blob) > MAX_BYTES:
+        raise ValueError('Filen er for stor (maks. 90 MB)')
+    try:
+        z = zipfile.ZipFile(io.BytesIO(blob))
+    except zipfile.BadZipFile:
+        raise ValueError('Filen er ikke en gyldig Excel-fil (.xlsx)')
+    with z:
+        names = set(z.namelist())
+        if len(names) > 500:
+            raise ValueError('Ugyldig Excel-fil')
+        strings = []
+        if 'xl/sharedStrings.xml' in names:
+            with z.open('xl/sharedStrings.xml') as fh:
+                for _, el in ET.iterparse(fh, events=('end',)):
+                    if el.tag.endswith('}si'):
+                        strings.append(''.join(el.itertext()))
+                        el.clear()
+        wb = ET.fromstring(z.read('xl/workbook.xml'))
+        rels = {r.get('Id'): r.get('Target') for r in ET.fromstring(z.read('xl/_rels/workbook.xml.rels'))}
+        sheets = wb.findall('m:sheets/m:sheet', NS)
+        sheet = next((s for s in sheets if (s.get('name') or '').strip().casefold() == 'linedetails'), None) or (sheets[0] if sheets else None)
+        if sheet is None:
+            raise ValueError('Excel-filen har ingen faner')
+        target = rels.get(sheet.get('{%s}id' % NS['r']))
+        path = target.lstrip('/') if target and target.startswith('/') else posixpath.normpath('xl/' + (target or ''))
+        if path not in names:
+            raise ValueError('Fanen LineDetails mangler i filen')
+        with z.open(path) as fh:
+            for _, el in ET.iterparse(fh, events=('end',)):
+                if not el.tag.endswith('}row'):
+                    continue
+                values = {}
+                pos = 0
+                for cell in el.findall('m:c', NS):
+                    pos += 1
+                    idx = _col_index(cell.get('r')) or pos
+                    pos = idx
+                    v = cell.find('m:v', NS)
+                    inline = cell.find('m:is', NS)
+                    val = v.text if v is not None and v.text else (''.join(inline.itertext()) if inline is not None else '')
+                    if cell.get('t') == 's' and val:
+                        val = strings[int(val)]
+                    val = str(val).strip()
+                    if val:
+                        values[idx] = val
+                yield int(el.get('r') or 0), values
+                el.clear()
+
+
+def _line_key(row, category, seen):
+    contract = (row.get('contract_id') or '').strip().upper()
+    instance = (row.get('instance') or '').strip().upper()
+    if instance:
+        base = f'I|{contract}|{instance}'
+    else:
+        base = '|'.join(['K', contract, (row.get('product') or '').strip().upper(),
+                         (row.get('serial') or '').strip().upper(), (row.get('covered_line') or '').strip(),
+                         (row.get('start_date') or '').strip()])
+    seen[base] = seen.get(base, 0) + 1
+    return base if seen[base] == 1 else f'{base}#{seen[base]}'
+
+
+def preview(db, blob, filename):
+    """Parse into staging. Existing data is untouched until confirm()."""
+    token = uuid.uuid4().hex
+    header = None
+    meta = {}
+    counts = {k: 0 for k in CATEGORIES}
+    statuses = {}
+    diag = {}
+    batch = []
+    seen = {}
+    total = 0
+    stage_cols = ['token', 'line_key', 'category'] + COLS + ['raw']
+    sql = f'INSERT INTO ccwr_stage({",".join(stage_cols)}) VALUES({",".join("?" for _ in stage_cols)})'
+    with sqlite3.connect(db) as c:
+        c.execute('DELETE FROM ccwr_stage')  # only one pending preview at a time
+        for rowno, values in _rows(blob):
+            if header is None:
+                labels = {v.strip(): k for k, v in values.items()}
+                if all(r in labels for r in REQUIRED):
+                    header = {k: v.strip() for k, v in values.items()}
+                    continue
+                if len(values) <= 3 and values:
+                    first = list(values.values())
+                    if len(first) >= 2:
+                        meta[first[0].strip().casefold()] = first[1]
+                if rowno > 40:
+                    break
+                continue
+            if not values:
+                continue
+            raw = {header[k]: v for k, v in values.items() if k in header}
+            row = {f: raw.get(label, '') for f, label in FIELDS.items()}
+            if not row['product'] and not row['contract_id']:
+                continue
+            total += 1
+            if total > MAX_ROWS:
+                raise ValueError('Filen har for mange rækker (maks. 400.000)')
+            cat = classify(row)
+            counts[cat] += 1
+            st = row['status'] or '(tom)'
+            statuses[st] = statuses.get(st, 0) + 1
+            if True:
+                sku = (row['service_sku'] or '').strip().upper()
+                cid = (row['contract_id'] or '').strip()
+                d = (LABELS[cat], row['item_type'] or '(tom)', st, row['service_level'] or '(tom)',
+                     (sku.split('-')[0] + '-…') if '-' in sku else (sku[:4] + '…' if sku else '(tom)'),
+                     row['major_minor'] or '(tom)', re.match(r'[A-Za-z]*', cid).group() or ('tal' if cid else '(tom)'),
+                     'ja' if (row['parent_instance'] or row['parent_serial']) else 'nej')
+                diag[d] = diag.get(d, 0) + 1
+            key = _line_key(row, cat, seen)
+            batch.append((token, key, cat, *[row[k] for k in COLS], json.dumps(raw, ensure_ascii=False)))
+            if len(batch) >= 5000:
+                c.executemany(sql, batch)
+                batch = []
+        if header is None:
+            raise ValueError('Ukendt CCW-R-format: kolonnerne "Product /Offer Name" og "Subscription ID/Contract Number" blev ikke fundet. Brug CCW-R → Assets → Export → Custom Report.')
+        if batch:
+            c.executemany(sql, batch)
+        if not total:
+            c.execute('DELETE FROM ccwr_stage WHERE token=?', (token,))
+            raise ValueError('Ingen linjer fundet i filen')
+    with sqlite3.connect(db) as c:
+        partial = _partial(c, token)
+    missing = [label for label in FIELDS.values() if label not in header.values()]
+    top = max(('service', 'license', 'subscription'), key=lambda k: counts[k])
+    suggested = top if counts[top] >= 0.8 * total and counts['uncovered'] == 0 else 'auto'
+    diag = {k: v for k, v in diag.items() if k[0] != LABELS[top]}
+    diag_rows = [dict(zip(('kategori', 'item_type', 'status', 'service_level', 'sku', 'major_minor', 'kontrakt', 'parent', 'antal'), k + (v,)))
+                 for k, v in sorted(diag.items(), key=lambda kv: -kv[1])[:25]]
+    return {'suggested': suggested, 'diagnostics': diag_rows, 'token': token, 'filename': filename, 'rows': total, 'counts': counts,
+            'labels': LABELS, 'statuses': statuses, 'report_date': meta.get('date', ''),
+            'columns': len(header), 'missing_columns': missing,
+            'standard_report': len(header) < 20, 'partial': partial}
+
+
+def _partial(c, token):
+    """{category: number of customers in the file} for categories that only get a per-customer update."""
+    out = {}
+    for cat, n in c.execute("SELECT category,COUNT(DISTINCT end_customer_id) FROM ccwr_stage WHERE token=? GROUP BY category", (token,)).fetchall():
+        known = c.execute('SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category=? AND in_latest=1', (cat,)).fetchone()[0]
+        if cat == 'uncovered' or (known and n < 0.5 * known):
+            out[cat] = n
+    return out
+
+
+def cancel(db, token):
+    with sqlite3.connect(db) as c:
+        c.execute('DELETE FROM ccwr_stage WHERE token=?', (str(token),))
+    return {'ok': True}
+
+
+def confirm(db, token, filename='', report_date='', force_category=''):
+    token = str(token or '')
+    stamp = datetime.datetime.now().isoformat(timespec='seconds')
+    with sqlite3.connect(db) as c:
+        n = c.execute('SELECT COUNT(*) FROM ccwr_stage WHERE token=?', (token,)).fetchone()[0]
+        if not n:
+            raise ValueError('Forhåndsvisningen er udløbet. Træk filen ind igen.')
+        if force_category:
+            if force_category not in ('service', 'license', 'subscription'):
+                raise ValueError('Ukendt kategori')
+            # The user states which Line Category filter was used in CCW-R; that is Cisco's own category.
+            c.execute("UPDATE ccwr_stage SET category=? WHERE token=? AND category<>'uncovered'", (force_category, token))
+        partial = _partial(c, token)
+        c.execute("UPDATE ccwr_stage SET line_key=category||'|'||line_key WHERE token=?", (token,))
+        counts = {cat: cnt for cat, cnt in c.execute('SELECT category,COUNT(*) FROM ccwr_stage WHERE token=? GROUP BY category', (token,))}
+        meta_date = str(report_date or '')[:40]
+        cur = c.execute('INSERT INTO ccwr_imports(filename,imported,report_date,row_count,counts) VALUES(?,?,?,?,?)',
+                        (str(filename)[:160], stamp, meta_date, n, json.dumps(counts)))
+        iid = cur.lastrowid
+        cats = [k for k in counts if k not in partial]
+        # v1.18.0: remember what changed since the previous export (end date, status, contract, renewed to).
+        history.setup(c)
+        hist = history.record(c, iid, stamp, history.before(c, list(counts)), history.staged(c, token, iso_date), cats)
+        # Lines of the imported categories that are not in this file stay, but are flagged.
+        if cats:
+            c.execute(f'UPDATE ccwr_lines SET in_latest=0 WHERE category IN ({",".join("?" for _ in cats)})', cats)
+        # Per-customer export: covered lines are only added/updated (an Assets export may not hold every
+        # service line of a customer). Uncovered devices are refreshed for the customers in the file.
+        for cat in [k for k in partial if k == 'uncovered']:
+            c.execute('UPDATE ccwr_lines SET in_latest=0 WHERE category=? AND end_customer_id IN '
+                      '(SELECT DISTINCT end_customer_id FROM ccwr_stage WHERE token=? AND category=?)', (cat, token, cat))
+        iso_cols = ','.join(f'{k}_iso' for k in DATE_FIELDS)
+        all_cols = ['line_key', 'category'] + COLS + ['raw']
+        rows = c.execute(f'SELECT {",".join(all_cols)} FROM ccwr_stage WHERE token=?', (token,))
+        payload = []
+        for r in rows:
+            rec = dict(zip(all_cols, r))
+            isos = [iso_date(rec[k]) for k in DATE_FIELDS]
+            payload.append((*[rec[k] for k in all_cols], *isos, stamp, stamp, iid))
+        insert_cols = all_cols + [f'{k}_iso' for k in DATE_FIELDS] + ['first_seen', 'last_seen', 'last_import_id']
+        update = ','.join(f'{k}=excluded.{k}' for k in insert_cols if k not in ('line_key', 'first_seen')) + ',in_latest=1'
+        c.executemany(f'INSERT INTO ccwr_lines({",".join(insert_cols)}) VALUES({",".join("?" for _ in insert_cols)}) '
+                      f'ON CONFLICT(line_key) DO UPDATE SET {update}', payload)
+        c.execute('UPDATE ccwr_lines SET in_latest=1 WHERE last_import_id=?', (iid,))
+        c.execute('DELETE FROM ccwr_stage WHERE token=?', (token,))
+        imported = list(counts)
+        stale = {cat: cnt for cat, cnt in c.execute(f'SELECT category,COUNT(*) FROM ccwr_lines WHERE in_latest=0 AND category IN ({",".join("?" for _ in imported)}) GROUP BY category', imported)}
+    synced = sync_subscriptions(db, filename) if 'subscription' in counts else None
+    return {'ok': True, 'import_id': iid, 'rows': n, 'counts': counts, 'not_in_latest': stale, 'subscriptions_synced': synced, 'partial': partial, 'history': hist}
+
+
+STATUS_RANK = ['ACTIVE', 'OVERDUE', 'SIGNED', 'RENEWED', 'EXPIRED', 'CANCELLED', 'CANCELED']
+
+
+def _amount(value):
+    m = re.match(r'\s*(-?[\d.,]+)', str(value or ''))
+    if not m:
+        return None
+    try:
+        return float(m.group(1).replace(',', ''))
+    except ValueError:
+        return None
+
+
+def sync_subscriptions(db, filename='CCW-R Subscriptions'):
+    """v1.10.5: CCW-R Subscriptions become the base list in the Subscriptions view.
+
+    One row per Subscription ID is written through subscriptions.save() with source 'Cisco CCW-R'.
+    That function never changes Atea agents, internal status or notes; Cisco EXPIRED/CANCELLED
+    still sets the lifecycle status as for the Workbench file. Line details are only added for
+    subscriptions that have no line details yet (Workbench lines are richer and are kept).
+    """
+    import subscriptions
+    with sqlite3.connect(db) as c:
+        c.row_factory = sqlite3.Row
+        rows = [dict(r) for r in c.execute("SELECT * FROM ccwr_lines WHERE category='subscription' AND in_latest=1 AND contract_id<>'' ORDER BY contract_id, major_minor, product")]
+    groups = {}
+    for r in rows:
+        groups.setdefault(r['contract_id'].strip(), []).append(r)
+    items, lines = [], []
+    for sid, rs in groups.items():
+        first = lambda f: next((x[f] for x in rs if (x.get(f) or '').strip()), '')
+        names = {}
+        for x in rs:
+            if x['end_customer_name']:
+                names[x['end_customer_name']] = names.get(x['end_customer_name'], 0) + 1
+        major = next((x for x in rs if (x.get('major_minor') or '').lower() == 'major'), rs[0])
+        statuses = [(x['status'] or '').strip().upper() for x in rs if x['status']]
+        status = min(statuses, key=lambda st: STATUS_RANK.index(st) if st in STATUS_RANK else 99) if statuses else ''
+        starts = sorted(x['start_date_iso'] for x in rs if x['start_date_iso'])
+        ends = sorted(x['end_date_iso'] for x in rs if x['end_date_iso'])
+        renewals = sorted(x['renewal_date_iso'] for x in rs if x['renewal_date_iso'])
+        amounts = [a for a in (_amount(x['monthly_cost']) for x in rs) if a is not None]
+        items.append({'sub_id': sid, 'customer': max(names, key=names.get) if names else '',
+                      'offer': major['product'] or first('product'), 'agent': '', 'status': '', 'notice': '',
+                      'renewal': renewals[-1] if renewals else '', 'end': ends[-1] if ends else '',
+                      'start': starts[0] if starts else '', 'currency': first('currency'),
+                      'monthly': (f'{sum(amounts):.2f}' if amounts else ''), 'po': first('po_number'),
+                      'cisco_status': status, 'auto_renew_term': first('auto_renewal_term')})
+        for x in rs:
+            lines.append((sid, x))
+    if not items:
+        return 0
+    subscriptions.setup(db)
+    subscriptions.save(db, str(filename or 'CCW-R Subscriptions')[:160], {'source': 'Cisco CCW-R', 'items': items, 'lines': None})
+    with sqlite3.connect(db) as c:
+        have = {r[0] for r in c.execute('SELECT DISTINCT sub_id FROM sub_lines')}
+        seen, payload = {}, []
+        for sid, x in lines:
+            if sid in have:
+                continue
+            base = (sid, x['product'] or '', x['major_minor'] or '')
+            seen[base] = seen.get(base, 0) + 1
+            payload.append((sid, f"{base[1]}|{base[2]}|{seen[base]}|ccwr", x['product'] or '', x['major_minor'] or '', x['quantity'] or '',
+                            x['description'] or '', x['renewal_date_iso'] or '', x['end_date_iso'] or '', '', '', x['monthly_cost'] or '', x['currency'] or ''))
+        c.executemany('INSERT OR IGNORE INTO sub_lines(sub_id,line_key,item,major_minor,quantity,description,renewal,end,unit_net_price,unit_list_price,line_monthly,line_currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', payload)
+    return len(items)
+
+
+def sync_subscriptions_once(db):
+    """Run the sync after an update if CCW-R subscriptions were imported before v1.10.5."""
+    try:
+        with sqlite3.connect(db) as c:
+            has_lines = c.execute("SELECT 1 FROM ccwr_lines WHERE category='subscription' AND in_latest=1 LIMIT 1").fetchone()
+            done = c.execute("SELECT 1 FROM sub_imports WHERE source='Cisco CCW-R' LIMIT 1").fetchone()
+        if has_lines and not done:
+            return sync_subscriptions(db, 'CCW-R Subscriptions (fra tidligere import)')
+    except sqlite3.OperationalError:
+        pass
+    return None
+
+
+def _pmc_keys(c):
+    instances, serials = set(), set()
+    try:
+        latest = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
+        if latest:
+            for inst, ser in c.execute('SELECT instance,serial FROM pmc_rows WHERE import_id=?', (latest,)):
+                if inst and str(inst).strip():
+                    instances.add(str(inst).strip().upper())
+                if ser and str(ser).strip():
+                    serials.add(str(ser).strip().upper())
+    except sqlite3.OperationalError:
+        pass
+    return instances, serials
+
+
+CF_EXPR = {'customer': 'end_customer_name', 'product': 'product', 'serial': 'serial', 'instance': 'instance',
+           'service_level': 'service_level', 'licence_type': "COALESCE(NULLIF(product_sub_type,''),service_level)",
+           'contract': 'contract_id', 'start': 'start_date_iso', 'end': 'end_date_iso', 'ldos': 'last_date_of_support_iso',
+           'status': 'status', 'subtype': 'product_sub_type', 'pmc': 'PMCMATCH(instance,serial)', 'quantity': 'quantity',
+           'smart_account': 'smart_account', 'po': 'po_number', 'related_sub': 'related_sub_id', 'nav': 'NAVSTATE(instance,serial)'}
+CF_NUMERIC = {'quantity'}
+
+
+def _register(c, pmc_instances, pmc_serials, pmc_loaded):
+    colfilter.register(c)
+
+    def pmc_match(inst, ser):
+        inst = (inst or '').strip().upper()
+        ser = (ser or '').strip().upper()
+        if inst and inst in pmc_instances:
+            return '✓ instans'
+        if ser and ser in pmc_serials:
+            return '✓ serie'
+        return 'Ikke i PMC' if pmc_loaded else 'PMC ikke importeret'
+    c.create_function('PMCMATCH', 2, pmc_match, deterministic=True)
+    import customers as _cust
+    c.create_function('CUSTNORM', 1, lambda v: _cust.normalize(v or ''), deterministic=True)
+    by_inst, by_ser = navstate.load(c)
+    c.create_function('NAVSTATE', 2, lambda i, s: navstate.lookup(by_inst, by_ser, i, s), deterministic=True)
+
+
+def _scope_sql(args):
+    """v1.15.0: limit to one koncern / selskab (set by the server from koncern.scope – never from the URL)."""
+    sc = args.get('_scope')
+    if not isinstance(sc, dict):
+        return '', []
+    parts, params = [], []
+    if sc.get('ids'):
+        parts.append('TRIM(COALESCE(end_customer_id,\'\')) IN (%s)' % ','.join('?' * len(sc['ids'])))
+        params += list(sc['ids'])
+    if sc.get('names'):
+        parts.append("(TRIM(COALESCE(end_customer_id,''))='' AND CUSTNORM(end_customer_name) IN (%s))" % ','.join('?' * len(sc['names'])))
+        params += list(sc['names'])
+    return ('(' + ' OR '.join(parts) + ')' if parts else '0'), params
+
+
+def _where(args, category, skip=None):
+    where = ['category=?']
+    params = [category]
+    sc, sp = _scope_sql(args)
+    if sc:
+        where.append(sc)
+        params.extend(sp)
+    q = str(args.get('q', '')).strip()[:120]
+    if q:
+        cols = ['end_customer_name', 'end_customer_gu_name', 'product', 'description', 'serial', 'instance',
+                'contract_id', 'po_number', 'smart_account', 'service_level', 'product_sub_type']
+        # v1.15.1: serial/instance match ignores dashes and spaces (Meraki Q2MW-GJUN-RXLB = Q2MWGJUNRXLB).
+        qn = ''.join(ch for ch in q.lower() if ch not in '- ')
+        norm = [f"instr(replace(replace(lower({k}),'-',''),' ',''),?)>0" for k in ('serial', 'instance', 'parent_serial', 'parent_instance')] if len(qn) >= 4 else []
+        where.append('(' + ' OR '.join([f'instr(lower({k}),?)>0' for k in cols] + norm) + ')')
+        params.extend([q.lower()] * len(cols) + [qn] * len(norm))
+    status = str(args.get('status', '')).strip()
+    if status:
+        where.append('status=?')
+        params.append(status)
+    level = str(args.get('level', '')).strip()
+    if level:
+        where.append('(service_level=? OR product_sub_type=?)')
+        params.extend([level, level])
+    subtype = str(args.get('subtype', '')).strip()
+    if subtype:
+        where.append('product_sub_type=?')
+        params.append(subtype)
+    today = datetime.date.today()
+    expiry = str(args.get('expiry', ''))
+    if expiry == 'expired':
+        where.append("end_date_iso<>'' AND end_date_iso<?")
+        params.append(today.isoformat())
+    elif expiry in ('30', '90', '180', '365'):
+        where.append('end_date_iso BETWEEN ? AND ?')
+        params.extend([today.isoformat(), (today + datetime.timedelta(days=int(expiry))).isoformat()])
+    ldos = str(args.get('ldos', ''))
+    if ldos == 'passed':
+        where.append("last_date_of_support_iso<>'' AND last_date_of_support_iso<?")
+        params.append(today.isoformat())
+    elif ldos in ('180', '365', '730'):
+        where.append('last_date_of_support_iso BETWEEN ? AND ?')
+        params.extend([today.isoformat(), (today + datetime.timedelta(days=int(ldos))).isoformat()])
+    if args.get('stale') == '1':
+        where.append('in_latest=0')
+    elif args.get('stale') != 'all':
+        where.append('in_latest=1')
+    # v1.11.9: lines deselected in Navision (PMC Servicetilstand = Fravalgt) are hidden unless asked for.
+    optout = str(args.get('optout', ''))
+    if optout == 'only':
+        where.append("NAVSTATE(instance,serial)='Fravalgt'")
+    elif optout != 'show':
+        where.append("NAVSTATE(instance,serial)<>'Fravalgt'")
+    cl, pa = colfilter.sql(colfilter.parse(args.get('cf', ''), CF_EXPR), CF_EXPR, skip)
+    where.extend(cl)
+    params.extend(pa)
+    return ' AND '.join(where), params
+
+
+def column_values(db, args):
+    category = args.get('category', 'service')
+    if category not in CATEGORIES:
+        raise ValueError('Ukendt kategori')
+    col = str(args.get('col', ''))
+    if col not in CF_EXPR:
+        raise ValueError('Ukendt kolonne')
+    clause, params = _where(args, category, skip=col)
+    with sqlite3.connect(db) as c:
+        inst, ser = _pmc_keys(c)
+        _register(c, inst, ser, bool(inst or ser))
+        return colfilter.sql_values(c, 'FROM ccwr_lines WHERE ' + clause, params, CF_EXPR[col], str(args.get('search', '')).strip()[:200])
+
+
+def search(db, args):
+    category = args.get('category', 'service')
+    if category not in CATEGORIES:
+        raise ValueError('Ukendt kategori')
+    clause, params = _where(args, category)
+    today = datetime.date.today()
+    try:
+        offset = max(0, int(args.get('offset', '0') or 0))
+    except ValueError:
+        offset = 0
+    cols = ['line_key', 'category', *COLS, 'in_latest', 'last_seen', 'end_date_iso', 'last_date_of_support_iso']
+    sort = str(args.get('sort', ''))
+    order_by = 'end_date_iso, end_customer_name, product'
+    if sort in CF_EXPR:
+        order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_customer_name, product'
+    with sqlite3.connect(db) as c:
+        c.row_factory = sqlite3.Row
+        _pi, _ps = _pmc_keys(c)
+        _register(c, _pi, _ps, bool(_pi or _ps))
+        total = c.execute(f'SELECT COUNT(*) FROM ccwr_lines WHERE {clause}', params).fetchone()[0]
+        rows = [dict(r) for r in c.execute(f'SELECT {",".join(cols)} FROM ccwr_lines WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
+        sc, sp = _scope_sql(args)
+        scw = (' AND ' + sc) if sc else ''
+        cp = [category] + sp
+        cat_total = c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1' + scw, cp).fetchone()[0]
+        stale_total = c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=0' + scw, cp).fetchone()[0]
+        statuses = [r[0] for r in c.execute("SELECT status FROM ccwr_lines WHERE category=? AND status<>''" + scw + " GROUP BY status ORDER BY COUNT(*) DESC", cp)]
+        level_col = 'product_sub_type' if category == 'license' else 'service_level'
+        levels = [{'value': r[0], 'count': r[1]} for r in c.execute(f"SELECT {level_col},COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND {level_col}<>''" + scw + f" GROUP BY {level_col} ORDER BY COUNT(*) DESC LIMIT 60", cp)]
+        subtypes = [{'value': r[0], 'count': r[1]} for r in c.execute("SELECT product_sub_type,COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND product_sub_type<>''" + scw + " GROUP BY product_sub_type ORDER BY product_sub_type LIMIT 400", cp)] if category == 'service' else []
+        soon = c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND end_date_iso BETWEEN ? AND ?' + scw,
+                         [category, today.isoformat(), (today + datetime.timedelta(days=90)).isoformat()] + sp).fetchone()[0]
+        ldos_passed = c.execute("SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND last_date_of_support_iso<>'' AND last_date_of_support_iso<?" + scw,
+                                [category, today.isoformat()] + sp).fetchone()[0]
+        customers = c.execute(f'SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE {clause}', params).fetchone()[0]
+        optout_total = c.execute("SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND NAVSTATE(instance,serial)='Fravalgt'" + scw, cp).fetchone()[0]
+        nav_by_inst, nav_by_ser = navstate.load(c)
+        pmc_instances, pmc_serials = _pmc_keys(c) if category == 'service' else (set(), set())
+    for r in rows:
+        for f in DATE_FIELDS:
+            v = str(r.get(f) or '').strip()
+            if re.fullmatch(r'\d+(\.\d+)?', v):  # Excel serial date -> readable date
+                iso = iso_date(v)
+                if iso:
+                    r[f] = iso[8:10] + '-' + iso[5:7] + '-' + iso[:4]
+        r['nav'] = navstate.lookup(nav_by_inst, nav_by_ser, r.get('instance'), r.get('serial'))
+        if category == 'service':
+            inst = (r.get('instance') or '').strip().upper()
+            ser = (r.get('serial') or '').strip().upper()
+            r['in_pmc'] = 'instance' if inst and inst in pmc_instances else 'serial' if ser and ser in pmc_serials else ''
+    return {'rows': rows, 'total': total, 'offset': offset, 'category': category,
+            'stats': {'lines': cat_total, 'not_in_latest': stale_total, 'expiring_90': soon, 'ldos_passed': ldos_passed,
+                      'customers': customers, 'optout': optout_total, 'scoped': bool(sc)},
+            'statuses': statuses, 'levels': levels, 'subtypes': subtypes, 'pmc_loaded': bool(pmc_instances or pmc_serials)}
+
+
+def sources(db):
+    """Last import per data source for 'Sidst opdateret'."""
+    out = []
+    today = datetime.date.today()
+
+    def add(name, stamp, detail):
+        age = None
+        if stamp:
+            try:
+                age = (today - datetime.date.fromisoformat(stamp[:10])).days
+            except ValueError:
+                pass
+        out.append({'source': name, 'imported': stamp or '', 'age_days': age, 'detail': detail,
+                    'stale': age is None or age > 8})
+
+    with sqlite3.connect(db) as c:
+        for cat in ('service', 'license', 'subscription'):
+            row = c.execute("SELECT imported,filename FROM ccwr_imports WHERE counts LIKE ? ORDER BY id DESC LIMIT 1", (f'%"{cat}"%',)).fetchone()
+            n = c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1', (cat,)).fetchone()[0]
+            add('CCW-R · ' + LABELS[cat], row[0] if row else '', f'{n} linjer' + (f' · {row[1]}' if row else ''))
+        try:
+            for label, sources in (('Workbench (Cisco subscriptions)', ('Cisco Line Level', 'Cisco Line Level CSV', 'Cisco Header CSV')),
+                                   ('Internt Subscriptions-ark', ('Atea Header',))):
+                row = c.execute(f'SELECT imported,filename FROM sub_imports WHERE source IN ({",".join("?" for _ in sources)}) ORDER BY id DESC LIMIT 1', sources).fetchone()
+                add(label, row[0] if row else '', row[1] if row else 'Ikke importeret (eller importeret før v1.10.0)')
+        except sqlite3.OperationalError:
+            pass
+        try:
+            row = c.execute('SELECT imported,filename,row_count FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
+            add('PMC / Renewal-ark', row[0] if row else '', f'{row[2]} linjer · {row[1]}' if row else 'Ikke importeret')
+        except sqlite3.OperationalError:
+            pass
+    return {'sources': out, 'warning_days': 8}

@@ -1,0 +1,64 @@
+# ---------------------------------------------------------------
+# Cisco Renewals Manager – det her må ALDRIG komme på GitHub
+# ---------------------------------------------------------------
+
+# Lokale databaser med kundedata (Cisco, PMC, tilbud, kontakter)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+backups/
+*_backup_*/
+
+# Logs (kan indeholde filnavne, kundenavne og fejldetaljer)
+*.log
+logs/
+
+# Kundeeksporter og rigtige datafiler (CCW-R, PMC, Navision, tilbud, KAM-pakker)
+# Kun syntetiske testfiler i testdata/ må versionsstyres.
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.pdf
+!testdata/*.xlsx
+testdata/*big*.xlsx
+files_in/
+uploads/
+exports/
+kamtest/
+mail_bilag/
+
+# Adgangskoder, tokens og lokale indstillinger
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+secrets*
+credentials*
+proxy*.json
+settings.local.*
+
+# Bygge- og testartefakter
+release/
+manifest.json
+__pycache__/
+*.pyc
+tdb/
+shots/
+testrun/
+*.png
+!atea-logo.png
+!cisco-logo.png
+!assets/**/*.png
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

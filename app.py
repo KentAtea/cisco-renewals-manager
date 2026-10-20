@@ -1,0 +1,1122 @@
+import sys as _vendor_sys
+from pathlib import Path as _vendor_Path
+_vendor_sys.path.insert(0, str(_vendor_Path(__file__).resolve().parent / 'xlsxwriter_vendor.zip'))
+"""Local-only Cisco Renewals Manager prototype. No external dependencies."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+import pmc
+import pmc_assistant
+import ea_finder
+import subscriptions
+import customers
+import customer360
+import ccwr_lines
+import ea_engine
+import home
+import kam
+import fun
+import koncern
+import finder, recon, history, renewal
+import urllib.request, logging, traceback
+import secrets, hmac
+VERSION='1.19.0'
+# Security (v1.11.6+): only the program's own page may call the local API.
+# A new random key is created at every start and placed in the page served at '/'.
+# Other websites cannot read that key, and browsers block them from sending the custom header.
+API_TOKEN=secrets.token_urlsafe(32)
+ALLOWED_HOSTS={'127.0.0.1:8765','localhost:8765'}
+ALLOWED_ORIGINS={'http://127.0.0.1:8765','http://localhost:8765'}
+import os, sys, subprocess, hashlib, shutil, time, json, zipfile, xml.etree.ElementTree as ET, io, sqlite3, datetime, decimal, webbrowser, threading, re, tempfile
+ROOT=Path(__file__).parent
+DB=ROOT/'renewals.db'
+# v1.14.0: Atea-designfiler. Kun disse faste filer kan hentes – ingen fri adgang til mappen.
+ASSETS={
+ '/assets/atea-tokens.css':'text/css; charset=utf-8',
+ '/assets/atea-logo-grey.svg':'image/svg+xml',
+ '/assets/atea-logo-white.svg':'image/svg+xml',
+ '/assets/fonts/Inter-Regular.woff2':'font/woff2',
+ '/assets/fonts/Inter-Medium.woff2':'font/woff2',
+ '/assets/fonts/Inter-SemiBold.woff2':'font/woff2',
+ '/assets/fonts/Inter-Bold.woff2':'font/woff2',
+}
+D=decimal.Decimal
+CENT=D('0.01')
+# Only technical diagnostics are logged. Never log request bodies, quote data or credentials.
+LOG=ROOT/'renewals-system.log'
+logging.basicConfig(filename=str(LOG),level=logging.WARNING,format='%(asctime)s %(levelname)s %(message)s',encoding='utf-8')
+import fx_net
+
+def log_failure(where,exc):
+ """v1.11.7: log what went wrong and where in the code - never request bodies or quote data."""
+ if isinstance(exc,ValueError):
+  # Our own validation messages (shown to the user as well).
+  logging.warning('Request rejected at %s: %s',where,str(exc)[:200]);return
+ frames=traceback.extract_tb(exc.__traceback__)[-4:]
+ place=' <- '.join(f'{Path(f.filename).name}:{f.lineno} {f.name}' for f in reversed(frames))
+ logging.error('Request failed at %s: %s: %s | %s',where,type(exc).__name__,str(exc)[:200],place)
+
+BACKUP_DIR=ROOT/'backups'
+BACKUP_KEEP=30
+_backup_lock=None
+
+def backup_database(force=False):
+ """v1.11.7: daily safe copy of renewals.db (SQLite backup API, also while the program runs)."""
+ if not DB.exists():return None
+ global _backup_lock
+ if _backup_lock is None:_backup_lock=threading.Lock()
+ with _backup_lock:
+  BACKUP_DIR.mkdir(exist_ok=True)
+  stamp=datetime.datetime.now()
+  target=BACKUP_DIR/(f'renewals_{stamp:%Y-%m-%d}.db' if not force else f'renewals_{stamp:%Y-%m-%d_%H%M%S}_manuel.db')
+  if target.exists() and not force:return target
+  tmp=target.with_suffix('.tmp')
+  try:
+   with sqlite3.connect(DB) as src, sqlite3.connect(tmp) as dst:src.backup(dst)
+   os.replace(tmp,target)
+  except Exception as exc:
+   try:tmp.unlink(missing_ok=True)
+   except OSError:pass
+   log_failure('backup',exc);return None
+  files=sorted(BACKUP_DIR.glob('renewals_*.db'))
+  for old in files[:-BACKUP_KEEP]:
+   try:old.unlink()
+   except OSError:pass
+  logging.warning('Backup OK: %s (%d backups i alt)',target.name,min(len(files),BACKUP_KEEP))
+  return target
+
+def backup_list():
+ files=sorted(BACKUP_DIR.glob('renewals_*.db'),reverse=True) if BACKUP_DIR.exists() else []
+ return {'folder':str(BACKUP_DIR),'count':len(files),'keep':BACKUP_KEEP,
+         'latest':[{'name':f.name,'size_kb':round(f.stat().st_size/1024),'time':datetime.datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec='minutes')} for f in files[:5]]}
+
+def _backup_loop():
+ while True:
+  time.sleep(6*3600)
+  try:backup_database()
+  except Exception as exc:log_failure('backup',exc)
+
+MONTHS={m:i for i,m in enumerate(['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'],1)}
+MONTHS.update({'maj':5,'okt':10})
+def ccwr_date(value):
+ """Unambiguous CCW-R dates -> ISO (YYYY-MM-DD). Ambiguous formats like 03/04/2027 are NOT guessed."""
+ raw=str(value or '').strip()
+ if not raw:return ''
+ try:
+  n=float(raw)
+  if 20000<=n<=80000:return (datetime.date(1899,12,30)+datetime.timedelta(days=int(n))).isoformat()
+  return ''
+ except ValueError:pass
+ m=re.fullmatch(r'(\d{4})-(\d{2})-(\d{2})(?:[ T].*)?',raw)
+ if m:
+  try:return datetime.date(int(m[1]),int(m[2]),int(m[3])).isoformat()
+  except ValueError:return ''
+ m=re.fullmatch(r'(\d{1,2})[- ./]([A-Za-z]{3})[A-Za-z]*\.?[- ./,]*(\d{4})',raw) or None
+ if m and m[2].lower() in MONTHS:
+  try:return datetime.date(int(m[3]),MONTHS[m[2].lower()],int(m[1])).isoformat()
+  except ValueError:return ''
+ m=re.fullmatch(r'([A-Za-z]{3})[A-Za-z]*\.?[ -](\d{1,2}),?[ -](\d{4})',raw)
+ if m and m[1].lower() in MONTHS:
+  try:return datetime.date(int(m[3]),MONTHS[m[1].lower()],int(m[2])).isoformat()
+  except ValueError:return ''
+ return ''
+
+def quote_valid_until(quote):
+ """Business rule: valid 30 days, but at most until 5 days before Cisco Price Protection ends."""
+ issue=datetime.date.fromisoformat(str(quote['created'])[:10]);expiry=issue+datetime.timedelta(days=30)
+ pp=str(quote['price_protection'] or '').strip() if 'price_protection' in quote.keys() else ''
+ if pp:
+  limit=datetime.date.fromisoformat(pp)-datetime.timedelta(days=5)
+  if limit<issue:raise ValueError('Cisco Price Protection udløber '+datetime.date.fromisoformat(pp).strftime('%d.%m.%Y')+'. Fem dage før er før tilbudsdatoen, så tilbuddet kan ikke få en gyldig dato. Ret datoen eller hent et nyt CCW-R-tilbud.')
+  expiry=min(expiry,limit)
+ return expiry
+
+def _fx_download(url):
+ """v1.11.7: several connection methods, see fx_net.py. Certificate checks stay on."""
+ return fx_net.download(url,DB)
+
+def latest_ecb_rates():
+ """ECB reference rates via ECB or ECB-derived Frankfurter; never synthetic defaults."""
+ errors=[];dead_hosts=set()
+ for url in ('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml',
+             'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml',
+             'https://api.frankfurter.dev/v1/latest?base=USD&symbols=DKK,EUR,NOK,SEK'):
+  host=url.split('/')[2]
+  if host in dead_hosts:continue
+  try:
+   try:raw=_fx_download(url)
+   except RuntimeError:
+    dead_hosts.add(host);raise
+   if 'frankfurter.dev' in url:
+    payload=json.loads(raw.decode('utf-8-sig'))
+    date=payload['date']; values=payload['rates']
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}',date):raise ValueError('Ugyldig kursdato')
+    rates={k:D(str(values[k])) for k in ('DKK','EUR','NOK','SEK')}
+    rates['USD']=D('1')
+    source='Frankfurter (ECB-baserede referencekurser)'
+   else:
+    root=ET.fromstring(raw)
+    cubes=[node for node in root.iter() if node.tag.rsplit('}',1)[-1]=='Cube' and node.get('time')]
+    if not cubes:raise ValueError('ECB XML mangler kursdato')
+    cube=max(cubes,key=lambda node:node.attrib['time']);date=cube.attrib['time']
+    eur={'EUR':D('1')}
+    for node in cube:
+     if node.get('currency') and node.get('rate'):eur[node.get('currency')]=D(node.get('rate'))
+    usd=eur['USD']
+    rates={k:(eur[k]/usd) for k in ('DKK','EUR','NOK','SEK')};rates['USD']=D('1')
+    source='ECB – referencekurser'
+   if any(not r.is_finite() or r<=0 for r in rates.values()):raise ValueError('Ugyldig kursværdi')
+   # Reject stale feeds rather than silently applying an old rate.
+   age=(datetime.date.today()-datetime.date.fromisoformat(date)).days
+   if age<0 or age>7:raise ValueError('Kursdato uden for 7-dages interval: '+date)
+   logging.warning('FX lookup successful: source=%s date=%s',source,date)
+   return {'date':date,'source':source+' (ikke Navision-kurser)',
+    'usd_dkk':str(rates['DKK'].quantize(D('0.000001'))),
+    'rates':{k:str(v.quantize(D('0.000001'))) for k,v in rates.items()}}
+  except Exception as exc:
+   logging.warning('FX provider %s failed: %s: %s',url.split('/')[2],type(exc).__name__,str(exc)[:240])
+   errors.append(url.split('/')[2]+': '+type(exc).__name__)
+ logging.warning('FX all providers failed: %s',', '.join(errors))
+ raise RuntimeError('Automatisk kurs kunne ikke hentes. Kontroller internet/proxy, eller brug manuel kurs. Se Systemlog.')
+
+def money(value):
+ return D(str(value)).quantize(CENT,rounding=decimal.ROUND_HALF_EVEN)
+
+def line_total(lines,key):
+ return sum((money(x.get(key,'0')) for x in lines),D('0.00'))
+
+def journal_unit_price(total,qty):
+ """Keep precision so quantity * unit price reconciles to the rounded line total.
+
+ Navision import must still be tested for its accepted precision.
+ """
+ total=money(total);qty=D(str(qty))
+ if qty<=0:raise ValueError('Antal skal være positivt')
+ for places in range(2,13):
+  unit=(total/qty).quantize(D(1).scaleb(-places),rounding=decimal.ROUND_HALF_EVEN)
+  if money(unit*qty)==total:return unit
+ raise ValueError('Journalens enhedspris kan ikke afstemmes med linjens salgspris')
+NS={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+
+def init():
+ pmc.setup(DB)
+ ea_finder.setup(DB)
+ subscriptions.setup(DB)
+ customers.setup(DB)
+ koncern.setup(DB)
+ ccwr_lines.setup(DB)
+ ea_engine.setup(DB)
+ home.setup(DB)
+ renewal.setup(DB)
+ fx_net.setup(DB)
+ ccwr_lines.sync_subscriptions_once(DB)
+ with sqlite3.connect(DB) as c:
+  c.execute('CREATE TABLE IF NOT EXISTS employees (id INTEGER PRIMARY KEY, display_name TEXT NOT NULL, initials TEXT DEFAULT \"\", aliases TEXT DEFAULT \"[]\", active INTEGER DEFAULT 1)')
+  # Fictive example team, only for a brand-new installation (empty employee list). Existing local employees,
+  # initials and aliases are never touched; rename or deactivate the examples under Indstillinger.
+  if not c.execute('SELECT 1 FROM employees LIMIT 1').fetchone():
+   for display_name, initials in [('Anna','ANDA'),('Bo','BOHE'),('Carl','CAMO'),('Dorthe','DOLU'),('Erik','ERMA'),('Frida','FRPE'),('Gustav','GUSO')]:
+    c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,1)',(display_name,initials,'[]'))
+  c.execute('CREATE TABLE IF NOT EXISTS quote_autosave (slot TEXT PRIMARY KEY, payload TEXT NOT NULL, updated TEXT NOT NULL)')
+  c.execute('CREATE TABLE IF NOT EXISTS quotes (id INTEGER PRIMARY KEY, name TEXT, draft TEXT, dg TEXT, fx TEXT, fx_date TEXT, version INTEGER, created TEXT, source TEXT, lines TEXT)')
+  columns={x[1] for x in c.execute('PRAGMA table_info(quotes)')}
+  c.execute('CREATE TABLE IF NOT EXISTS owner_events (id INTEGER PRIMARY KEY, quote_id INTEGER NOT NULL, previous_owner TEXT, new_owner TEXT, changed_at TEXT NOT NULL)')
+  for col,kind,default in [('debtor_number','TEXT',"''"),('currency','TEXT',"'DKK'"),('currency_rate','TEXT',"''"),('language','TEXT',"'da'"),('owner','TEXT',"''"),('status','TEXT',"'Kladde'"),('archived','INTEGER','0'),('deleted','INTEGER','0'),('price_protection','TEXT',"''"),('kind','TEXT',"'renewal'")]:
+   if col not in columns:c.execute(f'ALTER TABLE quotes ADD COLUMN {col} {kind} DEFAULT {default}')
+
+def employee_list():
+ with sqlite3.connect(DB) as c:
+  c.row_factory=sqlite3.Row
+  return [dict(r)|{'aliases':json.loads(r['aliases'] or '[]')} for r in c.execute('SELECT * FROM employees ORDER BY display_name COLLATE NOCASE')]
+
+def save_employee(data):
+ name=str(data.get('display_name','')).strip();initials=str(data.get('initials','')).strip()
+ if not name or len(name)>80 or len(initials)>30:raise ValueError('Angiv visningsnavn (maks. 80 tegn) og initialer (maks. 30 tegn)')
+ aliases=[x.strip() for x in (data.get('aliases') or []) if isinstance(x,str) and x.strip()]
+ if len(aliases)>30 or any(len(x)>100 for x in aliases):raise ValueError('For mange eller for lange aliaser')
+ with sqlite3.connect(DB) as c:
+  c.row_factory=sqlite3.Row
+  eid=data.get('id')
+  existing=[dict(r) for r in c.execute('SELECT * FROM employees')]
+  if eid and not any(str(e['id'])==str(eid) for e in existing):raise ValueError('Medarbejder findes ikke')
+  seen={}
+  for e in existing:
+   if eid and str(e['id'])==str(eid):continue
+   if not e['active']:continue
+   for token in [e['display_name'],e['initials'],*json.loads(e['aliases'] or '[]')]:
+    if token.strip():seen[token.strip().casefold()]=e['display_name']
+  if data.get('active',True):
+   for token in [name,initials,*aliases]:
+    if token.strip().casefold() in seen:raise ValueError('Alias/navn bruges allerede af '+seen[token.strip().casefold()]+': '+token)
+  if eid:c.execute('UPDATE employees SET display_name=?,initials=?,aliases=?,active=? WHERE id=?',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True))),eid))
+  else:c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,?)',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True)))))
+
+def employee_discovery():
+ """Read names from imported Atea data, without creating accounts or changing assignments."""
+ with sqlite3.connect(DB) as c:
+  c.row_factory=sqlite3.Row
+  result=[]
+  for source,sql in [
+   ('PMC',"SELECT owner AS name, COUNT(*) AS n FROM pmc_rows WHERE import_id=(SELECT MAX(id) FROM pmc_imports) AND TRIM(COALESCE(owner,''))<>'' GROUP BY owner"),
+   ('Subscriptions',"SELECT agent AS name, COUNT(*) AS n FROM sub_rows WHERE TRIM(COALESCE(agent,''))<>'' GROUP BY agent"),
+   ('Tilbud',"SELECT owner AS name, COUNT(*) AS n FROM quotes WHERE TRIM(COALESCE(owner,''))<>'' GROUP BY owner")]:
+   try:
+    for row in c.execute(sql):result.append({'source':source,'name':row['name'],'count':row['n']})
+   except sqlite3.OperationalError:pass
+  return result
+
+def transfer_subscriptions(data):
+ """Reassign current subscription owners, preserving original imports and audit history."""
+ old=str(data.get('from','')).strip();new=str(data.get('to','')).strip()
+ if not old or not new or old.casefold()==new.casefold():raise ValueError('Vælg to forskellige medarbejdere')
+ with sqlite3.connect(DB) as c:
+  c.row_factory=sqlite3.Row
+  emps=[dict(r) for r in c.execute('SELECT * FROM employees')]
+  target=next((e for e in emps if e['display_name'].casefold()==new.casefold() and e['active']),None)
+  if not target:raise ValueError('Modtager skal være en aktiv medarbejder')
+  source=next((e for e in emps if e['display_name'].casefold()==old.casefold()),None)
+  names=[old]
+  if source:names=[source['display_name'],source['initials'],*json.loads(source['aliases'] or '[]')]
+  names=[x.casefold() for x in names if x]
+  c.execute('CREATE TABLE IF NOT EXISTS employee_transfer_log (id INTEGER PRIMARY KEY, source TEXT NOT NULL, destination TEXT NOT NULL, sub_id TEXT NOT NULL, changed_at TEXT NOT NULL)')
+  rows=[r['sub_id'] for r in c.execute('SELECT sub_id,agent FROM sub_rows') if (r['agent'] or '').strip().casefold() in names]
+  stamp=datetime.datetime.now(datetime.timezone.utc).isoformat()
+  for sid in rows:
+   c.execute('UPDATE sub_rows SET agent=?,agent_source=? WHERE sub_id=?',(target['display_name'],'manual',sid))
+   c.execute('INSERT INTO sub_edits(sub_id,agent) VALUES(?,?) ON CONFLICT(sub_id) DO UPDATE SET agent=excluded.agent',(sid,target['display_name']))
+   c.execute('INSERT INTO employee_transfer_log(source,destination,sub_id,changed_at) VALUES(?,?,?,?)',(old,new,sid,stamp))
+  return len(rows)
+
+EA_HEADERS={'product':'Product Number','description':'Product Description','last_support':'Last Date of Support','serial':'PAK/Serial Number',
+ 'instance':'Instance Number','major_minor':'Major/Minor','parent_instance':'Parent Instance Number','service':'Service Level','start':'Start Date',
+ 'end':'End Date','qty':'Quantity','net':'Extended Net Price','gu':'End Customer GU Name','site':'End Customer Name','addr1':'End Customer Address Line 1',
+ 'addr2':'End Customer Address Line 2','city':'End Customer City','pp':'Price Protection Expiry Date','suite':'Service Suite','coverage':'Source Coverage Status'}
+
+def _sheet_rows(data):
+ """All rows of sheet 1 as (row number, {column letter: text})."""
+ with zipfile.ZipFile(io.BytesIO(data)) as z:
+  strings=[]
+  if 'xl/sharedStrings.xml' in z.namelist():
+   strings=[''.join(t.itertext()) for t in ET.fromstring(z.read('xl/sharedStrings.xml'))]
+  rows=[]
+  for row in ET.fromstring(z.read('xl/worksheets/sheet1.xml')).findall('.//x:sheetData/x:row',NS):
+   vals={}
+   for cell in row.findall('x:c',NS):
+    ref=cell.attrib.get('r','');col=''.join(k for k in ref if k.isalpha())
+    v=cell.find('x:v',NS);inline=cell.find('x:is',NS)
+    val=v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
+    if cell.attrib.get('t')=='s' and val:val=strings[int(val)]
+    vals[col]=val
+   rows.append((int(row.attrib['r']),vals))
+ return rows
+
+def _ea_layout(rows):
+ """v1.17.0: Cisco CX EA 'IB Assessment' export – header row found by its column names (not by position)."""
+ for r,v in rows[:80]:
+  names={str(t).strip():k for k,t in v.items() if str(t).strip()}
+  if v.get('A')=='Product Number' and 'Extended Net Price' in names and 'End Customer GU Name' in names and 'IB Assessment' not in str(v):
+   return r,{f:names.get(label) for f,label in EA_HEADERS.items()}
+ return None,None
+
+def _ea_text_date(value):
+ """Excel serial -> '16-Jan-2028' (same text style as the CCW-R quote export); text dates are kept."""
+ raw=str(value or '').strip()
+ try:
+  n=float(raw)
+  if 20000<=n<=80000:return (datetime.date(1899,12,30)+datetime.timedelta(days=int(n))).strftime('%d-%b-%Y')
+ except ValueError:pass
+ return raw
+
+def parse_ea(rows):
+ hr,col=_ea_layout(rows)
+ if not hr:return None
+ g=lambda v,f:(v.get(col[f],'') if col.get(f) else '')
+ result=[]
+ for row,v in rows:
+  if row<=hr or not v.get('A') or not g(v,'net'):continue
+  try:qty=D(g(v,'qty') or '0');net=D(g(v,'net'))
+  except decimal.InvalidOperation:continue
+  if qty<=0:continue
+  result.append({'row':row,'product':v.get('A',''),'description':g(v,'description'),'last_support':excel_date(g(v,'last_support')),
+   'address':' '.join(x.strip() for x in (g(v,'addr1'),g(v,'addr2')) if x.strip()),'city':g(v,'city'),'serial':g(v,'serial'),
+   'instance':g(v,'instance'),'major_minor':g(v,'major_minor'),'parent_instance':g(v,'parent_instance'),'service':g(v,'service'),
+   'start':_ea_text_date(g(v,'start')),'end':_ea_text_date(g(v,'end')),'qty':str(qty),'net_usd':str(net),
+   'end_customer':str(g(v,'gu') or g(v,'site')).strip(),'site':str(g(v,'site')).strip(),'service_suite':g(v,'suite'),
+   'source_coverage':g(v,'coverage'),'price_protection':ccwr_date(g(v,'pp')),'fmt':'ea'})
+ if not result:raise ValueError('Ingen linjer fundet i Cisco EA-filen')
+ return result
+
+def preview_ea(rows,lines):
+ meta={}
+ for r,v in rows[:40]:
+  for k,val in ((v.get('B',''),v.get('C','')),(v.get('E',''),v.get('F',''))):
+   if str(k).strip():meta[str(k).strip().casefold()]=str(val).strip()
+ def num(x):
+  try:return str(int(float(x)))
+  except ValueError:return str(x or '').strip()
+ proposal=num(meta.get('cx ea proposal number',''));ib=num(meta.get('ib assessment number',''))
+ creator=meta.get('ib assessment created by','')
+ m=re.search(r'\(([^()@\s]+)@[^()]+\)',creator)
+ gus=sorted({x['end_customer'] for x in lines if x['end_customer']})
+ raw=gus[0] if len(gus)==1 else ''
+ resolved=customers.resolve(DB,raw) if raw else {'customer':'','status':'missing','candidates':[]}
+ if len(gus)>1:resolved={'customer':'','status':'multiple','candidates':gus}
+ sites=sorted({x['site'] for x in lines if x.get('site')})
+ return {'format':'ea','customer_raw':raw,'customer_status':resolved['status'],'customer_candidates':resolved['candidates'],'customer_ids':[],
+         'lines_count':len(lines),'quote_number':proposal or ib,'quote_name':meta.get('ib assessment name',''),'created_by':creator,
+         'creator_initials':m.group(1).upper() if m else '','currency':meta.get('ib assessment currency',''),'customer':resolved['customer'],
+         'navision_draft':'EA-'+(proposal or ib) if (proposal or ib) else '','ib_assessment':ib,'ea_proposal':proposal,'sites':sites,
+         'price_protection':min([x['price_protection'] for x in lines if x.get('price_protection')] or ['']),'price_protection_by_customer':{},
+         'notes':['Cisco CX EA-fil (IB Assessment). Kunde aflæses fra End Customer GU Name – alle selskaber i koncernen kommer med.']}
+
+def parse_xlsx(data):
+ ea_lines=parse_ea(_sheet_rows(data))
+ if ea_lines is not None:return ea_lines
+ with zipfile.ZipFile(io.BytesIO(data)) as z:
+  strings=[]
+  if 'xl/sharedStrings.xml' in z.namelist():
+   strings=[''.join(t.itertext()) for t in ET.fromstring(z.read('xl/sharedStrings.xml'))]
+  rows=[]
+  sheet='xl/worksheets/sheet1.xml'
+  for row in ET.fromstring(z.read(sheet)).findall('.//x:sheetData/x:row',NS):
+   vals={}
+   for cell in row.findall('x:c',NS):
+    ref=cell.attrib.get('r',''); col=''.join(k for k in ref if k.isalpha())
+    v=cell.find('x:v',NS); inline=cell.find('x:is',NS)
+    val=v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
+    if cell.attrib.get('t')=='s' and val:val=strings[int(val)]
+    vals[col]=val
+   rows.append((int(row.attrib['r']),vals))
+  header=next((v for r,v in rows if r==27),{})
+  if header.get('A')!='Product Number' or header.get('Z')!='Extended Net Price':raise ValueError('Ukendt filformat: forventede enten en CCW-R-tilbudsfil (overskrifter på række 27) eller en Cisco CX EA-fil (IB Assessment)')
+  # v1.11.7: optional Price Protection column (found by its header text, not guessed by position)
+  pp_col=next((k for k,t in header.items() if 'price protection' in str(t).lower()),None)
+  result=[]
+  for row,v in rows:
+   if row<=27 or not v.get('A') or not v.get('Z'):continue
+   try: qty=D(v.get('S') or '0');net=D(v['Z'])
+   except decimal.InvalidOperation:continue
+   if qty<=0:continue
+   result.append({'row':row,'product':v.get('A',''),'description':v.get('B',''),'last_support':excel_date(v.get('C','')),'address':' '.join(part.strip() for part in (v.get('AF',''),v.get('AG','')) if part.strip()),'city':v.get('AH',''),'serial':v.get('D',''),'instance':v.get('E',''),'major_minor':v.get('F',''),'parent_instance':v.get('G',''),'service':v.get('J',''),'start':v.get('Q',''),'end':v.get('R',''),'qty':str(qty),'net_usd':str(net),'end_customer':str(v.get('AE','')).strip(),'price_protection':ccwr_date(v.get(pp_col,'')) if pp_col else ''})
+  if not result:raise ValueError('Ingen servicelinjer fundet')
+  return result
+
+def preview_xlsx(data):
+ """Read quote metadata from the same uploaded CCW-R workbook, without saving it."""
+ lines=parse_xlsx(data)
+ if lines and lines[0].get('fmt')=='ea':return preview_ea(_sheet_rows(data),lines)
+ with zipfile.ZipFile(io.BytesIO(data)) as z:
+  strings=[]
+  if 'xl/sharedStrings.xml' in z.namelist():
+   strings=[''.join(t.itertext()) for t in ET.fromstring(z.read('xl/sharedStrings.xml'))]
+  root=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+  fields={}
+  for row in root.findall('.//x:sheetData/x:row',NS):
+   if int(row.attrib.get('r','999'))>26:break
+   vals={}
+   for cell in row.findall('x:c',NS):
+    ref=cell.attrib.get('r','');col=''.join(c for c in ref if c.isalpha())
+    v=cell.find('x:v',NS);inline=cell.find('x:is',NS)
+    value=v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
+    if cell.attrib.get('t')=='s' and value:value=strings[int(value)]
+    vals[col]=value.strip()
+   if vals.get('B'):
+    key=vals['B'].strip().lower()
+    if key in ('quote number','quote name','quote created by','quote currency','quote status'):
+     fields[key]=vals.get('C','')
+    elif 'price protection' in key and 'price protection' not in fields:
+     fields['price protection']=vals.get('C','')
+  creator=fields.get('quote created by','')
+  match=re.search(r'\(([^()@\s]+)@[^()]+\)',creator)
+  initials=match.group(1).upper() if match else ''
+  with zipfile.ZipFile(io.BytesIO(data)) as z:
+   root=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+   customers_found=set()
+   ids_found=set()
+   for row in root.findall('.//x:sheetData/x:row',NS):
+    if int(row.attrib.get('r','0'))<=27:continue
+    for cell in row.findall('x:c',NS):
+     ref=cell.attrib.get('r','');col=''.join(k for k in ref if k.isalpha())
+     if col not in ('AE','AD'):continue
+     v=cell.find('x:v',NS);inline=cell.find('x:is',NS)
+     value=v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
+     if cell.attrib.get('t')=='s' and value:value=strings[int(value)]
+     if col=='AE' and value.strip():customers_found.add(value.strip())
+     if col=='AD' and value.strip():ids_found.add(value.strip())
+  raw_customer=next(iter(customers_found)) if len(customers_found)==1 else ''
+  resolved=customers.resolve(DB,raw_customer) if raw_customer else {'customer':'','status':'missing','candidates':[]}
+  if len(customers_found)>1:resolved={'customer':'','status':'multiple','candidates':sorted(customers_found)}
+  return {'customer_raw':raw_customer,'customer_status':resolved['status'],'customer_candidates':resolved['candidates'],'customer_ids':sorted(ids_found),
+          'lines_count':len(lines),'quote_number':fields.get('quote number',''),
+          'quote_name':fields.get('quote name',''),'created_by':creator,
+          'creator_initials':initials,'currency':fields.get('quote currency',''),
+          'customer':resolved['customer'],'navision_draft':'',
+          'price_protection':ccwr_date(fields.get('price protection','')) or min([x['price_protection'] for x in lines if x.get('price_protection')] or ['']),
+          'price_protection_by_customer':{c:min([x['price_protection'] for x in lines if x.get('end_customer')==c and x.get('price_protection')] or ['']) for c in customers_found},
+          'notes':['Kundenavn aflæses fra End Customer Name (kolonne AE). Kontrollér kunden og udfyld Navision Gentegningskladde nummer manuelt.']}
+
+def calculate(lines,dg,fx,currency='DKK',currency_rate=None):
+ dg=D(str(dg));fx=D(str(fx));currency=str(currency or 'DKK').upper()
+ if currency not in ('USD','DKK','NOK','SEK','EUR'):raise ValueError('Ukendt tilbudsvaluta')
+ rate=D('1') if currency=='USD' else fx if currency=='DKK' else D(str(currency_rate or '0'))
+ if not rate.is_finite() or rate<=0:raise ValueError('Indtast en positiv kurs for 1 USD i '+currency)
+ if not (D('0')<=dg<D('100')) or not fx.is_finite() or fx<=0:raise ValueError('DG skal være 0-99,99 % og kurs positiv')
+ factor=D('1')-dg/D('100')
+ result=[]
+ for item in lines:
+  x=dict(item);level=x.get('tier','Basic');line_dg=D(str(x.get('line_dg', '40' if level=='Premium' else dg)));
+  if not line_dg.is_finite() or not D('0')<=line_dg<D('100'):raise ValueError('Linje-DG skal være mellem 0 og 100')
+  x['tier']=level;x['line_dg']=str(line_dg)
+  net=D(item['net_usd']);qty=D(item['qty']);
+  if not net.is_finite() or not qty.is_finite() or net<0 or qty<=0:raise ValueError('Ugyldig kostpris eller antal på servicelinje')
+  usd=net/(D('1')-line_dg/D('100'))
+  x['sales_usd']=str(money(usd))
+  x['sales_dkk']=str(money(usd*fx))
+  x['sales_currency']=str(money(usd*rate))
+  result.append(x)
+ return result
+
+def clean_name(value):
+ return re.sub(r'[^a-zA-Z0-9_-]+','_',str(value))[:55]
+
+def excel_date(value):
+ """Convert Excel serial dates; preserve existing text dates and empty values."""
+ if value is None or str(value).strip() == '': return ''
+ raw=str(value).strip()
+ try:
+  number=float(raw)
+  if not 1 <= number <= 2958465: return raw
+  return (datetime.datetime(1899,12,30)+datetime.timedelta(days=number)).strftime('%d-%m-%Y')
+ except (ValueError,TypeError,OverflowError): return raw
+
+from service_levels import service_info
+
+def service_label(x):
+ return service_info(x)['label']
+
+def journal_service_code(x):
+ info=service_info(x)
+ if info['navision'] is None:
+  raise ValueError('Navision-varenummer ikke verificeret for Cisco-service '+repr(info['code'])+'. Eksport stoppet.')
+ return info['navision']
+
+def customer_visible_lines(quote):
+ """Customer-facing lines: omit zero-value rows without a serial or instance."""
+ lines=json.loads(quote['lines'])
+ return [x for x in lines if not x.get('excluded') and (money(x.get('sales_currency',x.get('sales_dkk',0)))!=0 or str(x.get('serial') or '').strip() or str(x.get('instance') or '').strip())]
+
+def make_customer_xlsx(quote):
+ """Excel-compatible customer workbook generated with bundled XlsxWriter."""
+ import xlsxwriter
+ import atea_style as A
+ out=io.BytesIO();wb=A.workbook(out)
+ ws=wb.add_worksheet('Quotation' if str(quote['language'] or 'da').lower()=='en' else 'Tilbud');ws.hide_gridlines(2);ws.set_landscape();ws.fit_to_pages(1,0)
+ # v1.14.1: Atea-farver – overskrifter grey-800, tekst grey-600, flader grey-50/25, grøn kun til slogan og total.
+ green=A.GREEN;navy=A.GREY_600;head_ink=A.GREY_800;pale=A.GREY_50;cur=quote['currency'] or 'DKK';en=str(quote['language'] or 'da').lower()=='en'
+ def tr(da,en_text):return en_text if en else da
+ title=wb.add_format({'font_name':'Arial','font_size':22,'bold':True,'font_color':head_ink})
+ slogan=wb.add_format({'font_name':'Arial','bold':True,'font_color':'white','bg_color':green,'font_size':12,'valign':'vcenter'})
+ heading=wb.add_format({'font_name':'Arial','bold':True,'bg_color':pale,'font_color':head_ink,'valign':'vcenter','bottom':1,'bottom_color':A.GREY_200})
+ body=wb.add_format({'font_name':'Arial','font_color':navy,'valign':'top','text_wrap':True})
+ alternate=wb.add_format({'font_name':'Arial','font_color':navy,'bg_color':A.GREY_25,'valign':'top','text_wrap':True})
+ amount=wb.add_format({'font_name':'Arial','num_format':'#,##0.00','font_color':navy})
+ totalfmt=wb.add_format({'font_name':'Arial','bold':True,'font_color':'white','bg_color':green,'num_format':'#,##0.00 "'+cur+'"','font_size':13})
+ totaltext=wb.add_format({'font_name':'Arial','bold':True,'font_color':'white','bg_color':green,'font_size':13})
+ widths=[26,45,25,25,24,36,18,18,12,20,20]
+ for i,width in enumerate(widths):ws.set_column(i,i,width)
+ ws.set_row(0,67)
+ ws.insert_image('A1',str(ROOT/'atea-logo.png'),{'x_offset':12,'y_offset':16,'x_scale':0.135,'y_scale':0.135,'object_position':1,'description':'Atea logo'})
+ ws.merge_range('A2:D2',tr('Vi bygger Danmark med it','We build the future with IT'),slogan)
+ ws.merge_range('I1:K1',tr('TILBUD','QUOTATION'),heading);ws.merge_range('I2:K2',str(quote['draft']),body)
+ ws.merge_range('A4:D4',tr('KUNDE','CUSTOMER'),heading);ws.merge_range('E4:K4',tr('TILBUDSOPLYSNINGER','QUOTATION DETAILS'),heading)
+ ws.merge_range('A5:D5',quote['name'],body);ws.write('E5',tr('Tilbudsnummer','Quotation number'),body);ws.write('G5',quote['draft'],body)
+ ws.write('A6',tr('Debitor nr.','Customer account no.'),body);ws.write('C6',quote['debtor_number'] if 'debtor_number' in quote.keys() else '',body)
+ ws.write('E6',tr('Dato','Date'),body);ws.write('G6',str(quote['created'])[:10],body)
+ ws.write('A7',tr('Valuta','Currency'),body);ws.write('C7',cur,body)
+ ws.write('E7',tr('Gyldigt til','Valid until'),body);ws.write('G7',quote_valid_until(quote).strftime('%d.%m.%Y'),body)
+ ws.merge_range('A10:K10',tr('PRODUKTER OG SERVICE','PRODUCTS AND SERVICES'),heading)
+ headers=([ 'Product','Description','Serial number','Instance number','Subscription ID','Service','From','To','Quantity',f'Unit price ({cur})',f'Line total ({cur})'] if en else ['Produkt','Beskrivelse','Serienummer','Instansnummer','Subscription ID','Service','Fra','Til','Antal',f'Enhedspris ({cur})',f'Linjetotal ({cur})'])
+ for i,h in enumerate(headers):ws.write(10,i,h,heading)
+ lines=customer_visible_lines(quote)
+ for i,x in enumerate(lines,11):
+  ws.set_row(i,33)
+  qty=D(str(x.get('qty') or 1));value=money(x.get('sales_currency',x.get('sales_dkk',0)))
+  values=[x.get('product',''),x.get('description',''),str(x.get('serial') or ''),str(x.get('instance') or ''),str(x.get('subscription_id') or x.get('sub_id') or ''),service_label(x),excel_date(x.get('start','')),excel_date(x.get('end','')),float(qty),float(value/qty) if qty else 0,float(value)]
+  for j,v in enumerate(values):ws.write(i,j,v,amount if j>=9 else (alternate if i%2==0 else body))
+ r=11+len(lines)+1
+ ws.merge_range(r,0,r,9,tr('TOTAL EKSKL. MOMS','TOTAL EXCL. VAT'),totaltext);ws.write_number(r,10,float(line_total(lines,'sales_currency')),totalfmt)
+ ws.merge_range(r+1,0,r+1,9,tr('Tilbudsvaluta','Quotation currency'),body);ws.write(r+1,10,cur,body)
+ ws.merge_range(r+3,0,r+3,10,tr('LEVERING OG BETINGELSER','DELIVERY AND TERMS'),heading)
+ ws.merge_range(r+4,0,r+4,10,tr('Alle priser er ekskl. moms. Der tages forbehold for fejl og prisændringer.','All prices exclude VAT. Subject to errors and price changes.'),body)
+ ws.merge_range(r+6,0,r+6,10,'Atea A/S · Lautrupvang 6 · 2750 Ballerup · +45 70 25 25 50 · atea.dk',body)
+ ws.freeze_panes(11,0)
+ if lines:ws.autofilter(10,0,10+len(lines),10)
+ wb.close();return out.getvalue()
+
+def make_xlsx(quote,kind):
+ """Portable Excel export; Navision journal layout is preserved."""
+ if kind=='customer':return make_customer_xlsx(quote)
+ from xml.sax.saxutils import escape as xml_escape
+ lines=[x for x in json.loads(quote['lines']) if x.get('excluded') is not True]; customer=kind=='customer'
+ currency=quote['currency'] or 'DKK'
+ lang=quote['language'] if 'language' in quote.keys() and quote['language']=='en' else 'da'
+ if customer:lines=[x for x in lines if str(x.get('major_minor','')).lower()!='minor']
+ if customer:
+  data=([['ATEA · SERVICE QUOTATION'],[],['Customer',quote['name']],['Quote reference',quote['draft']],['Version',quote['version']],['Exchange rate USD/DKK',float(quote['fx'])],['Exchange rate date',quote['fx_date']],['Date',quote['created'][:10]],[],['Product number','Serial number','Instance number','Description','Last date of support','Address','City','Quantity','Major/Minor','Service level','Start date','End date','Atea service','Service price '+currency]] if lang=='en' else [['ATEA · SERVICE TILBUD'],[],['Kunde',quote['name']],['Tilbudsnummer',quote['draft']],['Version',quote['version']],['Valutakurs USD/DKK',float(quote['fx'])],['Kursdato',quote['fx_date']],['Dato',quote['created'][:10]],[],['Produktnummer','Serienummer','Instansnummer','Varebeskrivelse','Last Date of Support','Adresse','By','Antal','Major/Minor','Service - Level','Start dato','Slut dato','Atea-service','Servicepris '+currency]])
+  data += [[x['product'],x['serial'],x.get('instance',''),x.get('description',''),excel_date(x.get('last_support','')),x.get('address',''),x.get('city',''),float(x['qty']),x.get('major_minor',''),x.get('service',''),excel_date(x.get('start','')),excel_date(x.get('end','')),service_label(x),float(x.get('sales_currency',x['sales_dkk']))] for x in lines]
+  data += [[],['Total excl. VAT' if lang=='en' else 'Total ekskl. moms',float(line_total(lines,'sales_currency'))]]
+  widths=[22,22,23,48,23,25,20,12,15,30,19,19,22,23];sheetname='Tilbud'
+ else:
+  data=[['Serviceartikelnr.','Varenummer ','Serienr. ','Instance No.','Antal ','Service Level Type ','Servicevariant','Fradato ','Tildato ','Kostpris i Leverandør Valuta ','Salgspris i Leverandør Valuta','Salgspris i kundens valuta ','Besøgsadressekode','Chassisnr.','Chassis serienr.','Chassis Instance No.','Service Tilstand','Købt Fradato','Købt Tildato']]
+  parent=''
+  for x in lines:
+   if str(x.get('major_minor','')).lower()=='major':parent=x.get('instance','')
+   qty=D(x['qty']);cost=D(x['net_usd'])/qty;sell=journal_unit_price(x['sales_dkk'],qty)
+   data.append(['',x['product'],str(x['serial']),str(x['instance']),float(qty),journal_service_code(x),'',float(x['start']) if str(x.get('start','')).replace('.','',1).isdigit() else x.get('start',''),float(x['end']) if str(x.get('end','')).replace('.','',1).isdigit() else x.get('end',''),float(cost.quantize(D('.01'),rounding=decimal.ROUND_HALF_EVEN)),'',float(sell),'','','',parent if str(x.get('major_minor','')).lower()=='minor' else '','','',''])
+  widths=[22]*19;sheetname='Journal'
+ def col_name(n):
+  s=''
+  while n:n,k=divmod(n-1,26);s=chr(65+k)+s
+  return s
+ rows=[]
+ for r,row in enumerate(data,1):
+  cells=[]
+  for c,val in enumerate(row,1):
+   if val is None or val=='':continue
+   ref=f'{col_name(c)}{r}'
+   if isinstance(val,(float,int)) and not isinstance(val,bool):
+    style=' s="2"' if not customer and c in (8,9) and r>1 else ' s="3"' if (customer and c==9 and r>=12) or (not customer and c in (10,12) and r>1) else ''
+    cells.append(f'<c r="{ref}"{style}><v>{val}</v></c>')
+   else:
+    style=' s="1"' if (r==1 and not customer) or (r==11 and customer) else ''
+    cells.append(f'<c r="{ref}" t="inlineStr"{style}><is><t>{xml_escape(str(val))}</t></is></c>')
+  rows.append(f'<row r="{r}">'+''.join(cells)+'</row>')
+ cols=''.join(f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>' for i,w in enumerate(widths,1))
+ sheet=f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>{cols}</cols><sheetData>{"".join(rows)}</sheetData></worksheet>'
+ content='''<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>''' 
+ relationships='''<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>''' 
+ book=f'<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="{sheetname}" sheetId="1" r:id="rId1"/></sheets></workbook>'
+ bookrels='''<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>''' 
+ styles='''<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Aptos"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Aptos"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF173E70"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>''' 
+ out=io.BytesIO()
+ with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
+  for name,payload in {'[Content_Types].xml':content,'_rels/.rels':relationships,'xl/workbook.xml':book,'xl/_rels/workbook.xml.rels':bookrels,'xl/worksheets/sheet1.xml':sheet,'xl/styles.xml':styles}.items():z.writestr(name,payload)
+ return out.getvalue()
+
+def make_pdf(quote):
+ """Atea customer quotation."""
+ try:
+  from reportlab.platypus import SimpleDocTemplate,Paragraph,Table,TableStyle,Spacer,Image,KeepTogether
+  from reportlab.lib import colors
+  from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
+  from reportlab.lib.enums import TA_RIGHT,TA_CENTER
+  from reportlab.lib.pagesizes import A4
+ except ImportError:raise ValueError('PDF kræver reportlab. Kør INSTALL_PDF.bat én gang.')
+ from xml.sax.saxutils import escape
+ import atea_style as A
+ # v1.14.1: Atea-farver – overskrifter grey-800, brødtekst grey-600, flader grey-50/25, grøn som accent (slogan, linje, total).
+ green=colors.HexColor(A.GREEN);navy=colors.HexColor(A.GREY_800);pale=colors.HexColor(A.GREY_50);ink=colors.HexColor(A.GREY_600);muted=colors.HexColor(A.GREY_500)
+ out=io.BytesIO();w,h=A4;left=36;cw=w-72
+ doc=SimpleDocTemplate(out,pagesize=A4,leftMargin=left,rightMargin=left,topMargin=32,bottomMargin=78,title='Atea – Cisco tilbud',author='Atea A/S')
+ st=getSampleStyleSheet()
+ # v1.14.1: Inter (Ateas skrift) indlejres fra assets/fonts; Helvetica hvis filerne mangler.
+ pdf_regular,pdf_semibold,pdf_bold=A.pdf_fonts()
+ st.add(ParagraphStyle(name='ABody',fontName=pdf_regular,fontSize=8,leading=11.5,textColor=ink))
+ st.add(ParagraphStyle(name='ASmall',fontName=pdf_regular,fontSize=7,leading=10,textColor=ink))
+ st.add(ParagraphStyle(name='AHead',fontName=pdf_semibold,fontSize=9,leading=13,textColor=navy))
+ st.add(ParagraphStyle(name='ACustomer',fontName=pdf_bold,fontSize=16,leading=20,textColor=navy))
+ st.add(ParagraphStyle(name='AWhite',fontName=pdf_bold,fontSize=8,leading=12,textColor=colors.white))
+ st.add(ParagraphStyle(name='ASlogan',fontName=pdf_bold,fontSize=7.3,leading=11,textColor=colors.white,alignment=TA_CENTER))
+ st.add(ParagraphStyle(name='ARight',fontName=pdf_regular,fontSize=8,leading=11,textColor=ink,alignment=TA_RIGHT))
+ st.add(ParagraphStyle(name='ATotal',fontName=pdf_bold,fontSize=13,leading=18,textColor=colors.white,alignment=TA_RIGHT))
+ def P(v,style='ABody'):return Paragraph(escape(str(v or '')),st[style])
+ def fmt(v):return f'{D(str(v or "0")):,.2f}'.replace(',','X').replace('.',',').replace('X','.')
+ en=quote['language']=='en';cur=quote['currency'] or 'DKK'
+ lines=customer_visible_lines(quote)
+ total=line_total(lines,'sales_currency');issue=datetime.date.fromisoformat(str(quote['created'])[:10]);expiry=quote_valid_until(quote)
+ def footer(canvas,doc):
+  canvas.saveState();canvas.setStrokeColor(green);canvas.setLineWidth(.9);canvas.line(left,69,w-left,69)
+  canvas.setFont(pdf_bold,8);canvas.setFillColor(navy);canvas.drawString(left,54,'Atea A/S')
+  canvas.setFont(pdf_regular,7);canvas.drawString(left,43,'Lautrupvang 6 · 2750 Ballerup · +45 70 25 25 50')
+  canvas.drawString(left,32,'atea.dk · CVR DK-25511484')
+  canvas.drawImage(str(ROOT/'cisco-logo.png'),w-left-65,30,width=65,height=29,mask='auto',preserveAspectRatio=True,anchor='c')
+  canvas.setFillColor(colors.HexColor('#049FD9'));canvas.setFont(pdf_regular,7);canvas.drawCentredString(w-left-32.5,19,'Preferred Partner')
+
+  canvas.restoreState()
+ story=[]
+ logo=Image(str(ROOT/'atea-logo.png'),width=145,height=36.5)
+ # Separate paragraphs give predictable vertical space in the offer metadata block.
+ offer_details=[
+  Paragraph('<b>'+('Quotation' if en else 'Tilbud')+'</b>',st['AHead']),
+  Spacer(1,5),
+  P(quote['draft']),
+  Spacer(1,12),
+  Paragraph('<b>'+('Date:' if en else 'Dato:')+'</b>',st['ABody']),
+  Spacer(1,3),
+  P(issue.strftime('%d.%m.%Y')),
+  Spacer(1,12),
+  P(('Valid until ' if en else 'Gyldigt til ')+expiry.strftime('%d.%m.%Y')),
+ ]
+ # Keep the original grey Atea logo unchanged; center the independent mission text beneath it.
+ slogan=Table([[P('We build the future with IT' if en else 'Vi bygger Danmark med it','ASlogan')]],colWidths=[145],hAlign='LEFT')
+ slogan.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),green),('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),4),('TOPPADDING',(0,0),(-1,-1),4),('BOTTOMPADDING',(0,0),(-1,-1),4)]))
+ brand=Table([[logo],[Spacer(1,9)],[slogan]],colWidths=[145],hAlign='LEFT')
+ brand.setStyle(TableStyle([('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0),('TOPPADDING',(0,0),(-1,-1),0),('BOTTOMPADDING',(0,0),(-1,-1),0)]))
+ mast=Table([[brand,offer_details]],colWidths=[cw*.66,cw*.34])
+ mast.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),5)]))
+ story.extend([mast,Spacer(1,22)])
+ story.extend([P(quote['name'],'ACustomer'),Spacer(1,19)])
+ headers=['Product / serial','Description / service','Qty','Unit price','Total'] if en else ['Produkt / serienr.','Beskrivelse / service','Antal','Enhedspris','Total']
+ data=[[P(x,'AHead') for x in headers]]
+ for x in lines:
+  details=[str(x.get('product') or '—')]
+  if x.get('serial'):details.append('S/N: '+str(x['serial']))
+  if x.get('instance'):details.append('Instance: '+str(x['instance']))
+  sub=x.get('subscription_id') or x.get('sub_id')
+  if sub:details.append('Subscription ID: '+str(sub))
+  desc=[str(x.get('description') or ''),service_label(x),(excel_date(x.get('start')) or '—')+' – '+(excel_date(x.get('end')) or '—')]
+  qty=D(str(x.get('qty') or 1));amount=money(x.get('sales_currency',x.get('sales_dkk',0)))
+  data.append([Paragraph('<br/>'.join(escape(z) for z in details),st['ASmall']),Paragraph('<br/>'.join(escape(z) for z in desc),st['ASmall']),P(x.get('qty') or 1),P(fmt(amount/qty) if qty>0 else '—','ARight'),P(fmt(amount),'ARight')])
+ tbl=Table(data,colWidths=[cw*.29,cw*.35,cw*.08,cw*.14,cw*.14],repeatRows=1,hAlign='LEFT')
+ tbl.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),pale),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor(A.GREY_25)]),('VALIGN',(0,0),(-1,-1),'TOP'),('TOPPADDING',(0,0),(-1,-1),9),('BOTTOMPADDING',(0,0),(-1,-1),9),('LINEBELOW',(0,0),(-1,0),.8,colors.HexColor(A.GREY_200)),('LINEBELOW',(0,1),(-1,-1),.4,colors.HexColor(A.GREY_100))]));story.extend([tbl,Spacer(1,8)])
+ bar=Table([[P('TOTAL EKSKL. MOMS' if not en else 'TOTAL EXCL. VAT','AWhite'),P(cur+' '+fmt(total),'ATotal')]],colWidths=[cw*.6,cw*.4]);bar.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),green),('TOPPADDING',(0,0),(-1,-1),10),('BOTTOMPADDING',(0,0),(-1,-1),10)]));story.extend([bar,Spacer(1,16)])
+ story.extend([P('Levering og betingelser' if not en else 'Delivery and terms','AHead'),Spacer(1,7),P('• Alle priser er ekskl. moms.' if not en else '• All prices exclude VAT.'),P('• Tilbuddet er gyldigt til '+expiry.strftime('%d.%m.%Y') if not en else '• Offer valid until '+expiry.strftime('%d.%m.%Y')),P('• Der tages forbehold for fejl og prisændringer.' if not en else '• Subject to errors and price changes.')])
+ doc.build(story,onFirstPage=footer,onLaterPages=footer)
+ return out.getvalue()
+
+def scoped_args(args):
+ """v1.15.0: Kundekartotek → Service/Licenser/Subscriptions for én koncern (group) eller ét selskab (entity).
+ Interne nøgler (_scope/_subs) kan aldrig sættes fra URL'en."""
+ import koncern
+ args={k:v for k,v in args.items() if not str(k).startswith('_')}
+ if args.get('group'):
+  sc=koncern.scope(DB,args['group'],args.get('entity',''))
+  args['_scope']=sc;args['_subs']=sc['subs']
+ return args
+
+class Handler(BaseHTTPRequestHandler):
+ def respond(self,code,obj):
+  b=json.dumps(obj,ensure_ascii=False).encode();self.send_response(code);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+ def guard(self,need_token):
+  """Reject requests that do not come from the program's own page (v1.11.6)."""
+  host=(self.headers.get('Host') or '').strip().lower()
+  origin=(self.headers.get('Origin') or '').strip().lower()
+  reason=''
+  if host not in ALLOWED_HOSTS:reason='ukendt Host'
+  elif origin and origin not in ALLOWED_ORIGINS:reason='fremmed Origin'
+  elif need_token and not hmac.compare_digest(self.headers.get('X-CRM-Token') or '',API_TOKEN):reason='manglende/forkert sikkerhedsnøgle'
+  if not reason:return True
+  logging.warning('Security: blocked %s %s (%s)',self.command,urlparse(self.path).path[:80],reason)
+  self.respond(403,{'error':'Forespørgslen blev afvist af sikkerhedskontrollen. Genindlæs siden (F5) – programmet kan være genstartet.'})
+  return False
+ def do_OPTIONS(self):
+  # No cross-origin access is ever allowed.
+  if not self.guard(False):return
+  self.send_response(405);self.send_header('Content-Length','0');self.end_headers()
+ def do_GET(self):
+  try:self._get()
+  except Exception as exc:
+   log_failure(urlparse(self.path).path,exc)
+   try:self.respond(500,{'error':'Der opstod en fejl. Detaljer er skrevet i Systemloggen.'})
+   except Exception:pass
+ def _get(self):
+  p=urlparse(self.path).path
+  if not self.guard(False):return
+  if p=='/api/settings/proxy':self.respond(200,{'proxy':fx_net.get_proxy(DB)});return
+  if p=='/api/backups':self.respond(200,backup_list());return
+  if p in ('/atea-logo.png','/cisco-logo.png'):
+   b=(ROOT/p.lstrip('/')).read_bytes();self.send_response(200);self.send_header('Content-Type','image/png');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b);return
+  if p in ASSETS:
+   f=ROOT/p.lstrip('/')
+   if not f.is_file():self.respond(404,{'error':'Designfil mangler: '+p});return
+   b=f.read_bytes();self.send_response(200);self.send_header('Content-Type',ASSETS[p]);self.send_header('Content-Length',str(len(b)))
+   self.send_header('X-Content-Type-Options','nosniff');self.send_header('Cache-Control','no-cache');self.end_headers();self.wfile.write(b);return
+  if p=='/':
+   b=(ROOT/'index.html').read_bytes().replace(b'__CRM_TOKEN__',API_TOKEN.encode('ascii')).replace(b'__CRM_VERSION__',VERSION.encode('ascii'))
+   self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Cache-Control','no-store')
+   # Do not allow other websites to show the program inside a frame.
+   self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"frame-ancestors 'none'")
+   self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+  elif p=='/api/fx/latest':
+   try:self.respond(200,latest_ecb_rates())
+   except Exception as exc:
+    logging.warning('ECB reference rate lookup failed: %s: %s',type(exc).__name__,str(exc)[:180])
+    self.respond(503,{'error':'Kursen kunne ikke hentes automatisk. Brug Indstillinger → Valutakurser → Test forbindelse for at se årsagen, eller angiv en kontrolleret manuel kurs.'})
+  elif p=='/api/diagnostics':
+   import platform
+   # Intentionally excludes customer and quote content.
+   lines=LOG.read_text(encoding='utf-8',errors='replace').splitlines()[-200:] if LOG.exists() else []
+   payload={'version':VERSION,'platform':platform.system(),'python':platform.python_version(),'events':lines}
+   blob=json.dumps(payload,ensure_ascii=False,indent=2).encode('utf-8')
+   self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Disposition','attachment; filename="Cisco_Renewals_Diagnostics_v'+VERSION+'.json"');self.send_header('Content-Length',str(len(blob)));self.end_headers();self.wfile.write(blob)
+  elif p=='/api/ea':
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   self.respond(200,ea_finder.opportunities(DB,args.get('owner',''),args.get('q','')));return
+  elif p=='/api/pmc/customer-summary':
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   self.respond(200,ea_finder.customer_summary(DB,args.get('customer','')));return
+  elif p=='/api/pmc/ask':
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:self.respond(200,pmc_assistant.ask(DB,args.get('question',''),args.get('owner','')) )
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif p in ('/api/renewal','/api/renewal/values','/api/renewal/export'):
+   from urllib.parse import parse_qs,quote
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    if p=='/api/renewal':self.respond(200,renewal.search(DB,args));return
+    if p=='/api/renewal/values':self.respond(200,renewal.column_values(DB,args));return
+    payload=renewal.export_xlsx(DB,args)
+   except ValueError as e:self.respond(400,{'error':str(e)});return
+   name='Fornyelsesoverblik_'+datetime.date.today().isoformat()+'.xlsx'
+   self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+  elif p=='/api/recon':
+   with sqlite3.connect(DB) as c:mapping,_=home._employees(c)
+   r=recon.report(DB,lambda v:mapping.get(str(v or '').strip().casefold(),str(v or '').strip()))
+   self.respond(200,r|{'text':recon.as_text(r)});return
+  elif p=='/api/find':
+   from urllib.parse import parse_qs
+   try:self.respond(200,finder.find(DB,parse_qs(urlparse(self.path).query).get('q',[''])[0][:120]))
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif p in ('/api/koncern','/api/koncern/detail','/api/koncern/unlinked'):
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    if p=='/api/koncern':self.respond(200,koncern.list_groups(DB,args.get('q','')))
+    elif p=='/api/koncern/unlinked':self.respond(200,koncern.unlinked(DB))
+    else:self.respond(200,koncern.detail(DB,args.get('key','')))
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif p=='/api/customers':
+   from urllib.parse import parse_qs
+   args=parse_qs(urlparse(self.path).query)
+   self.respond(200,customers.list_customers(DB,args.get('q',[''])[0]));return
+  elif p=='/api/customers/360':
+   from urllib.parse import parse_qs
+   args=parse_qs(urlparse(self.path).query)
+   try:self.respond(200,customer360.overview(DB,args.get('name',[''])[0],args.get('unquoted',['0'])[0]=='1'))
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif p=='/api/customers/360/export':
+   from urllib.parse import parse_qs
+   args=parse_qs(urlparse(self.path).query)
+   tab=args.get('tab',['pmc'])[0]
+   if tab not in ('pmc','subscriptions'):self.respond(400,{'error':'Ukendt fane'});return
+   try:
+    data=customer360.overview(DB,args.get('name',[''])[0],args.get('unquoted',['0'])[0]=='1')
+    payload=customer360.excel_export(data,tab)
+   except ValueError as e:self.respond(400,{'error':str(e)});return
+   filename='Kundeoverblik_'+tab+'.xlsx'
+   self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{filename}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+  elif p=='/api/customers/detail':
+   from urllib.parse import parse_qs
+   args=parse_qs(urlparse(self.path).query)
+   self.respond(200,customers.detail(DB,args.get('name',[''])[0]));return
+  elif p=='/api/employees':
+   self.respond(200,{'employees':employee_list(),'discovered':employee_discovery()});return
+  elif p=='/api/subscriptions/lines':
+   from urllib.parse import parse_qs
+   sid=parse_qs(urlparse(self.path).query).get('id',[''])[0]
+   self.respond(200,{'lines':subscriptions.details(DB,sid)});return
+  elif p=='/api/subscriptions/sheet':
+   from urllib.parse import parse_qs
+   self.respond(200,subscriptions.sheet(DB,{k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}));return
+  elif p=='/api/subscriptions':
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:self.respond(200,subscriptions.search(DB,scoped_args(args)))
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif p in ('/api/ccwr/values','/api/subscriptions/values'):
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:args=scoped_args(args);self.respond(200,ccwr_lines.column_values(DB,args) if p=='/api/ccwr/values' else subscriptions.column_values(DB,args))
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif p=='/api/ccwr':
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:self.respond(200,ccwr_lines.search(DB,scoped_args(args)))
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif p in ('/api/ea2/kam','/api/ea2/kam-mail'):
+   from urllib.parse import parse_qs, quote
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   author=str(args.get('from',''))[:120]
+   try:
+    if p=='/api/ea2/kam-mail':
+     m=kam.mail(DB,args.get('key',''),author);fun.log_activity(DB,author,'kam_mail',args.get('key',''));self.respond(200,m);return
+    name,payload=kam.package(DB,args.get('key',''),author)
+    fun.log_activity(DB,author,'kam_xlsx',args.get('key',''))
+   except ValueError as e:self.respond(400,{'error':str(e)});return
+   ascii_name=re.sub(r'[^A-Za-z0-9._-]+','_',name)
+   self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}");self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+  elif p in ('/api/ea2','/api/ea2/customer','/api/ea2/export'):
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    if p=='/api/ea2':self.respond(200,ea_engine.opportunities(DB,args));return
+    if p=='/api/ea2/customer':self.respond(200,ea_engine.customer_detail(DB,args.get('key','')));return
+    payload=ea_engine.export_xlsx(DB,args)
+   except ValueError as e:self.respond(400,{'error':str(e)});return
+   name='EA-kandidater_'+datetime.date.today().isoformat()+'.xlsx'
+   self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+  elif p=='/api/home':
+   from urllib.parse import parse_qs
+   self.respond(200,home.overview(DB,{k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}));return
+  elif p=='/api/datasources':
+   self.respond(200,ccwr_lines.sources(DB));return
+  elif p=='/api/pmc/values':
+   from urllib.parse import parse_qs
+   try:self.respond(200,pmc.column_values(DB,{k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}))
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif p=='/api/pmc':
+   from urllib.parse import parse_qs
+   filters={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:self.respond(200,pmc.search(DB,filters))
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif re.fullmatch(r'/api/quotes/\d+',p):
+   qid=int(p.rsplit('/',1)[-1])
+   with sqlite3.connect(DB) as c:
+    c.row_factory=sqlite3.Row; row=c.execute('SELECT * FROM quotes WHERE id=?',(qid,)).fetchone()
+   if not row:self.respond(404,{'error':'Tilbud ikke fundet'});return
+   with sqlite3.connect(DB) as c:
+    events=[{'previous_owner':e[0], 'new_owner':e[1], 'changed_at':e[2]} for e in c.execute('SELECT previous_owner,new_owner,changed_at FROM owner_events WHERE quote_id=? ORDER BY id DESC',(qid,))]
+   self.respond(200,dict(row)|{'lines':json.loads(row['lines']),'owner_events':events});return
+  elif re.fullmatch(r'/api/export/(customer|journal|pdf)/\d+',p):
+   kind,qid=p.split('/')[3:5]
+   with sqlite3.connect(DB) as c:
+    c.row_factory=sqlite3.Row;row=c.execute('SELECT * FROM quotes WHERE id=?',(int(qid),)).fetchone()
+   if not row:self.respond(404,{'error':'Tilbud ikke fundet'});return
+   if kind=='journal' and (row['kind'] if 'kind' in row.keys() else '')=='ea':self.respond(400,{'error':'Cisco EA Team-tilbud har ingen Navision-journal'});return
+   try:
+    payload=make_pdf(row) if kind=='pdf' else make_xlsx(row,kind)
+   except Exception as exc:
+    log_failure(p,exc)
+    self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+str(exc),'hint':'Kør INSTALL_PDF.bat ved manglende reportlab, og genstart programmet.'})
+    return
+   filename=clean_name(row['draft'])+('_'+clean_name(row['name']) if kind in ('pdf','customer') and row['name'] else '')+('_Kundetilbud.pdf' if kind=='pdf' else '_Kundetilbud.xlsx' if kind=='customer' else '_Journal.xlsx')
+   self.send_response(200);self.send_header('Content-Type','application/pdf' if kind=='pdf' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{filename}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+  elif p=='/api/autosave':
+   with sqlite3.connect(DB) as c:
+    row=c.execute('SELECT payload,updated FROM quote_autosave WHERE slot=?',('current',)).fetchone()
+   self.respond(200,{'payload':json.loads(row[0]),'updated':row[1]} if row else {'payload':None});return
+  elif p=='/api/quotes':
+   with sqlite3.connect(DB) as c:
+    c.row_factory=sqlite3.Row; q=[dict(x) for x in c.execute('SELECT id,name,draft,dg,fx,fx_date,currency,currency_rate,language,version,created,source,owner,status,archived,deleted,COALESCE(kind,"renewal") AS kind FROM quotes ORDER BY id DESC LIMIT 500')]
+   self.respond(200,q)
+  else:self.respond(404,{'error':'Ikke fundet'})
+ def do_POST(self):
+  p=urlparse(self.path).path
+  if not self.guard(True):return
+  try:
+   if p=='/api/update':
+    if self.client_address[0] not in ('127.0.0.1','::1'):raise ValueError('Opdatering kun tilladt lokalt')
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=25_000_000:raise ValueError('Ugyldig ZIP (maks. 25 MB)')
+    payload=self.rfile.read(length)
+    from updater import validate_package, stage_update
+    version=validate_package(payload,VERSION)
+    staged=stage_update(payload,ROOT,version)
+    self.respond(200,{'ok':True,'version':version,'message':'Pakken er kontrolleret. Programmet genstarter og opdaterer.'})
+    threading.Thread(target=lambda: (time.sleep(1.0),subprocess.Popen([sys.executable,str(staged),str(ROOT)],cwd=str(ROOT),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
+    return
+   if p=='/api/customers/save':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<30000:raise ValueError('Ugyldige kundedata')
+    self.respond(200,customers.save(DB,json.loads(self.rfile.read(length))));return
+   if p=='/api/customers/alias':
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>5000:raise ValueError('Ugyldigt alias')
+    self.respond(200,customers.add_alias(DB,json.loads(self.rfile.read(length))));return
+   if p=='/api/customers/contact':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<12000:raise ValueError('Ugyldige kontaktdata')
+    self.respond(200,customers.save_contact(DB,json.loads(self.rfile.read(length))));return
+   if p=='/api/employees/transfer':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<4000:raise ValueError('Ugyldig overdragelse')
+    count=transfer_subscriptions(json.loads(self.rfile.read(length)))
+    self.respond(200,{'ok':True,'count':count});return
+   if p=='/api/employees/save':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<12000:raise ValueError('Ugyldige medarbejderdata')
+    save_employee(json.loads(self.rfile.read(length)))
+    self.respond(200,{'ok':True,'employees':employee_list()});return
+   if p=='/api/subscriptions/import':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=30000000:raise ValueError('Ugyldig filstørrelse')
+    from urllib.parse import unquote
+    filename=unquote(self.headers.get('X-Filename','Subscriptions.xlsx'))[:160]
+    if not filename.lower().endswith(('.xlsx','.csv')):raise ValueError('Vælg en .xlsx- eller .csv-fil')
+    rows=subscriptions.parse_file(self.rfile.read(length),filename)
+    self.respond(200,{'ok':True,**subscriptions.save(DB,filename,rows)});return
+   if p=='/api/subscriptions/edit':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=5000:raise ValueError('Ugyldig ændring')
+    data=json.loads(self.rfile.read(length))
+    subscriptions.edit(DB,str(data['sub_id']),str(data['field']),str(data.get('value','')))
+    self.respond(200,{'ok':True});return
+   if p=='/api/ccwr/preview':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=ccwr_lines.MAX_BYTES:raise ValueError('Ugyldig filstørrelse (maks. 90 MB)')
+    from urllib.parse import unquote
+    filename=unquote(self.headers.get('X-Filename','LineDetails.xlsx'))[:160]
+    if not filename.lower().endswith('.xlsx'):raise ValueError('Vælg CCW-R-eksporten som .xlsx-fil')
+    self.respond(200,ccwr_lines.preview(DB,self.rfile.read(length),filename));return
+   if p in ('/api/ccwr/confirm','/api/ccwr/cancel'):
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=2000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    if p=='/api/ccwr/cancel':self.respond(200,ccwr_lines.cancel(DB,data.get('token','')));return
+    self.respond(200,ccwr_lines.confirm(DB,data.get('token',''),data.get('filename',''),data.get('report_date',''),data.get('force_category','')));return
+   if p=='/api/pmc/import':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=35_000_000:raise ValueError('Ugyldig PMC-filstørrelse')
+    from urllib.parse import unquote
+    filename=unquote(self.headers.get('X-Filename','PMC.xlsx'))[:160]
+    if not filename.lower().endswith('.xlsx'):raise ValueError('Vælg en .xlsx-fil')
+    items,meta=pmc.import_pmc(self.rfile.read(length))
+    st={}
+    iid=pmc.save_import(DB,filename,items,meta,st)
+    self.respond(200,{'ok':True,'id':iid,'count':len(items),'mapping':meta['mapping'],'edits':st});return
+   if p in ('/api/koncern/save','/api/koncern/link','/api/koncern/move','/api/koncern/contact'):
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>20000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    fn={'/api/koncern/save':koncern.save_group,'/api/koncern/link':koncern.link_name,'/api/koncern/move':koncern.move_entity,'/api/koncern/contact':koncern.save_contact}[p]
+    self.respond(200,fn(DB,data));return
+   if p=='/api/home/target':
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>2000:raise ValueError('Ugyldigt mål')
+    self.respond(200,home.set_target(DB,json.loads(self.rfile.read(length))));return
+   if p=='/api/ea2/edit':
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>5000:raise ValueError('Ugyldig EA-ændring')
+    data=json.loads(self.rfile.read(length))
+    self.respond(200,ea_engine.update(DB,str(data.get('key','')),str(data.get('status','')),str(data.get('note',''))));return
+   if p=='/api/ea/edit':
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>5000:raise ValueError('Ugyldig EA-ændring')
+    data=json.loads(self.rfile.read(length))
+    ea_finder.update(DB,str(data.get('customer','')),str(data.get('status','')),str(data.get('note','')))
+    self.respond(200,{'ok':True});return
+   if p=='/api/renewal/edit':
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>200000:raise ValueError('Ugyldig ændring')
+    self.respond(200,renewal.update(DB,json.loads(self.rfile.read(length))));return
+   if p=='/api/pmc/edit':
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>5000:raise ValueError('Ugyldig ændring')
+    data=json.loads(self.rfile.read(length))
+    pmc.update_line(DB,int(data['id']),str(data['field']),str(data.get('value','')))
+    renewal.sync_pmc_row(DB,int(data['id']))
+    self.respond(200,{'ok':True});return
+   if p=='/api/preview-import':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=15_000_000:raise ValueError('Ugyldig filstørrelse (maks. 15 MB)')
+    self.respond(200,preview_xlsx(self.rfile.read(length)));return
+   if p=='/api/import':
+    length=int(self.headers.get('Content-Length','0'))
+    if length>15_000_000:raise ValueError('Filen er for stor (maks. 15 MB)')
+    from urllib.parse import unquote
+    lines=parse_xlsx(self.rfile.read(length))
+    # v1.11.7: only the chosen legal end customer's lines may enter the quote.
+    chosen=unquote(self.headers.get('X-End-Customer','')).strip()
+    found=sorted({x['end_customer'] for x in lines if x['end_customer']})
+    if chosen:
+     if chosen not in found:raise ValueError('Den valgte slutkunde findes ikke i filen. Vælg filen igen.')
+     lines=[x for x in lines if x['end_customer']==chosen]
+    elif len(found)>1:raise ValueError('Filen indeholder flere slutkunder. Vælg slutkunde, før tilbuddet oprettes.')
+    self.respond(200,{'lines':lines,'end_customer':chosen or (found[0] if found else '')});return
+   if p=='/api/settings/proxy':
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<2000:raise ValueError('Ugyldig proxyindstilling')
+    self.respond(200,{'ok':True,'proxy':fx_net.set_proxy(DB,json.loads(self.rfile.read(length)).get('proxy',''))});return
+   if p=='/api/fx/test':
+    self.rfile.read(int(self.headers.get('Content-Length','0') or 0))
+    self.respond(200,fx_net.connection_test(DB));return
+   if p=='/api/backups/now':
+    self.rfile.read(int(self.headers.get('Content-Length','0') or 0))
+    t=backup_database(force=True)
+    if not t:raise ValueError('Backup kunne ikke laves. Se Systemloggen.')
+    self.respond(200,{'ok':True,'name':t.name,**backup_list()});return
+   data=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))))
+   if p=='/api/calculate':self.respond(200,{'lines':calculate(data['lines'],data['dg'],data['fx'],data.get('currency','DKK'),data.get('currency_rate'))});return
+   if p=='/api/autosave':
+    payload=data.get('payload')
+    with sqlite3.connect(DB) as c:
+     if payload is None:c.execute('DELETE FROM quote_autosave WHERE slot=?',('current',))
+     else:
+      if not isinstance(payload,dict) or len(json.dumps(payload))>3000000:raise ValueError('Ugyldig eller for stor kladde')
+      c.execute('INSERT INTO quote_autosave(slot,payload,updated) VALUES(?,?,?) ON CONFLICT(slot) DO UPDATE SET payload=excluded.payload,updated=excluded.updated',('current',json.dumps(payload),datetime.datetime.now().isoformat(timespec='seconds')))
+    self.respond(200,{'ok':True});return
+   if p=='/api/save':
+    lines=calculate(data['lines'],data['dg'],data['fx'],data.get('currency','DKK'),data.get('currency_rate'));
+    if not any(x.get('excluded') is not True for x in lines):raise ValueError('Tilbuddet skal have mindst én aktiv servicelinje')
+    name=str(data.get('name','')).strip();draft=str(data.get('draft','')).strip();debtor=str(data.get('debtor_number','')).strip()
+    qkind='ea' if str(data.get('kind',''))=='ea' else 'renewal'
+    if qkind=='ea':debtor=''  # v1.17.0: Cisco EA Team – no Navision debtor/journal
+    if qkind=='ea' and not draft:raise ValueError('Tilbudsreference mangler. Importér Cisco EA-filen igen.')
+    if not name or not draft:raise ValueError('Kunde og Navision Gentegningskladde nummer er påkrævet')
+    if not str(data.get('owner','')).strip():raise ValueError('Ansvarlig medarbejder skal vælges')
+    if not str(data.get('fx_date','')).strip():raise ValueError('Kursdato skal udfyldes')
+    if len(debtor)>50:raise ValueError('Debitornummer er for langt')
+    if len(name)>160 or len(draft)>80:raise ValueError('Kunde eller gentegningskladdenummer er for langt')
+    language=str(data.get('language','da')).lower()
+    if language not in ('da','en'):raise ValueError('Ugyldigt tilbudssprog')
+    pp=str(data.get('price_protection') or '').strip()
+    if pp:
+     try:datetime.date.fromisoformat(pp)
+     except ValueError:raise ValueError('Ugyldig Price Protection-dato')
+    with sqlite3.connect(DB) as c:
+     mode=str(data.get('save_mode','update'))
+     if mode not in ('update','new_version'):raise ValueError('Ukendt gemmetype')
+     existing_id=data.get('quote_id')
+     if mode=='update' and existing_id is not None:
+      try: existing_id=int(existing_id)
+      except (ValueError,TypeError):raise ValueError('Ugyldigt tilbuds-ID')
+      old=c.execute('SELECT id,draft,version,archived,deleted FROM quotes WHERE id=?',(existing_id,)).fetchone()
+      if old is None or old[3] or old[4]:raise ValueError('Tilbuddet findes ikke eller er arkiveret/slettet')
+      if old[1]!=draft:raise ValueError('Kladdenummeret er ændret. Brug Gem som ny version for at undgå at overskrive forkert tilbud.')
+      c.execute('UPDATE quotes SET price_protection=?,debtor_number=?,name=?,dg=?,fx=?,fx_date=?,currency=?,currency_rate=?,language=?,source=?,lines=?,owner=?,status=? WHERE id=?',
+       (pp,debtor,name,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '')),language,str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde')),existing_id))
+      self.respond(200,{'version':old[2],'id':existing_id,'message':'Tilbud opdateret'});return
+     previous=c.execute("SELECT MAX(version) FROM quotes WHERE draft=? AND COALESCE(kind,'renewal')=?",(draft,qkind)).fetchone()[0] or 0
+     version=previous+1
+     c.execute('INSERT INTO quotes(kind,price_protection,debtor_number,name,draft,dg,fx,fx_date,currency,currency_rate,language,version,created,source,lines,owner,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(qkind,pp,debtor,name,draft,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '' )),language,version,datetime.datetime.now().isoformat(timespec='seconds'),str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde'))))
+     saved_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+    self.respond(200,{'version':version,'id':saved_id,'message':'Tilbudsversion gemt lokalt'});return
+   if p=='/api/quote-action':
+    qid=int(data['id']);action=data['action']
+    if action not in ('status','owner','archive','restore','trash','untrash'):raise ValueError('Ukendt handling')
+    with sqlite3.connect(DB) as c:
+     old=c.execute('SELECT owner FROM quotes WHERE id=?',(qid,)).fetchone()
+     if old is None:raise ValueError('Tilbud ikke fundet')
+     if action in ('status','owner'):
+      value=str(data.get('value','')).strip()[:120]
+      if action=='status' and value not in ('Kladde','Sendt til kunden','Afventer svar','Godkendt','Afvist','Udløbet'):raise ValueError('Ukendt status')
+      if action=='owner' and value!=str(old[0] or ''):
+       c.execute('INSERT INTO owner_events(quote_id,previous_owner,new_owner,changed_at) VALUES(?,?,?,?)',(qid,str(old[0] or ''),value,datetime.datetime.now().isoformat(timespec='seconds')))
+      c.execute(f'UPDATE quotes SET {action}=? WHERE id=?',(value,qid))
+     else:
+      column='archived' if action in ('archive','restore') else 'deleted'
+      c.execute(f'UPDATE quotes SET {column}=? WHERE id=?',(1 if action in ('archive','trash') else 0,qid))
+    self.respond(200,{'ok':True});return
+   self.respond(404,{'error':'Ikke fundet'})
+  except Exception as e:
+   log_failure(p,e)
+   self.respond(400,{'error':str(e)})
+
+if __name__=='__main__':
+ init()
+ try:backup_database()
+ except Exception as exc:log_failure('backup',exc)
+ threading.Thread(target=_backup_loop,daemon=True).start()
+ print('Cisco Renewals Manager: http://127.0.0.1:8765');threading.Timer(1,lambda:webbrowser.open('http://127.0.0.1:8765')).start();ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()
