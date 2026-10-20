@@ -21,6 +21,7 @@ import collections
 import datetime
 import json
 import sqlite3
+import sys
 import threading
 
 import colfilter
@@ -30,6 +31,9 @@ import navstate
 import pmc
 import recon
 
+_SHARED = ('category', 'customer', 'customer_id', 'gu', 'gu_name', 'product', 'description', 'contract', 'cisco_status',
+           'end_iso', 'ldos_iso', 'service_level', 'rule', 'ea', 'nav', 'in_pmc', 'owner', 'owner_src', 'quantity', 'inelig',
+           'parent_instance')
 BOOKED = {'Booket', 'Booket til EOS'}
 LOST = {'Kunden har fravalgt', 'Linje annulleret', 'AP’er fravalgt', 'Anden partner', 'Cisco Case Tabt'}
 _LOCK = threading.Lock()
@@ -227,11 +231,12 @@ def rebuild(db, force=False):
                 if k:
                     d.setdefault(k, r)
         try:
-            lines = [dict(r) for r in c.execute(
+            # v1.20.2: read the Cisco lines one at a time (no list of all lines in memory)
+            lines = (r for r in c.execute(
                 'SELECT line_key,category,end_customer_name,end_customer_id,end_customer_gu,end_customer_gu_name,product,description,serial,'
                 'instance,parent_instance,parent_serial,major_minor,contract_id,status,end_date_iso,last_date_of_support_iso,service_level,quantity,'
                 "COALESCE(json_extract(raw,'$.\"Reason for ineligibility\"'),'') AS inelig "
-                "FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')")]
+                "FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')"))
         except sqlite3.OperationalError:
             lines = []
         try:
@@ -268,6 +273,9 @@ def rebuild(db, force=False):
                          'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p else '',
                          'comment': (p['comment'] or '') if p else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',
                          'value_est': 0, 'inelig': str(ln['inelig'] or '').strip(), 'dear_optout': 0, 'value_est_amt': None, 'est_note': ''})
+            r = rows[-1]
+            for k in _SHARED:  # v1.20.2: the same customer/product text is stored once, not once per line
+                r[k] = sys.intern(r[k])
         # PMC rows that are not in Cisco's latest Service/Licenser export.
         for p in prow:
             if p['id'] in used_pmc:
@@ -344,6 +352,11 @@ def rebuild(db, force=False):
             r['n_minor'] = minors.get(history._norm(r['instance']), 0) if not r['minor'] else 0
             r['rule_label'] = RULE_LABEL.get(r['rule'], r['rule'])
             _restate(r)
+        # v1.20.2 (beslutning A): only the minor lines under a main line that counts (FYRR/PYRR) are kept in the
+        # overview. Their own dates are not used (Cisco's minor dates can be older than the device's). Other minor
+        # lines stay in Cisco's data (Cisco Service/Licenser, Find enhed) and are fetched directly when ＋ is pressed.
+        counted = {history._norm(r['instance']) for r in rows if not r['minor'] and r['counts'] and r['instance']}
+        rows = [r for r in rows if not r['minor'] or history._norm(r['parent_instance']) in counted]
 
         names = [x.split()[0] for x in COLS]
         c.execute('DROP TABLE IF EXISTS renewal_rows')
@@ -407,6 +420,21 @@ def _connect(db):
     return c
 
 
+def _cisco_minors(c, parent):
+    """Minor lines of a main line that is not in the overview's working list – read straight from Cisco's data (read-only)."""
+    p = history._norm(parent)
+    rows = []
+    for r in c.execute("SELECT category,end_customer_name,end_customer_gu_name,product,description,serial,instance,parent_instance,contract_id,"
+                       "status,end_date_iso,service_level FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license') "
+                       "AND lower(COALESCE(major_minor,'')) LIKE 'minor%' AND parent_instance IN (?,?) LIMIT 500", (str(parent).strip(), p)):
+        rows.append({'rid': 0, 'readonly': 1, 'src': 'cisco', 'category': r[0], 'customer': r[1] or '', 'gu_name': r[2] or '', 'product': r[3] or '',
+                     'description': r[4] or '', 'serial': r[5] or '', 'instance': r[6] or '', 'parent_instance': r[7] or '', 'contract': r[8] or '',
+                     'cisco_status': r[9] or '', 'end_iso': r[10] or '', 'service_level': r[11] or '', 'minor': 1, 'n_minor': 0, 'rule': 'minor_part',
+                     'counts': 0, 'in_pmc': '', 'owner': '', 'owner_src': '', 'customer_status': '', 'comment': '', 'value': None,
+                     'value_est_amt': None, 'est_note': '', 'ea': '', 'nav': '', 'signal': '', 'inelig': '', 'dear_optout': 0})
+    return rows
+
+
 def search(db, args):
     clause, params = _where(args)
     try:
@@ -424,6 +452,10 @@ def search(db, args):
         cards = _cards(c)
         owners = [r[0] for r in c.execute("SELECT owner FROM renewal_rows WHERE owner<>'' GROUP BY owner ORDER BY owner COLLATE NOCASE")]
         built = (c.execute("SELECT v FROM renewal_meta WHERE k='built'").fetchone() or [''])[0]
+        parent = str(args.get('parent', '')).strip()
+        if parent and not rows:
+            rows = _cisco_minors(c, parent)
+            total = len(rows)
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
     return {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,

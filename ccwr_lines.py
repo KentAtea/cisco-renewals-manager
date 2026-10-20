@@ -28,7 +28,7 @@ only added/updated, never flagged – other customers and lines are left untouch
 import colfilter
 import navstate
 import history
-import sqlite3, zipfile, io, re, json, datetime, posixpath, uuid
+import sqlite3, zipfile, io, re, json, datetime, posixpath, uuid, os, threading
 import xml.etree.ElementTree as ET
 
 NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
@@ -108,17 +108,25 @@ def setup(db):
         c.execute(f'CREATE TABLE IF NOT EXISTS ccwr_stage (token TEXT, line_key TEXT, category TEXT, {cols}, raw TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS ccwr_imports (id INTEGER PRIMARY KEY, filename TEXT, imported TEXT, report_date TEXT, row_count INTEGER, counts TEXT)')
         for idx, col in [('cat', 'category'), ('inst', 'instance'), ('serial', 'serial'), ('contract', 'contract_id'),
-                         ('cust', 'end_customer_id'), ('gu', 'end_customer_gu'), ('end', 'end_date_iso')]:
+                         ('cust', 'end_customer_id'), ('gu', 'end_customer_gu'), ('end', 'end_date_iso'),
+                         ('parent', 'parent_instance')]:  # v1.20.2: minor lines of one main line (＋ in Fornyelsesoverblik)
             c.execute(f'CREATE INDEX IF NOT EXISTS ccwr_{idx}_idx ON ccwr_lines({col})')
         c.execute('CREATE INDEX IF NOT EXISTS ccwr_stage_token_idx ON ccwr_stage(token)')
+        # v1.20.2: one "covering" index with the columns the Cisco views filter and count on. The lists can then be
+        # answered from the (small) index instead of reading every wide row (all Cisco columns) of the table.
+        c.execute('CREATE INDEX IF NOT EXISTS ccwr_view_idx ON ccwr_lines(category,in_latest,end_date_iso,status,service_level,'
+                  'product_sub_type,last_date_of_support_iso,end_customer_id,instance,serial)')
         # v1.10.3: line_key no longer contains the category ('K|service|...' -> 'K|...').
         for cat in CATEGORIES:
             prefix = f'K|{cat}|'
-            c.execute("UPDATE OR IGNORE ccwr_lines SET line_key='K|'||substr(line_key,?) WHERE line_key LIKE ?", (len(prefix) + 1, prefix + '%'))
+            # v1.20.2: range on the key (uses the primary-key index) instead of LIKE (read the whole table at every start)
+            c.execute("UPDATE OR IGNORE ccwr_lines SET line_key='K|'||substr(line_key,?) WHERE line_key>=? AND line_key<?",
+                      (len(prefix) + 1, prefix, prefix[:-1] + '}'))
         # v1.10.4: each category is its own snapshot of Cisco's list. The same CCW-R line may appear in
         # both the Services and the Subscriptions export (subscriptions with built-in support), so the
         # category is part of the key: 'service|I|...', 'subscription|I|...'.
-        c.execute("UPDATE OR IGNORE ccwr_lines SET line_key=category||'|'||line_key WHERE line_key LIKE 'I|%' OR line_key LIKE 'K|%'")
+        c.execute("UPDATE OR IGNORE ccwr_lines SET line_key=category||'|'||line_key WHERE (line_key>='I|' AND line_key<'I}') "
+                  "OR (line_key>='K|' AND line_key<'K}')")
 
 
 def iso_date(value):
@@ -609,6 +617,34 @@ def column_values(db, args):
         return colfilter.sql_values(c, 'FROM ccwr_lines WHERE ' + clause, params, CF_EXPR[col], str(args.get('search', '')).strip()[:200])
 
 
+# v1.20.2: the numbers next to the list (statuses, service levels, totals ...) only change with a new Cisco or PMC import
+# (or a new day), so they are computed once and remembered until then.
+_STATS = {}
+_STATS_LOCK = threading.Lock()
+
+
+def _stamp(c):
+    out = [datetime.date.today().isoformat()]
+    for sql in ('SELECT MAX(id) FROM ccwr_imports', 'SELECT MAX(id) FROM pmc_imports'):
+        try:
+            out.append(str(c.execute(sql).fetchone()[0]))
+        except sqlite3.OperationalError:
+            out.append('-')
+    return '|'.join(out)
+
+
+def _cached(key, compute):
+    with _STATS_LOCK:
+        if key in _STATS:
+            return _STATS[key]
+    value = compute()
+    with _STATS_LOCK:
+        if len(_STATS) > 300:
+            _STATS.clear()
+        _STATS[key] = value
+    return value
+
+
 def search(db, args):
     category = args.get('category', 'service')
     if category not in CATEGORIES:
@@ -626,27 +662,36 @@ def search(db, args):
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_customer_name, product'
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
-        _pi, _ps = _pmc_keys(c)
-        _register(c, _pi, _ps, bool(_pi or _ps))
-        total = c.execute(f'SELECT COUNT(*) FROM ccwr_lines WHERE {clause}', params).fetchone()[0]
+        pmc_instances, pmc_serials = _pmc_keys(c)
+        _register(c, pmc_instances, pmc_serials, bool(pmc_instances or pmc_serials))
+        stamp = f'{os.path.abspath(db)}|{_stamp(c)}'
+        total, customers = _cached(('filter', stamp, clause, json.dumps(params, default=str)), lambda: tuple(c.execute(
+            f'SELECT COUNT(*),COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE {clause}', params).fetchone()))
         rows = [dict(r) for r in c.execute(f'SELECT {",".join(cols)} FROM ccwr_lines WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
         sc, sp = _scope_sql(args)
         scw = (' AND ' + sc) if sc else ''
         cp = [category] + sp
-        cat_total = c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1' + scw, cp).fetchone()[0]
-        stale_total = c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=0' + scw, cp).fetchone()[0]
-        statuses = [r[0] for r in c.execute("SELECT status FROM ccwr_lines WHERE category=? AND status<>''" + scw + " GROUP BY status ORDER BY COUNT(*) DESC", cp)]
-        level_col = 'product_sub_type' if category == 'license' else 'service_level'
-        levels = [{'value': r[0], 'count': r[1]} for r in c.execute(f"SELECT {level_col},COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND {level_col}<>''" + scw + f" GROUP BY {level_col} ORDER BY COUNT(*) DESC LIMIT 60", cp)]
-        subtypes = [{'value': r[0], 'count': r[1]} for r in c.execute("SELECT product_sub_type,COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND product_sub_type<>''" + scw + " GROUP BY product_sub_type ORDER BY product_sub_type LIMIT 400", cp)] if category == 'service' else []
-        soon = c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND end_date_iso BETWEEN ? AND ?' + scw,
-                         [category, today.isoformat(), (today + datetime.timedelta(days=90)).isoformat()] + sp).fetchone()[0]
-        ldos_passed = c.execute("SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND last_date_of_support_iso<>'' AND last_date_of_support_iso<?" + scw,
-                                [category, today.isoformat()] + sp).fetchone()[0]
-        customers = c.execute(f'SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE {clause}', params).fetchone()[0]
-        optout_total = c.execute("SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND NAVSTATE(instance,serial)='Fravalgt'" + scw, cp).fetchone()[0]
+
+        def side():
+            level_col = 'product_sub_type' if category == 'license' else 'service_level'
+            return {
+                'cat_total': c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1' + scw, cp).fetchone()[0],
+                'stale_total': c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=0' + scw, cp).fetchone()[0],
+                'statuses': [r[0] for r in c.execute("SELECT status FROM ccwr_lines WHERE category=? AND status<>''" + scw + " GROUP BY status ORDER BY COUNT(*) DESC", cp)],
+                'levels': [{'value': r[0], 'count': r[1]} for r in c.execute(f"SELECT {level_col},COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND {level_col}<>''" + scw + f" GROUP BY {level_col} ORDER BY COUNT(*) DESC LIMIT 60", cp)],
+                'subtypes': [{'value': r[0], 'count': r[1]} for r in c.execute("SELECT product_sub_type,COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND product_sub_type<>''" + scw + " GROUP BY product_sub_type ORDER BY product_sub_type LIMIT 400", cp)] if category == 'service' else [],
+                'soon': c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND end_date_iso BETWEEN ? AND ?' + scw,
+                                  [category, today.isoformat(), (today + datetime.timedelta(days=90)).isoformat()] + sp).fetchone()[0],
+                'ldos_passed': c.execute("SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND last_date_of_support_iso<>'' AND last_date_of_support_iso<?" + scw,
+                                         [category, today.isoformat()] + sp).fetchone()[0],
+                'optout_total': c.execute("SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND NAVSTATE(instance,serial)='Fravalgt'" + scw, cp).fetchone()[0],
+            }
+        st = _cached(('side', stamp, category, scw, json.dumps(sp, default=str)), side)
+        cat_total, stale_total, statuses, levels, subtypes = st['cat_total'], st['stale_total'], st['statuses'], st['levels'], st['subtypes']
+        soon, ldos_passed, optout_total = st['soon'], st['ldos_passed'], st['optout_total']
         nav_by_inst, nav_by_ser = navstate.load(c)
-        pmc_instances, pmc_serials = _pmc_keys(c) if category == 'service' else (set(), set())
+        if category != 'service':
+            pmc_instances, pmc_serials = set(), set()
     for r in rows:
         for f in DATE_FIELDS:
             v = str(r.get(f) or '').strip()
