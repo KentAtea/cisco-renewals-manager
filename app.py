@@ -775,7 +775,7 @@ class Handler(BaseHTTPRequestHandler):
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p=='/api/renewal/threshold':
    with sqlite3.connect(DB) as c:
-    renewal.setup(DB);self.respond(200,{'threshold':renewal.threshold(c)});return
+    renewal.setup(DB);self.respond(200,{'threshold':renewal.threshold(c),'currency':renewal.currency(c)});return
   elif p=='/api/recon':
    with sqlite3.connect(DB) as c:mapping,_=home._employees(c)
    r=recon.report(DB,lambda v:mapping.get(str(v or '').strip().casefold(),str(v or '').strip()))
@@ -1013,7 +1013,10 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/renewal/threshold':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>2000:raise ValueError('Ugyldig værdi')
-    self.respond(200,renewal.set_threshold(DB,json.loads(self.rfile.read(length)).get('value','')));return
+    data=json.loads(self.rfile.read(length))
+    out=renewal.set_threshold(DB,data.get('value',''))
+    if 'currency' in data:out|=renewal.set_currency(DB,data.get('currency',''))
+    self.respond(200,out);return
    if p=='/api/renewal/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>200000:raise ValueError('Ugyldig ændring')

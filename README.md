@@ -75,15 +75,20 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 # Versionshistorik
 
 # v1.20.0 – Fornyelsesoverblik: FYRR/PYRR, minor-linjer, listepris og dyre fravalg (20-10-2026)
-- Kun FYRR (udløber de næste 12 mdr.) og PYRR (udløbet de seneste 12 mdr., ikke booket) tæller med – samme vindue som PMC-arket.
-  Nye kort: "Senere" (udløber om mere end 12 mdr.) og "Uden slutdato". Vinduet flytter sig dagligt.
-- Minor-linjer (CCW-R eksporteret med "Minor Lines") vises kun under hovedenheden (＋) og tæller ikke selv.
+- Kun FYRR (udløber de næste 12 kalendermåneder) og PYRR (udløbet de seneste 12 kalendermåneder, ikke booket) tæller med –
+  samme vindue som PMC-arket. Begge grænsedatoer er med (fx 20-10-2026 → 20-10-2025 til 20-10-2027; 29-02 → 28-02).
+  Nye kort: "Senere" (udløber om mere end 12 mdr.), "Uden slutdato" og "PYRR booket". Vinduet flytter sig dagligt.
+- PYRR-linjer med status "Booket" / "Booket til EOS" er ikke åbne muligheder og tæller ikke. Status fra teamet (PMC-arket
+  eller programmet) afgør det; Ciscos signaler er kun forslag under "Kræver handling". FYRR-linjer bliver i FYRR, også når de er booket.
+- Minor-linjer (CCW-R eksporteret med "Minor Lines") vises kun under hovedenheden (＋) og tæller ikke selv – heller ikke i afstemningen.
 - Værdien hedder nu "Listepris (PMC)" (SmartNet-listepris, ikke kundens pris). Service-linjer i vinduet, som ikke står i PMC, får en
-  anslået listepris (median af PMC på samme produkt og serviceniveau, ellers samme produkt), vist som "≈ … anslået". Licenser: intet beløb.
-- Dyre fravalg: enheder fravalgt i Navision med listepris over grænsen (standard 1.000 USD, Indstillinger) markeres, og kundens
-  øvrige linjer får mærket "Kunde har fravalgt dyre enheder".
+  anslået listepris: PMC-pris pr. stk. på samme produkt og serviceniveau × Ciscos antal – kun når mindst 2 PMC-linjer har næsten
+  samme stykpris. Ellers står der "kan ikke anslås" med årsagen. Anslåede beløb vises med "≈" og lægges aldrig sammen med de kendte
+  (egne summer og egen kolonne i eksporten). Licenser: intet beløb.
+- Dyre fravalg: enheder fravalgt i Navision med kendt listepris over grænsen (standard 1.000, Indstillinger) markeres. Så længe
+  valutaen for PMC-priserne ikke er bekræftet under Indstillinger, vises de kun som "Mulig dyr enhed fravalgt", og kunden markeres ikke.
 - Ciscos "Reason for ineligibility" vises ved linjen. "Renewed To Instance" bruges allerede i "Kræver handling".
-- Afstemningen PMC ↔ Cisco bruger samme 12-måneders-vindue.
+- Afstemningen PMC ↔ Cisco henter nu sine tal fra Fornyelsesoverblikket, så overblik, afstemning og eksport altid bruger samme regler.
 
 # v1.19.0 – Nyt samlet Fornyelsesoverblik (20-10-2026)
 - Fornyelsesoverblik viser nu ALLE linjer fra Cisco Service og Cisco Licenser, krydstjekket med PMC-arket, plus PMC-rækker,

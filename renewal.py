@@ -39,7 +39,7 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'n_minor INTEGER', 'contract TEXT', 'cisco_status TEXT', 'end_iso TEXT', 'ldos_iso TEXT', 'service_level TEXT', 'rule TEXT',
         'counts INTEGER', 'ea TEXT', 'nav TEXT', 'in_pmc TEXT', 'pmc_id INTEGER', 'owner TEXT', 'owner_src TEXT', 'value REAL',
         'customer_status TEXT', 'comment TEXT', 'signal TEXT', 'signal_key TEXT', 'line_key TEXT', 'quantity TEXT',
-        'value_est INTEGER', 'inelig TEXT', 'dear_optout INTEGER']
+        'value_est INTEGER', 'inelig TEXT', 'dear_optout INTEGER', 'value_est_amt REAL', 'est_note TEXT']
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
 CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', 'description': 'description', 'serial': 'serial',
@@ -70,7 +70,8 @@ def _fingerprint(c):
             parts.append('-')
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
-    return 'v2|' + '|'.join(parts)
+    parts.append(currency(c))
+    return 'v3|' + '|'.join(parts)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -95,6 +96,49 @@ def set_threshold(db, value):
     with sqlite3.connect(db) as c:
         c.execute("INSERT INTO renewal_meta(k,v) VALUES('dear_threshold',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (str(v),))
     return {'ok': True, 'threshold': v}
+
+
+CURRENCIES = ('USD', 'DKK', 'EUR')
+
+
+def currency(c):
+    """The currency of the PMC list prices as confirmed by the team; '' = not confirmed yet (H-5 i TODO)."""
+    try:
+        row = c.execute("SELECT v FROM renewal_meta WHERE k='pmc_currency'").fetchone()
+    except sqlite3.OperationalError:
+        return ''
+    v = str(row[0] if row else '').strip().upper()
+    return v if v in CURRENCIES else ''
+
+
+def set_currency(db, value):
+    v = str(value or '').strip().upper()
+    if v and v not in CURRENCIES:
+        raise ValueError('Vælg USD, DKK, EUR eller "ikke bekræftet"')
+    setup(db)
+    with sqlite3.connect(db) as c:
+        c.execute("INSERT INTO renewal_meta(k,v) VALUES('pmc_currency',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (v,))
+    return {'ok': True, 'currency': v}
+
+
+def _restate(r):
+    """PYRR-linjer der allerede er booket, er ikke åbne muligheder (review af v1.20.0). Forrang for status:
+    teamets status (PMC-arket/programmet) afgør booket – Ciscos signaler er kun forslag under "Kræver handling".
+    FYRR-linjer bliver i FYRR, også når de er booket (bruges til booket-procenten)."""
+    if r['rule'] in ('expired', 'pyrr_booked'):
+        r['rule'] = 'pyrr_booked' if (r.get('customer_status') or '') in BOOKED else 'expired'
+        r['counts'] = 1 if r['rule'] == 'expired' and not r['minor'] else 0
+        r['rule_label'] = RULE_LABEL.get(r['rule'], r['rule'])
+    return r
+
+
+def _restate_rows(c, where, params):
+    rows = [dict(zip(('rid', 'rule', 'minor', 'customer_status'), x))
+            for x in c.execute(f'SELECT rid,rule,minor,customer_status FROM renewal_rows WHERE {where}', params)]
+    for r in rows:
+        _restate(r)
+        c.execute('UPDATE renewal_rows SET rule=?,counts=?,rule_label=? WHERE rid=? AND rule IN (\'expired\',\'pyrr_booked\')',
+                  (r['rule'], r['counts'], r['rule_label'], r['rid']))
 
 
 def _employees(c):
@@ -136,6 +180,27 @@ def _f(v):
         return None
 
 
+EST_SPREAD = 1.5  # højeste stykpris må højst være 1,5 x den laveste, ellers er estimatet for usikkert
+EST_MIN_REFS = 2
+
+
+def _estimate(unit_prices, qty):
+    """(amount, '') or (None, reason). unit_prices: PMC list price per unit for the same product and service level."""
+    if not unit_prices:
+        return None, 'Kan ikke anslås: ingen PMC-linjer med samme produkt og serviceniveau'
+    if len(unit_prices) < EST_MIN_REFS:
+        return None, 'Kan ikke anslås sikkert: kun én PMC-linje med samme produkt og serviceniveau'
+    lo, hi = min(unit_prices), max(unit_prices)
+    if hi > EST_SPREAD * lo:
+        return None, 'Kan ikke anslås sikkert: PMC-priserne for samme produkt og serviceniveau er for forskellige'
+    if qty is None or qty <= 0:
+        return None, 'Kan ikke anslås: antal mangler i Ciscos eksport'
+    v = sorted(unit_prices)
+    n = len(v)
+    med = v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+    return round(med * qty, 2), ''
+
+
 def rebuild(db, force=False):
     """(Re)build renewal_rows when a source has changed. Returns True if rebuilt."""
     with _LOCK, sqlite3.connect(db) as c:
@@ -155,7 +220,7 @@ def rebuild(db, force=False):
         except sqlite3.OperationalError:
             imp = None
         prow = [dict(r) for r in c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,comment,selection,'
-                                            'opportunity,service,description FROM pmc_rows WHERE import_id=?', (imp,))] if imp else []
+                                            'opportunity,service,description,quantity FROM pmc_rows WHERE import_id=?', (imp,))] if imp else []
         p_inst, p_ser = {}, {}
         for r in prow:
             for d, k in ((p_inst, history._norm(r['instance'])), (p_ser, history._norm(r['serial']))):
@@ -202,7 +267,7 @@ def rebuild(db, force=False):
                          'pmc_id': p['id'] if p else None, 'owner': canon(p['owner']) if p else '', 'owner_src': 'PMC' if p and str(p['owner'] or '').strip() else '',
                          'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p else '',
                          'comment': (p['comment'] or '') if p else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',
-                         'value_est': 0, 'inelig': str(ln['inelig'] or '').strip(), 'dear_optout': 0})
+                         'value_est': 0, 'inelig': str(ln['inelig'] or '').strip(), 'dear_optout': 0, 'value_est_amt': None, 'est_note': ''})
         # PMC rows that are not in Cisco's latest Service/Licenser export.
         for p in prow:
             if p['id'] in used_pmc:
@@ -216,7 +281,7 @@ def rebuild(db, force=False):
                          'rule': 'pmc_only', 'counts': 0, 'ea': '', 'nav': navstate.label(p['selection']), 'in_pmc': 'pmc', 'pmc_id': p['id'],
                          'owner': canon(p['owner']), 'owner_src': 'PMC' if str(p['owner'] or '').strip() else '', 'value': _f(p['opportunity']),
                          'customer_status': p['customer_status'] or '', 'comment': p['comment'] or '', 'line_key': '', 'quantity': '',
-                         'value_est': 0, 'inelig': '', 'dear_optout': 0})
+                         'value_est': 0, 'inelig': '', 'dear_optout': 0, 'value_est_amt': None, 'est_note': ''})
 
         # Responsible for lines not in PMC: most PMC lines on the same account -> koncern -> Kundekartotek (beslutning 1).
         by_acc, by_gu = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
@@ -235,32 +300,32 @@ def rebuild(db, force=False):
                 r['owner'], r['owner_src'] = by_gu[r['gu']].most_common(1)[0][0], 'Samme koncern'
             elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
                 r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
-        # Beslutning 15: estimated list price for service lines in the window that are not in PMC – the PMC list price of the
-        # same product and service level (median), else the same product. Licences get no estimate (no source).
-        def _med(vals):
-            vals = sorted(vals)
-            n = len(vals)
-            return (vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2) if n else None
-        by_ps, by_p = collections.defaultdict(list), collections.defaultdict(list)
+        # Beslutning 15 (rettet efter review): anslået listepris for service-linjer i vinduet, som ikke er i PMC.
+        # * Sammenligneligt grundlag: PMC-listepris pr. stk. (Adjusted Opportunity / Quantity) på samme produkt OG
+        #   serviceniveau, ganget med Ciscos antal. Antagelse: PMC-beløbet er 12 måneders listepris i PMC-valutaen,
+        #   og en fornyelse er 12 måneder – så serviceperioden er den samme.
+        # * Kun når mindst 2 PMC-linjer giver næsten samme stykpris (højeste <= 1,5 x laveste). Ellers gemmes årsagen.
+        # * Anslået beløb ligger i sin egen kolonne (value_est_amt) – value er kun kendte PMC-beløb.
+        refs = collections.defaultdict(list)
         for p in prow:
-            v = _f(p['opportunity'])
-            if v is not None and v > 0:
-                by_ps[(history._norm(p['product']), history._norm(p['service']))].append(v)
-                by_p[history._norm(p['product'])].append(v)
+            v, q = _f(p['opportunity']), _f(p.get('quantity'))
+            if v is not None and v > 0 and q is not None and q > 0:
+                refs[(history._norm(p['product']), history._norm(p['service']))].append(v / q)
         for r in rows:
             if r['src'] == 'cisco' and r['category'] == 'service' and r['pmc_id'] is None and r['counts'] and r['value'] is None:
-                est = _med(by_ps.get((history._norm(r['product']), history._norm(r['service_level'])), [])) or _med(by_p.get(history._norm(r['product']), []))
-                if est is not None:
-                    r['value'], r['value_est'] = est, 1
-        # Beslutning 17: customers who have deselected (Fravalgt i Navision) units above the threshold.
+                r['value_est_amt'], r['est_note'] = _estimate(refs.get((history._norm(r['product']), history._norm(r['service_level'])), []), _f(r['quantity']))
+                r['value_est'] = 1 if r['value_est_amt'] is not None else 0
+        # Beslutning 17: customers who have deselected (Fravalgt i Navision) units above the threshold. Only known PMC
+        # amounts are compared. Until the PMC currency is confirmed, a match is only "mulig" (3), never confirmed (2).
         lim = threshold(c)
+        cur = currency(c)
         dear_acc, dear_gu = set(), set()
         for r in rows:
-            if r['nav'] == navstate.FRAVALGT and r['value'] is not None and r['value'] >= lim and not r['value_est']:
-                r['dear_optout'] = 2  # this unit itself
-                if r['customer_id']:
+            if r['nav'] == navstate.FRAVALGT and r['value'] is not None and r['value'] >= lim:
+                r['dear_optout'] = 2 if cur else 3
+                if cur and r['customer_id']:
                     dear_acc.add(r['customer_id'])
-                if r['gu']:
+                if cur and r['gu']:
                     dear_gu.add(r['gu'])
         for r in rows:
             if not r['dear_optout'] and ((r['customer_id'] and r['customer_id'] in dear_acc) or (r['gu'] and r['gu'] in dear_gu)):
@@ -278,6 +343,7 @@ def rebuild(db, force=False):
                 r['signal'], r['signal_key'] = sig
             r['n_minor'] = minors.get(history._norm(r['instance']), 0) if not r['minor'] else 0
             r['rule_label'] = RULE_LABEL.get(r['rule'], r['rule'])
+            _restate(r)
 
         names = [x.split()[0] for x in COLS]
         c.execute('DROP TABLE IF EXISTS renewal_rows')
@@ -295,9 +361,9 @@ def rebuild(db, force=False):
 VIEWS = {  # quick filters from the cards (beslutning: click a number -> the list below is filtered)
     'counts': 'counts=1', 'all': '1', 'missing': "src='cisco' AND in_pmc='' AND counts=1", 'in_pmc': "in_pmc<>'' AND src='cisco' AND counts=1",
     'pmc_only': "src='pmc'", 'unassigned': "owner='' AND counts=1", 'action': "signal<>''",
-    'expired': "rule='expired'", 'active': "rule='active'", 'ea': "rule='ea'", 'optout': "rule='optout'", 'cancelled': "rule='cancelled'",
+    'expired': "rule='expired'", 'pyrr_booked': "rule='pyrr_booked'", 'active': "rule='active'", 'ea': "rule='ea'", 'optout': "rule='optout'", 'cancelled': "rule='cancelled'",
     'ldos': "rule='ldos'", 'history': "rule='history'", 'nodate': "rule='nodate'", 'later': "rule='later'",
-    'dear': 'dear_optout=2', 'est': 'value_est=1 AND counts=1',
+    'dear': 'dear_optout IN (2,3)', 'est': 'value_est=1 AND counts=1', 'noest': "est_note<>'' AND counts=1",
     'svc': "category='service' AND counts=1", 'lic': "category='license' AND counts=1",
     'owner_konto': "owner_src='Samme Cisco-konto' AND counts=1", 'owner_koncern': "owner_src='Samme koncern' AND counts=1",
     'owner_kartotek': "owner_src='Kundekartotek' AND counts=1",
@@ -353,14 +419,14 @@ def search(db, args):
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_iso, customer'
     with _connect(db) as c:
         total = c.execute(f'SELECT COUNT(*) FROM renewal_rows WHERE {clause}', params).fetchone()[0]
-        value = c.execute(f'SELECT COALESCE(SUM(value),0) FROM renewal_rows WHERE {clause}', params).fetchone()[0]
+        value, value_est = c.execute(f'SELECT COALESCE(SUM(value),0),COALESCE(SUM(value_est_amt),0) FROM renewal_rows WHERE {clause}', params).fetchone()
         rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
         cards = _cards(c)
         owners = [r[0] for r in c.execute("SELECT owner FROM renewal_rows WHERE owner<>'' GROUP BY owner ORDER BY owner COLLATE NOCASE")]
         built = (c.execute("SELECT v FROM renewal_meta WHERE k='built'").fetchone() or [''])[0]
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
-    return {'rows': rows, 'total': total, 'value': round(value or 0), 'offset': offset, 'cards': cards, 'owners': owners,
+    return {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
             'statuses': pmc.CUSTOMER_STATUSES, 'built': built}
 
 
@@ -368,12 +434,14 @@ def _cards(c):
     g = lambda sql: c.execute('SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND ' + sql).fetchone()[0]
     rules = dict(c.execute('SELECT rule,COUNT(*) FROM renewal_rows WHERE minor=0 GROUP BY rule').fetchall())
     out = {'rules': [{'key': k, 'label': RULE_LABEL[k], 'n': rules.get(k, 0), 'counts': k in recon.COUNTS} for k in recon.ORDER + ['pmc_only']]}
-    for k in ('counts', 'missing', 'in_pmc', 'unassigned', 'action', 'svc', 'lic', 'owner_konto', 'owner_koncern', 'owner_kartotek', 'dear', 'est'):
+    for k in ('counts', 'missing', 'in_pmc', 'unassigned', 'action', 'svc', 'lic', 'owner_konto', 'owner_koncern', 'owner_kartotek', 'dear', 'est', 'noest'):
         out[k] = g(VIEWS[k])
     out['minor'] = c.execute('SELECT COUNT(*) FROM renewal_rows WHERE minor=1').fetchone()[0]
     out['threshold'] = threshold(c)
+    out['currency'] = currency(c)
+    # Kendte og anslåede beløb holdes adskilt (review af v1.20.0).
     out['value_counts'] = round(c.execute('SELECT COALESCE(SUM(value),0) FROM renewal_rows WHERE counts=1').fetchone()[0] or 0)
-    out['value_est'] = round(c.execute('SELECT COALESCE(SUM(value),0) FROM renewal_rows WHERE counts=1 AND value_est=1').fetchone()[0] or 0)
+    out['value_est'] = round(c.execute('SELECT COALESCE(SUM(value_est_amt),0) FROM renewal_rows WHERE counts=1').fetchone()[0] or 0)
     return out
 
 
@@ -438,6 +506,10 @@ def update(db, data):
         if field == 'customer_status' and (value in BOOKED or value in LOST):
             with sqlite3.connect(db) as c:
                 c.execute("UPDATE renewal_rows SET signal='',signal_key='' WHERE rid=?", (r['rid'],))
+        if field == 'customer_status':
+            with sqlite3.connect(db) as c:
+                _restate_rows(c, 'pmc_id=?' if r['pmc_id'] is not None else 'ident=? AND pmc_id IS NULL',
+                              (r['pmc_id'] if r['pmc_id'] is not None else r['ident'],))
     return {'ok': True, 'updated': len(rows)}
 
 
@@ -445,7 +517,7 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
                ('Produkt', 'product'), ('Beskrivelse', 'description'), ('Serienummer', 'serial'), ('Instansnummer', 'instance'),
                ('Kontrakt', 'contract'), ('Cisco-status', 'cisco_status'), ('Slutdato', 'end_iso'), ('Last Date of Support', 'ldos_iso'),
                ('Service level', 'service_level'), ('Regel', 'rule_label'), ('I PMC', 'in_pmc_label'), ('Ansvarlig', 'owner'),
-               ('Ansvarlig fundet via', 'owner_src'), ('Listepris (PMC)', 'value'), ('Listepris anslået', 'est_label'), ('Status på kunden', 'customer_status'), ('Kommentar', 'comment'),
+               ('Ansvarlig fundet via', 'owner_src'), ('Listepris (PMC)', 'value'), ('Listepris anslået', 'value_est_amt'), ('Anslået – bemærkning', 'est_note'), ('Status på kunden', 'customer_status'), ('Kommentar', 'comment'),
                ('Servicetilstand', 'nav'), ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
                ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig')]
 
@@ -466,17 +538,16 @@ def export_xlsx(db, args):
     for i, r in enumerate(rows, 1):
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r['in_pmc_label'] = 'Kun i PMC' if r['src'] == 'pmc' else ('Ja' if r['in_pmc'] else 'Nej')
-        r['est_label'] = 'Ja' if r.get('value_est') else ''
-        r['dear_label'] = 'Denne enhed' if r.get('dear_optout') == 2 else ('Ja' if r.get('dear_optout') == 1 else '')
+        r['dear_label'] = {2: 'Denne enhed', 1: 'Ja', 3: 'Mulig – valuta for PMC-priser ikke bekræftet'}.get(r.get('dear_optout'), '')
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)
-            if k == 'value' and v is not None:
+            if k in ('value', 'value_est_amt') and v is not None:
                 ws.write_number(i, j, v, money)
             elif v not in (None, ''):
                 ws.write_string(i, j, str(v))
     ws.freeze_panes(1, 0)
     ws.autofilter(0, 0, max(1, len(rows)), len(EXPORT_COLS) - 1)
-    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 10, 18, 40, 12, 18, 34, 14, 30]):
+    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 40, 12, 18, 34, 14, 30]):
         ws.set_column(j, j, w)
     wb.close()
     return out.getvalue()
@@ -492,3 +563,4 @@ def sync_pmc_row(db, pmc_id):
             c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', pmc_id))
             if (p[0] or '') in BOOKED or (p[0] or '') in LOST:
                 c.execute("UPDATE renewal_rows SET signal='',signal_key='' WHERE pmc_id=?", (pmc_id,))
+            _restate_rows(c, 'pmc_id=?', (pmc_id,))

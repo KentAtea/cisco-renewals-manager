@@ -1,4 +1,4 @@
-"""Afstemningsrapport PMC <-> Cisco (v1.18.0). Read-only – changes nothing.
+"""Afstemningsrapport PMC <-> Cisco (v1.18.0, v1.20.0: same rules as Fornyelsesoverblikket). Read-only for user data.
 
 Answers the questions the new Fornyelsesoverblik depends on, with the team's own data:
   * How do the Cisco lines (Service + Licenser, latest export) fall under the agreed rules?
@@ -19,10 +19,11 @@ import history
 import navstate
 
 CATS = ('service', 'license')
-ORDER = ['ea', 'optout', 'cancelled', 'ldos', 'history', 'expired', 'active', 'later', 'nodate']
+ORDER = ['ea', 'optout', 'cancelled', 'ldos', 'history', 'expired', 'pyrr_booked', 'active', 'later', 'nodate']
 LABELS = {'ea': 'Under EA', 'optout': 'Fravalgt i Navision', 'cancelled': 'Opsagt (CANCELLED)',
           'ldos': 'Last Date of Support passeret (tech refresh)', 'history': 'Historik – udløbet for mere end 12 mdr. siden',
-          'expired': 'PYRR – udløbet de seneste 12 mdr., kan vindes tilbage', 'active': 'FYRR – udløber de næste 12 mdr.',
+          'expired': 'PYRR – udløbet de seneste 12 mdr., kan vindes tilbage',
+          'pyrr_booked': 'PYRR – udløbet de seneste 12 mdr., allerede booket (ikke åben)', 'active': 'FYRR – udløber de næste 12 mdr.',
           'later': 'Senere – udløber om mere end 12 mdr.', 'nodate': 'Uden slutdato'}
 # v1.20.0 (beslutning 13): only FYRR (next 12 months) and PYRR (last 12 months) count – the same window as the PMC sheet.
 COUNTS = {'expired', 'active'}
@@ -45,41 +46,45 @@ def classify(line, ea, nav, today):
     end = str(line['end_date_iso'] or '')
     if not end:
         return 'nodate'
-    if end < (today - datetime.timedelta(days=365)).isoformat():
+    # v1.20.0: 12 kalendermåneder frem og tilbage (ikke 365 dage). Begge grænsedatoer er med i vinduet.
+    if end < add_months(today, -12).isoformat():
         return 'history'
     if end < today.isoformat():
         return 'expired'
-    if end > (today + datetime.timedelta(days=365)).isoformat():
+    if end > add_months(today, 12).isoformat():
         return 'later'
     return 'active'
+
+
+def add_months(d, n):
+    """Same day n calendar months away; clamped to the last day of the month (29-02-2024 + 12 -> 28-02-2025)."""
+    m = d.month - 1 + n
+    y, m = d.year + m // 12, m % 12 + 1
+    last = (datetime.date(y + (m == 12), m % 12 + 1, 1) - datetime.timedelta(days=1)).day
+    return datetime.date(y, m, min(d.day, last))
 
 
 def _majority(counter):
     return counter.most_common(1)[0][0] if counter else ''
 
 
-def report(db, canon=lambda v: str(v or '').strip()):
-    today = datetime.date.today()
+def report(db, canon=None):
+    """v1.20.0: the numbers come from the same combined table as Fornyelsesoverblikket (renewal_rows), so the
+    rules for FYRR/PYRR, minor-linjer and bookede PYRR-linjer are exactly the same in the overview, the report
+    and the export. canon is kept for compatibility (the overview already maps initials to employees)."""
+    import renewal  # lazy: renewal imports recon
+    renewal.rebuild(db)
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
-        ea = eastate.load(c)
-        nav = navstate.load(c)
         try:
             latest = c.execute('SELECT id,filename,imported FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
         except sqlite3.OperationalError:
             latest = None
-        pmc = [dict(r) for r in c.execute('SELECT instance,serial,owner FROM pmc_rows WHERE import_id=?', (latest['id'],))] if latest else []
+        pmc = [dict(r) for r in c.execute('SELECT instance,serial FROM pmc_rows WHERE import_id=?', (latest['id'],))] if latest else []
         try:
-            lines = [dict(r) for r in c.execute(
-                'SELECT category,instance,serial,parent_instance,parent_serial,major_minor,status,service_level,end_date_iso,'
-                'last_date_of_support_iso,end_customer_id,end_customer_gu FROM ccwr_lines WHERE in_latest=1 AND category IN (?,?)', CATS)]
             all_keys = c.execute('SELECT instance,serial FROM ccwr_lines').fetchall()
         except sqlite3.OperationalError:
-            lines, all_keys = [], []
-        try:
-            groups = {r[0]: r[1] for r in c.execute("SELECT key,owner FROM cust_groups WHERE owner<>''")}
-        except sqlite3.OperationalError:
-            groups = {}
+            all_keys = []
         imports = {}
         for cat in CATS:
             try:
@@ -87,66 +92,43 @@ def report(db, canon=lambda v: str(v or '').strip()):
             except sqlite3.OperationalError:
                 row = None
             imports[cat] = row[0][:16] if row else ''
+        rows = [dict(r) for r in c.execute("SELECT category,rule,counts,minor,in_pmc,instance,parent_instance,owner,owner_src,customer_id "
+                                           "FROM renewal_rows WHERE src='cisco'")]
 
-    p_inst, p_ser = {}, {}
-    for r in pmc:
-        o = canon(r['owner'])
-        for d, k in ((p_inst, _n(r['instance'])), (p_ser, _n(r['serial']))):
-            if k:
-                d.setdefault(k, o)
-
-    def match(line):
-        i, s = _n(line['instance']), _n(line['serial'])
-        if i and i in p_inst:
-            return 'instance', p_inst[i]
-        if s and s in p_ser:
-            return 'serial', p_ser[s]
-        return '', ''
-
-    # 1) rules
+    majors_in_pmc = {_n(r['instance']) for r in rows if not r['minor'] and r['in_pmc'] and _n(r['instance'])}
     rules = {cat: collections.Counter() for cat in CATS}
-    counting = []
-    for ln in lines:
-        k = classify(ln, ea, nav, today)
-        rules[ln['category']][k] += 1
-        if k in COUNTS:
-            counting.append(ln)
-
-    # 2) matching (lines that count) + owner maps from matched lines
+    minors = {cat: collections.Counter() for cat in CATS}
     m = {cat: collections.Counter() for cat in CATS}
-    by_acc, by_gu = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
-    unmatched = []
-    for ln in counting:
-        how, owner = match(ln)
-        minor = str(ln['major_minor'] or '').strip().casefold().startswith('minor')
-        m[ln['category']][(how or 'none') + ('_minor' if minor else '')] += 1
-        if how:
-            if owner:
-                if ln['end_customer_id']:
-                    by_acc[str(ln['end_customer_id'])][owner] += 1
-                if ln['end_customer_gu']:
-                    by_gu[str(ln['end_customer_gu'])][owner] += 1
-        else:
-            unmatched.append((ln, minor))
-
-    # 3) owner for lines not in PMC
     own = collections.Counter()
     parent_in_pmc = 0
-    for ln, minor in unmatched:
-        if minor and ((_n(ln['parent_instance']) in p_inst) or (_n(ln['parent_serial']) and _n(ln['parent_serial']) in p_ser)):
-            parent_in_pmc += 1
-        acc, gu = str(ln['end_customer_id'] or ''), str(ln['end_customer_gu'] or '')
-        if acc and by_acc.get(acc):
-            own['account'] += 1
-        elif gu and by_gu.get(gu):
-            own['koncern'] += 1
-        elif (gu and groups.get('GU:' + gu)) or (acc and groups.get('EC:' + acc)):
-            own['kartotek'] += 1
-        else:
-            own['none'] += 1
-    split = sum(1 for d in list(by_acc.values()) if len(d) > 1)
+    missing_total = 0
+    for r in rows:
+        cat = r['category']
+        if cat not in rules:
+            continue
+        if r['minor']:
+            # beslutning 14: minor-linjer tæller ikke som egne fornyelser – de vises for sig
+            minors[cat][r['rule']] += 1
+            if r['rule'] in COUNTS and not r['in_pmc']:
+                m[cat]['none_minor'] += 1
+                missing_total += 1
+                if _n(r['parent_instance']) in majors_in_pmc:
+                    parent_in_pmc += 1
+            continue
+        rules[cat][r['rule']] += 1
+        if not r['counts']:
+            continue
+        m[cat][r['in_pmc'] or 'none'] += 1
+        if not r['in_pmc']:
+            missing_total += 1
+            own[{'Samme Cisco-konto': 'account', 'Samme koncern': 'koncern', 'Kundekartotek': 'kartotek'}.get(r['owner_src'], 'none')] += 1
+    by_acc = collections.defaultdict(set)
+    for r in rows:
+        if r['owner_src'] == 'PMC' and r['owner'] and r['customer_id']:
+            by_acc[r['customer_id']].add(r['owner'])
+    split = sum(1 for v in by_acc.values() if len(v) > 1)
 
-    # 4) PMC rows not found in any Cisco export (all categories, also older exports)
+    # PMC rows not found in any Cisco export (all categories, also older exports)
     c_inst = {_n(i) for i, _ in all_keys if _n(i)}
     c_ser = {_n(s) for _, s in all_keys if _n(s)}
     pmc_found = pmc_nokey = 0
@@ -159,12 +141,13 @@ def report(db, canon=lambda v: str(v or '').strip()):
 
     def cat_block(cat):
         mc = m[cat]
-        total = sum(mc.values())
-        found = sum(v for k, v in mc.items() if not k.startswith('none'))
-        return {'lines': sum(rules[cat].values()), 'imported': imports[cat],
+        total = mc['instance'] + mc['serial'] + mc['none']
+        found = mc['instance'] + mc['serial']
+        return {'lines': sum(rules[cat].values()), 'minor_lines': sum(minors[cat].values()), 'imported': imports[cat],
                 'rules': [{'key': k, 'label': LABELS[k], 'n': rules[cat][k], 'counts': k in COUNTS} for k in ORDER],
+                'minor_in_window': sum(v for k, v in minors[cat].items() if k in COUNTS),
                 'counting': total, 'found': found, 'pct': round(100 * found / total, 1) if total else None,
-                'by_instance': mc['instance'] + mc['instance_minor'], 'by_serial': mc['serial'] + mc['serial_minor'],
+                'by_instance': mc['instance'], 'by_serial': mc['serial'],
                 'missing_major': mc['none'], 'missing_minor': mc['none_minor']}
 
     return {
@@ -172,7 +155,7 @@ def report(db, canon=lambda v: str(v or '').strip()):
         'pmc': {'file': latest['filename'] if latest else '', 'imported': (latest['imported'] or '')[:16] if latest else '',
                 'rows': len(pmc), 'found_in_cisco': pmc_found, 'no_key': pmc_nokey, 'not_found': len(pmc) - pmc_found - pmc_nokey},
         'categories': {cat: cat_block(cat) for cat in CATS},
-        'missing': {'total': len(unmatched), 'minor_with_parent_in_pmc': parent_in_pmc,
+        'missing': {'total': missing_total, 'minor_with_parent_in_pmc': parent_in_pmc,
                     'owner': {'account': own['account'], 'koncern': own['koncern'], 'kartotek': own['kartotek'], 'none': own['none']},
                     'accounts_with_several_owners': split},
         'history': history.summary(db, 3),
@@ -184,11 +167,12 @@ def as_text(r):
     out = [f"Afstemning PMC ↔ Cisco · {r['generated'].replace('T', ' ')}",
            f"PMC-ark: {r['pmc']['rows']} rækker · fundet i Cisco {r['pmc']['found_in_cisco']} · ikke fundet {r['pmc']['not_found']} · uden instans/serie {r['pmc']['no_key']}"]
     for cat, b in r['categories'].items():
-        out.append(f"\nCisco {'Service' if cat == 'service' else 'Licenser'}: {b['lines']} linjer (eksport {b['imported'] or '–'})")
+        out.append(f"\nCisco {'Service' if cat == 'service' else 'Licenser'}: {b['lines']} hovedlinjer + {b.get('minor_lines', 0)} minor-linjer (eksport {b['imported'] or '–'})")
         for x in b['rules']:
             out.append(f"  {'*' if x['counts'] else ' '} {x['label']}: {x['n']}")
         out.append(f"  Tæller med (*): {b['counting']} · fundet i PMC {b['found']} ({str(b['pct']).replace('.', ',') if b['pct'] is not None else '–'} %) "
                    f"[instans {b['by_instance']}, serie {b['by_serial']}] · mangler i PMC: {b['missing_major']} major + {b['missing_minor']} minor")
+        out.append(f"  Minor-linjer i vinduet (tæller ikke selv, vises under hovedenheden): {b.get('minor_in_window', 0)}")
     mi = r['missing']
     out.append(f"\nMangler i PMC i alt: {mi['total']} (heraf minor-linjer under en enhed, der er i PMC: {mi['minor_with_parent_in_pmc']})")
     o = mi['owner']
