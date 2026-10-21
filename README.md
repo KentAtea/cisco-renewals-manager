@@ -74,6 +74,32 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.23.0 – Én fornyelse ad gangen (21-10-2026)
+**Status og note hører til én fornyelse (TODO 33)**
+- Status ("Booket" m.fl.) og note/kommentar hører nu til én periode:
+  - subscriptions: Renewal Date (mangler den: End Date)
+  - service- og licenslinjer: Ciscos slutdato
+  - PMC-arket: arkets egen udløbsdato
+- **Ny periode:** Viser Cisco en dato, der ligger mere end 30 dage senere, er det en ny fornyelse. Den gamle status og note
+  gemmes i historikken, og linjen er åben igen, så den kommer frem, når næste fornyelse nærmer sig. Små datorettelser
+  (højst 30 dage) nulstiller intet. Ansvarlig følger med.
+- **Intet slettes:** Tidligere perioder vises under statusfeltet som "↺ Tidligere (dato): Booket". Hold musen over for alle
+  perioder med note og kilde (rettet i programmet, PMC-arket eller teamets ark). Historikken kan ikke ændres eller slettes.
+- **Min uge, prognose og konkurrence:** En booket eller tabt tidligere periode tæller fortsat på sin egen dato. Kvartalets
+  bookinger falder derfor ikke, når Cisco forlænger en linje. Åbne statusser fra en tidligere periode tælles ikke.
+- **PMC-arket:**
+  - Arkets status tæller kun, hvis arkets udløbsdato passer med Ciscos periode. Et gammelt ark genopliver ikke en gammel booking.
+  - Har en linje fået en ny udløbsdato i et nyt ark, men står med præcis samme status og kommentar som før, regnes værdien
+    som ført videre fra sidste periode (tæller ikke som ny booking). Importbeskeden viser antallet.
+  - Programmets forrang (🔒) ophører ved en ny periode; den gamle værdi gemmes i historikken.
+- **Subscriptions:** Teamets subscription-ark med en ældre Renewal Date end den nuværende periode sætter ikke den gamle
+  status igen. Cisco CANCELLED/EXPIRED virker som i v1.22.0 (Booket bevares ved EXPIRED i samme periode).
+- **Opdatering:** Eksisterende status og noter beholdes og knyttes til den periode, linjen har i dag. Undtagelse: står en
+  PMC-linje med en status fra arket, og Ciscos slutdato allerede ligger mere end 30 dage efter arkets udløbsdato, flyttes
+  den status til historikken ved første opstart. Prøv derfor først på en kopi af databasen.
+- Tests: `tests/period_test.py` (subscription og service-linje over to fornyelser, PMC-ark, migrering) og
+  `tests/period_ui_test.py`.
+
 # v1.22.0 – Programmet vinder over PMC-arket, valutakurs med tillæg, Subscriptions-overblik (21-10-2026)
 **Status og kommentar sat i programmet vinder over PMC-arket (TODO 28)**
 - Et felt (status eller kommentar), der ændres i programmet fra nu af, beholder programmets værdi, når et nyt PMC-ark
