@@ -57,7 +57,7 @@ def setup(db):
   c.execute('CREATE TABLE IF NOT EXISTS pmc_imports (id INTEGER PRIMARY KEY,filename TEXT, imported TEXT, row_count INTEGER, mapping TEXT)')
   c.execute('CREATE TABLE IF NOT EXISTS pmc_rows (id INTEGER PRIMARY KEY, import_id INTEGER, row_number INTEGER, customer TEXT, product TEXT, serial TEXT, instance TEXT, service TEXT, expiry TEXT, owner TEXT, kam TEXT, status TEXT, offer TEXT, description TEXT, comment TEXT, quantity TEXT, cancelled TEXT, renewal_status TEXT)')
   existing={r[1] for r in c.execute('PRAGMA table_info(pmc_rows)')}
-  for name in ('customer_status','opportunity','d_item_end','n_item_end','selection','source_table','xl_status','xl_comment','st_period','xl_period'):
+  for name in ('customer_status','opportunity','d_item_end','n_item_end','selection','source_table','xl_status','xl_comment','st_period','xl_period','cm_period','xl_cm_period'):
    if name not in existing:c.execute(f'ALTER TABLE pmc_rows ADD COLUMN {name} TEXT DEFAULT \'\'')
   # v1.22.0 (TODO 28): felter ændret i programmet efter v1.22.0 beholder programmets værdi ved nyt PMC-ark, indtil
   # brugeren vælger "Følg PMC-arket igen". Én række pr. linje og felt. Ældre rettelser (pmc_edits) får IKKE forrang.
@@ -71,6 +71,9 @@ def setup(db):
   c.executemany('UPDATE pmc_rows SET st_period=? WHERE id=?',[(_per(e),i) for i,e in todo if _per(e)])
   todo=c.execute("SELECT id,expiry FROM pmc_rows WHERE COALESCE(xl_period,'')=''").fetchall()
   c.executemany('UPDATE pmc_rows SET xl_period=? WHERE id=?',[(_per(e),i) for i,e in todo if _per(e)])
+  # v1.23.1: kommentaren får sin egen periode. Eksisterende linjer: samme periode som status (adfærden er uændret).
+  c.execute("UPDATE pmc_rows SET cm_period=st_period WHERE COALESCE(cm_period,'')=''")
+  c.execute("UPDATE pmc_rows SET xl_cm_period=xl_period WHERE COALESCE(xl_cm_period,'')=''")
   # v1.12.0: log of status changes (edit in the program or difference between two PMC imports) – used by Min uge.
   c.execute('CREATE TABLE IF NOT EXISTS pmc_status_events (id INTEGER PRIMARY KEY, line_key TEXT, owner TEXT, customer TEXT, old_status TEXT, new_status TEXT, expiry TEXT, opportunity TEXT, changed TEXT, source TEXT)')
   c.execute('CREATE INDEX IF NOT EXISTS pmc_status_events_changed ON pmc_status_events(changed)')
@@ -100,7 +103,8 @@ def _apply_edits(c,iid,stats):
  rows=c.execute("SELECT id,customer,product,serial,instance,customer_status,comment FROM pmc_rows WHERE import_id=?",(iid,)).fetchall()
  overruled=0;kept=0;differs=0
  ov={}
- for k,f,v in c.execute('SELECT line_key,field,value FROM field_overrides'):ov.setdefault(k,{})[f]=v
+ ovp={}
+ for k,f,v,pr in c.execute("SELECT line_key,field,value,COALESCE(period,'') FROM field_overrides"):ov.setdefault(k,{})[f]=v;ovp.setdefault(k,{})[f]=pr
  keyof=lambda r:'|'.join(str(v or '') for v in r[1:5])
  # trin 1: præcise nøgler
  plan=[];exact=set()
@@ -126,20 +130,22 @@ def _apply_edits(c,iid,stats):
   rid,cu,pr,se,ins,x_status,x_comment=r;key=keyof(r)
   # v1.19.0 (beslutning 8): Excel bestemmer. Et udfyldt felt i det nye PMC-ark vinder; kun et TOMT felt i arket
   # udfyldes med programmets værdi, så en tom celle aldrig sletter det, der er skrevet.
-  sets=[];vals=[];lo=ov.get(e[0],{})
+  sets=[];vals=[];lo=ov.get(e[0],{});lp=ovp.get(e[0],{});pers={}
   # v1.22.0: et felt, der er ændret i programmet (field_overrides), beholder programmets værdi – også når arket har en
   # anden værdi. Arkets værdi gemmes i xl_status/xl_comment, så forskellen kan vises. Kun "Følg PMC-arket igen" ophæver.
   for fld,ev,xv in (('customer_status',e[1],x_status),('comment',e[2],x_comment)):
    if fld in lo:
-    kept+=1;sets.append(fld+'=?');vals.append(lo[fld] or '')
+    kept+=1;sets.append(fld+'=?');vals.append(lo[fld] or '');pers[fld]=lp.get(fld) or e[3]
     if str(xv or '').strip() and str(xv or '').strip()!=str(lo[fld] or '').strip():differs+=1
-   elif ev is not None and not str(xv or '').strip():sets.append(fld+'=?');vals.append(ev)
+   elif ev is not None and not str(xv or '').strip():sets.append(fld+'=?');vals.append(ev);pers[fld]=e[3]
    elif ev is not None and str(xv or '').strip()!=str(ev or '').strip():
     overruled+=1;c.execute(f'UPDATE pmc_edits SET {fld}=? WHERE line_key=?',(str(xv).strip(),e[0]))
   if sets:
    c.execute('UPDATE pmc_rows SET '+','.join(sets)+' WHERE id=?',vals+[rid])
    # v1.23.0: en rettelse fra programmet gælder den periode, den blev lavet for (tom = før v1.23.0: linjens periode i dag)
-   if str(e[3] or '').strip():c.execute('UPDATE pmc_rows SET st_period=? WHERE id=?',(str(e[3])[:10],rid))
+   # v1.23.1: pr. felt – status og kommentar har hver sin periode
+   for fld,col in (('customer_status','st_period'),('comment','cm_period')):
+    if str(pers.get(fld) or '').strip():c.execute(f'UPDATE pmc_rows SET {col}=? WHERE id=?',(str(pers[fld])[:10],rid))
   applied+=1;used.add(e[0])
   if e[0]!=key:
    # Flyt rettelsen til den nye nøgle, så næste import matcher præcist – men kun hvis den nye nøgle er ledig
@@ -162,7 +168,7 @@ def save_import(db,filename,items,meta,stats=None):
   KEY="customer||'|'||product||'|'||serial||'|'||instance"
   before={r[0]:r[1] or '' for r in c.execute(f'SELECT {KEY},customer_status FROM pmc_rows WHERE import_id<>?',(iid,))}
   # v1.23.0: det forrige arks udløbsdato og egne værdier pr. linje – til at genkende en status, der er ført videre fra sidste periode
-  prev_xl={r[0]:(r[1] or '',r[2] or '',r[3] or '',r[4] or '') for r in c.execute(f"SELECT {KEY},expiry,COALESCE(xl_status,''),COALESCE(xl_comment,''),COALESCE(xl_period,'') FROM pmc_rows WHERE import_id<>?",(iid,))}
+  prev_xl={r[0]:(r[1] or '',r[2] or '',r[3] or '',r[4] or '',r[5] or '') for r in c.execute(f"SELECT {KEY},expiry,COALESCE(xl_status,''),COALESCE(xl_comment,''),COALESCE(xl_period,''),COALESCE(xl_cm_period,xl_period,'') FROM pmc_rows WHERE import_id<>?",(iid,))}
   keys=['row_number','customer','product','serial','instance','service','expiry','owner','kam','status','offer','description','comment','quantity','cancelled','renewal_status','customer_status','opportunity','d_item_end','n_item_end','selection','source_table']
   c.executemany('INSERT INTO pmc_rows(import_id,'+','.join(keys)+') VALUES('+','.join(['?']*(len(keys)+1))+')',((iid,)+tuple(x.get(k,'') for k in keys) for x in items))
   # Preserve user edits (columns AD Kommentar / AE Status på kunden) across imports.
@@ -175,16 +181,23 @@ def save_import(db,filename,items,meta,stats=None):
   # forrige arks periode. Har linjen samtidig fået en ny, senere udløbsdato, er værdierne altså ført videre fra sidste
   # periode og tæller ikke som en ny booking (det sikre valg). Fordi perioden arves, holder det også, når det samme ark
   # indlæses igen og igen (gennemgang af PR #16). Først en ændret status eller kommentar i arket hører til den nye periode.
-  carried=0;upd=[]
+  # v1.23.1 (ejerens beslutning 21-10-2026): status og kommentar vurderes HVER FOR SIG. En uændret status beholder sin
+  # periode, også når kommentaren er ændret – en ny kommentar kan altså ikke få en gammel "Booket" til at gælde den nye
+  # periode. En ændret kommentar hører til arkets nye periode og vises som aktuel.
+  carried=0;carried_c=0;upd=[]
   for rid,k,ex,xs,xc in c.execute(f"SELECT id,{KEY},expiry,xl_status,xl_comment FROM pmc_rows WHERE import_id=?",(iid,)).fetchall():
-   per=_per(ex)
+   per=_per(ex);sp=cp=per
    old=prev_xl.get(k)
-   if old and ((xs or '').strip() or (xc or '').strip()) and (xs or '').strip()==old[1].strip() and (xc or '').strip()==old[2].strip():
-    oldp=old[3] or _per(old[0])
-    if periods.is_new(oldp,per):per=oldp;carried+=1
-   upd.append((per,per,rid))
-  c.executemany('UPDATE pmc_rows SET xl_period=?,st_period=? WHERE id=?',upd)
-  stats['carried_old_period']=carried
+   if old:
+    if (xs or '').strip() and (xs or '').strip()==old[1].strip():
+     oldp=old[3] or _per(old[0])
+     if periods.is_new(oldp,per):sp=oldp;carried+=1
+    if (xc or '').strip() and (xc or '').strip()==old[2].strip():
+     oldp=old[4] or old[3] or _per(old[0])
+     if periods.is_new(oldp,per):cp=oldp;carried_c+=1
+   upd.append((sp,sp,cp,cp,rid))
+  c.executemany('UPDATE pmc_rows SET xl_period=?,st_period=?,xl_cm_period=?,cm_period=? WHERE id=?',upd)
+  stats['carried_old_period']=carried;stats['carried_old_comment']=carried_c
   _apply_edits(c,iid,stats)
   if before:
    now=datetime.datetime.now().isoformat(timespec='seconds')
@@ -230,7 +243,7 @@ def update_line_c(c,line_id,field,value,period=None):
             (key,field,value,datetime.datetime.now().isoformat(timespec='seconds'),per))
   c.execute('INSERT OR IGNORE INTO pmc_edits(line_key,changed) VALUES(?,?)',(key,datetime.datetime.now().isoformat(timespec='seconds')))
   c.execute(f'UPDATE pmc_edits SET {field}=?,changed=?,period=? WHERE line_key=?',(value,datetime.datetime.now().isoformat(timespec='seconds'),per,key))
-  if per:c.execute('UPDATE pmc_rows SET st_period=? WHERE id=?',(per,line_id))
+  if per:c.execute(f"UPDATE pmc_rows SET {'st_period' if field=='customer_status' else 'cm_period'}=? WHERE id=?",(per,line_id))   # v1.23.1: pr. felt
 
 def _line_key(c,line_id):
  row=c.execute('SELECT customer,product,serial,instance FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
@@ -248,7 +261,23 @@ def follow_pmc_c(c,line_id,field=''):
   if not c.execute('SELECT 1 FROM field_overrides WHERE line_key=? AND field=?',(key,fld)).fetchone():continue
   c.execute('DELETE FROM field_overrides WHERE line_key=? AND field=?',(key,fld))
   xl=(c.execute(f"SELECT COALESCE({'xl_status' if fld=='customer_status' else 'xl_comment'},'') FROM pmc_rows WHERE id=?",(line_id,)).fetchone()[0] or '').strip()
+  # v1.23.1 (gennemgang af PR #17): arkets værdi overtages med ARKETS periode. Hører den til en tidligere periode end
+  # linjens nuværende (Ciscos slutdato), gælder den ikke nu: feltet bliver tomt i den nuværende periode, og arkets værdi
+  # står fortsat i arket og i historikken. Ellers kunne en gammel "Booket" blive til en ny booking.
+  pcol,xcol=('st_period','xl_period') if fld=='customer_status' else ('cm_period','xl_cm_period')
+  xp=(c.execute(f"SELECT COALESCE({xcol},''),expiry FROM pmc_rows WHERE id=?",(line_id,)).fetchone() or ['',''])
+  xp=xp[0] or _per(xp[1])
+  cur_p=current_period(c,line_id)
+  if xl and periods.is_new(xp,cur_p):
+   if fld=='customer_status':
+    o=c.execute('SELECT customer_status,owner,customer,expiry,opportunity FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
+    if (o[0] or ''):
+     c.execute('INSERT INTO pmc_status_events(line_key,owner,customer,old_status,new_status,expiry,opportunity,changed,source) VALUES(?,?,?,?,?,?,?,?,?)',(key,o[1],o[2],o[0] or '','',o[3],o[4],datetime.datetime.now().isoformat(timespec='seconds'),'follow_pmc'))
+   c.execute(f"UPDATE pmc_rows SET {fld}='',{pcol}=? WHERE id=?",(cur_p,line_id))
+   c.execute(f'UPDATE pmc_edits SET {fld}=NULL WHERE line_key=?',(key,))
+   done.append(fld);continue
   if xl:
+   c.execute(f'UPDATE pmc_rows SET {pcol}=? WHERE id=?',(xp or cur_p,line_id))
    if fld=='customer_status':
     o=c.execute('SELECT customer_status,owner,customer,expiry,opportunity FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
     if (o[0] or '')!=xl:

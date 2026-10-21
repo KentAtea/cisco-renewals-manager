@@ -74,6 +74,24 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.23.1 – PMC: status og kommentar vurderes hver for sig (21-10-2026)
+- **Rettet regel (ejerens beslutning 21-10-2026):** I v1.23.0 blev status og kommentar i PMC-arket vurderet samlet. En
+  ændret kommentar kunne derfor få en gammel, uændret "Booket" til at gælde den nye periode. Nu vurderes de hver for sig:
+  - **Status**, der er uændret i forhold til det forrige ark, hører til sidste periode – også når kommentaren er ændret.
+    Den tæller ikke som en ny booking og vises som "↺ Tidligere" på linjen.
+  - **Kommentar**, der er ny eller ændret, vises som aktuel. En uændret kommentar fra sidste periode flyttes til historikken.
+  - En ny booking i en ny periode sættes i programmet (eller ved at ændre status i arket).
+- Programmets forrang (🔒) gælder fortsat pr. felt og pr. periode.
+- **"Følg PMC-arket igen"** overtager arkets værdi sammen med arkets periode. Hører arkets status eller kommentar til en
+  tidligere periode end linjens nuværende, bliver feltet tomt i den nuværende periode. En gammel "Booket" bliver altså ikke
+  til en ny booking. Det gælder både én linje, mange linjer og PMC-ark-visningen.
+- Historikken er uændret. Ingen data slettes, og der sker ingen automatisk oprydning.
+- **Rettelse af en booking, der er registreret forkert med v1.23.0:** Sæt den rigtige status på linjen i
+  Fornyelsesoverblikket (fx "Tilbud sendt" eller tom). Programmets værdi har forrang over arket, så en ny import sætter
+  ikke "Booket" tilbage, og ændringen logges. Den låste historik røres ikke.
+- Tests: `tests/period_test.py` afsnit 11 (gentagne importer, ændret kommentar med uændret status, ændret status, lokale
+  rettelser).
+
 # v1.23.0 – Én fornyelse ad gangen (21-10-2026)
 **Status og note hører til én fornyelse (TODO 33)**
 - Status ("Booket" m.fl.) og note/kommentar hører nu til én periode:

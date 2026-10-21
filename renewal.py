@@ -85,7 +85,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v5|' + '|'.join(parts)  # v5 (v1.23.0): status og note følger perioden -> bygges om én gang
+    return 'v6|' + '|'.join(parts)  # v6 (v1.23.1): status og kommentar hver sin periode -> bygges om én gang
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -328,17 +328,32 @@ def _roll(c, roll_edit, roll_pmc, fill_period):
                         r['value'] if r['category'] == 'service' else None, r['category'], r['customer'], _meta(r))
         c.execute('UPDATE renewal_edits SET customer_status=NULL,comment=NULL,period=? WHERE ident=? AND COALESCE(changed,\'\')=?',
                   (r['end_iso'], ident, e['changed'] or ''))
-    for pid, (p, r) in roll_pmc.items():
-        cur = c.execute("SELECT customer_status,comment,COALESCE(st_period,''),customer,product,serial,instance FROM pmc_rows WHERE id=?", (pid,)).fetchone()
+    for pid, (p, r, old_s, old_c) in roll_pmc.items():
+        cur = c.execute("SELECT customer_status,comment,COALESCE(st_period,''),customer,product,serial,instance,COALESCE(cm_period,'') "
+                        'FROM pmc_rows WHERE id=?', (pid,)).fetchone()
         if not cur or (cur[0] or '') != (p['customer_status'] or '') or (cur[1] or '') != (p['comment'] or ''):
             continue  # ændret imens – rør den ikke
         key = '|'.join(str(v or '') for v in cur[3:7])
-        src = 'program' if c.execute('SELECT 1 FROM field_overrides WHERE line_key=?', (key,)).fetchone() else 'pmc-ark'
-        periods.archive(c, 'line', r['ident'], cur[2] or pmc._per(p['expiry']), cur[0], cur[1], src, r['owner'],
-                        r['value'] if r['category'] == 'service' else None, r['category'], r['customer'], _meta(r))
-        c.execute("UPDATE pmc_rows SET customer_status='',comment='',st_period=? WHERE id=?", (r['end_iso'], pid))
-        c.execute('DELETE FROM field_overrides WHERE line_key=?', (key,))  # forrangen gjaldt den gamle periode
-        c.execute('UPDATE pmc_edits SET customer_status=NULL,comment=NULL,period=? WHERE line_key=?', (r['end_iso'], key))
+        exp = pmc._per(p['expiry'])
+        # v1.23.1: status og kommentar hver for sig – kun det felt, der hører til en tidligere periode, flyttes til historikken.
+        sp, cp = (cur[2] or exp), (cur[7] or cur[2] or exp)
+        parts = {}
+        if old_s:
+            parts.setdefault(sp, ['', ''])[0] = cur[0] or ''
+        if old_c:
+            parts.setdefault(cp, ['', ''])[1] = cur[1] or ''
+        for per, (st, cm) in parts.items():
+            fields = (['customer_status'] if st else []) + (['comment'] if cm else [])
+            ph = ','.join('?' * len(fields)) or "''"
+            src = 'program' if c.execute(f'SELECT 1 FROM field_overrides WHERE line_key=? AND field IN ({ph})', [key] + fields).fetchone() else 'pmc-ark'
+            periods.archive(c, 'line', r['ident'], per, st, cm, src, r['owner'],
+                            r['value'] if r['category'] == 'service' else None, r['category'], r['customer'], _meta(r))
+        for flag, fld, col in ((old_s, 'customer_status', 'st_period'), (old_c, 'comment', 'cm_period')):
+            if not flag:
+                continue
+            c.execute(f"UPDATE pmc_rows SET {fld}='',{col}=? WHERE id=?", (r['end_iso'], pid))
+            c.execute('DELETE FROM field_overrides WHERE line_key=? AND field=?', (key, fld))  # forrangen gjaldt den gamle periode
+            c.execute(f'UPDATE pmc_edits SET {fld}=NULL WHERE line_key=?', (key,))
     c.executemany("UPDATE renewal_edits SET period=? WHERE ident=? AND COALESCE(period,'')=''", [(v, k) for k, v in fill_period.items()])
 
 
@@ -504,7 +519,7 @@ def _rebuild(db, force):
         except sqlite3.OperationalError:
             imp = None
         prow = [dict(r) for r in c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,comment,selection,'
-                                            "opportunity,service,description,quantity,COALESCE(st_period,'') AS st_period FROM pmc_rows WHERE import_id=?", (imp,))] if imp else []
+                                            "opportunity,service,description,quantity,COALESCE(st_period,'') AS st_period,COALESCE(cm_period,'') AS cm_period FROM pmc_rows WHERE import_id=?", (imp,))] if imp else []
         p_inst, p_ser = {}, {}
         for r in prow:
             for d, k in ((p_inst, history._norm(r['instance'])), (p_ser, history._norm(r['serial']))):
@@ -537,7 +552,10 @@ def _rebuild(db, force):
                 used_pmc.add(p['id'])
             # v1.23.0: PMC-linjens status/kommentar hører til en tidligere periode, hvis Ciscos slutdato ligger mere end
             # 30 dage efter den periode (arkets udløbsdato eller den dato, programmets rettelse blev lavet for).
-            old_p = bool(p and (p['customer_status'] or p['comment']) and periods.is_new(p['st_period'] or pmc._per(p['expiry']), ln['end_date_iso']))
+            # v1.23.1: status og kommentar vurderes hver for sig (hver sin periode)
+            exp_p = pmc._per(p['expiry']) if p else ''
+            old_s = bool(p and p['customer_status'] and periods.is_new(p['st_period'] or exp_p, ln['end_date_iso']))
+            old_c = bool(p and p['comment'] and periods.is_new(p['cm_period'] or p['st_period'] or exp_p, ln['end_date_iso']))
             rule = recon.classify(ln, ea, nav, today)
             minor = 1 if str(ln['major_minor'] or '').strip().casefold().startswith('minor') else 0
             if minor and rule in recon.COUNTS:
@@ -554,12 +572,12 @@ def _rebuild(db, force):
                          'ea': eastate.lookup(ea[0], ea[1], ln['instance'], ln['serial'], ln['service_level']) or '',
                          'nav': navstate.lookup(nav[0], nav[1], ln['instance'], ln['serial']) or '', 'in_pmc': how,
                          'pmc_id': p['id'] if p else None, 'owner': canon(p['owner']) if p else '', 'owner_src': 'PMC' if p and str(p['owner'] or '').strip() else '',
-                         'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p and not old_p else '',
-                         'comment': (p['comment'] or '') if p and not old_p else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',
+                         'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p and not old_s else '',
+                         'comment': (p['comment'] or '') if p and not old_c else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',
                          'value_est': 0, 'inelig': str(ln['inelig'] or '').strip(), 'dear_optout': 0, 'value_est_amt': None, 'est_note': ''})
             r = rows[-1]
-            if old_p:
-                roll_pmc.setdefault(p['id'], (p, r))
+            if old_s or old_c:
+                roll_pmc.setdefault(p['id'], (p, r, old_s, old_c))
             for k in _SHARED:  # v1.20.2: the same customer/product text is stored once, not once per line
                 r[k] = sys.intern(r[k])
         # PMC rows that are not in Cisco's latest Service/Licenser export.
