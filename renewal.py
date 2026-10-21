@@ -30,6 +30,7 @@ import colfilter
 import eastate
 import history
 import periods
+import statuses
 import navstate
 import pmc
 import recon
@@ -37,8 +38,7 @@ import recon
 _SHARED = ('category', 'customer', 'customer_id', 'gu', 'gu_name', 'product', 'description', 'contract', 'cisco_status',
            'end_iso', 'ldos_iso', 'service_level', 'rule', 'ea', 'nav', 'in_pmc', 'owner', 'owner_src', 'quantity', 'inelig',
            'parent_instance')
-BOOKED = {'Booket', 'Booket til EOS'}
-LOST = {'Kunden har fravalgt', 'Linje annulleret', 'AP’er fravalgt', 'Anden partner', 'Cisco Case Tabt'}
+BOOKED, LOST = statuses.BOOKED, statuses.LOST  # v1.24.0: fælles statuskategorier (statuses.py); LOST = kategorien Fravalgt
 _LOCK = threading.Lock()
 
 COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'customer TEXT', 'customer_id TEXT', 'gu TEXT',
@@ -192,13 +192,15 @@ def work_lines(db, today=None):
         for r in c.execute('SELECT customer,gu_name,gu,customer_id,owner,end_iso,rule,customer_status,value,category,instance,serial,product,'
                            f'description,service_level,nav,contract FROM renewal_rows WHERE {work_where(today)}'):
             st = (r['customer_status'] or '').strip()
-            state = 'booked' if st in BOOKED else ('lost' if (st in LOST or r['rule'] == 'optout') else 'open')
+            cat = statuses.category(st, r['rule'] == 'optout')
+            state = statuses.state(st, r['rule'] == 'optout')
             try:
                 d = datetime.date.fromisoformat(r['end_iso']) if r['end_iso'] else None
             except ValueError:
                 d = None
             out.append({'customer': r['customer'] or '(ukendt kunde)', 'gu_name': r['gu_name'] or '', 'gu': r['gu'] or '', 'customer_id': r['customer_id'] or '',
-                        'owner': r['owner'] or '', 'date': d, 'state': state, 'status': st,
+                        'owner': r['owner'] or '', 'date': d, 'state': state, 'status': st, 'cat': cat,
+                        'source': 'Navision' if r['rule'] == 'optout' and cat == statuses.DECLINED and st not in LOST else '',
                         # beslutning 4: licenser har intet beløb – de tælles som antal
                         'value': float(r['value'] or 0) if r['category'] == 'service' else 0.0,
                         'kind': 'license' if r['category'] == 'license' else 'service', 'instance': r['instance'] or '', 'serial': r['serial'] or '',
@@ -212,7 +214,7 @@ def work_lines(db, today=None):
             if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
                 continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke
             out.append({'customer': h['customer'], 'gu_name': m.get('gu_name', ''), 'gu': m.get('gu', ''), 'customer_id': m.get('customer_id', ''),
-                        'owner': h['owner'], 'date': h['date'], 'state': h['state'], 'status': h['status'],
+                        'owner': h['owner'], 'date': h['date'], 'state': h['state'], 'status': h['status'], 'cat': statuses.category(h['status']),
                         'value': h['value'] if h['category'] == 'service' else 0.0, 'kind': h['category'], 'instance': m.get('instance', ''),
                         'serial': m.get('serial', ''), 'product': m.get('product', ''), 'description': m.get('description', ''),
                         'service': m.get('service_level', ''), 'nav': m.get('nav', ''), 'contract': m.get('contract', ''), 'period': 'tidligere'})
@@ -1013,7 +1015,7 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
                ('Produkt', 'product'), ('Beskrivelse', 'description'), ('Serienummer', 'serial'), ('Instansnummer', 'instance'),
                ('Kontrakt', 'contract'), ('Cisco-status', 'cisco_status'), ('Slutdato', 'end_iso'), ('Last Date of Support', 'ldos_iso'),
                ('Service level', 'service_level'), ('Regel', 'rule_label'), ('I PMC', 'in_pmc_label'), ('Ansvarlig', 'owner'),
-               ('Ansvarlig fundet via', 'owner_src'), ('Listepris (PMC)', 'value'), ('Listepris anslået', 'value_est_amt'), ('Anslået – bemærkning', 'est_note'), ('Status på kunden', 'customer_status'), ('Kommentar', 'comment'),
+               ('Ansvarlig fundet via', 'owner_src'), ('Listepris (PMC)', 'value'), ('Listepris anslået', 'value_est_amt'), ('Anslået – bemærkning', 'est_note'), ('Status på kunden', 'customer_status'), ('Statuskategori', 'status_cat'), ('Kommentar', 'comment'),
                ('Servicetilstand', 'nav'), ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
                ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig')]
 
@@ -1039,6 +1041,7 @@ def export_xlsx(db, args):
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r['in_pmc_label'] = 'Kun i PMC' if r['src'] == 'pmc' else ('Ja' if r['in_pmc'] else 'Nej')
         r['dear_label'] = {2: 'Denne enhed', 1: 'Ja', 3: 'Mulig – valuta for PMC-priser ikke bekræftet'}.get(r.get('dear_optout'), '')
+        r['status_cat'] = statuses.LABELS[statuses.category(r.get('customer_status'), r.get('rule') == 'optout')]  # v1.24.0
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)
             if k in ('value', 'value_est_amt') and v is not None:

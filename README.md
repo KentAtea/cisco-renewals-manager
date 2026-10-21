@@ -74,6 +74,35 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.24.0 – Fire overordnede statuskategorier (21-10-2026)
+**Godkendt af ejeren og den PMC-ansvarlige kollega (issue #18).** De detaljerede kundestatusser bevares og samles i fire
+kategorier, som alle beregninger nu bruger – ét sted i koden (`statuses.py`):
+
+| Kategori | Detaljerede statusser |
+|---|---|
+| **Ikke behandlet** | Ingen status valgt |
+| **I gang** | Afventer kunden, Afventer salg, Cisco Case, Kvalificeret, Sendt Til Riga, Tilbud sendt, Udbud, Ingen svar fra kunden, Cisco Case Vundet |
+| **Booket** | SFC/SEA, Booket, Booket til EOS |
+| **Fravalgt** | Take Over, Tech refresh, Anden partner, AP’er fravalgt, Cisco Case Tabt, Kunden har fravalgt, Linje annulleret |
+
+- **Det ændrer tallene – med det samme**, også for kvartaler, der er i gang, og for tidligere perioder (ejerens
+  beslutning). Historikken ændres ikke; kategorien beregnes ud fra den gemte detaljerede status.
+  - **SFC/SEA** tæller nu som **Booket** (før: åben).
+  - **Take Over** og **Tech refresh** tæller nu som **Fravalgt** (før: åbne).
+  - Åbne linjer vises nu som **Ikke behandlet** og **I gang** hver for sig (kvartalskort, prognose).
+- **Navisions "Fravalgt"** (Servicetilstand) tæller i kategorien Fravalgt; kilden vises fortsat som Navision.
+- **Subscriptions:** Booket → Booket, Fravalgt → Fravalgt, I gang → I gang, tom → Ikke behandlet. Reglerne for
+  Cancelled/Expired, Booket og 30-dagesfristen er uændrede. En subscription udløbet over 30 dage uden booking tæller under
+  Fravalgt med den tydelige årsag **"Udløbet uden booking"** (mærke i Subscriptions-overblikket; ejerens beslutning).
+- **Skel, der bevares:** Kategorien **Booket er en status – ikke dokumenteret bookingomsætning** (se "Faktiske bookinger").
+  **Fravalgt er ikke det samme som tabt omsætning.** Tekster med "tabt" om kategorien er ændret til "Fravalgt".
+- **Ét sted:** Grupperingen stod før 9 steder (7 Python-filer og 2 lister i brugerfladen) og var ikke ens – nogle steder
+  talte kun 3 statusser som fravalgt. Nu bruger alle `statuses.py`, og brugerfladen får listen fra serveren.
+- Eksporten af Fornyelsesoverblikket har en ny kolonne **Statuskategori**.
+- Testværktøj: `tests/stop_server.py` stopper nu også en server startet med `python app.py`.
+- Tests: `tests/status_category_test.py` (alle 20 statusser, ét sted, Min uge, kvartaler, prognose, Navision, historik,
+  subscriptions, PMC-ark, assistent) og `tests/status_category_ui_test.py`.
+
 # v1.23.1 – PMC: status og kommentar vurderes hver for sig (21-10-2026)
 - **Rettet regel (ejerens beslutning 21-10-2026):** I v1.23.0 blev status og kommentar i PMC-arket vurderet samlet. En
   ændret kommentar kunne derfor få en gammel, uændret "Booket" til at gælde den nye periode. Nu vurderes de hver for sig:

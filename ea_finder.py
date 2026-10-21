@@ -1,7 +1,8 @@
 """Local, explainable EA screening. Heuristic leads, never Cisco eligibility decisions."""
 import sqlite3, datetime, collections, re
 STATUSES=['Ikke vurderet','Sendt til KAM','Under dialog','Kræver IB-validering','Ikke relevant','EA oprettet']
-BOOKED={'Booket','Booket til EOS'}
+import statuses
+BOOKED=statuses.BOOKED   # v1.24.0: fælles statuskategorier
 def setup(db):
  with sqlite3.connect(db) as c:
   c.execute('CREATE TABLE IF NOT EXISTS ea_opportunities (customer TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT \'Ikke vurderet\', note TEXT NOT NULL DEFAULT \'\', updated TEXT)')
@@ -78,7 +79,7 @@ def customer_summary(db,customer):
   if not latest:return {'error':'Ingen PMC-import'}
   rows=[dict(x) for x in c.execute('SELECT * FROM pmc_rows WHERE import_id=? AND customer=?',(latest,customer))]
  if not rows:return {'error':'Kunden blev ikke fundet'}
- statuses=collections.Counter(x['customer_status'] or 'Ingen status' for x in rows)
+ status_counts=collections.Counter(x['customer_status'] or 'Ingen status' for x in rows)   # v1.24.0: må ikke hedde 'statuses' (modulet)
  comments=[{'product':str(x['product'] or ''),'comment':str(x['comment'])[:500]} for x in rows if x['comment']][:20]
  dates=sorted(set(str(x['expiry'])[:10] for x in rows if x['expiry']))
  today=datetime.date.today()
@@ -86,9 +87,9 @@ def customer_summary(db,customer):
   try:return datetime.date.fromisoformat(str(x['expiry'])[:10])
   except (ValueError,TypeError):return None
  upcoming=[x for x in rows if (d:=exp_date(x)) and today<=d<=today+datetime.timedelta(days=90)]
- overdue=[x for x in rows if (d:=exp_date(x)) and d<today and x['customer_status'] not in BOOKED]
+ overdue=[x for x in rows if (d:=exp_date(x)) and d<today and statuses.state(x['customer_status'])=='open']
  booked=sum(x['customer_status'] in BOOKED for x in rows)
- excluded={'Kunden har fravalgt','Linje annulleret','AP’er fravalgt'}
+ excluded=statuses.DECLINED_SET
  unhandled=sum(x['customer_status'] not in BOOKED and x['customer_status'] not in excluded for x in rows)
  # This is a heuristic only; dates and shared customer do not prove co-term feasibility.
  consolidation=len(dates)>=3 and len(rows)>=3
@@ -99,7 +100,7 @@ def customer_summary(db,customer):
          'EA':r'enterprise agreement|\bea\b|service ea'}
  combined=' '.join(c['comment'] for c in comments).lower()
  note_themes=[{'theme':name,'mentions':len(re.findall(pattern,combined,re.I))} for name,pattern in themes.items() if re.search(pattern,combined,re.I)]
- pending=sum(v for k,v in statuses.items() if k in ('Tilbud sendt','Afventer kunden','Ingen svar fra kunden'))
+ pending=sum(v for k,v in status_counts.items() if k in ('Tilbud sendt','Afventer kunden','Ingen svar fra kunden'))
  actions=[]
  if overdue:actions.append(f'Undersøg {len(overdue)} udløbne linjer uden booking.')
  if upcoming:actions.append(f'Prioritér {len(upcoming)} linjer med udløb inden for 90 dage.')
@@ -111,4 +112,4 @@ def customer_summary(db,customer):
             f'{booked} er booket og {unhandled} mangler håndtering. '
             f'{pending} linjer har tilbud sendt eller afventer svar. '
             +('Mulig konsolidering af udløbsdatoer bør undersøges.' if consolidation else 'Ingen tydelig konsolideringsindikator ud fra datoerne.'))
- return {'customer':customer,'lines':len(rows),'unique_products':len({x['product'] for x in rows}),'serials':len({x['serial'] for x in rows if x['serial']}),'instances':len({x['instance'] for x in rows if x['instance']}),'booked':booked,'unhandled':unhandled,'upcoming_90':len(upcoming),'overdue':len(overdue),'pending_followup':pending,'consolidation_candidate':consolidation,'narrative':narrative,'note_summary':note_summary,'note_themes':note_themes,'next_actions':actions,'status':dict(statuses),'owners':sorted({x['owner'] for x in rows if x['owner']}),'kam':sorted({x['kam'] for x in rows if x['kam']}),'expiry_dates':dates[:20],'comments':comments,'disclaimer':'Lokal regelbaseret opsummering, ikke generativ AI. Datoer og status stammer fra seneste PMC-import. Kontroller oplysningerne mod Cisco og Navision.'}
+ return {'customer':customer,'lines':len(rows),'unique_products':len({x['product'] for x in rows}),'serials':len({x['serial'] for x in rows if x['serial']}),'instances':len({x['instance'] for x in rows if x['instance']}),'booked':booked,'unhandled':unhandled,'upcoming_90':len(upcoming),'overdue':len(overdue),'pending_followup':pending,'consolidation_candidate':consolidation,'narrative':narrative,'note_summary':note_summary,'note_themes':note_themes,'next_actions':actions,'status':dict(status_counts),'owners':sorted({x['owner'] for x in rows if x['owner']}),'kam':sorted({x['kam'] for x in rows if x['kam']}),'expiry_dates':dates[:20],'comments':comments,'disclaimer':'Lokal regelbaseret opsummering, ikke generativ AI. Datoer og status stammer fra seneste PMC-import. Kontroller oplysningerne mod Cisco og Navision.'}

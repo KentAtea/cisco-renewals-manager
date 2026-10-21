@@ -1,8 +1,10 @@
 """Local, explainable Danish natural-language PMC query helper. No external AI calls."""
 import re, sqlite3, datetime
 
-BOOKED=('Booket','Booket til EOS')
-CLOSED=('Kunden har fravalgt','Linje annulleret','AP’er fravalgt')
+import statuses
+# v1.24.0: fælles statuskategorier (statuses.py)
+BOOKED=statuses.BOOKED_STATUSES
+CLOSED=statuses.DECLINED_STATUSES
 
 def ask(db, question, selected_owner=''):
  q=' '.join(str(question or '').strip().lower().split())
@@ -66,13 +68,13 @@ def ask(db, question, selected_owner=''):
     where.append("(ISODATE(expiry) LIKE '____-__-__' AND ISODATE(expiry) BETWEEN ? AND ?)")
     params.extend([today.isoformat(),end.isoformat()]);notes.append('resten af '+str(today.year))
   if re.search(r'\b(ikke fulgt op|mangler|udestående|ikke håndteret|ikke booket)\b',q):
-   where.append("COALESCE(customer_status,'') NOT IN (?,?,?,?,?) AND LOWER(TRIM(COALESCE(selection,'')))<>'fravalgt'");params.extend(BOOKED+CLOSED);notes.append('ikke booket/fravalgt (inkl. fravalgt i Navision)')
+   where.append(f"COALESCE(customer_status,'') NOT IN ({','.join('?'*len(BOOKED+CLOSED))}) AND LOWER(TRIM(COALESCE(selection,'')))<>'fravalgt'");params.extend(BOOKED+CLOSED);notes.append('ikke booket/fravalgt (inkl. fravalgt i Navision)')
   elif re.search(r'\b(booket|bookede)\b',q):
-   where.append('customer_status IN (?,?)');params.extend(BOOKED);notes.append('booket')
+   where.append(f"customer_status IN ({','.join('?'*len(BOOKED))})");params.extend(BOOKED);notes.append('booket')
   elif 'tilbud sendt' in q:
    where.append('customer_status=?');params.append('Tilbud sendt');notes.append('tilbud sendt')
   elif 'fravalgt' in q:
-   where.append('customer_status IN (?,?)');params.extend(('Kunden har fravalgt','AP’er fravalgt'));notes.append('fravalgt')
+   where.append(f"(customer_status IN ({','.join('?'*len(CLOSED))}) OR LOWER(TRIM(COALESCE(selection,'')))='fravalgt')");params.extend(CLOSED);notes.append('fravalgt (inkl. fravalgt i Navision)')
   product_patterns=[('ise',r'\bise\b'),('dna',r'\bdna\b'),('meraki',r'\bmeraki\b'),('umbrella',r'\bumbrella\b'),('webex',r'\bwebex\b'),('catalyst',r'\bcatalyst\b'),('firepower',r'\bfirepower\b'),('security',r'\bsecurity\b')]
   for word,pattern in product_patterns:
    if re.search(pattern,q):where.append('(product LIKE ? OR description LIKE ?)');params.extend(['%'+word+'%']*2);notes.append('produkt: '+word)

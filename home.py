@@ -4,11 +4,15 @@ v1.21.0: from the switch date (Indstillinger, default today) the renewal lines c
 (Cisco Service + Licenser, FYRR/PYRR, ansvarlig også for linjer der ikke er i PMC) instead of the PMC sheet.
 Licences have no amount: they are counted as lines, service lines carry the list price (beslutning 4)."""
 import sqlite3, json, datetime, collections
-import pmc, subscriptions, ccwr_lines, navstate, eastate, fun
+import pmc, subscriptions, ccwr_lines, navstate, eastate, fun, statuses
 
-BOOKED = {'Booket', 'Booket til EOS'}
-# Lines that need no further action: declined, cancelled or lost to another partner.
-LOST = {'Kunden har fravalgt', 'Linje annulleret', 'AP’er fravalgt', 'Anden partner', 'Cisco Case Tabt'}
+# v1.24.0: fælles statuskategorier (statuses.py). LOST = kategorien Fravalgt (ikke tabt omsætning).
+BOOKED, LOST = statuses.BOOKED, statuses.LOST
+
+
+def _cat(x):
+    """v1.24.0: linjens statuskategori (none / in_progress / booked / declined)."""
+    return x.get('cat') or statuses.category(x.get('status'))
 OPEN_QUOTE_STATES = ('Sendt til kunden', 'Afventer svar')
 
 
@@ -114,8 +118,9 @@ def overview(db, args):
             d = None
         st = (r['customer_status'] or '').strip()
         # v1.11.9: deselected in Navision (Servicetilstand = Fravalgt) counts as declined, never as outstanding.
-        state = 'booked' if st in BOOKED else 'lost' if (st in LOST or navstate.is_optout(r['selection'])) else 'open'
-        all_lines.append({'customer': r['customer'] or '(ukendt kunde)', 'owner': owner, 'date': d, 'state': state, 'status': st, 'value': _money(r['opportunity'])})
+        state = statuses.state(st, navstate.is_optout(r['selection']))
+        cat = statuses.category(st, navstate.is_optout(r['selection']))
+        all_lines.append({'customer': r['customer'] or '(ukendt kunde)', 'owner': owner, 'date': d, 'state': state, 'status': st, 'cat': cat, 'value': _money(r['opportunity'])})
     source = 'PMC-ark'
     if use_new:
         source = 'Fornyelsesoverblik'
@@ -168,8 +173,9 @@ def overview(db, args):
         y, m = divmod(first.month - 1 + k, 12)
         months.append(datetime.date(first.year + y, m + 1, 1))
     idx = {(d.year, d.month): i for i, d in enumerate(months)}
+    # v1.24.0: open = Ikke behandlet + I gang (none / in_progress vises hver for sig); lost = kategorien Fravalgt
     forecast = [{'month': d.isoformat()[:7], 'booked': 0, 'open': 0, 'lost': 0, 'booked_value': 0.0, 'open_value': 0.0, 'lost_value': 0.0,
-                 'lic': 0, 'sub': 0} for d in months]
+                 'none': 0, 'in_progress': 0, 'lic': 0, 'sub': 0} for d in months]
     undated = 0
     for x in plines:
         if not x['date']:
@@ -181,6 +187,8 @@ def overview(db, args):
         f = forecast[i]
         f[x['state']] += 1
         f[x['state'] + '_value'] += x['value']
+        if x['state'] == 'open':
+            f['none' if _cat(x) == 'none' else 'in_progress'] += 1
         f['lic'] += x['kind'] == 'license'  # beslutning 4: licenser tælles som antal (intet beløb)
         f['sub'] += x['kind'] == 'subscription'
     for f in forecast:
@@ -201,6 +209,9 @@ def overview(db, args):
                          'booked_value': round(booked), 'open_value': round(open_v),
                          'lost_value': round(sum(x['value'] for x in sel if x['state'] == 'lost')),
                          'booked': sum(x['state'] == 'booked' for x in sel), 'open': sum(x['state'] == 'open' for x in sel),
+                         'none': sum(x['state'] == 'open' and _cat(x) == 'none' for x in sel),
+                         'in_progress': sum(x['state'] == 'open' and _cat(x) != 'none' for x in sel),
+                         'declined': sum(x['state'] == 'lost' for x in sel),
                          'lines': len(sel), 'target': target,
                          'progress': round(100 * booked / target, 1) if target else None,
                          'booked_percent': round(100 * sum(x['state'] == 'booked' for x in sel) / len(sel), 1) if sel else 0,
