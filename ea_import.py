@@ -1,0 +1,792 @@
+"""v1.26.0 (issue #32): lokal Excel-import af EA-data – forhåndsvisning før noget gemmes.
+
+Understøtter de to formater fra EA-teamet (EA Account Mapping og Kunde attackliste FY27) uden faste kolonnebogstaver:
+* Alle faner læses – også skjulte – og alle rækker, også skjulte/filtrerede (filtre er kun visning i Excel).
+* Tabeller findes ud fra overskrifter (mindst to kendte overskrifter i en række). Flere tabeller/sektioner pr. fane.
+* Generiske tomme "Kolonne1"/"Column1"-overskrifter ignoreres; arkets dimension (fx en referencetabel til XFD) bruges ikke.
+* Kun gemte celleværdier læses – formler, makroer og eksterne links afvikles aldrig.
+
+Regler (issue #32):
+* Én aftale pr. Subscription ID på tværs af faner – med kilde (fil/fane/række) og konflikter, der kræver et valg.
+* Genimport er idempotent: aftaler på Subscription ID, kunder på kundenavn fra tidligere importer, muligheder på et
+  fingeraftryk af kildeværdierne. Ved tvivl (fx en manuel kunde med samme navn) skal brugeren vælge.
+* Manuelle kunder, noter, opgaver og manuelt ændrede felter bevares. Poster, der mangler i en ny fil, slettes ikke.
+* Fælles Cisco-/Renewal-data (sub_rows m.fl.) ændres aldrig; modstrid vises kun.
+* Next TF som månedsnavn (TEXT(slutdato,"MMMM")) er ikke en dato. Days Until Renewal genberegnes ved visning.
+  "Udløb minus 18 måneder" kontrolleres mod slutdatoen.
+* Skjult Salg-fane gemmes som separat kilde til kontrol – ingen omsætning beregnes ud fra den.
+* Umbrella: mulige totalrækker foreslås til kontrol og tælles ikke med. FY/FQ er ikke en præcis udløbsdato.
+"""
+import datetime
+import io
+import json
+import re
+import sqlite3
+import threading
+import time
+import uuid
+import zipfile
+import posixpath
+import xml.etree.ElementTree as ET
+
+import dktime
+import ea_accounts as eaa
+
+MAX_BYTES = 40_000_000
+MAX_SHEETS = 120
+MAX_ROWS = 300_000
+NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+      'r': 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
+PREVIEW_TTL = 3600
+_previews = {}
+_lock = threading.Lock()
+
+
+def _h(s):
+    s = str(s or '').strip().casefold().replace('\n', ' ')
+    s = re.sub(r'[^0-9a-zæøå/+ -]', ' ', s)
+    return ' '.join(s.replace('-', ' ').split())
+
+
+# kanonisk felt -> overskrifter (normaliseret med _h)
+ALIASES = {
+    'customer': ['end customer', 'kundenavn', 'kunde', 'customer', 'customer name', 'end customer name', 'sav name', 'sav navn', 'slutkunde'],
+    'owner': ['account owner', 'ansvarlig', 'owner', 'ea ansvarlig', 'account owner/ansvarlig', 'ansvarlig sælger'],
+    'sub_id': ['subscription id', 'subscription', 'subscription id/contract number', 'sub id', 'subscription nr'],
+    'end': ['end date', 'slutdato', 'udløbsdato', 'contract end date'],
+    'start': ['start date', 'startdato'],
+    'renewal': ['renewal date', 'fornyelsesdato'],
+    'next_tf': ['next tf', 'next true forward', 'næste tf', 'next true forward date'],
+    'contract_status': ['contract status', 'kontraktstatus'],
+    'status': ['status'],
+    'activity_status': ['activity status', 'aktivitetsstatus'],
+    'upsell': ['upsell opportunities', 'upsell'],
+    'next_meeting': ['next qbr/meeting', 'next qbr', 'next meeting', 'næste møde', 'next qbr meeting'],
+    'next_step': ['next step', 'næste skridt', 'næste step'],
+    'notes': ['info', 'noter', 'info/noter', 'notes', 'kommentar', 'bemærkninger', 'note'],
+    'adoption': ['adoption stage', 'adoption'],
+    'license_manager': ['license manager'],
+    'service_contact': ['servicekontakt', 'service kontakt', 'service contact'],
+    'atea_kam': ['atea kam'],
+    'network_specialist': ['netværksspecialist', 'network specialist'],
+    'cisco_kam': ['cisco kam'],
+    'renewal_teaming': ['renewal teaming'],
+    'digital_consent': ['digital consent'],
+    'segment': ['segment'],
+    'focus': ['type', 'fokus', 'type/fokus', 'focus', 'opportunity type'],
+    'title': ['mulighed', 'opportunity', 'opportunity name', 'titel'],
+    'portfolio': ['portfolio', 'portefølje'],
+    'lead_type': ['lead type', 'leadtype'],
+    'sales_price': ['salgspris', 'sales price'],
+    'booked_value': ['booket værdi', 'booked value'],
+    'db': ['db'],
+    'dg': ['dg'],
+    'kickback': ['kickback usd', 'kickback'],
+    'offer': ['offer name', 'offer'],
+    'initial_term': ['initial term'],
+    'currency': ['currency', 'valuta'],
+    'monthly': ['monthly charge'],
+    'tf_overage': ['tf overage'],
+    'buying_program': ['buying program id'],
+    'days_until_renewal': ['days until renewal'],
+    'contacts': ['kontakter', 'contacts', 'kontaktpersoner'],
+    'smart_account': ['smart account'],
+    'renewal_manager': ['renewal manager'],
+    'proposal_id': ['proposal id'],
+    'eg_anniversary': ['exceptional growth anniversary', 'tf eligible', 'exceptional growth anniversary/tf eligible'],
+    'renewal_teaming_deal': ['renewal teaming deal'],
+    'end_minus_18': ['udløb minus 18 måneder', 'end date 18 months', 'udløb 18 mdr', 'udløb minus 18 mdr'],
+    'product': ['produktbeskrivelse', 'product description', 'produkt beskrivelse', 'product'],
+    'fy': ['fy/fq', 'fy', 'fq', 'udløb fy/fq', 'expiry fy/fq', 'fiscal quarter'],
+    'partner': ['partner'],
+    'qty': ['antal', 'quantity', 'qty'],
+}
+_LOOKUP = {_h(a): f for f, al in ALIASES.items() for a in al}
+_GENERIC = re.compile(r'^(kolonne|column|felt|field)\s*\d*$')
+LABELS = {'customer': 'Kunde', 'owner': 'Ansvarlig', 'sub_id': 'Subscription ID', 'end': 'Slutdato', 'start': 'Startdato', 'renewal': 'Renewal Date',
+          'next_tf': 'Next True Forward', 'offer': 'Offer Name', 'status': 'Status', 'currency': 'Valuta', 'monthly': 'Monthly Charge',
+          'initial_term': 'Initial Term'}
+AGREEMENT_FIELDS = ('customer', 'owner', 'offer', 'status', 'start', 'end', 'renewal', 'next_tf', 'initial_term', 'currency', 'monthly')
+MAPPING_FIELDS = ('contract_status', 'activity_status', 'upsell', 'next_meeting', 'next_step', 'notes', 'adoption', 'license_manager',
+                  'service_contact', 'atea_kam', 'network_specialist', 'cisco_kam', 'renewal_teaming', 'digital_consent', 'end', 'next_tf', 'contacts')
+MONTHS = {m: i for i, m in enumerate(['januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'december'], 1)}
+MONTHS.update({m: i for i, m in enumerate(['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'], 1)})
+MON3 = {m[:3]: i for m, i in MONTHS.items()}
+
+
+# ---------------------------------------------------------------- Excel-læser
+def _col(ref):
+    n = 0
+    for ch in ref or '':
+        if 'A' <= ch <= 'Z':
+            n = n * 26 + ord(ch) - 64
+        else:
+            break
+    return n
+
+
+def read_workbook(blob):
+    """[{name, hidden, rows: [(rownr, {kolonne: værdi})]}] for alle faner. Værdier: str, float eller bool."""
+    if not isinstance(blob, (bytes, bytearray)) or not blob:
+        raise ValueError('Filen er tom')
+    if len(blob) > MAX_BYTES:
+        raise ValueError(f'Filen er for stor (højst {MAX_BYTES // 1_000_000} MB)')
+    try:
+        z = zipfile.ZipFile(io.BytesIO(blob))
+    except zipfile.BadZipFile:
+        raise ValueError('Filen er ikke en gyldig Excel-fil (.xlsx)')
+    with z:
+        names = set(z.namelist())
+        if 'xl/workbook.xml' not in names or len(names) > 2000:
+            raise ValueError('Filen er ikke en gyldig Excel-fil (.xlsx)')
+        if sum(i.file_size for i in z.infolist()) > 400_000_000:
+            raise ValueError('Excel-filen er for stor, når den pakkes ud')
+        strings = []
+        if 'xl/sharedStrings.xml' in names:
+            with z.open('xl/sharedStrings.xml') as fh:
+                for _, el in ET.iterparse(fh):
+                    if el.tag.endswith('}si'):
+                        strings.append(''.join(t.text or '' for t in el.iter() if t.tag.endswith('}t')))
+                        el.clear()
+        wb = ET.fromstring(z.read('xl/workbook.xml'))
+        rels = {}
+        if 'xl/_rels/workbook.xml.rels' in names:
+            rels = {r.get('Id'): r.get('Target') for r in ET.fromstring(z.read('xl/_rels/workbook.xml.rels'))}
+        sheets = wb.findall('m:sheets/m:sheet', NS)
+        if not sheets:
+            raise ValueError('Excel-filen har ingen faner')
+        if len(sheets) > MAX_SHEETS:
+            raise ValueError('Excel-filen har for mange faner')
+        out, total = [], 0
+        for sh in sheets:
+            target = rels.get(sh.get('{%s}id' % NS['r'])) or ''
+            path = target.lstrip('/') if target.startswith('/') else posixpath.normpath('xl/' + target)
+            rows = []
+            if path in names and path.startswith('xl/worksheets/'):
+                with z.open(path) as fh:
+                    for _, el in ET.iterparse(fh):
+                        if not el.tag.endswith('}row'):
+                            continue
+                        vals, pos = {}, 0
+                        for cell in el.findall('m:c', NS):
+                            pos += 1
+                            idx = _col(cell.get('r')) or pos
+                            pos = idx
+                            t = cell.get('t')
+                            v = cell.find('m:v', NS)
+                            if t == 'inlineStr':
+                                val = ''.join(x.text or '' for x in cell.iter() if x.tag.endswith('}t'))
+                            elif v is None or v.text is None:
+                                continue
+                            elif t == 's':
+                                val = strings[int(v.text)] if v.text.isdigit() and int(v.text) < len(strings) else ''
+                            elif t == 'b':
+                                val = v.text == '1'
+                            elif t in ('str', 'e', 'd'):
+                                val = v.text
+                            else:
+                                try:
+                                    val = float(v.text)
+                                except ValueError:
+                                    val = v.text
+                            if isinstance(val, str):
+                                val = val.strip()
+                                if not val:
+                                    continue
+                            vals[idx] = val
+                        if vals:
+                            rows.append((int(el.get('r') or 0), vals))
+                            total += 1
+                            if total > MAX_ROWS:
+                                raise ValueError('Excel-filen har for mange rækker')
+                        el.clear()
+            out.append({'name': sh.get('name') or '', 'hidden': (sh.get('state') or 'visible') != 'visible', 'rows': rows})
+        return out
+
+
+# ---------------------------------------------------------------- værdier
+def text(v):
+    if v is None:
+        return ''
+    if isinstance(v, bool):
+        return 'Ja' if v else 'Nej'
+    if isinstance(v, float):
+        return str(int(v)) if v.is_integer() else repr(v)
+    return str(v).strip()
+
+
+def parse_date(v):
+    """(iso, status): status 'ok', 'empty', 'month' (kun månedsnavn), 'text' (ikke en dato) eller 'invalid' (ligner en dato,
+    men findes ikke)."""
+    if v is None or v == '':
+        return '', 'empty'
+    if isinstance(v, bool):
+        return '', 'text'
+    if isinstance(v, float):
+        if 20000 <= v <= 80000:   # Excel-dato (dage siden 1899-12-30)
+            return (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(v))).isoformat(), 'ok'
+        return '', 'text'
+    s = str(v).strip()
+    low = s.casefold().rstrip('.')
+    if low in MONTHS:
+        return '', 'month'
+    m = re.fullmatch(r'(\d{4})-(\d{1,2})-(\d{1,2})(?:[ t].*)?', s)
+    d = None
+    if m:
+        y, mo, da = int(m[1]), int(m[2]), int(m[3])
+    else:
+        m = re.fullmatch(r'(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})', s)
+        if m:
+            da, mo, y = int(m[1]), int(m[2]), int(m[3])
+            y = y + 2000 if y < 100 else y
+        else:
+            m = re.fullmatch(r'(\d{1,2})[ .-]([a-zæøå]{3,})[ .-](\d{2,4})', low)
+            if m and m[2][:3] in MON3:
+                da, mo, y = int(m[1]), MON3[m[2][:3]], int(m[3])
+                y = y + 2000 if y < 100 else y
+            else:
+                return '', 'text'
+    try:
+        d = datetime.date(y, mo, da)
+    except ValueError:
+        return '', 'invalid'
+    if not 1990 <= d.year <= 2100:
+        return '', 'invalid'
+    return d.isoformat(), 'ok'
+
+
+# ---------------------------------------------------------------- tabeller
+def _header_map(vals):
+    m, unknown = {}, []
+    for col, v in vals.items():
+        if not isinstance(v, str):
+            continue
+        h = _h(v)
+        if not h or _GENERIC.match(h):
+            continue
+        f = _LOOKUP.get(h)
+        if f and f not in m.values():
+            m[col] = f
+        else:
+            unknown.append((col, v))
+    return m, unknown
+
+
+def _classify(fields, sheet, section):
+    f = set(fields)
+    sl, sec = _h(sheet), _h(section)
+    if 'sub_id' in f:
+        return 'agreement'
+    if 'umbrella' in sl or ('product' in f and ('fy' in f or 'qty' in f or 'partner' in f)):
+        return 'umbrella'
+    if 'customer' in f and ('pipeline' in sec or f & {'focus', 'sales_price', 'portfolio', 'lead_type', 'booked_value', 'kickback', 'title'}):
+        return 'opp'
+    if 'customer' in f and f & {'activity_status', 'next_step', 'next_meeting', 'adoption', 'contract_status', 'license_manager', 'atea_kam',
+                                'cisco_kam', 'digital_consent', 'upsell', 'renewal_teaming', 'next_tf', 'end'}:
+        return 'mapping'
+    return ''
+
+
+def tables(sheets):
+    """Find tabeller i alle faner. Returnerer (tabeller, fane-oplysninger)."""
+    found, info = [], []
+    for sh in sheets:
+        name, rows = sh['name'], sh['rows']
+        sinfo = {'name': name, 'hidden': sh['hidden'], 'rows': len(rows), 'tables': [], 'note': ''}
+        if _h(name) == 'salg':
+            hdr = next(((i, r) for i, r in enumerate(rows) if sum(isinstance(v, str) for v in r[1].values()) >= 2), None)
+            cols = {c: text(v) for c, v in hdr[1][1].items()} if hdr else {}
+            data = [{'rownum': rn, 'values': {cols.get(c, f'kolonne {c}'): text(v) for c, v in vals.items()}} for rn, vals in (rows[hdr[0] + 1:] if hdr else rows)]
+            found.append({'type': 'salg', 'sheet': name, 'hidden': sh['hidden'], 'section': '', 'rows': data, 'unknown': []})
+            sinfo['tables'].append({'type': 'salg', 'rows': len(data), 'section': ''})
+            sinfo['note'] = 'Skjult salgsfane: gemmes som separat kilde til kontrol. Aktualitet er uafklaret – der beregnes ingen omsætning.' if sh['hidden'] else \
+                'Salgsfane: gemmes som separat kilde til kontrol – der beregnes ingen omsætning.'
+            info.append(sinfo)
+            continue
+        cur, section, last = None, '', 0
+        for rn, vals in rows:
+            gap, last = rn - last > 1, rn
+            hm, unknown = _header_map(vals)
+            if len(hm) >= 2:
+                typ = _classify(hm.values(), name, section)
+                cur = {'type': typ, 'sheet': name, 'hidden': sh['hidden'], 'section': section, 'header_row': rn, 'map': hm,
+                       'unknown': [u[1] for u in unknown], 'rows': []}
+                found.append(cur)
+                continue
+            strs = [v for v in vals.values() if isinstance(v, str)]
+            if len(vals) == 1 and strs and len(strs[0]) < 80 and (cur is None or gap):
+                section = strs[0]          # sektionstitel, fx "Active Target Accounts" eller "Pipeline"
+                cur = None
+                continue
+            if cur is None:
+                continue
+            rec = {cur['map'][c]: v for c, v in vals.items() if c in cur['map']}
+            extra = {}
+            for c, v in vals.items():
+                if c not in cur['map']:
+                    extra[f'kolonne {c}'] = text(v)
+            if not any(text(v) for v in rec.values()):
+                continue
+            cur['rows'].append({'rownum': rn, 'values': rec, 'extra': extra})
+        for t in found:
+            if t['sheet'] == name and t['type'] != 'salg':
+                sinfo['tables'].append({'type': t['type'] or 'ukendt', 'section': t['section'], 'rows': len(t['rows']), 'header_row': t.get('header_row'),
+                                        'unknown_columns': t['unknown'][:30]})
+        if not rows:
+            sinfo['note'] = 'Tom fane (fx skabelon) – intet at importere.'
+        elif not sinfo['tables']:
+            sinfo['note'] = 'Ingen genkendte tabeller (mindst to kendte overskrifter i en række).'
+        info.append(sinfo)
+    return found, info
+
+
+def detect_format(sheets):
+    names = {_h(s['name']) for s in sheets}
+    if any(n.startswith('samlet overblik') or n.startswith('farming') or n == 'renewal prio' for n in names):
+        return 'B', 'Kunde attackliste FY27'
+    if any(n in ('umbrella attack', 'attackliste data', 'template overview') for n in names):
+        return 'A', 'EA Account Mapping'
+    return '', 'Ukendt format – tabeller findes ud fra overskrifterne'
+
+
+# ---------------------------------------------------------------- plan (forhåndsvisning)
+def _src(filename, t, row, imported):
+    return {'file': filename, 'sheet': t['sheet'], 'row': row['rownum'], 'section': t['section'], 'imported': imported}
+
+
+def _total_row(rec):
+    cust = text(rec.get('customer')).casefold()
+    prod = text(rec.get('product'))
+    return ('total' in cust or 'i alt' in cust or 'total' in prod.casefold()) or (not prod and not text(rec.get('fy')) and text(rec.get('qty')) != '')
+
+
+def build_plan(db, blob, filename, scope='real'):
+    scope = eaa._scope(scope)
+    filename = str(filename or 'fil.xlsx')[:200]
+    if not filename.lower().endswith('.xlsx'):
+        raise ValueError('Vælg en Excel-fil (.xlsx)')
+    sheets = read_workbook(blob)
+    found, info = tables(sheets)
+    fmt, fmt_label = detect_format(sheets)
+    imported = dktime.now().isoformat(timespec='seconds')
+    errors, warnings, totals = [], [], []
+    today = dktime.today()
+
+    # ---- indsamling pr. post
+    custs = {}       # norm -> {name, owner_vals:{owner:[src]}, mapping:{field:{value:[src]}}, focus}
+    agrs = {}        # SUB -> {fields:{field:{value:[src]}}, raw:{}, prov:[...]}
+    opps, umb, salg = [], {}, []
+
+    def cust(name, owner, src):
+        n = eaa.norm(name)
+        x = custs.setdefault(n, {'name': text(name), 'owners': {}, 'mapping': {}, 'sources': []})
+        if owner:
+            x['owners'].setdefault(text(owner), []).append(src)
+        x['sources'].append(src)
+        return n
+
+    for t in found:
+        if t['type'] == 'salg':
+            salg.extend({'sheet': t['sheet'], 'rownum': r['rownum'], 'data': r['values']} for r in t['rows'])
+            continue
+        for r in t['rows']:
+            v, src = r['values'], _src(filename, t, r, imported)
+            where = f"{t['sheet']} række {r['rownum']}"
+            if t['type'] == 'agreement':
+                sid = text(v.get('sub_id')).upper()
+                if not sid:
+                    continue
+                a = agrs.setdefault(sid, {'fields': {}, 'raw': {}, 'prov': [], 'orig': text(v.get('sub_id'))})   # nøgle uden forskel på store/små bogstaver
+                a['prov'].append({**src, 'values': {k: text(x) for k, x in v.items()}})
+                for k, x in v.items():
+                    if k in ('end', 'start', 'renewal', 'next_tf'):
+                        iso, st = parse_date(x)
+                        if st == 'invalid':
+                            errors.append(f'{where}: ugyldig dato i {LABELS.get(k, k)} ({text(x)})')
+                            continue
+                        if st == 'month':
+                            warnings.append(f'{where}: {LABELS.get(k, k)} er et månedsnavn ({text(x)}) – ikke en dato. Gemmes som original, ikke som dato.')
+                            a['raw'][k + '_raw'] = text(x)
+                            continue
+                        if st == 'text':
+                            warnings.append(f'{where}: {LABELS.get(k, k)} er ikke en dato ({text(x)}) – gemmes som original.')
+                            a['raw'][k + '_raw'] = text(x)
+                            continue
+                        x = iso
+                    if k in AGREEMENT_FIELDS:
+                        if text(x):
+                            a['fields'].setdefault(k, {}).setdefault(text(x), []).append(src)
+                    elif k == 'end_minus_18':
+                        iso, st = parse_date(x)
+                        a['raw'].setdefault(k, iso or text(x))
+                    elif k != 'sub_id':
+                        a['raw'].setdefault(k, text(x))
+                a['raw'].update({kk: vv for kk, vv in r['extra'].items() if vv})
+                if v.get('customer'):
+                    cust(v['customer'], v.get('owner'), src)
+            elif t['type'] == 'opp':
+                if not text(v.get('customer')):
+                    warnings.append(f'{where}: mulighed uden kunde – springes over.')
+                    continue
+                n = cust(v['customer'], None, src)
+                opps.append({'cust': n, 'values': {k: text(x) for k, x in v.items()}, 'extra': r['extra'], 'src': src, 'where': where})
+            elif t['type'] == 'mapping':
+                if not text(v.get('customer')):
+                    continue
+                n = cust(v['customer'], v.get('owner'), src)
+                for k in MAPPING_FIELDS:
+                    if k in v and text(v[k]):
+                        val = text(v[k])
+                        if k in ('end', 'next_tf'):
+                            iso, st = parse_date(v[k])
+                            if st == 'invalid':
+                                errors.append(f'{where}: ugyldig dato i {LABELS.get(k, k)} ({val})')
+                                continue
+                            if st == 'month':
+                                warnings.append(f'{where}: Next TF er et månedsnavn ({val}) – ikke en dato. Gemmes som original.')
+                            val = iso or val
+                        custs[n]['mapping'].setdefault(k, {}).setdefault(val, []).append(src)
+                for kk, vv in r['extra'].items():
+                    if vv:
+                        custs[n]['mapping'].setdefault('_ekstra ' + kk, {}).setdefault(vv, []).append(src)
+            elif t['type'] == 'umbrella':
+                rec = {k: text(x) for k, x in v.items()}
+                if _total_row(rec):
+                    totals.append({'where': where, 'values': rec})
+                    continue
+                name = rec.get('customer', '')
+                key = '|'.join([eaa.norm(name), rec.get('product', ''), rec.get('fy', ''), rec.get('partner', '')])
+                if name:
+                    cust(name, None, src)
+                umb[key] = {'customer_raw': name, 'cust': eaa.norm(name) if name else '', 'product': rec.get('product', ''), 'fy_raw': rec.get('fy', ''),
+                            'partner': rec.get('partner', ''), 'qty_raw': rec.get('qty', ''), 'src': src}
+
+    # ---- kontrol af aftaler
+    conflicts, doubts = [], []
+    for sid, a in agrs.items():
+        for k, vals in a['fields'].items():
+            if len(vals) > 1:
+                conflicts.append({'id': f'agr:{sid}:{k}', 'entity': 'aftale', 'key': a['orig'], 'field': k, 'label': f'Aftale {a["orig"]} – {LABELS.get(k, k)}',
+                                  'options': [{'value': val, 'sources': [f"{s['sheet']} række {s['row']}" for s in srcs]} for val, srcs in vals.items()]})
+        end = next(iter(a['fields'].get('end', {})), '')
+        e18 = a['raw'].get('end_minus_18', '')
+        if end and e18:
+            iso, st = parse_date(e18)
+            want = eaa.add_months(datetime.date.fromisoformat(end), -18).isoformat()
+            if st == 'ok' and iso != want:
+                warnings.append(f'Aftale {a["orig"]}: "Udløb minus 18 måneder" i filen ({iso}) passer ikke med slutdatoen ({want}). Programmet bruger den beregnede dato.')
+        if 'days_until_renewal' in a['raw']:
+            a['raw']['days_until_renewal_note'] = 'Genberegnes fra valideret dato og dansk dagsdato'
+    for n, x in custs.items():
+        if len(x['owners']) > 1:
+            conflicts.append({'id': f'cust:{n}:owner', 'entity': 'kunde', 'key': x['name'], 'field': 'owner', 'label': f'Kunde {x["name"]} – Ansvarlig',
+                              'options': [{'value': o, 'sources': [f"{s['sheet']} række {s['row']}" for s in srcs]} for o, srcs in x['owners'].items()]})
+        for k, vals in x['mapping'].items():
+            if len(vals) > 1 and not k.startswith('_'):
+                conflicts.append({'id': f'map:{n}:{k}', 'entity': 'kunde', 'key': x['name'], 'field': k, 'label': f'Kunde {x["name"]} – {k}',
+                                  'options': [{'value': val, 'sources': [f"{s['sheet']} række {s['row']}" for s in srcs]} for val, srcs in vals.items()]})
+
+    # ---- sammenhold med eksisterende data
+    with sqlite3.connect(db) as c:
+        eaa.setup(c)
+        c.row_factory = sqlite3.Row
+        ex_c = [dict(r) for r in c.execute('SELECT id,name,norm,source,owner,mapping,manual FROM eaa_customers WHERE scope=?', (scope,))]
+        ex_a = {str(r['sub_id']).upper(): dict(r) for r in c.execute('SELECT * FROM eaa_agreements WHERE scope=?', (scope,))}
+        ex_o = [dict(r) for r in c.execute('SELECT id,customer_id,title,focus_raw,fingerprint,source,status,manual FROM eaa_opps WHERE scope=?', (scope,))]
+        ex_u = {r['ukey'] for r in c.execute('SELECT ukey FROM eaa_umbrella WHERE scope=?', (scope,))}
+        cisco = {}
+        try:
+            for r in c.execute('SELECT sub_id,status,renewal,end,cisco_status FROM sub_rows'):
+                cisco[str(r['sub_id']).upper()] = dict(r)
+        except sqlite3.OperationalError:
+            pass
+    cust_plan = {}
+    for n, x in custs.items():
+        imp = [e for e in ex_c if e['norm'] == n and e['source'] == 'import']
+        man = [e for e in ex_c if e['norm'] == n and e['source'] != 'import']
+        if imp:
+            cust_plan[n] = {'action': 'update', 'id': imp[0]['id']}
+        elif man:
+            cust_plan[n] = {'action': 'doubt'}
+            doubts.append({'id': f'cust:{n}', 'kind': 'kunde', 'label': f'Kunde "{x["name"]}" fra filen ligner en eksisterende kunde',
+                           'candidates': [{'id': e['id'], 'label': f'{e["name"]} (#{e["id"]}, {"manuelt oprettet" if e["source"] == "manual" else e["source"]})'} for e in man],
+                           'new_label': 'Opret som ny kunde (samme navn er ikke bevis for, at det er samme kunde)'})
+        else:
+            cust_plan[n] = {'action': 'new'}
+    opp_plan = []
+    for o in opps:
+        v = o['values']
+        title = v.get('title') or ' · '.join(x for x in (v.get('focus'), v.get('portfolio'), v.get('lead_type')) if x) or 'Mulighed'
+        fp = '|'.join([o['cust'], v.get('title', ''), v.get('focus', ''), v.get('portfolio', ''), v.get('lead_type', ''), v.get('segment', ''),
+                       v.get('sales_price', ''), v.get('notes', '')[:80]])
+        cp = cust_plan[o['cust']]
+        cid = cp.get('id')
+        same = [e for e in ex_o if e['fingerprint'] == fp]
+        entry = {**o, 'title': title, 'fingerprint': fp}
+        if same:
+            entry.update(action='update', id=same[0]['id'])
+        elif cid and [e for e in ex_o if e['customer_id'] == cid and _h(e['focus_raw']) == _h(v.get('focus', ''))]:
+            cands = [e for e in ex_o if e['customer_id'] == cid and _h(e['focus_raw']) == _h(v.get('focus', ''))]
+            entry.update(action='doubt')
+            doubts.append({'id': f'opp:{len(opp_plan)}', 'kind': 'mulighed', 'label': f'Mulighed "{title}" ({o["where"]}) ligner en eksisterende mulighed',
+                           'candidates': [{'id': e['id'], 'label': f'{e["title"]} (#{e["id"]}, {e["status"]}, {"manuel" if e["source"] == "manual" else "importeret"})'} for e in cands],
+                           'new_label': 'Opret som ny mulighed'})
+        else:
+            entry.update(action='new')
+        opp_plan.append(entry)
+    seen_fp = {}
+    for i, e in enumerate(opp_plan):
+        if e['fingerprint'] in seen_fp:
+            warnings.append(f'{e["where"]}: samme mulighed som {opp_plan[seen_fp[e["fingerprint"]]]["where"]} – tælles én gang.')
+            e['action'] = 'skip'
+        else:
+            seen_fp[e['fingerprint']] = i
+    agr_plan = {sid: ('update' if sid in ex_a else 'new') for sid in agrs}
+    changes = []
+    col = {'owner': 'owner', 'offer': 'offer', 'status': 'status_raw', 'start': 'start', 'end': 'end', 'renewal': 'renewal', 'next_tf': 'next_tf'}
+    for sid, a in agrs.items():
+        ex = ex_a.get(sid)
+        if not ex:
+            continue
+        for k, vals in a['fields'].items():
+            if k in col and len(vals) == 1:
+                new = next(iter(vals))
+                if str(ex.get(col[k]) or '') != new:
+                    changes.append(f'Aftale {a["orig"]}: {LABELS.get(k, k)} ændres fra "{ex.get(col[k]) or "tom"}" til "{new}"')
+    for n, x in custs.items():
+        cp = cust_plan[n]
+        if cp['action'] != 'update':
+            continue
+        e = next(e for e in ex_c if e['id'] == cp['id'])
+        old_map = json.loads(e['mapping'] or '{}')
+        for k, vals in x['mapping'].items():
+            if len(vals) == 1 and not k.startswith('_'):
+                new = next(iter(vals))
+                old = (old_map.get(k) or {}).get('value', '')
+                if old != new:
+                    changes.append(f'Kunde {x["name"]}: {k} ændres fra "{old or "tom"}" til "{new}"')
+        if len(x['owners']) == 1:
+            new = next(iter(x['owners']))
+            if e['owner'] and e['owner'] != new:
+                changes.append(f'Kunde {x["name"]}: ansvarlig "{e["owner"]}" i programmet, "{new}" i filen' +
+                               (' – beholdes, fordi den er ændret manuelt' if 'owner' in json.loads(e['manual'] or '[]') else ' – opdateres'))
+    source_conflicts = []
+    for sid, a in agrs.items():
+        cs = cisco.get(sid)
+        if not cs:
+            continue
+        for k, ck in (('renewal', 'renewal'), ('end', 'end'), ('status', 'cisco_status')):
+            vals = list(a['fields'].get(k, {}))
+            cv = str(cs.get(ck) or '')
+            if vals and cv and vals[0] != cv and not (k in ('renewal', 'end') and cv[:10] == vals[0]):
+                source_conflicts.append(f'Aftale {a["orig"]}: {LABELS.get(k, k)} i EA-filen er "{vals[0]}", men Cisco/Renewal-data siger "{cv}". Fælles data ændres ikke.')
+
+    def cnt(actions):
+        return {'new': sum(a == 'new' for a in actions), 'update': sum(a == 'update' for a in actions), 'doubt': sum(a == 'doubt' for a in actions)}
+    plan = {
+        'scope': scope, 'filename': filename, 'imported': imported, 'format': fmt, 'format_label': fmt_label, 'sheets': info,
+        'counts': {'customers': cnt([p['action'] for p in cust_plan.values()]), 'agreements': cnt(list(agr_plan.values())),
+                   'opps': cnt([e['action'] for e in opp_plan if e['action'] != 'skip']),
+                   'umbrella': {'new': sum(k not in ex_u for k in umb), 'update': sum(k in ex_u for k in umb), 'doubt': 0},
+                   'salg_rows': len(salg)},
+        'conflicts': conflicts, 'doubts': doubts, 'errors': errors[:200], 'warnings': warnings[:300], 'totals': totals[:50],
+        'source_conflicts': source_conflicts[:200], 'changes': changes[:300], 'ready': not errors,
+        '_data': {'custs': custs, 'cust_plan': cust_plan, 'agrs': agrs, 'agr_plan': agr_plan, 'opps': opp_plan, 'umb': umb, 'salg': salg},
+    }
+    return plan
+
+
+def public(plan, token):
+    p = {k: v for k, v in plan.items() if not k.startswith('_')}
+    p['token'] = token
+    p['examples'] = {
+        'customers': [{'name': x['name'], 'action': plan['_data']['cust_plan'][n]['action']} for n, x in list(plan['_data']['custs'].items())[:25]],
+        'agreements': [{'sub_id': a['orig'], 'action': plan['_data']['agr_plan'][s], 'sources': len(a['prov'])} for s, a in list(plan['_data']['agrs'].items())[:25]],
+        'opps': [{'title': e['title'], 'customer': plan['_data']['custs'][e['cust']]['name'], 'action': e['action'], 'where': e['where']} for e in plan['_data']['opps'][:25]],
+    }
+    return p
+
+
+def preview(db, blob, filename, scope='real'):
+    plan = build_plan(db, blob, filename, scope)
+    token = uuid.uuid4().hex
+    with _lock:
+        for k in [k for k, v in _previews.items() if v['t'] < time.time() - PREVIEW_TTL]:
+            _previews.pop(k, None)
+        _previews[token] = {'t': time.time(), 'plan': plan}
+    return public(plan, token)
+
+
+def cancel(token):
+    with _lock:
+        _previews.pop(str(token), None)
+    return {'ok': True}
+
+
+# ---------------------------------------------------------------- bekræft (én transaktion)
+def _pick(vals, choice):
+    keys = list(vals)
+    return keys[choice] if choice is not None else keys[0]
+
+
+def confirm(db, token, choices=None, actor='', fail_after=None):
+    """Skriver hele importen i én transaktion. choices: {konflikt-id: valgt indeks, tvivl-id: 'new' eller eksisterende id}.
+    fail_after (kun tests): fremprovoker en fejl midt i skrivningen for at bevise, at intet halvt gemmes."""
+    with _lock:
+        entry = _previews.get(str(token))
+    if not entry:
+        raise ValueError('Forhåndsvisningen er udløbet. Vælg filen igen.')
+    plan, choices = entry['plan'], dict(choices or {})
+    if not plan['ready']:
+        raise ValueError('Filen har fejl, der skal rettes før import. Intet er gemt.')
+    missing = [x['label'] for x in plan['conflicts'] if x['id'] not in choices] + [x['label'] for x in plan['doubts'] if x['id'] not in choices]
+    if missing:
+        raise ValueError(f'Vælg en værdi for alle konflikter og tvivlstilfælde ({len(missing)} mangler). Intet er gemt.')
+    cc = {}
+    for x in plan['conflicts']:
+        try:
+            i = int(choices[x['id']])
+            assert 0 <= i < len(x['options'])
+        except (ValueError, TypeError, AssertionError):
+            raise ValueError(f'Ugyldigt valg for {x["label"]}')
+        cc[x['id']] = i
+    D, scope, t = plan['_data'], plan['scope'], plan['imported']
+    steps = [0]
+
+    def step():
+        steps[0] += 1
+        if fail_after is not None and steps[0] > fail_after:
+            raise RuntimeError('Testfejl midt i importen')
+
+    c = sqlite3.connect(db, timeout=30, isolation_level=None)
+    try:
+        eaa.setup(c)
+        c.execute('BEGIN IMMEDIATE')
+        imp_id = c.execute('INSERT INTO eaa_imports(scope,filename,imported,by_profile) VALUES(?,?,?,?)', (scope, plan['filename'], t, actor)).lastrowid
+        res = {'customers_new': 0, 'customers_updated': 0, 'agreements_new': 0, 'agreements_updated': 0, 'opps_new': 0, 'opps_updated': 0,
+               'umbrella': 0, 'salg_rows': 0, 'kept_manual': 0}
+        ids = {}
+        for n, x in D['custs'].items():
+            step()
+            cp = D['cust_plan'][n]
+            action, cid = cp['action'], cp.get('id')
+            if action == 'doubt':
+                ch = choices[f'cust:{n}']
+                if str(ch) == 'new':
+                    action = 'new'
+                else:
+                    cid = int(ch)
+                    if not c.execute('SELECT 1 FROM eaa_customers WHERE id=? AND scope=?', (cid, scope)).fetchone():
+                        raise ValueError(f'Ugyldigt valg for kunde {x["name"]}')
+                    action = 'update'
+            owner = ''
+            if x['owners']:
+                owner = _pick(x['owners'], cc.get(f'cust:{n}:owner'))
+            mapping_new = {}
+            for k, vals in x['mapping'].items():
+                val = _pick(vals, cc.get(f'map:{n}:{k}'))
+                s0 = vals[val][0]
+                mapping_new[k] = {'value': val, 'src': f"{s0['file']} · {s0['sheet']} række {s0['row']}", 'imported': t}
+            src = x['sources'][0]
+            if action == 'new':
+                cid = c.execute("INSERT INTO eaa_customers(scope,name,norm,potential,owner,mapping,source,src,created,updated,created_by) "
+                                "VALUES(?,?,?,0,?,?,'import',?,?,?,?)",
+                                (scope, x['name'], n, owner, json.dumps(mapping_new), json.dumps(src), t, t, actor)).lastrowid
+                res['customers_new'] += 1
+            else:
+                row = c.execute('SELECT owner,mapping,manual FROM eaa_customers WHERE id=?', (cid,)).fetchone()
+                manual = set(json.loads(row[2] or '[]'))
+                mp = json.loads(row[1] or '{}')
+                mp.update(mapping_new)          # importerede oplysninger opdateres; manuelle felter (ansvarlig, status, fokus …) røres ikke
+                new_owner = row[0] if ('owner' in manual or not owner) else owner
+                if 'owner' in manual and owner and owner != row[0]:
+                    res['kept_manual'] += 1
+                c.execute('UPDATE eaa_customers SET owner=?,mapping=?,updated=? WHERE id=?', (new_owner, json.dumps(mp), t, cid))
+                res['customers_updated'] += 1
+            ids[n] = cid
+        for sid, a in D['agrs'].items():
+            step()
+            f = {k: _pick(vals, cc.get(f'agr:{sid}:{k}')) for k, vals in a['fields'].items()}
+            cid = ids.get(eaa.norm(f.get('customer', ''))) if f.get('customer') else None
+            raw = {**a['raw'], **{k: v for k, v in f.items() if k not in ('customer', 'owner', 'offer', 'status', 'start', 'end', 'renewal', 'next_tf')}}
+            conf = [{'field': k, 'values': list(vals), 'chosen': _pick(vals, cc.get(f'agr:{sid}:{k}'))} for k, vals in a['fields'].items() if len(vals) > 1]
+            ex = c.execute('SELECT id,prov FROM eaa_agreements WHERE scope=? AND UPPER(sub_id)=?', (scope, sid)).fetchone()
+            prov = (json.loads(ex[1]) if ex else []) + a['prov']
+            vals = (cid, f.get('owner', ''), f.get('offer', ''), f.get('status', ''), f.get('start', ''), f.get('end', ''), f.get('renewal', ''),
+                    f.get('next_tf', ''), a['raw'].get('next_tf_raw', ''), json.dumps(raw), json.dumps(prov[-50:]), json.dumps(conf), t)
+            if ex:
+                # kun de felter, som denne fil indeholder – andre felter (fra en anden fil) bevares
+                cols = {'owner': 'owner', 'offer': 'offer', 'status': 'status_raw', 'start': 'start', 'end': 'end', 'renewal': 'renewal', 'next_tf': 'next_tf'}
+                upd = {cols[k]: f[k] for k in f if k in cols}
+                if 'next_tf_raw' in a['raw']:
+                    upd['next_tf_raw'] = a['raw']['next_tf_raw']
+                    upd.setdefault('next_tf', '')
+                old_raw, old_conf = c.execute('SELECT raw,conflicts FROM eaa_agreements WHERE id=?', (ex[0],)).fetchone()
+                raw = {**json.loads(old_raw or '{}'), **raw}
+                conf = json.loads(old_conf or '[]')[-20:] + conf
+                sets = ''.join(k + '=?,' for k in upd)
+                c.execute(f'UPDATE eaa_agreements SET customer_id=COALESCE(?,customer_id),{sets}raw=?,prov=?,conflicts=?,updated=? WHERE id=?',
+                          (cid, *upd.values(), json.dumps(raw), json.dumps(prov[-50:]), json.dumps(conf), t, ex[0]))
+                res['agreements_updated'] += 1
+            else:
+                c.execute('INSERT INTO eaa_agreements(customer_id,owner,offer,status_raw,start,end,renewal,next_tf,next_tf_raw,raw,prov,conflicts,updated,scope,sub_id) '
+                          'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (*vals, scope, a.get('orig') or sid))
+                res['agreements_new'] += 1
+        for i, e in enumerate(D['opps']):
+            if e['action'] == 'skip':
+                continue
+            step()
+            v = e['values']
+            action, oid = e['action'], e.get('id')
+            if action == 'doubt':
+                ch = choices[f'opp:{i}']
+                if str(ch) == 'new':
+                    action = 'new'
+                else:
+                    oid, action = int(ch), 'update'
+                    if not c.execute('SELECT 1 FROM eaa_opps WHERE id=? AND scope=?', (oid, scope)).fetchone():
+                        raise ValueError('Ugyldigt valg for en mulighed')
+            raw = {k: v.get(k, '') for k in ('segment', 'sales_price', 'booked_value', 'db', 'dg', 'kickback', 'license_manager', 'atea_kam', 'cisco_kam') if v.get(k)}
+            raw.update({kk: vv for kk, vv in e['extra'].items() if vv})
+            raw['_note'] = 'Økonomifelter er gemt som i filen. Betydning og beregning afventer afklaring med EA-teamet.'
+            focus_raw, status_raw = v.get('focus', ''), v.get('status', '')
+            focus = next((f for f in eaa.FOCUS if _h(f) == _h(focus_raw)), '')
+            status = next((s for s in eaa.OPP_STATUSES if _h(s) == _h(status_raw)), eaa.STATUS_UNKNOWN)   # tom/ukendt status = Ikke afklaret
+            fields = {'title': e['title'], 'focus': focus, 'focus_raw': focus_raw, 'status': status, 'status_raw': status_raw, 'owner': v.get('owner', ''),
+                      'notes': v.get('notes', ''), 'portfolio': v.get('portfolio', ''), 'lead_type': v.get('lead_type', '')}
+            if action == 'new':
+                cid = ids[e['cust']]
+                c.execute('INSERT INTO eaa_opps(scope,customer_id,title,focus,focus_raw,status,status_raw,owner,notes,portfolio,lead_type,raw,fingerprint,source,src,created,updated) '
+                          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'import',?,?,?)",
+                          (scope, cid, *fields.values(), json.dumps(raw), e['fingerprint'], json.dumps(e['src']), t, t))
+                res['opps_new'] += 1
+            else:
+                manual = set(json.loads(c.execute('SELECT manual FROM eaa_opps WHERE id=?', (oid,)).fetchone()[0] or '[]'))
+                keep = {k: val for k, val in fields.items() if k not in manual}   # manuelt ændrede felter bevares
+                res['kept_manual'] += len(set(fields) & manual)
+                sets = ','.join(k + '=?' for k in keep)
+                c.execute(f'UPDATE eaa_opps SET {sets + "," if sets else ""}raw=?,fingerprint=?,src=?,updated=? WHERE id=?',
+                          (*keep.values(), json.dumps(raw), e['fingerprint'], json.dumps(e['src']), t, oid))
+                res['opps_updated'] += 1
+        for key, u in D['umb'].items():
+            step()
+            cid = ids.get(u['cust']) if u['cust'] else None
+            c.execute('INSERT INTO eaa_umbrella(scope,ukey,customer_id,customer_raw,product,fy_raw,partner,qty_raw,src,updated) VALUES(?,?,?,?,?,?,?,?,?,?) '
+                      'ON CONFLICT(scope,ukey) DO UPDATE SET customer_id=excluded.customer_id,qty_raw=excluded.qty_raw,src=excluded.src,updated=excluded.updated',
+                      (scope, key, cid, u['customer_raw'], u['product'], u['fy_raw'], u['partner'], u['qty_raw'], json.dumps(u['src']), t))
+            res['umbrella'] += 1
+        for r in D['salg']:
+            c.execute('INSERT INTO eaa_raw(scope,kind,import_id,sheet,rownum,data) VALUES(?,?,?,?,?,?)',
+                      (scope, 'salg', imp_id, r['sheet'], r['rownum'], json.dumps(r['data'], ensure_ascii=False)))
+            res['salg_rows'] += 1
+        step()
+        c.execute('UPDATE eaa_imports SET summary=? WHERE id=?', (json.dumps(res), imp_id))
+        c.execute('COMMIT')
+    except BaseException:
+        if c.in_transaction:
+            c.execute('ROLLBACK')
+        raise
+    finally:
+        c.close()
+    cancel(token)
+    return {'ok': True, 'import_id': imp_id, 'scope': scope, **res}

@@ -74,6 +74,41 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.26.0 – EA-test: kundeoverblik, muligheder, opfølgning og Excel-import (22-10-2026)
+**Issue #32 – afgrænset test godkendt af ejeren 21-10-2026.** Faglige svar fra EA-teamet afventes; testen kan ændres, når de kommer.
+
+- **Nyt menupunkt "EA-kunder (test)"** under CISCO EA TEAM:
+  - **Forside:** "Mine" eller "Hele teamet" med fem tal – kunder, True Forward inden 90 dage, aftaleudløb inden 18 mdr.
+    (foreløbigt testvindue), forfaldne opgaver og muligheder uden ansvarlig. Hvert tal viser tælleenhed, kilde og
+    opdateringsdato, og et klik viser præcis posterne bag tallet. Manglende datoer og statusser vises som "ukendt", ikke som nul.
+    En kunde med medansvarlige tælles én gang i teamets tal.
+  - **Kundeliste** med søgning og filtre (ansvarlig, fokus, status) og næste handling.
+  - **Kundevisning:** ansvarlig og medansvarlige, fokus og status, noter, daterede aktiviteter og opgaver med frist, flere
+    muligheder pr. kunde, aftaler fra EA-filer (med kilder og konflikter), importerede oplysninger, Umbrella og fælles
+    Cisco-/Renewal-data (kontakter, subscriptions, service-/licenslinjer med LDOS, tilbud) **kun til visning** og kun efter
+    se-rettigheder.
+  - **Opret kunde:** vælg et eksisterende kundekort eller opret en potentiel EA-kunde uden Cisco-aftale/debitornummer. Kunden
+    får et fast internt nummer. Lignende navne vises som mulige dubletter, men intet lægges sammen automatisk.
+- **Rettigheder:** ny funktion "EA-kunder og muligheder (EA-test)" under Brugeradministration. EA-teamet får "se og rette" i
+  forvalget; Renewal-teamet har ingen adgang som standard (kan gives med flueben). EA-profiler kan fortsat ikke ændre
+  fælles Cisco-/Renewal-data (status, fravalg, massestatus, ansvarlig, tilbud, kildedata) – serveren afviser det.
+- **Excel-import under Indstillinger → Data og import → "EA-data (test)"** (kun administrator) med træk-og-slip og filvælger:
+  - Begge formater: EA Account Mapping og Kunde attackliste FY27. Alle faner læses – også skjulte – og alle rækker, også
+    skjulte/filtrerede. Tabeller findes ud fra overskrifterne (ikke kolonnebogstaver), flere pr. fane.
+  - Forhåndsvisning før noget gemmes: faner, nye/opdaterede poster, ændringer (gammel → ny), konflikter og tvivlstilfælde,
+    der skal vælges, fejl, modstrid med Cisco/Renewal-data, mulige totalrækker og bemærkninger. "Annuller" gemmer intet.
+  - Én aftale pr. Subscription ID på tværs af faner med kilde (fil/fane/række). Genimport giver ingen dubletter. Manuelle
+    kunder, noter, opgaver og manuelt ændrede felter bevares; poster, der mangler i en ny fil, slettes ikke.
+  - Next TF som månedsnavn gemmes som original – ikke som dato. Days Until Renewal genberegnes ved visning, og "Udløb minus
+    18 måneder" kontrolleres mod slutdatoen. Skjult Salg-fane gemmes kun som kontrolkilde.
+  - Importen sker i én transaktion efter en sikkerhedskopi – en fejl giver ingen halv import.
+- **Ikke med (afventer EA-teamet):** EA-pris, DG/kredit, True Forward-priser, finansiering, intern konkurrence,
+  bookingomsætning, DB, kickback og win rate. Importerede økonomifelter gemmes rå med kilde og "betydning uafklaret".
+  Contract Status, afkrydsningsfelter, Digital Consent, Renewal Teaming og Umbrella-kampagneregler vises som i filen.
+- **Demodata:** administratoren kan indlæse et syntetisk demodatasæt (opdigtede kunder og personer) i et separat datasæt,
+  tydeligt mærket DEMODATA, og rydde det igen uden at røre rigtige data.
+- Tests: `tests/ea_accounts_test.py`, `tests/ea_accounts_ui_test.py`.
+
 # v1.25.1 – Venteindikator, bedre dagens joke, Ugens postmand og læsbare faner (21-10-2026)
 **Issue #7, #24, #26, #36 og #38** – samlet i én version efter ejerens beslutning 21-10-2026.
 
