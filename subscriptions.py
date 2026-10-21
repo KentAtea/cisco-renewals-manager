@@ -19,7 +19,7 @@ def setup(db):
   for name in ('unit_net_price','unit_list_price','line_monthly','line_currency'):
    if name not in linecols:c.execute("ALTER TABLE sub_lines ADD COLUMN "+name+" TEXT DEFAULT ''")
   existing={x[1] for x in c.execute('PRAGMA table_info(sub_rows)')}
-  for name in ('last_seen','source_type','agent_source','auto_renew_term'):
+  for name in ('last_seen','source_type','agent_source','auto_renew_term','change_deadline'):
    if name not in existing:c.execute("ALTER TABLE sub_rows ADD COLUMN "+name+" TEXT DEFAULT ''")
 def _sheets(blob):
  if len(blob)>30000000:raise ValueError('Filen er for stor (maks. 30 MB)')
@@ -157,7 +157,7 @@ def parse(blob):
 
 def save(db,filename,parsed):
  items=parsed['items'];lines=parsed['lines'];source=parsed['source']
- keys=['sub_id','customer','offer','agent','renewal','end','start','currency','monthly','po','cisco_status','last_seen','source_type','agent_source','auto_renew_term']
+ keys=['sub_id','customer','offer','agent','renewal','end','start','currency','monthly','po','cisco_status','last_seen','source_type','agent_source','auto_renew_term','change_deadline']
  stamp=datetime.datetime.now().isoformat(timespec='seconds')
  with sqlite3.connect(db) as c:
   for x in items:
@@ -194,7 +194,11 @@ def save(db,filename,parsed):
    # Cisco lifecycle status is authoritative for Cancelled/Expired; never change agent or notes.
    cs=_cisco_state(x.get('cisco_status'))
    lifecycle={'CANCELLED':'Cancelled','CANCELED':'Cancelled','EXPIRED':'Expired'}.get(cs)
-   if lifecycle:
+   # v1.22.0 (ejerens beslutning 21-10-2026): Cisco EXPIRED må ikke overskrive "Booket", som teamet har sat (i programmet
+   # eller i teamets ark). Ciscos status står fortsat i cisco_status. CANCELLED overskriver stadig.
+   cur=(c.execute('SELECT status FROM sub_rows WHERE sub_id=?',(sid,)).fetchone() or [''])[0] or ''
+   if lifecycle=='Expired' and cur.strip().casefold()=='booket':pass
+   elif lifecycle:
     c.execute('UPDATE sub_rows SET status=? WHERE sub_id=?',(lifecycle,sid))
    elif existing and existing[1] in ('Cancelled','Expired') and cs:
     # Clear only the old Cisco-derived lifecycle status when Cisco reactivates.
@@ -246,6 +250,57 @@ def _auto_renew_label(v):
  return n
 CF_GET={'customer':lambda x:x.get('customer'),'sub_id':lambda x:x.get('sub_id'),'offer':lambda x:x.get('offer'),'agent':lambda x:x.get('agent'),'renewal':lambda x:iso_date(x.get('renewal')) or str(x.get('renewal') or ''),'end':lambda x:iso_date(x.get('end')) or str(x.get('end') or ''),'auto_renew':lambda x:_auto_renew_label(x.get('auto_renew_term')),'monthly':lambda x:x.get('monthly'),'currency':lambda x:x.get('currency'),'status':lambda x:x.get('status'),'notice':lambda x:x.get('notice'),'po':lambda x:x.get('po')}
 CF_NUMERIC={'monthly'}
+WINDOWS=('all','counts','fyrr','pyrr','pyrr_done','later','history','nodate')
+WINDOW_LABELS={'fyrr':'Næste 12 mdr.','pyrr':'Udløbet seneste 12 mdr., ikke booket','pyrr_done':'Udløbet seneste 12 mdr., booket/fravalgt',
+               'later':'Senere end 12 mdr.','history':'Historik (ældre end 12 mdr.)','nodate':'Uden dato'}
+
+def window_of(d,group):
+ """Tidsvindue for én subscription (d = Renewal Date, ellers End Date, som 'YYYY-MM-DD')."""
+ import recon
+ if not d:return 'nodate'
+ today=datetime.date.today()
+ lo,hi=recon.add_months(today,-12).isoformat(),recon.add_months(today,12).isoformat()
+ if d>hi:return 'later'
+ if d<lo:return 'history'
+ if d>=today.isoformat():return 'fyrr'
+ return 'pyrr_done' if group in ('booked','declined','cancelled','expired') else 'pyrr'
+
+GRACE_DAYS=30
+
+def grace_left(x,today=None):
+ """v1.22.0 (ejerens beslutning 21-10-2026): en udløbet subscription kan bookes i 30 dage efter udløb (End Date).
+ Returnerer antal dage tilbage (0–30) i den periode, ellers None."""
+ if lifecycle(x)!='expired':return None
+ end=iso_date(x.get('end') or '') or str(x.get('end') or '')[:10]
+ try:days=((today or datetime.date.today())-datetime.date.fromisoformat(end)).days
+ except ValueError:return None
+ return GRACE_DAYS-days if 0<=days<=GRACE_DAYS else None
+
+def lifecycle(x):
+ """'cancelled' / 'expired' ud fra intern status ELLER Ciscos status (Cisco er autoritativ for livscyklus, jf. import),
+ ellers None. Bruges ens i Subscriptions-overblikket, tidsvinduerne og Min uge."""
+ st=(x.get('status') or '').strip().casefold();cs=_cisco_state(x.get('cisco_status'))
+ if st=='cancelled' or cs in ('CANCELLED','CANCELED'):return 'cancelled'
+ if st=='expired' or cs=='EXPIRED':return 'expired'
+ return None
+
+def work_lines(db,today=None):
+ """v1.22.0: subscriptions i tidsvinduet til Min uge (prognose, kvartaler, konkurrence) – tælles som antal (intet beløb,
+ fordi månedsprisen er i forskellige valutaer). Opsagte (Cancelled) tæller aldrig; udløbne (Expired) tæller som tabt."""
+ out=[]
+ for x in search(db,{'window':'counts','show_inactive':'1','show_declined':'1'},_raw=True)+search(db,{'window':'pyrr_done','show_inactive':'1','show_declined':'1'},_raw=True):
+  st=(x.get('status') or '').strip().casefold();lc=lifecycle(x)
+  if lc=='cancelled':continue   # opsagte tæller aldrig
+  try:d=datetime.date.fromisoformat(x['renewal_iso'])
+  except (ValueError,TypeError):continue
+  # En booket subscription forbliver booket – også efter 30-dages-fristen. Fristen gælder kun det, der ikke er booket.
+  if st=='booket':state='booked'
+  elif st=='fravalgt' or (lc=='expired' and grace_left(x) is None):state='lost'   # fravalgt / mere end 30 dage efter udløb
+  else:state='open'
+  out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '',
+              'value':0.0,'kind':'subscription','sub_id':x.get('sub_id'),'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':x.get('offer') or ''})
+ return out
+
 def column_values(db,args):
  col=str(args.get('col',''))
  if col not in CF_GET:raise ValueError('Ukendt kolonne')
@@ -277,19 +332,28 @@ def search(db,args,_skip=None,_raw=False):
  show_inactive=args.get('show_inactive','')=='1'
  if card not in ('','total','booked','in_progress','declined','unhandled','cancelled','expired','focus'):
   card=''
+ # v1.22.0: samme tidsvindue som Fornyelsesoverblikket, efter Renewal Date (mangler den: End Date).
+ # 'all' (standard for andre moduler) = ingen begrænsning; Subscriptions-overblikket sender 'counts'.
+ window=str(args.get('window','all'))
+ if window not in WINDOWS:window='all'
  today=datetime.date.today().isoformat()
  cutoff=(datetime.date.today()+datetime.timedelta(days=30)).isoformat()
  agents=sorted({x['agent'] for x in rows if x['agent']})
  def status_group(x):
   st=(x.get('status') or '').strip().casefold()
-  if st=='cancelled':return 'cancelled'
-  if st=='expired':return 'expired'
+  lc=lifecycle(x)
+  # v1.22.0: opsagt (CANCELLED) gælder altid. Booket går forud for udløbet (EXPIRED) – samme regel som i Min uge.
+  if lc=='cancelled':return 'cancelled'
   if st=='booket':return 'booked'
+  if lc:return lc
   if st=='fravalgt':return 'declined'
   if st=='i gang':return 'in_progress'
   return 'unhandled'
  def due(x):
   d=x['renewal_iso']
+  if status_group(x)=='expired':   # inden for 30 dage efter udløb kan den stadig bookes -> kræver handling
+   st=(x.get('status') or '').strip().casefold()
+   return grace_left(x) is not None and st not in ('booket','fravalgt')
   return status_group(x) not in ('booked','declined','cancelled','expired') and bool(d) and d<=cutoff
  # Visibility is based ONLY on Cisco lifecycle status, never an old renewal/end date.
  # ACTIVE/OVERDUE subscriptions remain visible even years after their dates.
@@ -298,7 +362,7 @@ def search(db,args,_skip=None,_raw=False):
  cf={k:v for k,v in cf.items() if k!=_skip}
  only=args.get('_subs')  # v1.15.0: koncern/selskab (set by the server, never from the URL)
  if isinstance(only,set):rows=[x for x in rows if x.get('sub_id') in only]
- base=[]
+ base=[];pool=[]
  for x in rows:
   if cf and not all(colfilter.match(CF_GET[k](x),f) for k,f in cf.items()):continue
   if owner=='__unassigned__' and (x.get('agent') or '').strip():continue
@@ -311,8 +375,18 @@ def search(db,args,_skip=None,_raw=False):
   d=x['renewal_iso']
   if from_date and (not d or d<from_date):continue
   if to_date and (not d or d>to_date):continue
-  if not show_inactive and _cisco_state(x.get('cisco_status')) in ('EXPIRED','CANCELLED','CANCELED'):continue
-  base.append(x)
+  x['grace_left']=grace_left(x)
+  # udløbne vises kun med "Vis EXPIRED / CANCELLED" – undtagen de første 30 dage, hvor de stadig kan bookes
+  if not show_inactive and _cisco_state(x.get('cisco_status')) in ('EXPIRED','CANCELLED','CANCELED') and x['grace_left'] is None:continue
+  st0=(x.get('status') or '').strip().casefold()
+  x['window']=window_of(d,('open' if st0 not in ('booket','fravalgt') else status_group(x)) if x['grace_left'] is not None else status_group(x))
+  dl=x.get('change_deadline') or ''
+  x['deadline_days']=(datetime.date.fromisoformat(dl)-datetime.date.today()).days if len(dl)==10 else None
+  pool.append(x)
+ wcounts={k:sum(x['window']==k for x in pool) for k in ('fyrr','pyrr','pyrr_done','later','history','nodate')}
+ wcounts['counts']=wcounts['fyrr']+wcounts['pyrr'];wcounts['all']=len(pool)
+ for x in pool:
+  if window=='all' or x['window']==window or (window=='counts' and x['window'] in ('fyrr','pyrr')):base.append(x)
  stats={'total':len(base),'booked':sum(status_group(x)=='booked' for x in base),'declined':sum(status_group(x)=='declined' for x in base),'in_progress':sum(status_group(x)=='in_progress' for x in base),'unhandled':sum(status_group(x)=='unhandled' for x in base),'cancelled':sum(status_group(x)=='cancelled' for x in base),'expired':sum(status_group(x)=='expired' for x in base)}
  focus_due=[x for x in base if due(x)]
  focus_expired=sum(x['renewal_iso']<today for x in focus_due)
@@ -335,7 +409,7 @@ def search(db,args,_skip=None,_raw=False):
  try:offset=max(0,int(args.get('offset','0')))
  except ValueError:offset=0
  page=filtered[offset:offset+50]
- return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive}
+ return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts}
 
 
 def sheet(db,args):

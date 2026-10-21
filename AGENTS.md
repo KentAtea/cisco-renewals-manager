@@ -36,6 +36,22 @@ Windows-pc på `http://127.0.0.1:8765` og gemmer alle data lokalt i `renewals.db
 Gennemgår du en anden agents PR (fx Codex gennemgår Claudes eller omvendt): kommentér i PR'en, skub ikke rettelser
 til andres gren uden aftale, og godkend ikke merge – det gør ejeren.
 
+## Samarbejde og roller (fast regel fra v1.22.0)
+
+- **Ejeren:** beslutter funktioner, prioriteringer og forretningsregler. Ejerens beslutninger har forrang.
+- **Claude:** udvikler, tester, dokumenterer og vurderer tekniske forslag kritisk.
+- **ChatGPT:** gennemgår løsningerne uafhængigt, finder mulige fejl og foreslår forbedringer.
+- Ingen af AI-værktøjerne følger ukritisk det andet. Ved en gennemgang:
+  1. Sammenhold hver bemærkning med tidligere beslutninger (samtaler, `TODO.md`, `AGENTS.md`, projektets dokumenter).
+  2. Kontrollér i kode og tests, om der faktisk er en fejl – eller om situationen allerede håndteres.
+  3. **Reel fejl uden konflikt:** ret den og tilføj en regressionstest.
+  4. **Bemærkningen er forkert:** forklar hvorfor med henvisning til kode eller tests.
+  5. **Konflikt med en beslutning:** forklar konflikten og spørg ejeren, før noget ændres. Har en beslutning tekniske
+     problemer, så gør opmærksom på det og foreslå en bedre løsning – tilsidesæt den ikke.
+  6. Ret de uafhængige, bekræftede fejl, selv om andre punkter venter på afklaring.
+  7. Svar med en kort rapport: bekræftede fejl, afviste bemærkninger, konflikter, tests, PR-status.
+- Målet er ikke kun grønne tests, men et stabilt, hurtigt og korrekt program, der følger teamets faktiske arbejdsgange.
+
 ## Kundedata og hemmeligheder
 
 - **Aldrig i repoet:** `renewals.db` og andre databaser, `backups/`, logfiler, rigtige eksporter fra CCW-R, PMC-arket,
@@ -59,6 +75,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | EA Opportunity Finder | `python tests/ea_test.py` (kræver tom database) |
 | Opgradering af subscriptions | `python tests/v1105_test.py fresh` (kræver tom database) |
 | Hastighed, massesøgning, sikre skrivninger | `python tests/speed_test.py` (stor test: `python tests/speed_test.py 830000`) · med server: `python tests/speed_ui_test.py` |
+| PMC-forrang, valutakurs, subscriptions (v1.22.0) | `python tests/override_test.py` · `python tests/subs_window_test.py` · med server: `python tests/fx_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -69,6 +86,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
 
 - Bevar eksisterende data og brugerrettelser. Migreringer skal være bagudkompatible og må aldrig slette brugerdata.
 - Status og kommentar fra PMC-arket: et udfyldt felt i Excel vinder; en tom celle overskriver aldrig en værdi i programmet.
+  **Undtagelse (v1.22.0):** et felt, der er ændret i programmet fra v1.22.0 (registreret i `field_overrides`), beholder
+  programmets værdi ved nyt PMC-ark – også når arket har en anden værdi. Forrangen ophæves aldrig automatisk, kun når
+  brugeren vælger "Følg PMC-arket igen". Rettelser fra før v1.22.0 følger den gamle regel.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

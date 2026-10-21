@@ -184,7 +184,7 @@ def work_lines(db, today=None):
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
         for r in c.execute('SELECT customer,gu_name,gu,customer_id,owner,end_iso,rule,customer_status,value,category,instance,serial,product,'
-                           f'description,service_level,nav FROM renewal_rows WHERE {work_where(today)}'):
+                           f'description,service_level,nav,contract FROM renewal_rows WHERE {work_where(today)}'):
             st = (r['customer_status'] or '').strip()
             state = 'booked' if st in BOOKED else ('lost' if (st in LOST or r['rule'] == 'optout') else 'open')
             try:
@@ -196,7 +196,8 @@ def work_lines(db, today=None):
                         # beslutning 4: licenser har intet beløb – de tælles som antal
                         'value': float(r['value'] or 0) if r['category'] == 'service' else 0.0,
                         'kind': 'license' if r['category'] == 'license' else 'service', 'instance': r['instance'] or '', 'serial': r['serial'] or '',
-                        'product': r['product'] or '', 'description': r['description'] or '', 'service': r['service_level'] or '', 'nav': r['nav'] or ''})
+                        'product': r['product'] or '', 'description': r['description'] or '', 'service': r['service_level'] or '', 'nav': r['nav'] or '',
+                        'contract': r['contract'] or ''})
     return out
 
 
@@ -783,6 +784,12 @@ def search(db, args):
         if parent and not rows:
             rows = _cisco_minors(c, parent)
             total = len(rows)
+    if rows:  # v1.22.0: felter, hvor programmets værdi har forrang over PMC-arket (og om arket siger noget andet)
+        with sqlite3.connect(db) as c2:
+            info = pmc.override_info(c2, [r['pmc_id'] for r in rows if r.get('pmc_id') is not None])
+        for r in rows:
+            if r.get('pmc_id') in info:
+                r['ov'] = info[r['pmc_id']]
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r.pop('stext', None)
@@ -833,6 +840,9 @@ def update(db, data):
     value = str(data.get('value', ''))
     if action in ('confirm', 'dismiss'):
         field, value = ('customer_status', 'Booket') if action == 'confirm' else ('', '')
+    elif action == 'follow_pmc':  # v1.22.0: ophæv programmets forrang (felt eller begge)
+        if field not in ('', 'customer_status', 'comment'):
+            raise ValueError('Ugyldigt felt')
     elif field not in ('customer_status', 'comment'):
         raise ValueError('Ugyldigt felt')
     if field == 'customer_status' and value and value not in pmc.CUSTOMER_STATUSES:
@@ -858,7 +868,22 @@ def update(db, data):
         for k in range(0, len(rids), 500):
             part = rids[k:k + 500]
             rows += [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE rid IN ({",".join("?" for _ in part)})', part)]
+        followed = skipped = 0
         for r in rows:
+            if action == 'follow_pmc':
+                if r['pmc_id'] is None:
+                    skipped += 1  # linjer uden for PMC-arket har ingen PMC-værdi at følge
+                    continue
+                if r['pmc_id'] in done:
+                    continue
+                done.add(r['pmc_id'])
+                _mark(c, 'pmc', r['pmc_id'])
+                followed += bool(pmc.follow_pmc_c(c, r['pmc_id'], field))
+                p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (r['pmc_id'],)).fetchone()
+                c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', r['pmc_id']))
+                _restate_rows(c, 'pmc_id=?', (r['pmc_id'],))
+                _refresh_stext(c, 'pmc_id=?', (r['pmc_id'],))
+                continue
             if action == 'dismiss':
                 c.execute('INSERT INTO renewal_edits(ident,dismissed,changed) VALUES(?,?,?) ON CONFLICT(ident) DO UPDATE SET dismissed=excluded.dismissed,changed=excluded.changed',
                           (r['ident'], r['signal_key'], stamp))
@@ -898,6 +923,8 @@ def update(db, data):
     finally:
         c.close()
     _changed(db)
+    if action == 'follow_pmc':
+        return {'ok': True, 'updated': followed, 'skipped': skipped}
     return {'ok': True, 'updated': len(rows)}
 
 
