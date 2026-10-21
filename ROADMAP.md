@@ -20,12 +20,16 @@ Status: 21-10-2026 (opdateret efter v1.25.0). Ejeren afprøver v1.25.0 lokalt; n
 | v1.25.0 | Teamvisninger for Renewal og EA, testprofil (TESTSIMULERING), flueben pr. funktion (se/rette), Indstillinger i undersider, rettigheder i de vigtigste handlinger, EA Min side (første version) | #6 | Besluttet 20.–21-10-2026 | Leveret (afprøves lokalt før uge 44) |
 | v1.25.1 | Venteindikator ved længere handlinger | #7 / PR #37 | Besluttet | Godkendt af ejeren 21-10-2026. Under gennemgang. |
 | v1.25.1 | Usynlig tekst på ikke-valgte faner under Indstillinger (fejl fra v1.25.0) | #36 / PR #37 | Besluttet | Godkendt af ejeren 21-10-2026. Under gennemgang. |
-| v1.25.2 | Bedre dagens jokes | #24 | Afventer beslutning: ingen verificeret dansk ekstern kilde – forslag om lokal samling | Foreslået |
-| v1.25.2 | Ugens postfordeler på Min side | #26 | Afventer beslutning: kollegers navne/billeder i repoet strider mod AGENTS.md – forslag om lokal opsætning | Foreslået |
+| v1.25.1 | Dagens joke: lokal samling af originale danske jokes (ingen ekstern kilde) | #24 / PR #37 | Besluttet 21-10-2026 | Godkendt af ejeren 21-10-2026 (samlet i v1.25.1). Under gennemgang. |
+| v1.25.1 | Ugens postmand på Min side – personer, rækkefølge og billeder sættes lokalt af administratoren | #26 / PR #37 | Besluttet 21-10-2026 | Godkendt af ejeren 21-10-2026 (samlet i v1.25.1). Under gennemgang. |
 
 ## Ikke placeret endnu (afventer ejerens prioritering)
+
+Fotogrenen `assets/ugens-postmand` (kollegers billeder) slettes først efter ejerens besked – se oprydningsplanen i #26.
+
 | Issue | Indhold | Krav |
 |---|---|---|
+| #38 | Fejl: "Kun visning"-banneret vises på Min side for alle almindelige profiler | Fundet under v1.25.1 |
 | #34 | Fejl: adressen #homePanel åbner ikke Min side ved genindlæsning | Skal bekræftes |
 | #33 | Navision: accepterer Navision tom servicetype på fravalgte linjer? | Afklaring |
 | #32 | EA's Min side: flere punkter og EA-dashboard med intern konkurrence | Afklaring (ejeren beskriver) |
