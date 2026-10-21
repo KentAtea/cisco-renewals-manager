@@ -254,6 +254,19 @@ table.crm-access th,table.crm-access td{padding:4px 6px;vertical-align:top;font-
 table.crm-access .crm-p{display:block;white-space:nowrap}
 .crm-ea-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin:12px 0}
 #homePanel.crm-ea-mode > :not(.home-head):not(#crmEaHome){display:none}
+
+/* v1.25.1 (issue #7): fælles venteindikator */
+.crm-wait{position:fixed;right:18px;bottom:18px;z-index:60;display:flex;align-items:center;gap:10px;max-width:min(460px,calc(100vw - 32px));background:var(--color-white,#fff);color:var(--color-grey-700,#2E3438);border:1px solid var(--color-grey-100,#DBDDDF);border-left:4px solid var(--color-green-500,#008A00);border-radius:10px;padding:10px 14px;box-shadow:0 6px 22px rgba(0,0,0,.14);font-size:13px}
+.crm-wait[hidden]{display:none}
+.crm-wait.crm-wait-err{border-left-color:var(--color-red-600,#C62828)}
+.crm-wait .crm-wait-txt{flex:1;line-height:1.35}
+.crm-wait button{margin:0;padding:5px 10px;font-size:12px}
+.crm-spin{flex:none;width:18px;height:18px;border-radius:50%;border:3px solid var(--color-green-50,#E5F3E5);border-top-color:var(--color-green-500,#008A00);animation:crm-spin .8s linear infinite}
+.crm-busy{position:relative;cursor:progress!important;opacity:.7}
+.crm-busy::after{content:"";position:absolute;right:6px;top:50%;width:12px;height:12px;margin-top:-6px;border-radius:50%;border:2px solid rgba(255,255,255,.55);border-top-color:currentColor;animation:crm-spin .8s linear infinite}
+.settings-drop.crm-busy::after{right:14px;top:14px;margin-top:0;border-color:var(--color-green-50,#E5F3E5);border-top-color:var(--color-green-500,#008A00)}
+@keyframes crm-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.crm-spin,.crm-busy::after{animation:none;border-top-color:var(--color-green-300,#66B966)}}
 </style><style>
 .nav-label{font-size:10px;font-weight:800;letter-spacing:.12em;color:var(--color-grey-500);padding:14px 12px 2px}.pmc-top{display:flex;align-items:center;gap:15px;flex-wrap:wrap;margin:18px 0}.pmc-upload{display:inline-flex;align-items:center;justify-content:center;padding:12px 18px;background:var(--color-green-500);color:var(--color-white);border-radius:8px;font-size:13px;font-weight:700;cursor:pointer}.pmc-upload:hover{background:var(--color-green-600)}.pmc-stats{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}.pmc-stat{background:var(--color-grey-50);border-radius:9px;padding:13px 18px;min-width:135px}.pmc-stat b{display:block;font-size:22px;color:var(--color-grey-700)}.pmc-stat small{color:var(--color-grey-500)}.pmc-filters{display:flex;gap:9px;flex-wrap:wrap;margin:14px 0}.pmc-filters input{flex:1;min-width:220px}.pmc-filters select{min-width:150px}.pmc-table{font-size:12px;white-space:nowrap}.pmc-table td{max-width:260px;overflow:hidden;text-overflow:ellipsis}.pmc-pager{display:flex;align-items:center;justify-content:space-between;margin-top:12px;gap:10px}.pmc-pager button{margin-left:6px}.pmc-table tbody tr:hover{background:var(--color-green-50);cursor:pointer}.pmc-selected{outline:2px solid var(--color-green-700);outline-offset:-2px}.pmc-table tr.pmc-in-quote{background:var(--color-yellow-100)}.pmc-table tr.pmc-sent{background:var(--color-grey-50)}.pmc-table tr.pmc-approved{background:var(--color-green-50)}.pmc-table tr.pmc-closed{background:var(--color-grey-25)}.pmc-treatment{font-size:11px;font-weight:700;white-space:normal;display:inline-block;padding:5px 8px;border-radius:6px}.pmc-in-quote .pmc-treatment{color:var(--status-pending-fg);background:var(--color-yellow-200)}.pmc-sent .pmc-treatment{color:var(--color-teal-600);background:var(--color-grey-100)}.pmc-approved .pmc-treatment{color:var(--color-green-700);background:var(--color-green-100)}.pmc-closed .pmc-treatment{color:var(--color-grey-500);background:var(--color-grey-50)}
 .pmc-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0}.pmc-actions label{font-size:13px}.pmc-table td{user-select:text}.pmc-customer{cursor:pointer;text-decoration:underline;text-decoration-color:var(--color-green-50)}.pmc-table tbody tr:hover{cursor:default}body:not([data-view="subscriptions"]) #subPanel{display:none}body[data-view="subscriptions"] #pmcPanel,body[data-view="subscriptions"] #eaPanel,body[data-view="subscriptions"] #createPanel,body[data-view="subscriptions"] #servicePanel,body[data-view="subscriptions"] #managePanel{display:none}body[data-view="pmc"] #createPanel,body[data-view="pmc"] #servicePanel,body[data-view="pmc"] #managePanel{display:none}body[data-view="quotes"] #pmcPanel{display:none}body[data-view="ea"] #pmcPanel,body[data-view="ea"] #createPanel,body[data-view="ea"] #servicePanel,body[data-view="ea"] #managePanel{display:none}body:not([data-view="ea"]) #eaPanel{display:none}.pmc-dashboard{margin:12px 0 20px;padding:16px;border:1px solid var(--color-green-50);background:var(--color-white);border-radius:12px}.pmc-dash-head{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px}.pmc-dash-head b{font-size:16px}.pmc-dash-head span{color:var(--color-grey-500);font-size:11px}.pmc-dash-grid{display:grid;grid-template-columns:1.2fr repeat(3,1fr);gap:12px}.pmc-gauge,.pmc-dash-kpi{border-radius:9px;background:white;padding:12px;text-align:center;border:1px solid var(--color-grey-50)}.pmc-gauge{position:relative}.pmc-gauge svg{width:100%;max-width:175px}.pmc-gauge-value{font-size:24px;font-weight:800;margin-top:-48px;position:relative}.pmc-gauge small,.pmc-dash-kpi small{display:block;color:var(--color-grey-500)}.pmc-dash-kpi{display:flex;flex-direction:column;justify-content:center;gap:8px}.pmc-dash-kpi strong{font-size:27px;color:var(--color-grey-600)}.pmc-dash-kpi span{font-size:12px;color:var(--color-grey-500)}.pmc-table .pmc-status-edit{min-width:165px;font-size:12px}.pmc-table .pmc-comment-edit{min-width:220px;width:230px;font:12px inherit;resize:vertical;white-space:normal;padding:7px}.pmc-table td:has(textarea){overflow:visible}@media(max-width:1050px){.pmc-dash-grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:600px){.pmc-dash-grid{grid-template-columns:1fr}} 
@@ -997,7 +1010,7 @@ function customer360Render(){
  $('c360sub').onclick=()=>{customer360Tab='subscriptions';customer360Render()};
  $('c360unquoted').onchange=e=>{customer360Unquoted=e.target.checked;customer360Load(selectedCustomer)};
  $('c360copy').onclick=async()=>{const txt=rows.map(x=>isPmc?[x.serial,x.instance].filter(Boolean).join('\t'):x.sub_id).filter(Boolean).join('\n');try{await navigator.clipboard.writeText(txt);$('c360copy').textContent='Kopieret ✓'}catch(e){const t=document.createElement('textarea');t.value=txt;document.body.append(t);t.select();document.execCommand('copy');t.remove();$('c360copy').textContent='Kopieret ✓'}};
- $('c360excel').onclick=()=>{location.href='/api/customers/360/export?'+new URLSearchParams({name:selectedCustomer,tab:customer360Tab,unquoted:customer360Unquoted?'1':'0'})};
+ $('c360excel').onclick=()=>window.crmDownload('/api/customers/360/export?'+new URLSearchParams({name:selectedCustomer,tab:customer360Tab,unquoted:customer360Unquoted?'1':'0'}));
  el.querySelectorAll('.c360open').forEach(b=>b.onclick=()=>openQuote(Number(b.dataset.id)));
 }
 $('customerSearch').oninput=()=>{clearTimeout(customerTimer);customerTimer=setTimeout(customerLoad,250)};
@@ -1162,7 +1175,7 @@ function build(){
  $e('ea2Reset').onclick=()=>{$e('ea2Q').value='';$e('ea2MinLic').value=25;$e('ea2MinDev').value=50;['ea2Ea','ea2Owner','ea2Status'].forEach(i=>$e(i).value='');$e('ea2Window').value='0';panel.querySelectorAll('.ea2-type').forEach(c=>c.checked=true);reload()};
  $e('ea2Prev').onclick=()=>{st.offset=Math.max(0,st.offset-40);eaLoad()};
  $e('ea2Next').onclick=()=>{if(st.data&&st.offset+40<st.data.total){st.offset+=40;eaLoad()}};
- $e('ea2Export').onclick=()=>{location.href='/api/ea2/export?'+params(true)};
+ $e('ea2Export').onclick=()=>window.crmDownload('/api/ea2/export?'+params(true));
  if(!$e('ea2Help'))document.body.insertAdjacentHTML('beforeend',EA2_HELP);
  const dlg=$e('ea2Help');$e('ea2HelpBtn').onclick=()=>{if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','')};
  $e('ea2HelpClose').onclick=()=>dlg.close?dlg.close():dlg.removeAttribute('open');
@@ -1701,7 +1714,7 @@ window.rnGo=({customer='',from='',to='',status='',owner=''}={})=>{E('rnQ').value
 window.rnSearch=q=>{S.go=null;S.goLabel='';E('rnQ').value=q;E('rnMinor').checked=false;if(S.cf)S.cf.reset();S.view='counts';S.offset=0;S.sel.clear();load()};
 E('rnReset').onclick=()=>{S.go=null;S.goLabel='';E('rnQ').value='';E('rnOwner').value='';E('rnMinor').checked=false;if(S.cf)S.cf.reset();S.view='counts';S.offset=0;S.sel.clear();load()};
 E('rnPrev').onclick=()=>{S.offset=Math.max(0,S.offset-50);load()};E('rnNext').onclick=()=>{if(S.offset+50<S.total){S.offset+=50;load()}};
-E('rnExport').onclick=()=>{const a=args();a.delete('offset');location.href='/api/renewal/export?'+a};
+E('rnExport').onclick=()=>{const a=args();a.delete('offset');window.crmDownload('/api/renewal/export?'+a)};
 E('rnAll').onchange=e=>{for(const r of S.rows)e.target.checked?S.sel.add(r.rid):S.sel.delete(r.rid);E('rnRows').querySelectorAll('[data-sel]').forEach(x=>x.checked=S.sel.has(+x.dataset.sel));selUI()};
 E('rnBulkStatus').onchange=selUI;
 E('rnBulkApply').onclick=async()=>{const v=E('rnBulkStatus').value;if(!v||!S.sel.size)return;if(!confirm('Sæt "'+(v==='__clear'?'tom status':v)+'" på '+S.sel.size+' linjer?'))return;try{await save({rids:[...S.sel],field:'customer_status',value:v==='__clear'?'':v});S.sel.clear();E('rnBulkStatus').value='';load()}catch(e){alert(e.message)}};
@@ -1872,6 +1885,69 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
  // 403 fra serveren vises tydeligt
  const f0=window.fetch;window.fetch=async(...a)=>{const r=await f0(...a);if(r.status===403){try{const d=await r.clone().json();if(d.forbidden)console.warn('Ingen adgang:',d.error)}catch(e){}}return r};
  (async()=>{await loadProfiles();await loadMe();apply();if(location.hash==='#homePanel'||!location.hash)homeLoad()})();
+})();
+</script>
+<script>/* v1.25.1 (issue #7): fælles venteindikator for længerevarende handlinger.
+ Kobles på programmets egne kald ét sted: kendte langsomme handlinger får en kort tekst, knappen/feltet, der startede dem,
+ markeres og kan ikke startes igen, før kørslen er færdig. Ingen opdigtet procent – kun forløbet tid. Ved fejl vises
+ serverens besked med "Prøv igen". Resten af brugerfladen kan fortsat bruges. */
+(function(){
+ const LABELS=[
+  [/^\/api\/pmc\/import/,'Importerer PMC-arket'],[/^\/api\/subscriptions\/import/,'Importerer subscriptions'],
+  [/^\/api\/subscriptions\/sheet/,'Læser subscription-filen'],[/^\/api\/ccwr\/preview/,'Læser CCW-R-filen'],
+  [/^\/api\/ccwr\/confirm/,'Importerer Cisco-data'],[/^\/api\/preview-import/,'Læser tilbudsfilen'],[/^\/api\/import/,'Genererer tilbud'],
+  [/^\/api\/save$/,'Gemmer tilbud'],[/^\/api\/export\/journal\//,'Laver Navision-udtræk'],[/^\/api\/renewal\/export/,'Laver Excel-udtræk'],
+  [/^\/api\/customers\/360\/export/,'Laver Excel-udtræk'],[/^\/api\/ea2\/export/,'Laver Excel-udtræk'],[/^\/api\/ea2\/kam/,'Laver KAM-pakke'],
+  [/^\/api\/ea2(\?|$)/,'Indlæser EA-muligheder'],[/^\/api\/ea(\?|$)/,'Indlæser EA-muligheder'],[/^\/api\/renewal(\?|$)/,'Indlæser fornyelser'],
+  [/^\/api\/subscriptions(\?|$)/,'Indlæser subscriptions'],[/^\/api\/pmc(\?|$)/,'Indlæser PMC-linjer'],[/^\/api\/customers\/(360|detail)/,'Indlæser kundedata'],
+  [/^\/api\/customers(\?|$)/,'Indlæser kundedata'],[/^\/api\/home(\?|$)/,'Indlæser Min side'],[/^\/api\/find/,'Søger'],[/^\/api\/recon/,'Afstemmer data'],
+  [/^\/api\/pmc\/ask/,'Finder svar'],[/^\/api\/update/,'Opdaterer programmet'],[/^\/api\/backups\/now/,'Laver backup'],[/^\/api\/fx\/test/,'Tester forbindelsen']];
+ const SHOW_AFTER=350;   // korte kald blinker ikke
+ window.crmWaitLabel=function(url){let p='';try{p=new URL(url,location.href);p=p.pathname+p.search}catch(e){p=String(url)}for(const [re,l] of LABELS)if(re.test(p))return l;return ''};
+ const box=document.createElement('div');box.className='crm-wait';box.id='crmWait';box.hidden=true;box.setAttribute('role','status');box.setAttribute('aria-live','polite');
+ document.body.appendChild(box);
+ const jobs=new Set();let timer=null,errState=null;
+ // hvem startede handlingen: seneste klik/filvalg/slip (bruges én gang)
+ let owner=null,ownerAt=0;
+ const markOwner=el=>{owner=el;ownerAt=performance.now()};
+ const ownerOf=t=>t&&t.closest&&t.closest('button,.settings-drop,[role="button"]');
+ document.addEventListener('click',e=>{const b=ownerOf(e.target);if(!b)return;if(b.dataset.crmBusy){e.preventDefault();e.stopImmediatePropagation();return}markOwner(b)},true);
+ for(const ev of ['dragover','drop'])document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('.settings-drop');if(d&&d.dataset.crmBusy){e.preventDefault();e.stopImmediatePropagation();if(ev==='drop')show()}else if(d&&ev==='drop')markOwner(d)},true);
+ document.addEventListener('change',e=>{if(e.target.type==='file')markOwner(e.target.closest('.settings-drop')||e.target)},true);
+ document.addEventListener('input',e=>{if(e.target.type!=='file')owner=null},true);   // skrivning i et felt: ingen knap "ejer" en efterfølgende søgning
+ function takeOwner(){let o=null;if(owner&&performance.now()-ownerAt<10000)o=owner;else{const a=document.activeElement;if(a&&a.matches&&a.matches('button'))o=a}owner=null;return o}
+ const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function render(){
+  if(errState){const er=errState;box.className='crm-wait crm-wait-err';box.innerHTML=`<span class="crm-wait-txt"><b>${E(er.label)} mislykkedes.</b><br>${E(er.msg)}</span>${er.retry?'<button type="button" data-crm-retry>Prøv igen</button>':''}<button type="button" class="secondary" data-crm-close>Luk</button>`;box.hidden=false;
+   const r=box.querySelector('[data-crm-retry]');if(r)r.onclick=()=>{const fn=er.retry;errState=null;render();fn()};box.querySelector('[data-crm-close]').onclick=()=>{errState=null;render()};return}
+  if(!jobs.size){box.hidden=true;box.innerHTML='';clearInterval(timer);timer=null;return}
+  const list=[...jobs],j=list[list.length-1],sec=Math.round((performance.now()-j.t0)/1000);
+  if(!list.some(x=>x.shown)){box.hidden=true;return}
+  box.className='crm-wait';box.innerHTML=`<span class="crm-spin" aria-hidden="true"></span><span class="crm-wait-txt">${E(j.label)}…${sec>=3?` <span class="hint">${sec} sek.</span>`:''}${list.length>1?` <span class="hint">(+${list.length-1} mere)</span>`:''}</span>`;box.hidden=false;
+  if(!timer)timer=setInterval(render,1000);
+ }
+ function show(){render()}
+ function begin(label,own){const j={label,own,t0:performance.now(),shown:false};jobs.add(j);
+  if(own){own.dataset.crmBusy='1';own.classList.add('crm-busy');own.setAttribute('aria-busy','true');own.setAttribute('aria-disabled','true')}
+  setTimeout(()=>{if(jobs.has(j)){j.shown=true;render()}},SHOW_AFTER);errState=null;return j}
+ function end(j,err){jobs.delete(j);const o=j.own;
+  if(o&&![...jobs].some(x=>x.own===o)){delete o.dataset.crmBusy;o.classList.remove('crm-busy');o.removeAttribute('aria-busy');o.removeAttribute('aria-disabled')}
+  if(err){const retry=o&&o.matches('button')&&o.isConnected?()=>o.click():null;errState={label:j.label,msg:err,retry}}
+  render()}
+ window.crmWaitBegin=begin;window.crmWaitEnd=end;
+ const f0=window.fetch;
+ window.fetch=async function(input,init){
+  const url=typeof input==='string'?input:(input&&input.url)||'';const label=window.crmWaitLabel(url);
+  if(!label)return f0.apply(this,arguments);
+  const j=begin(label,takeOwner());
+  try{const r=await f0.apply(this,arguments);
+   if(!r.ok){let m='Serveren svarede med fejl '+r.status+'.';try{const d=await r.clone().json();if(d&&d.error)m=d.error}catch(e){}end(j,m)}else end(j,null);
+   return r}
+  catch(e){end(j,'Ingen forbindelse til programmet. Kontrollér, at det kører (START_WINDOWS.bat), og prøv igen.');throw e}};
+ // eksport: hent filen først, så indikator og fejlbesked virker (i stedet for en rå fejlside)
+ window.crmDownload=async function(url){const r=await window.fetch(url);if(!r.ok)return false;
+  const cd=r.headers.get('Content-Disposition')||'',fn=decodeURIComponent((/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd)||[])[1]||'udtraek.xlsx');
+  const b=await r.blob(),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);return true};
 })();
 </script>
 </body></html>

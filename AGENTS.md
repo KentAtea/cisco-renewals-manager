@@ -136,6 +136,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Statuskategorier (v1.24.0) | `python tests/status_category_test.py` · med server: `python tests/status_category_ui_test.py` |
 | Navision-udtræk (v1.24.1/v1.24.2) | `python tests/journal_optout_test.py` · med server: `python tests/journal_error_ui_test.py` |
 | Teams og rettigheder (v1.25.0) | `python tests/users_test.py` · `python tests/home_subs_access_test.py` · med server (tom database): `python tests/access_test.py` · `python tests/teams_ui_test.py` · `python tests/home_access_test.py` |
+| Venteindikator (v1.25.1) | med server: `python tests/wait_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.

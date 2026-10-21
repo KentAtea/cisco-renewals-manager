@@ -74,6 +74,21 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.25.1 – Venteindikator ved længere handlinger (21-10-2026)
+**Issue #7.** Gør det tydeligt, når programmet arbejder, så det ikke opleves som frosset.
+
+- **Fælles venteindikator** nederst til højre med en kort tekst for handlingen, fx "Importerer PMC-arket", "Læser
+  CCW-R-filen", "Genererer tilbud", "Laver Navision-udtræk", "Laver Excel-udtræk", "Indlæser fornyelser" og
+  "Laver backup". Den vises kun, når en handling varer mere end et øjeblik, og viser forløbet tid efter 3 sekunder. Der
+  vises ingen procent, fordi programmet ikke kender den reelle fremdrift.
+- **Ingen dobbeltkørsel:** Knappen eller importfeltet, der startede handlingen, markeres og kan ikke startes igen, før
+  kørslen er færdig. Resten af programmet kan bruges imens.
+- **Fejl:** Indikatoren forsvinder både ved succes og fejl. Ved fejl vises serverens besked med "Prøv igen" og "Luk".
+- **Excel-udtræk** fra Fornyelsesoverblik, Kundekartotek og EA Opportunity Finder hentes nu på samme måde, så de også
+  viser indikatoren og en forståelig fejl i stedet for en rå fejlside.
+- Understøtter "reduceret bevægelse" (ingen rotation) og skærmlæsere (statusmeddelelse).
+- Ingen nye forretningsfunktioner. Test: `tests/wait_ui_test.py`.
+
 # v1.25.0 – Teamvisninger for Renewal og EA, flueben pr. funktion og Indstillinger i undersider (21-10-2026)
 **Issue #6 og ejerens beslutninger 21-10-2026.** Mål: en sammenhængende version til præsentationen i uge 44.
 
