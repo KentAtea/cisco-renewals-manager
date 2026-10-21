@@ -52,8 +52,10 @@ til andres gren uden aftale, og godkend ikke merge – det gør ejeren.
 
 **Gennemgang – ved opgavestart og versionsplanlægning (ikke løbende overvågning):**
 1. **Alle** åbne issues og PR'er, også når listen fylder flere sider:
-   - `gh api --paginate "repos/<ejer>/<repo>/issues?state=open&per_page=100"`
-   - Listen indeholder også PR'er. Hent desuden kommentarerne på de relevante issues og PR'er.
+   - Hent én side ad gangen, indtil en side er tom: `gh api "repos/<ejer>/<repo>/issues?state=open&per_page=100&page=N"`.
+     `--paginate` virker ikke gennem alle forbindelser, så den bruges ikke.
+   - Listen indeholder også PR'er.
+   - Hent desuden kommentarerne på de relevante issues og PR'er: `.../issues/<nr>/comments` og `.../pulls/<nr>/comments`.
 2. `ROADMAP.md`, `TODO.md`, `README.md` (seneste versioner) og projektets øvrige dokumentation.
 3. Godkendte, men endnu ikke byggede forretningsregler.
 
