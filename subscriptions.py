@@ -261,6 +261,17 @@ def window_of(d,group):
  if d>=today.isoformat():return 'fyrr'
  return 'pyrr_done' if group in ('booked','declined','cancelled','expired') else 'pyrr'
 
+GRACE_DAYS=30
+
+def grace_left(x,today=None):
+ """v1.22.0 (ejerens beslutning 21-10-2026): en udløbet subscription kan bookes i 30 dage efter udløb (End Date).
+ Returnerer antal dage tilbage (0–30) i den periode, ellers None."""
+ if lifecycle(x)!='expired':return None
+ end=iso_date(x.get('end') or '') or str(x.get('end') or '')[:10]
+ try:days=((today or datetime.date.today())-datetime.date.fromisoformat(end)).days
+ except ValueError:return None
+ return GRACE_DAYS-days if 0<=days<=GRACE_DAYS else None
+
 def lifecycle(x):
  """'cancelled' / 'expired' ud fra intern status ELLER Ciscos status (Cisco er autoritativ for livscyklus, jf. import),
  ellers None. Bruges ens i Subscriptions-overblikket, tidsvinduerne og Min uge."""
@@ -278,7 +289,8 @@ def work_lines(db,today=None):
   if lc=='cancelled':continue   # opsagte tæller aldrig
   try:d=datetime.date.fromisoformat(x['renewal_iso'])
   except (ValueError,TypeError):continue
-  state='lost' if lc=='expired' or st=='fravalgt' else 'booked' if st=='booket' else 'open'
+  if lc=='expired' and grace_left(x) is None:state='lost'   # mere end 30 dage efter udløb: tabt
+  else:state='lost' if st=='fravalgt' else 'booked' if st=='booket' else 'open'
   out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '',
               'value':0.0,'kind':'subscription','sub_id':x.get('sub_id'),'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':x.get('offer') or ''})
  return out
@@ -331,6 +343,9 @@ def search(db,args,_skip=None,_raw=False):
   return 'unhandled'
  def due(x):
   d=x['renewal_iso']
+  if status_group(x)=='expired':   # inden for 30 dage efter udløb kan den stadig bookes -> kræver handling
+   st=(x.get('status') or '').strip().casefold()
+   return grace_left(x) is not None and st not in ('booket','fravalgt')
   return status_group(x) not in ('booked','declined','cancelled','expired') and bool(d) and d<=cutoff
  # Visibility is based ONLY on Cisco lifecycle status, never an old renewal/end date.
  # ACTIVE/OVERDUE subscriptions remain visible even years after their dates.
@@ -352,8 +367,11 @@ def search(db,args,_skip=None,_raw=False):
   d=x['renewal_iso']
   if from_date and (not d or d<from_date):continue
   if to_date and (not d or d>to_date):continue
-  if not show_inactive and _cisco_state(x.get('cisco_status')) in ('EXPIRED','CANCELLED','CANCELED'):continue
-  x['window']=window_of(d,status_group(x))
+  x['grace_left']=grace_left(x)
+  # udløbne vises kun med "Vis EXPIRED / CANCELLED" – undtagen de første 30 dage, hvor de stadig kan bookes
+  if not show_inactive and _cisco_state(x.get('cisco_status')) in ('EXPIRED','CANCELLED','CANCELED') and x['grace_left'] is None:continue
+  st0=(x.get('status') or '').strip().casefold()
+  x['window']=window_of(d,('open' if st0 not in ('booket','fravalgt') else status_group(x)) if x['grace_left'] is not None else status_group(x))
   dl=x.get('change_deadline') or ''
   x['deadline_days']=(datetime.date.fromisoformat(dl)-datetime.date.today()).days if len(dl)==10 else None
   pool.append(x)

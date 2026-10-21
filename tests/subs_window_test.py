@@ -99,5 +99,25 @@ with sqlite3.connect(db) as c:
     rule = c.execute("SELECT rule FROM renewal_rows WHERE instance='990001'").fetchone()[0]
 check(rule == 'active' and lines_q == after + 1, f'Linjen tæller én gang – som service-linje i Fornyelsesoverblikket ({rule})')
 
+print('5) Udløbet hos Cisco: kan bookes i 30 dage:')
+iso = lambda n: (T + datetime.timedelta(days=n)).isoformat()
+with sqlite3.connect(db) as c:
+    for sid, end, st in (('Sub0000011', -10, 'Expired'), ('Sub0000012', -10, 'Booket'), ('Sub0000013', -31, 'Expired'), ('Sub0000014', -30, 'Expired')):
+        c.execute("INSERT INTO sub_rows(sub_id,customer,offer,agent,status,notice,renewal,end,start,currency,monthly,po,cisco_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (sid, 'TESTKUNDE SIGMA A/S', 'C9K-NETWORK-SUB', 'Bo', st, '', iso(end + 1), iso(end), iso(end - 365), 'USD', '100', '', 'EXPIRED'))
+allr = {x['sub_id']: x for x in subscriptions.search(db, {'window': 'all', 'show_inactive': '1', 'show_declined': '1'}, _raw=True)}
+wl = {x['sub_id']: x for x in subscriptions.work_lines(db)}
+check(allr['Sub0000011']['grace_left'] == 20 and allr['Sub0000011']['window'] == 'pyrr' and wl['Sub0000011']['state'] == 'open',
+      'Udløbet for 10 dage siden: åben mulighed (20 dage tilbage)')
+check(allr['Sub0000014']['grace_left'] == 0 and wl['Sub0000014']['state'] == 'open', 'Dag 30 efter udløb: stadig åben (sidste dag)')
+check(allr['Sub0000013']['grace_left'] is None and allr['Sub0000013']['window'] == 'pyrr_done' and wl['Sub0000013']['state'] == 'lost', 'Udløbet for 31 dage siden: tabt')
+check(wl['Sub0000012']['state'] == 'booked', 'Booket inden for de 30 dage: tæller som booket')
+dflt = {x['sub_id'] for x in subscriptions.search(db, {'window': 'counts'})['rows']}
+check('Sub0000011' in dflt and 'Sub0000013' not in dflt, 'Standardvisningen viser udløbne inden for 30 dage, men ikke ældre')
+foc = {x['sub_id'] for x in subscriptions.search(db, {'window': 'counts', 'card': 'focus'})['rows']}
+check('Sub0000011' in foc and 'Sub0000012' not in foc and 'Sub0000013' not in foc, '"Kræver handling" medtager udløbne, der stadig kan bookes')
+ov = home.overview(db, {'me': 'Bo'})
+check(ov['fun']['team']['missing_sub'] >= 2 or sum(q['sub_open'] for q in ov['quarters']) >= 2, 'Min uge: udløbne inden for 30 dage tæller som "mangler at booke"')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)
