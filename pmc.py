@@ -309,7 +309,8 @@ def quote_links(db):
  """Index active quote lines by Cisco instance, falling back to serial; never match by customer name alone."""
  with sqlite3.connect(db) as c:
   c.row_factory=sqlite3.Row
-  quotes=c.execute("SELECT id,draft,name,version,status,lines FROM quotes WHERE COALESCE(deleted,0)=0 ORDER BY id DESC").fetchall()
+  try:quotes=c.execute("SELECT id,draft,name,version,status,lines FROM quotes WHERE COALESCE(deleted,0)=0 ORDER BY id DESC").fetchall()
+  except sqlite3.OperationalError:quotes=[]   # v1.26.0: ingen tilbudstabel endnu (ny database) = ingen tilbudsbehandling
  links={}
  for q in quotes:
   try: lines=json.loads(q['lines'] or '[]')
@@ -479,13 +480,16 @@ def search(db,filters):
   owners=sorted({mapping.get(str(r[0]).strip().casefold(),r[0]) for r in c.execute("SELECT DISTINCT owner FROM pmc_rows WHERE import_id=? AND owner<>'' ORDER BY owner",(imp['id'],))})
   customers=c.execute('SELECT COUNT(DISTINCT customer) FROM pmc_rows WHERE '+clause,params).fetchone()[0]
   ea_total=c.execute("SELECT COUNT(*) FROM pmc_rows WHERE import_id=? AND EASTATE(instance,serial,service)<>''",(imp['id'],)).fetchone()[0]
-  summary=c.execute('SELECT customer_status,opportunity,selection FROM pmc_rows WHERE '+clause,params).fetchall()
+  summary=c.execute('SELECT customer_status,opportunity,selection,offer,instance,serial FROM pmc_rows WHERE '+clause,params).fetchall()
   def money(v):
    try:return float(str(v or '0').replace(',','.'))
    except (ValueError,TypeError):return 0.0
-  booked=[x for x in summary if x['customer_status'] in BOOKED]
-  outstanding=[x for x in summary if statuses.state(x['customer_status'],navstate.is_optout(x['selection']))=='open']
-  optout=sum(1 for x in summary if navstate.is_optout(x['selection']) and x['customer_status'] not in BOOKED)
+  # v1.26.0 (#42): samme fælles regel som Fornyelsesoverblik, Min uge og konkurrence (statuses.classify)
+  cat=lambda x:statuses.category(x['customer_status'],statuses.is_optout(x['selection']),x['offer'],link_for_row({'instance':x['instance'],'serial':x['serial']},links)['treatment'])
+  cats=[cat(x) for x in summary]
+  booked=[x for x,k in zip(summary,cats) if k==statuses.BOOKED_CAT]
+  outstanding=[x for x,k in zip(summary,cats) if k in (statuses.NONE,statuses.IN_PROGRESS)]
+  optout=sum(1 for x in summary if statuses.is_optout(x['selection']))
   dashboard={'lines':len(summary),'booked':len(booked),'outstanding':len(outstanding),'booked_value':sum(money(x['opportunity']) for x in booked),'outstanding_value':sum(money(x['opportunity']) for x in outstanding),'total_value':sum(money(x['opportunity']) for x in summary),'booked_percent':round(100*len(booked)/len(summary),1) if summary else 0,'optout':optout}
 
   return {'import':{'filename':imp['filename'],'imported':imp['imported'],'row_count':imp['row_count'],'mapping':json.loads(imp['mapping'])},'total':total,'rows':rows,'customers':customers,'owners':owners,'offset':offset,'dashboard':dashboard,'statuses':CUSTOMER_STATUSES,'ea_total':ea_total}

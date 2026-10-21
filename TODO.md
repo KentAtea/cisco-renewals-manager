@@ -59,6 +59,18 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - **FYRR/PYRR fra Cisco:** ja – CCW-R → Coverage End Date → Custom Date (næste/seneste 12 mdr.). Tallene passer med programmet (undersøgt 20-10-2026).
 - **Valuta for PMC-priser:** USD. PMC-beløbet er listeprisen for 12 måneder (kontrolleret på én linje).
 
+## Beslutninger i v1.26.0 – #42 (22-10-2026)
+
+- Servicetilstand (E) = Fravalgt giver altid kategorien Fravalgt – også når status på kunden er Booket. Før (v1.24.0)
+  vandt Booket. Ændret efter ejerens bestilling i #42, punkt 1.
+- Tom status + tilbudsnr. giver afledt status "Tilbud sendt" (I gang). Kildestatus i PMC-arket/programmet ændres ikke.
+- "Tilbudsbehandling" = programmets gemte tilbud på linjen (`pmc.link_for_row`): i tilbud, sendt eller godkendt tæller
+  som I gang. Afviste/udløbne tilbud tæller ikke.
+- Booket procent i fornyelsesdashboardet = bookede linjer / linjer til fornyelse (antal), som i PMC-dashboardet.
+- Min uges kort "Mangler status" beholder sin betydning (tom status).
+- Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
+  ugens highlights? I dag tæller hændelsen (uændret).
+
 ## P2 – derefter
 
 | # | Opgave | Status / afklaring |

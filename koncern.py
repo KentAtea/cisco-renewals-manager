@@ -222,9 +222,10 @@ def _pmc_stats(c, names):
             out['lines'] += 1
             st = (st or '').strip()
             iso = pmc.iso_date(exp)
-            if st in statuses.BOOKED:   # v1.24.0: fælles statuskategorier
+            opt = statuses.is_optout(sel)   # v1.26.0 (#42): Fravalgt (E) går forud – også for Booket
+            if statuses.is_booked(st, opt):
                 out['booked'] += 1
-            elif st not in statuses.LOST and not navstate.is_optout(sel):
+            elif not statuses.is_closed(st, opt):
                 out['open'] += 1
                 if len(iso) == 10 and iso < today.isoformat():
                     out['overdue'] += 1
@@ -251,13 +252,14 @@ def _renewal_stats(c, ids, gu):
         return out
     today = datetime.date.today().isoformat()
     try:
-        for end, st, rule, cat in c.execute(f"SELECT end_iso,customer_status,rule,category FROM renewal_rows WHERE {renewal.work_where()} AND ({' OR '.join(cond)})", params):
+        for end, st, rule, cat, nav in c.execute(f"SELECT end_iso,customer_status,rule,category,nav FROM renewal_rows WHERE {renewal.work_where()} AND ({' OR '.join(cond)})", params):
             out['lines'] += 1
             out['licenses'] += cat == 'license'
             st = (st or '').strip()
-            if st in renewal.BOOKED:
+            opt = statuses.is_optout(nav)   # v1.26.0 (#42)
+            if statuses.is_booked(st, opt):
                 out['booked'] += 1
-            elif st not in renewal.LOST and rule != 'optout':
+            elif not statuses.is_closed(st, opt):
                 out['open'] += 1
                 if end and end < today:
                     out['overdue'] += 1

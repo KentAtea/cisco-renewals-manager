@@ -23,6 +23,7 @@ Status: 21-10-2026 (opdateret efter v1.25.0). Ejeren afprøver v1.25.0 lokalt; n
 | v1.25.1 | Dagens joke: lokal samling af originale danske jokes (ingen ekstern kilde) | #24 / PR #37 | Besluttet 21-10-2026 | Godkendt af ejeren 21-10-2026 (samlet i v1.25.1). Under gennemgang. |
 | v1.25.1 | Ugens postmand på Min side – personer, rækkefølge og billeder sættes lokalt af administratoren | #26 / PR #37 | Besluttet 21-10-2026 | Godkendt af ejeren 21-10-2026 (samlet i v1.25.1). Under gennemgang. |
 | v1.25.1 | "Kun visning"-banneret vises ikke på Min side (fejl fra v1.25.0) | #38 / PR #37 | Besluttet | Godkendt af ejeren 21-10-2026. Under gennemgang. |
+| v1.26.0 | Fornyelsesoverblik: PMC-funktioner (dashboard, filtre, markering/kopiering, filtreret eksport), faste kolonneoverskrifter, Tilbudsnr. og Servicetilstand (E), ens kategorisering overalt | #42 | Besluttet (ejerens bestilling 22-10-2026) | Bestilt af ejeren til næste opdatering. I PR – samles med PR #40 og PR #43 i én installation. |
 
 ## Ikke placeret endnu (afventer ejerens prioritering)
 

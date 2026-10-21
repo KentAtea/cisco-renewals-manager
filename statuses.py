@@ -27,24 +27,64 @@ CLOSED = BOOKED | DECLINED_SET   # booket eller fravalgt = ikke længere en åbe
 _ALL = {s: IN_PROGRESS for s in IN_PROGRESS_STATUSES} | {s: BOOKED_CAT for s in BOOKED_STATUSES} | {s: DECLINED for s in DECLINED_STATUSES}
 
 
-def category(status, nav_optout=False):
-    """Kategori for én detaljeret status. nav_optout=True: fravalgt i Navision (Servicetilstand "Fravalgt").
-    Booket i programmet/arket går forud for Navisions fravalg (som hidtil). En ukendt, udfyldt status (fx fritekst i et
-    gammelt ark) tæller som I gang – som før, hvor den talte som åben."""
+# v1.26.0 (issue #42): tilbudsbehandling = programmets egen markering ud fra gemte tilbud (pmc.link_for_row):
+# 'in_quote' (kladde), 'sent' (sendt til kunden/afventer svar) og 'approved' (godkendt) er igangværende behandling.
+# 'closed' (fx afvist/udløbet tilbud) og 'not_started' er ikke.
+HANDLING_TREATMENTS = frozenset(('in_quote', 'sent', 'approved'))
+DERIVED_OFFER = 'Tilbud sendt'
+
+
+def is_optout(selection):
+    """PMC-kolonne E "Servicetilstand" = Fravalgt. Tomme, ukendte eller blandede værdier er IKKE Fravalgt."""
+    return str(selection or '').strip().casefold() == 'fravalgt'
+
+
+def classify(status, nav_optout=False, offer='', treatment=''):
+    """(kategori, afledt status) – den ene fælles regel for alle visninger og beregninger (issue #18 + #42).
+
+    Prioritet (issue #42, ejerens bestilling 22-10-2026):
+      1. Servicetilstand (E) = Fravalgt → altid Fravalgt – uanset tilbudsnr., tilbudsbehandling og kundestatus
+         (også "Booket"; før v1.26.0 gik Booket forud for Navisions fravalg).
+      2. Udfyldt kundestatus → den godkendte mapping fra #18 (en ukendt, udfyldt status tæller som I gang, som før).
+      3. Tom kundestatus + tilbudsnr. → afledt status "Tilbud sendt", kategori I gang.
+      4. Tom kundestatus + tilbudsbehandling i programmet (uden tilbudsnr.) → I gang.
+      5. Ellers → Ikke behandlet.
+    Den afledte status vises kun; den overskriver aldrig kildens status (PMC-arket/programmet)."""
+    if nav_optout:
+        return DECLINED, ''
     st = str(status or '').strip()
-    if st in BOOKED:
-        return BOOKED_CAT
-    if st in DECLINED_SET or nav_optout:
-        return DECLINED
-    if not st:
-        return NONE
-    return _ALL.get(st, IN_PROGRESS)
+    if st:
+        if st in BOOKED:
+            return BOOKED_CAT, ''
+        if st in DECLINED_SET:
+            return DECLINED, ''
+        return _ALL.get(st, IN_PROGRESS), ''
+    if str(offer or '').strip():
+        return IN_PROGRESS, DERIVED_OFFER
+    if treatment in HANDLING_TREATMENTS:
+        return IN_PROGRESS, ''
+    return NONE, ''
 
 
-def state(status, nav_optout=False):
+def category(status, nav_optout=False, offer='', treatment=''):
+    """Kategori for én linje (se classify). nav_optout=True: Servicetilstand "Fravalgt" i PMC/Navision."""
+    return classify(status, nav_optout, offer, treatment)[0]
+
+
+def state(status, nav_optout=False, offer='', treatment=''):
     """Min uge-tilstand: 'booked' / 'lost' (= kategorien Fravalgt) / 'open' (= Ikke behandlet eller I gang)."""
-    cat = category(status, nav_optout)
+    cat = category(status, nav_optout, offer, treatment)
     return 'booked' if cat == BOOKED_CAT else 'lost' if cat == DECLINED else 'open'
+
+
+def is_booked(status, nav_optout=False):
+    """Kategorien Booket (registreret status – ikke dokumenteret bookingomsætning)."""
+    return not nav_optout and str(status or '').strip() in BOOKED
+
+
+def is_closed(status, nav_optout=False):
+    """Booket eller Fravalgt = ikke længere en åben fornyelse."""
+    return nav_optout or str(status or '').strip() in CLOSED
 
 
 def sub_category(status):

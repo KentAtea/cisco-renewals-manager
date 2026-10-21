@@ -74,6 +74,37 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.26.0 – Fornyelsesoverblik: PMC-funktioner, faste overskrifter og ens kategorisering (22-10-2026)
+**Issue #42** – udvider og præciserer #18 (fire statuskategorier). #20 om Navision-udtrækket gælder fortsat.
+
+**Fornyelsesoverblik**
+- **Teamets fornyelsesdashboard** øverst: booket procent, til fornyelse, booket og mangler håndtering/booking – antal
+  og kendte beløb – samt fordelingen på Ikke behandlet / I gang / Booket / Fravalgt. Følger de valgte filtre.
+  Booket procent = bookede linjer / linjer til fornyelse (antal, ikke beløb), som i PMC-arkets dashboard.
+  Standardvisningen tæller som Min uge: linjer, der er fravalgt i Navision, tæller med som Fravalgt (inden for 12 mdr.),
+  selv om de er skjult i listen.
+- **Nye filtre:** fra-/til-dato, udløber inden for 30/90/365 dage, EA (skjul/vis/kun EA) og søgning på tilbudsnr. –
+  ud over kunde, produkt, serienummer, instans og ansvarlig. "Nulstil" rydder dem alle.
+- **Markering og kopiering:** markér alle på siden, kopiér serienumre, kopiér instansnumre (de markerede), kopiér alle
+  filtrerede instansnumre og eksportér de filtrerede linjer til Excel. Markeringen huskes på tværs af sider og holdes
+  adskilt fra "alle filtrerede".
+- **Faste kolonneoverskrifter:** rækken Kunde, Produkt, Serienummer … bliver stående ved lodret scroll og følger sin
+  kolonne ved vandret scroll.
+- **Nye kolonner:** Statuskategori, Tilbudsnr. (fra PMC) og Servicetilstand (E). "PMC" i Servicetilstand betyder, at
+  linjen ikke er fundet i Navision – det er ikke en behandlingsstatus. Eksporten har de samme kolonner plus
+  "Afledt status" og "Tilbudsbehandling".
+
+**Ens kategorisering overalt (`statuses.classify`)**
+1. Servicetilstand (E) = Fravalgt → altid **Fravalgt** (også selv om status er Booket eller der er et tilbudsnr.).
+   Tilbudsnummeret bevares og vises.
+2. Udfyldt status på kunden → den godkendte mapping fra #18.
+3. Tom status + tilbudsnr. → afledt status "Tilbud sendt", kategori **I gang** (kildestatus overskrives ikke).
+4. Tom status + tilbudsbehandling (gemt tilbud i programmet: i tilbud, sendt eller godkendt) → **I gang**.
+5. Ellers **Ikke behandlet**.
+- Bruges i Fornyelsesoverblik, PMC-dashboardet, Min side/Min uge, koncernoverblik, EA Opportunity Finder og
+  PMC-assistenten. Tom eller ukendt servicetilstand behandles ikke som Fravalgt.
+- **Ændret adfærd:** Booket + Fravalgt i Navision talte før som Booket. Nu tæller linjen som Fravalgt (#42, punkt 1).
+
 # v1.25.1 – Venteindikator, bedre dagens joke, Ugens postmand og læsbare faner (21-10-2026)
 **Issue #7, #24, #26, #36 og #38** – samlet i én version efter ejerens beslutning 21-10-2026.
 
