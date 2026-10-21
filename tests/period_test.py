@@ -292,5 +292,47 @@ for i in (1, 2):
 check(q('SELECT COUNT(*) FROM period_history')[0][0] == n_hist, 'Historikken er urørt')
 check(q("SELECT COUNT(*) FROM pmc_status_events WHERE line_key LIKE '%|990108' AND new_status='Tilbud sendt' AND source='edit'")[0][0] == 1, 'Rettelsen er logget')
 
+print('13) "Følg PMC-arket igen" må ikke genoplive en gammel booking (gennemgang af PR #17):')
+ENDS4 = dict(ENDS3); ENDS4.update({12: 11, 13: 13, 14: 15}); cisco_svc(ENDS4)
+base4 = base3 + [pmc_item(8, 190, 'Booket', 'Ordre A'), pmc_item(9, 192, 'Booket', 'Kunden ringer i maj'), pmc_item(10, 194, 'Afventer kunden', 'Ordre C'),
+                 pmc_item(11, 196, 'Booket', 'Ordre D')]
+pmc_imp(base4 + [pmc_item(12, 11, 'Booket', 'Gammel 12'), pmc_item(13, 13, 'Booket', 'Gammel 13'), pmc_item(14, 15, 'Booket', 'Gammel 14')])
+ENDS4.update({12: 180, 13: 182, 14: 184}); cisco_svc(ENDS4)
+sheet4 = base4 + [pmc_item(12, 180, 'Booket', 'Ny kommentar 12'), pmc_item(13, 182, 'Booket', 'Gammel 13'), pmc_item(14, 184, 'Booket', 'Ny kommentar 14')]
+pmc_imp(sheet4)
+check(all(line(n)['customer_status'] == '' for n in (12, 13, 14)), 'Udgangspunkt: den nye periode er åben på alle tre linjer')
+check(line(12)['comment'] == 'Ny kommentar 12' and line(13)['comment'] == '', 'Ny kommentar er aktuel; uændret kommentar er ikke')
+def follow(n, field=''):
+    return renewal.update(db, {'rids': [line(n)['rid']], 'action': 'follow_pmc', 'field': field, 'build': renewal.current_build(db)})
+def booked_now(n): return [x['date'].isoformat() for x in wl_for(n) if x['state'] == 'booked']
+# a) enkeltlinje i Fornyelsesoverblikket, status
+set_line(12, 'customer_status', 'Tilbud sendt'); follow(12, 'customer_status')
+check(line(12)['customer_status'] == '', f"Følg arket (status, én linje): arkets gamle \"Booket\" gælder ikke den nye periode ({line(12)['customer_status']!r})")
+check(booked_now(12) == [iso(11)], f'Min uge: kun den gamle periode er booket ({booked_now(12)})')
+# b) kommentar: følg en kommentar, der hører til sidste periode
+set_line(13, 'comment', 'Programmets note'); follow(13, 'comment')
+check(line(13)['comment'] == '', f"Følg arket (kommentar): arkets kommentar fra sidste periode vises ikke som aktuel ({line(13)['comment']!r})")
+set_line(12, 'comment', 'Programmets note 12'); follow(12, 'comment')
+check(line(12)['comment'] == 'Ny kommentar 12', 'Følg arket (kommentar): arkets nye kommentar for den nye periode bruges')
+# c) massehandling (begge felter) på flere linjer
+set_line(14, 'customer_status', 'Tilbud sendt'); set_line(13, 'customer_status', 'Udbud')
+renewal.update(db, {'rids': [line(13)['rid'], line(14)['rid']], 'action': 'follow_pmc', 'field': '', 'build': renewal.current_build(db)})
+check(line(13)['customer_status'] == '' and line(14)['customer_status'] == '' and line(14)['comment'] == 'Ny kommentar 14',
+      'Følg arket som massehandling: ingen gammel "Booket" i den nye periode; ny kommentar bruges')
+# d) PMC-ark-visningen
+set_line(12, 'customer_status', 'Afventer salg')
+pid12 = line(12)['pmc_id']; pmc.follow_pmc(db, pid12, 'customer_status'); renewal.sync_pmc_row(db, pid12)
+check(line(12)['customer_status'] == '' and q('SELECT customer_status FROM pmc_rows WHERE id=?', pid12)[0][0] == '',
+      'Følg arket fra PMC-ark-visningen: samme regel')
+# e) efter ny import og ombygning: stadig ingen ny booking
+pmc_imp(sheet4)
+with sqlite3.connect(db) as c: c.execute("DELETE FROM renewal_meta WHERE k='fp'")
+renewal.rebuild(db)
+check(all(line(n)['customer_status'] == '' for n in (12, 13, 14)) and all(booked_now(n) == [iso(e)] for n, e in ((12, 11), (13, 13), (14, 15))),
+      'Efter ny import og ombygning: kun de gamle perioder er booket')
+# f) følg arket, når arkets status ER for den nye periode: bruges som hidtil
+set_line(10, 'customer_status', 'Udbud'); follow(10, 'customer_status')
+check(line(10)['customer_status'] == 'Afventer kunden', 'Følg arket, når arkets status hører til den nuværende periode: den bruges som hidtil')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

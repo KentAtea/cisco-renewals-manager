@@ -82,6 +82,9 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
   - **Kommentar**, der er ny eller ændret, vises som aktuel. En uændret kommentar fra sidste periode flyttes til historikken.
   - En ny booking i en ny periode sættes i programmet (eller ved at ændre status i arket).
 - Programmets forrang (🔒) gælder fortsat pr. felt og pr. periode.
+- **"Følg PMC-arket igen"** overtager arkets værdi sammen med arkets periode. Hører arkets status eller kommentar til en
+  tidligere periode end linjens nuværende, bliver feltet tomt i den nuværende periode. En gammel "Booket" bliver altså ikke
+  til en ny booking. Det gælder både én linje, mange linjer og PMC-ark-visningen.
 - Historikken er uændret. Ingen data slettes, og der sker ingen automatisk oprydning.
 - **Rettelse af en booking, der er registreret forkert med v1.23.0:** Sæt den rigtige status på linjen i
   Fornyelsesoverblikket (fx "Tilbud sendt" eller tom). Programmets værdi har forrang over arket, så en ny import sætter

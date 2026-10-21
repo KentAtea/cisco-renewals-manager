@@ -261,7 +261,23 @@ def follow_pmc_c(c,line_id,field=''):
   if not c.execute('SELECT 1 FROM field_overrides WHERE line_key=? AND field=?',(key,fld)).fetchone():continue
   c.execute('DELETE FROM field_overrides WHERE line_key=? AND field=?',(key,fld))
   xl=(c.execute(f"SELECT COALESCE({'xl_status' if fld=='customer_status' else 'xl_comment'},'') FROM pmc_rows WHERE id=?",(line_id,)).fetchone()[0] or '').strip()
+  # v1.23.1 (gennemgang af PR #17): arkets værdi overtages med ARKETS periode. Hører den til en tidligere periode end
+  # linjens nuværende (Ciscos slutdato), gælder den ikke nu: feltet bliver tomt i den nuværende periode, og arkets værdi
+  # står fortsat i arket og i historikken. Ellers kunne en gammel "Booket" blive til en ny booking.
+  pcol,xcol=('st_period','xl_period') if fld=='customer_status' else ('cm_period','xl_cm_period')
+  xp=(c.execute(f"SELECT COALESCE({xcol},''),expiry FROM pmc_rows WHERE id=?",(line_id,)).fetchone() or ['',''])
+  xp=xp[0] or _per(xp[1])
+  cur_p=current_period(c,line_id)
+  if xl and periods.is_new(xp,cur_p):
+   if fld=='customer_status':
+    o=c.execute('SELECT customer_status,owner,customer,expiry,opportunity FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
+    if (o[0] or ''):
+     c.execute('INSERT INTO pmc_status_events(line_key,owner,customer,old_status,new_status,expiry,opportunity,changed,source) VALUES(?,?,?,?,?,?,?,?,?)',(key,o[1],o[2],o[0] or '','',o[3],o[4],datetime.datetime.now().isoformat(timespec='seconds'),'follow_pmc'))
+   c.execute(f"UPDATE pmc_rows SET {fld}='',{pcol}=? WHERE id=?",(cur_p,line_id))
+   c.execute(f'UPDATE pmc_edits SET {fld}=NULL WHERE line_key=?',(key,))
+   done.append(fld);continue
   if xl:
+   c.execute(f'UPDATE pmc_rows SET {pcol}=? WHERE id=?',(xp or cur_p,line_id))
    if fld=='customer_status':
     o=c.execute('SELECT customer_status,owner,customer,expiry,opportunity FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
     if (o[0] or '')!=xl:
