@@ -113,6 +113,14 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
   eksisterende indstillinger er flyttet til den relevante underside; almindelige profiler ser kun Min profil.
 - Tests: `tests/users_test.py`, `tests/access_test.py`, `tests/teams_ui_test.py`, `tests/home_access_test.py`, `tests/home_subs_access_test.py`; `tests/ui_test.py` vælger nu Data og import.
 
+# v1.24.2 – Tydelig besked, når Navision-udtrækket stoppes (21-10-2026)
+- **Ejerens beslutning:** Eksporten til Navision stoppes fortsat, når en linje har en Cisco-servicekode uden verificeret
+  Navision-varenummer – også på fravalgte linjer (det er endnu ikke afklaret, om Navision accepterer tom servicetype).
+- **Nyt:** Beskeden nævner **alle** berørte linjer med linjenummer, varenummer, serie- og instansnummer, om linjen er
+  fravalgt, og hvilken servicekode der mangler mapping. Før blev kun den første servicekode nævnt.
+- Navision-knappen viser beskeden i en dialog i stedet for en rå fejlside; tippet om PDF-installation vises kun ved PDF.
+- Tests: `tests/journal_optout_test.py` (afsnit 3) og `tests/journal_error_ui_test.py`.
+
 # v1.24.1 – Fravalgte tilbudslinjer med i Navision-udtrækket (21-10-2026)
 - **Issue #20 (ejerens beslutning):** En linje, der er fravalgt i et Renewal-tilbud, kommer nu med i Navision-udtrækket
   med præcis **Fravalgt** i kolonne Q (Service Tilstand). Linjens øvrige oplysninger eksporteres som normalt, og

@@ -650,7 +650,20 @@ def make_xlsx(quote,kind):
  # v1.24.1 (issue #20, ejerens beslutning): fravalgte linjer fra Renewal-tilbuddet kommer med i Navision-udtrækket med
  # præcis "Fravalgt" i kolonne Q (Service Tilstand). Linjens øvrige oplysninger eksporteres som normalt. Rækkefølgen er
  # tilbuddets egen, så minor-linjer stadig står under deres hovedlinje. Kundeudgaver (Excel/PDF) er uændrede.
- if kind=='journal':lines=all_lines
+ if kind=='journal':
+  lines=all_lines
+  # v1.24.2 (ejerens beslutning 21-10-2026): eksporten stoppes fortsat ved en Cisco-service uden verificeret Navision-
+  # varenummer – også på fravalgte linjer. Beskeden nævner ALLE berørte linjer, så det er tydeligt, hvad der kræver mapping.
+  missing=[]
+  for i,x in enumerate(lines,1):
+   info=service_info(x)
+   if info['navision'] is None:
+    missing.append(f"Linje {i}: {x.get('product') or '(uden varenr.)'}, serienr. {x.get('serial') or '–'}, instans {x.get('instance') or '–'}"
+                   f"{' (fravalgt)' if x.get('excluded') is True else ''} – Cisco-servicekode '{info['code'] or 'tom kode'}'")
+  if missing:
+   raise ValueError(f"Navision-varenummer mangler for {len(missing)} linje{'r' if len(missing)>1 else ''}. Servicekoden skal have en verificeret "
+                    "mapping til Navision, før der kan eksporteres (gælder også fravalgte linjer):\n"+'\n'.join(missing[:50])+
+                    (f"\n… og {len(missing)-50} linjer mere" if len(missing)>50 else ''))
  currency=quote['currency'] or 'DKK'
  lang=quote['language'] if 'language' in quote.keys() and quote['language']=='en' else 'da'
  if customer:lines=[x for x in lines if str(x.get('major_minor','')).lower()!='minor']
@@ -1015,7 +1028,8 @@ class Handler(BaseHTTPRequestHandler):
     payload=make_pdf(row) if kind=='pdf' else make_xlsx(row,kind)
    except Exception as exc:
     log_failure(p,exc)
-    self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+str(exc),'hint':'Kør INSTALL_PDF.bat ved manglende reportlab, og genstart programmet.'})
+    # v1.24.2: tippet om PDF-installation vises kun ved PDF-eksport
+    self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+str(exc),'hint':'Kør INSTALL_PDF.bat ved manglende reportlab, og genstart programmet.' if kind=='pdf' else ''})
     return
    filename=clean_name(row['draft'])+('_'+clean_name(row['name']) if kind in ('pdf','customer') and row['name'] else '')+('_Kundetilbud.pdf' if kind=='pdf' else '_Kundetilbud.xlsx' if kind=='customer' else '_Journal.xlsx')
    self.send_response(200);self.send_header('Content-Type','application/pdf' if kind=='pdf' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{filename}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
