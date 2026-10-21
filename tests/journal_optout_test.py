@@ -53,13 +53,17 @@ txt = ' '.join(str(v) for r in cust for v in r if v is not None)
 check('660003' not in txt and '660004' not in txt and '660005' not in txt and '660001' in txt and '660006' in txt,
       'Kundens Excel-tilbud viser stadig kun tilvalgte linjer (inkl. den, der er valgt til igen)')
 
-print('3) Ukendt servicekode på en fravalgt linje:')
-c.execute('UPDATE q SET lines=?', (json.dumps(LINES + [line(7, excluded=True, service='XYZ')]),))
+print('3) Ukendt servicekode (også på fravalgte linjer) – eksporten stoppes med en tydelig besked (v1.24.2):')
+c.execute('UPDATE q SET lines=?', (json.dumps(LINES + [line(7, excluded=True, service='XYZ'), line(8, service=''), line(9, 'Minor', excluded=True, service='ABC')]),))
 try:
     app.make_xlsx(c.execute('SELECT * FROM q').fetchone(), 'journal'); err = ''
 except ValueError as e:
     err = str(e)
-check('Navision-varenummer ikke verificeret' in err, f'Følger den normale regel: eksporten stoppes med tydelig besked ({err[:70]!r})')
+check(err.startswith('Navision-varenummer mangler for 3 linjer'), f'Eksporten stoppes og tæller de berørte linjer ({err.splitlines()[0] if err else "ingen fejl"!r})')
+check("Linje 7: C9300-48P, serienr. FOCJ0007, instans 660007 (fravalgt) – Cisco-servicekode 'XYZ'" in err, 'Fravalgt linje nævnes med linjenummer, vare, serie, instans, "(fravalgt)" og servicekode')
+check("Linje 8: C9300-48P, serienr. FOCJ0008, instans 660008 – Cisco-servicekode 'tom kode'" in err, 'Tilvalgt linje uden servicekode nævnes som "tom kode"')
+check("Linje 9:" in err and "'ABC'" in err, 'Alle berørte linjer nævnes – ikke kun den første')
+check('Linje 1:' not in err, 'Linjer med verificeret servicekode nævnes ikke')
 
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)
