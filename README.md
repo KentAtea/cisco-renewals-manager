@@ -74,6 +74,16 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.24.1 – Fravalgte tilbudslinjer med i Navision-udtrækket (21-10-2026)
+- **Issue #20 (ejerens beslutning):** En linje, der er fravalgt i et Renewal-tilbud, kommer nu med i Navision-udtrækket
+  med præcis **Fravalgt** i kolonne Q (Service Tilstand). Linjens øvrige oplysninger eksporteres som normalt, og
+  tilbuddets rækkefølge bevares, så minor-linjer stadig står under deres hovedlinje.
+- Tilvalgte linjer – også en linje, der er valgt til igen – eksporteres som hidtil med tom kolonne Q.
+- Kundens Excel-tilbud og PDF er uændrede: de viser kun tilvalgte linjer.
+- Den normale regel gælder også for fravalgte linjer: har en linje en Cisco-service uden verificeret Navision-varenummer,
+  stoppes eksporten med en tydelig besked.
+- Tests: `tests/journal_optout_test.py`.
+
 # v1.24.0 – Fire overordnede statuskategorier (21-10-2026)
 **Godkendt af ejeren og den PMC-ansvarlige kollega (issue #18).** De detaljerede kundestatusser bevares og samles i fire
 kategorier, som alle beregninger nu bruger – ét sted i koden (`statuses.py`):
