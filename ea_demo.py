@@ -141,7 +141,9 @@ def load(db, actor=''):
     for fn, blob in (('DEMO_EA_Account_Mapping.xlsx', build_mapping(today)), ('DEMO_Kunde_attackliste_FY27.xlsx', build_attack(today))):
         p = ea_import.preview(db, blob, fn, scope='demo')
         choices = {x['id']: 0 for x in p['conflicts']}
-        choices.update({x['id']: 'new' for x in p['doubts']})
+        # Demo: kunder med præcis samme navn kobles (syntetiske data), alt andet oprettes som nyt. Ukendte testkolonner accepteres.
+        choices.update({x['id']: next((c['id'] for c in x['candidates'] if c.get('same_name')), 'new') for x in p['doubts']})
+        choices['ack:columns'] = True
         res.append(ea_import.confirm(db, p['token'], choices, actor=actor))
     with sqlite3.connect(db) as c:
         ids = {r[1]: r[0] for r in c.execute("SELECT id,name FROM eaa_customers WHERE scope='demo'")}

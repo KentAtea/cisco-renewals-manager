@@ -950,7 +950,8 @@ class Handler(BaseHTTPRequestHandler):
     if p=='/api/eaa/customer':
      with sqlite3.connect(DB) as c0:
       nm=self.profile_name();cv=lambda f:users.can(c0,nm,f,'view')
-      flags=dict(can_subs=cv('subs'),can_renewal=cv('renewal'),can_quotes=cv('quotes_renewal') or cv('quotes_ea'),)
+      flags=dict(can_subs=cv('subs'),can_renewal=cv('renewal'),can_contacts=cv('customers'),   # review af PR #43: tilbud pr. type, kontakter kræver kundekartotek
+                 quote_kinds=[k for k,fn in (('renewal','quotes_renewal'),('ea','quotes_ea')) if cv(fn)])
       edit=users.can(c0,nm,'ea_accounts','edit')
      self.respond(200,ea_accounts.detail(DB,int(q.get('id','0') or 0),scope,**flags)|{'can_edit':edit});return
     if p=='/api/eaa/duplicates':self.respond(200,ea_accounts.duplicates(DB,q.get('name',''),scope));return

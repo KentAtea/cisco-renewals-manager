@@ -26,10 +26,13 @@ def q(sql, *a):
     with sqlite3.connect(db) as c: return c.execute(sql, a).fetchall()
 def counts():
     return tuple(q(f'SELECT COUNT(*) FROM {t}')[0][0] for t in ('eaa_customers', 'eaa_agreements', 'eaa_opps', 'eaa_umbrella', 'eaa_raw', 'eaa_activities', 'eaa_imports'))
-def run(blob, fn, choices=None, scope='real'):
+ACK = {'ack:columns': True}
+def run(blob, fn, choices=None, scope='real', link=False):
+    """link=True: brugeren vælger "samme kunde" for kunder med præcis samme navn (fx genimport af samme fil)."""
     p = imp.preview(db, blob, fn, scope)
     ch = {x['id']: 0 for x in p['conflicts']}
-    ch.update({x['id']: 'new' for x in p['doubts']})
+    ch.update({x['id']: next((c['id'] for c in x['candidates'] if c.get('same_name')), 'new') if link and x['kind'] == 'kunde' else 'new' for x in p['doubts']})
+    ch.update(ACK)
     ch.update(choices or {})
     return p, imp.confirm(db, p['token'], ch)
 def wb(sheets):
@@ -74,7 +77,7 @@ conf = [x for x in pB['conflicts'] if x['id'].startswith('agr:SUB900001:owner')]
 check(conf and {o['value'] for o in conf[0]['options']} == {'Anna', 'Dorthe'}, 'Konflikt: forskellig ansvarlig for samme aftale på to faner')
 before = counts()
 check('Vælg en værdi' in raises(lambda: imp.confirm(db, pB['token'], {})) and counts() == before, 'Konflikt kræver valg – uden valg gemmes intet')
-ch = {x['id']: 0 for x in pB['conflicts']}
+ch = {x['id']: 0 for x in pB['conflicts']} | ACK
 ch[conf[0]['id']] = [o['value'] for o in conf[0]['options']].index('Dorthe')
 rB = imp.confirm(db, pB['token'], ch)
 agr = {r[0]: r for r in q('SELECT sub_id,owner,prov,next_tf,next_tf_raw,raw,end FROM eaa_agreements')}
@@ -97,7 +100,7 @@ check(cust[0] == cust[1] == 5, f'Kunder på tværs af faner og filer oprettes é
 
 print('4) Genimport er idempotent:')
 before = counts()
-p2, r2 = run(A, 'A.xlsx')
+p2, r2 = run(A, 'A.xlsx', link=True)
 after = counts()
 check(after[:5] == before[:5] and r2['customers_new'] == r2['agreements_new'] == r2['opps_new'] == 0, f'Samme fil igen giver ingen dubletter ({before[:5]} → {after[:5]})')
 check(len(json.loads(q('SELECT prov FROM eaa_agreements WHERE sub_id="Sub900001"')[0][0])) == 4, 'Kilderne opdateres med den nye import (proveniens)')
@@ -112,7 +115,7 @@ with sqlite3.connect(db) as c:
     eaa.save_opp(c, {'id': aopp, 'status': 'Vundet', 'owner': 'Bo'}, 'Carl')
     eaa.update_customer(c, {'id': alfa, 'owner': 'Carl'}, 'Carl')
     eaa.add_activity(c, {'customer_id': alfa, 'kind': 'note', 'text': 'Egen note'}, 'Carl')
-pU, rU = run(ea_demo.build_mapping(T, 'updated'), 'A_opdateret.xlsx')
+pU, rU = run(ea_demo.build_mapping(T, 'updated'), 'A_opdateret.xlsx', link=True)
 check(any('ændres fra' in x for x in pU['changes']), 'Ændringer i eksisterende data vises før import (gammel → ny)')
 check(q('SELECT status,owner FROM eaa_opps WHERE id=?', aopp)[0] == ('Vundet', 'Bo') and rU['kept_manual'] >= 2, 'Manuelt ændret status og ansvarlig på en importeret mulighed bevares')
 check(q('SELECT owner FROM eaa_customers WHERE id=?', alfa)[0][0] == 'Carl', 'Manuelt ændret ansvarlig på kunden bevares')
@@ -129,7 +132,7 @@ p = imp.preview(db, f, 'sigma.xlsx')
 check(len(p['doubts']) == 1 and p['doubts'][0]['kind'] == 'kunde', 'En manuel kunde med samme navn giver et tvivlstilfælde')
 check('mangler' in raises(lambda: imp.confirm(db, p['token'], {})), 'Uden valg gemmes intet')
 sig = q("SELECT id FROM eaa_customers WHERE name='TESTKUNDE SIGMA A/S'")[0][0]
-imp.confirm(db, p['token'], {p['doubts'][0]['id']: sig})
+imp.confirm(db, p['token'], {p['doubts'][0]['id']: sig} | ACK)
 check(q("SELECT COUNT(*) FROM eaa_customers WHERE norm=?", eaa.norm('TESTKUNDE SIGMA A/S'))[0][0] == 1 and q("SELECT customer_id FROM eaa_agreements WHERE sub_id='Sub777001'")[0][0] == sig,
       'Valg "samme kunde" kobler aftalen til den manuelle kunde')
 f2 = wb({'Pipeline': [['Kunde', 'Type', 'Noter', 'Salgspris'], ['TESTKUNDE ALFA A/S', 'Expand', 'Anden tekst end før', '1']]})
@@ -143,7 +146,7 @@ p = imp.preview(db, bad, 'bad.xlsx')
 check(not p['ready'] and p['errors'] and 'ugyldig dato' in p['errors'][0], 'Ugyldig dato er en fejl, der skal rettes i filen')
 check('fejl' in raises(lambda: imp.confirm(db, p['token'], {})) and counts() == before, 'Fil med fejl kan ikke importeres – intet gemt')
 p = imp.preview(db, ea_demo.build_attack(T, 'updated'), 'B2.xlsx')
-ch = {x['id']: 0 for x in p['conflicts']}
+ch = {x['id']: 0 for x in p['conflicts']} | ACK
 before = counts()
 check(raises(lambda: imp.confirm(db, p['token'], ch, fail_after=3), RuntimeError) != '' and counts() == before, 'Fejl midt i importen: hele importen rulles tilbage')
 wrong18 = wb({'Attackliste DATA': [['Subscription ID', 'Kunde', 'End Date', 'Udløb minus 18 måneder'], ['Sub999001', 'TESTKUNDE ETA A/S', '15-12-2027', '15-01-2026']]})
@@ -152,7 +155,7 @@ check(any('18 måneder' in w for w in imp.preview(db, wrong18, 'e18.xlsx')['warn
 print('8) Fælles Cisco-/Renewal-data ændres aldrig:')
 with sqlite3.connect(db) as c:
     c.execute("INSERT INTO sub_rows(sub_id,customer,status,notice,renewal,end,cisco_status) VALUES('Sub900003','TESTKUNDE GAMMA A/S','Booket','Renewal-note','2026-01-01','2026-01-01','ACTIVE')")
-p, r = run(ea_demo.build_attack(T, 'updated'), 'B3.xlsx')
+p, r = run(ea_demo.build_attack(T, 'updated'), 'B3.xlsx', link=True)
 check(q("SELECT status,notice,renewal FROM sub_rows WHERE sub_id='Sub900003'")[0] == ('Booket', 'Renewal-note', '2026-01-01'), 'Subscription-status, note og dato i fælles data er urørte')
 check(any('Sub900003' in x and 'Fælles data ændres ikke' in x for x in p['source_conflicts']), 'Kildemodstrid mod Cisco/Renewal-data vises')
 
@@ -195,6 +198,139 @@ with sqlite3.connect(db) as c:
     eaa.demo_clear(c)
 check(counts() == before and eaa.scopes(db) == {'real': 2, 'demo': 0}, 'Ryd demodata sletter kun demo – rigtige data og manuelle registreringer er urørte')
 check('Ukendt datasæt' in raises(lambda: eaa.cards(db, 'andet')), 'Ukendt datasæt afvises')
+
+print('11) Review af PR #43 – fund 1: de faktiske overskrifter, sektioner over flere celler og Umbrella-linjer:')
+fresh()
+att = wb({'Farming FY27': [
+    ['Pipeline', 'FY27'],                                                   # sektionstitel i to celler
+    ['Kunde', 'Ansvarlig', 'Type', 'Opportunity portfolio', 'Note / lead type', 'Cisco Segment', 'Status', 'Salgspris'],
+    ['TESTKUNDE PI A/S', 'Anna', 'Expand', 'Security', 'Kampagne', 'Enterprise', 'Åben', '1000'],
+    ['TESTKUNDE PI A/S', 'Bo', 'Expand', 'Networking', 'Inbound', 'Enterprise', 'I gang', '2000']]})
+ft, _ = imp.tables(imp.read_workbook(att))
+check(len(ft) == 1 and ft[0]['type'] == 'opp' and ft[0]['section'] == 'Pipeline · FY27' and not ft[0]['unknown'],
+      f'Attackliste: "Opportunity portfolio", "Note / lead type" og "Cisco Segment" genkendes; titel i to celler er en sektion ({ft[0]["type"]}, ukendte: {ft[0]["unknown"]})')
+mapf = wb({'Anna': [
+    ['Active Target Accounts'],
+    ['Account Owner', 'End Customer', 'Attack Prio', 'Nex TF Date', 'Upsell Oppotunities', 'LicensManager', 'Service ContactP', 'Activity Status'],
+    ['Anna', 'TESTKUNDE RHO A/S', 'A', '15-03-2027', 'Mere Security', 'lm@example.com', 'svc@example.com', 'Møde booket'],
+    [],
+    ['Pipeline', 'Anna'],                                                   # pipelineområde med to udfyldte titelceller
+    ['Account Owner', 'End Customer', 'Next Step', 'Info'],
+    ['Anna', 'TESTKUNDE RHO A/S', 'Send tilbud', 'Udvidelse af licenser']]})
+mt, _ = imp.tables(imp.read_workbook(mapf))
+check([t['type'] for t in mt] == ['mapping', 'opp'] and not mt[0]['unknown'],
+      f'Mapping: Attack Prio, Nex TF Date, Upsell Oppotunities, LicensManager og Service ContactP genkendes; pipelineområdet læses som muligheder ({[t["type"] for t in mt]}, ukendte: {mt[0]["unknown"]})')
+umbf = wb({'Umbrella Attack': [
+    ['SAV Name', 'Produktbeskrivelse', 'Covered Line End Date FY-FQ', 'Service Bill to Partner Name', 'Sum af Item Quantity'],
+    ['TESTKUNDE RHO A/S', 'Umbrella DNS Essentials', 'FY27-Q3', 'Partner Test ApS', 100],
+    ['TESTKUNDE RHO A/S', 'Umbrella DNS Essentials', 'FY27-Q3', 'Partner Test ApS', 40],   # samme nøgle, anden linje – må ikke forsvinde
+    ['TESTKUNDE RHO A/S', 'Umbrella DNS Essentials', 'FY28-Q1', 'Partner Test ApS', 100],
+    ['TESTKUNDE RHO A/S', 'Umbrella SIG Add-on', 'FY27-Q3', 'Anden Partner A/S', 25],
+    ['TESTKUNDE PI A/S', 'Umbrella Support', 'FY27-Q4', 'Partner Test ApS', 5],
+    ['Total', None, None, None, 270]]})
+pM = imp.preview(db, mapf, 'mapping_test.xlsx')
+check([x['header'] for x in pM['columns']] == ['Type/fokus eller Mulighed eller Portfolio'], 'Pipelineområde uden fokus-kolonne: det manglende felt vises og skal bekræftes')
+imp.confirm(db, pM['token'], ACK)
+rho = q("SELECT mapping FROM eaa_customers WHERE name='TESTKUNDE RHO A/S'")[0][0]
+mv = {k: v['value'] for k, v in json.loads(rho).items()}
+check(mv.get('attack_prio') == 'A' and mv.get('next_tf') == '2027-03-15' and mv.get('upsell') == 'Mere Security' and mv.get('license_manager') == 'lm@example.com'
+      and mv.get('service_contact') == 'svc@example.com', f'Feltværdierne gemmes i de rigtige felter ({mv})')
+check(q("SELECT COUNT(*) FROM eaa_opps")[0][0] == 1 and q("SELECT title FROM eaa_opps")[0][0] != '' and 'next_step' not in mv,
+      'Rækken fra pipelineområdet bliver en mulighed – ikke kundeoplysninger')
+pA2 = imp.preview(db, att, 'attack_test.xlsx')
+check(not pA2['needs_ack'], 'De faktiske overskrifter kræver ingen ekstra bekræftelse')
+imp.confirm(db, pA2['token'], {x['id']: 'new' for x in pA2['doubts']})
+o = q("SELECT portfolio,lead_type,json_extract(raw,'$.segment'),status_raw,owner FROM eaa_opps WHERE customer_id=(SELECT id FROM eaa_customers WHERE name='TESTKUNDE PI A/S') ORDER BY id")
+check(o == [('Security', 'Kampagne', 'Enterprise', 'Åben', 'Anna'), ('Networking', 'Inbound', 'Enterprise', 'I gang', 'Bo')], f'Portfolio, lead type og segment gemmes pr. mulighed ({o})')
+pU1 = imp.preview(db, umbf, 'umbrella_test.xlsx')
+check(not pU1['needs_ack'], 'Umbrella-overskrifterne kræver ingen ekstra bekræftelse')
+check(pU1['counts']['umbrella']['new'] == 5 and len(pU1['totals']) == 1, f'Umbrella: alle 5 produktlinjer bevares, totalrækken tælles ikke ({pU1["counts"]["umbrella"]})')
+imp.confirm(db, pU1['token'], {x['id']: 'new' for x in pU1['doubts']})
+u = q("SELECT product,fy_raw,partner,qty_raw FROM eaa_umbrella ORDER BY id")
+check(len(u) == 5 and ('Umbrella DNS Essentials', 'FY27-Q3', 'Partner Test ApS', '40') in u and ('Umbrella SIG Add-on', 'FY27-Q3', 'Anden Partner A/S', '25') in u,
+      'Umbrella: kvartal, partner og antal gemmes for hver linje')
+pU2 = imp.preview(db, umbf, 'umbrella_test.xlsx')
+imp.confirm(db, pU2['token'], {x['id']: next((c['id'] for c in x['candidates'] if c.get('same_name')), 'new') for x in pU2['doubts']})
+check(q("SELECT COUNT(*) FROM eaa_umbrella")[0][0] == 5, 'Umbrella: genimport af samme fil giver ingen dubletter')
+unk = wb({'Umbrella Attack': [['SAV Name', 'Produktbeskrivelse', 'Ny ukendt kolonne'], ['TESTKUNDE RHO A/S', 'Umbrella DNS Essentials', 'x']]})
+pX = imp.preview(db, unk, 'ukendt.xlsx')
+miss = {x['header'] for x in pX['columns'] if x['issue'] == 'missing'}
+check(pX['needs_ack'] and any(x['header'] == 'Ny ukendt kolonne' for x in pX['columns']) and {'FY/FQ', 'Antal'} <= miss,
+      f'Ukendte kolonner og manglende nøglefelter vises tydeligt ({sorted(miss)})')
+before = counts()
+check('Bekræft' in raises(lambda: imp.confirm(db, pX['token'], {x['id']: 'new' for x in pX['doubts']})) and counts() == before,
+      'En delvist genkendt fil kan ikke importeres uden udtrykkelig bekræftelse – intet gemt')
+imp.confirm(db, pX['token'], {x['id']: 'new' for x in pX['doubts']} | ACK)
+check(q("SELECT json_extract(raw,'$.\"kolonne 3\"') FROM eaa_umbrella ORDER BY id DESC LIMIT 1")[0][0] == 'x', 'Ukendte kolonner gemmes som original tekst (intet tabes)')
+
+print('12) Fund 2: forskellige muligheder slås ikke sammen:')
+fresh()
+two = wb({'Pipeline': [['Kunde', 'Type', 'Opportunity portfolio', 'Status', 'Ansvarlig'],
+                       ['TESTKUNDE MY A/S', 'Expand', 'Security', 'Åben', 'Anna'],
+                       ['TESTKUNDE MY A/S', 'Expand', 'Security', 'I gang', 'Bo'],        # samme kunde/fokus/portfolio, anden status/ansvarlig
+                       ['TESTKUNDE MY A/S', 'Expand', 'Networking', 'Åben', 'Anna']]})
+p = imp.preview(db, two, 'to.xlsx')
+check(p['counts']['opps']['new'] == 3 and not p['doubts'], 'Tre forskellige rækker = tre muligheder (status og ansvarlig indgår i sammenligningen)')
+imp.confirm(db, p['token'], {})
+check(q("SELECT COUNT(*) FROM eaa_opps")[0][0] == 3, 'Alle tre muligheder gemmes selvstændigt')
+dup = wb({'Pipeline': [['Kunde', 'Type', 'Status'], ['TESTKUNDE NY A/S', 'Convert', 'Åben'], ['TESTKUNDE NY A/S', 'Convert', 'Åben']]})
+p = imp.preview(db, dup, 'dup.xlsx')
+dd = [x for x in p['doubts'] if x['kind'] == 'mulighed']
+check(len(dd) == 1 and dd[0]['candidates'][0]['id'] == 'same', 'Helt ens rækker kræver et valg: samme mulighed eller to')
+check('mangler' in raises(lambda: imp.confirm(db, p['token'], {})), 'Uden valg gemmes intet')
+imp.confirm(db, p['token'], {dd[0]['id']: 'new'})
+check(q("SELECT COUNT(*) FROM eaa_opps o JOIN eaa_customers c ON c.id=o.customer_id WHERE c.name='TESTKUNDE NY A/S'")[0][0] == 2, 'Valget "to selvstændige" giver to muligheder')
+p = imp.preview(db, two, 'to.xlsx')
+check(not [x for x in p['doubts'] if x['kind'] == 'mulighed'] and p['counts']['opps']['update'] == 3, 'Genimport af samme fil: helt ens rækker matches sikkert (3 opdateres)')
+imp.confirm(db, p['token'], {x['id']: next(c['id'] for c in x['candidates'] if c.get('same_name')) for x in p['doubts']})
+check(q("SELECT COUNT(*) FROM eaa_opps")[0][0] == 5, 'Ingen dubletter ved genimport')
+chg = wb({'Pipeline': [['Kunde', 'Type', 'Opportunity portfolio', 'Status', 'Ansvarlig'], ['TESTKUNDE MY A/S', 'Convert', 'Security', 'Åben', 'Anna']]})
+p = imp.preview(db, chg, 'chg.xlsx')
+od = [x for x in p['doubts'] if x['kind'] == 'mulighed']
+check(len(od) == 1 and len(od[0]['candidates']) == 3, 'Ændret fokus ved genimport: brugeren vælger, hvilken mulighed det er (eller ny)')
+cust_ch = {x['id']: next(c['id'] for c in x['candidates'] if c.get('same_name')) for x in p['doubts'] if x['kind'] == 'kunde'}
+target = od[0]['candidates'][0]['id']
+imp.confirm(db, p['token'], cust_ch | {od[0]['id']: target})
+check(q("SELECT focus_raw FROM eaa_opps WHERE id=?", target)[0][0] == 'Convert' and q("SELECT COUNT(*) FROM eaa_opps")[0][0] == 5, 'Den valgte mulighed opdateres – ingen ny')
+both = wb({'Pipeline': [['Kunde', 'Type', 'Status'], ['TESTKUNDE MY A/S', 'Renewal', 'Åben'], ['TESTKUNDE MY A/S', 'Renewal', 'Vundet']]})
+p = imp.preview(db, both, 'both.xlsx')
+od = [x for x in p['doubts'] if x['kind'] == 'mulighed']
+cust_ch = {x['id']: next(c['id'] for c in x['candidates'] if c.get('same_name')) for x in p['doubts'] if x['kind'] == 'kunde'}
+before = counts()
+check('samme eksisterende' in raises(lambda: imp.confirm(db, p['token'], cust_ch | {x['id']: target for x in od})) and counts() == before,
+      'To rækker kan ikke kobles til samme eksisterende mulighed – intet gemt')
+
+print('13) Fund 4: samme kundenavn er ikke nok på tværs af importer:')
+fresh()
+ia = wb({'Renewal prio': [['Subscription ID', 'Kunde', 'End Date'], ['SubTEST1', 'TESTKUNDE ENS', '01-06-2027']]})
+ib = wb({'Renewal prio': [['Subscription ID', 'Kunde', 'End Date'], ['SubTEST2', 'TESTKUNDE ENS', '01-07-2027']]})
+p = imp.preview(db, ia, 'a.xlsx'); imp.confirm(db, p['token'], {})
+p = imp.preview(db, ib, 'b.xlsx')
+check(p['counts']['customers'] == {'new': 0, 'update': 0, 'doubt': 1} and p['doubts'][0]['kind'] == 'kunde',
+      f'Import B med samme navn, men et andet Subscription ID, giver et tvivlstilfælde – ikke en automatisk opdatering ({p["counts"]["customers"]})')
+check('mangler' in raises(lambda: imp.confirm(db, p['token'], {})), 'Uden koblingsvalg gemmes intet')
+check('Ugyldigt' in raises(lambda: imp.confirm(db, p['token'], {p['doubts'][0]['id']: 999})), 'Kun de tilbudte kunder kan vælges')
+imp.confirm(db, p['token'], {p['doubts'][0]['id']: 'new'})
+check(q("SELECT COUNT(*) FROM eaa_customers WHERE norm=?", eaa.norm('TESTKUNDE ENS'))[0][0] == 2, 'Valget "ny kunde" giver to selvstændige kunder')
+p = imp.preview(db, ia, 'a.xlsx')
+check(p['counts']['customers'] == {'new': 0, 'update': 1, 'doubt': 0} and not p['doubts'], 'Genimport af A: koblet sikkert via Subscription ID – ingen tvivl, ingen dublet')
+ic = wb({'Renewal prio': [['Subscription ID', 'Kunde', 'End Date'], ['SubTEST1', 'TESTKUNDE ENS (anonymiseret)', '01-06-2027']]})
+p = imp.preview(db, ic, 'c.xlsx')
+check(p['counts']['customers']['update'] == 1 and any('via Subscription ID' in x for x in p['changes']), 'Andet navn, men samme Subscription ID: koblet via den sikre reference og vist i ændringerne')
+
+print('14) Fund 3: kundesiden filtrerer tilbud pr. type og kontakter på serveren:')
+fresh()
+with sqlite3.connect(db) as c:
+    k = eaa.create_customer(c, {'name': 'TESTKUNDE KORT A/S', 'card': 'TESTKUNDE KORT A/S', 'owner': 'Carl'}, 'Carl')['id']
+    c.execute('CREATE TABLE quotes (id INTEGER PRIMARY KEY, name TEXT, draft TEXT, version INTEGER, status TEXT, kind TEXT, deleted INTEGER)')
+    c.execute("INSERT INTO quotes(name,draft,version,kind) VALUES('TESTKUNDE KORT A/S','EA-1',1,'ea'),('TESTKUNDE KORT A/S','REN-1',1,'renewal'),('TESTKUNDE KORT A/S','GAMMEL-1',1,NULL)")
+    c.execute('CREATE TABLE customer_contacts (customer TEXT, name TEXT, email TEXT, phone TEXT, role TEXT)')
+    c.execute("INSERT INTO customer_contacts VALUES('TESTKUNDE KORT A/S','Kontakt Test','k@example.com','','')")
+dq = lambda **kw: eaa.detail(db, k, **kw)['shared']
+check([x['draft'] for x in dq(quote_kinds=['ea'])['quotes']] == ['EA-1'], 'Kun EA-adgang: Renewal-tilbud vises ikke')
+check(sorted(x['draft'] for x in dq(quote_kinds=['renewal'])['quotes']) == ['GAMMEL-1', 'REN-1'], 'Kun Renewal-adgang: EA-tilbud vises ikke (tilbud uden type er Renewal)')
+check(dq()['quotes'] is None and dq(quote_kinds=['ukendt'])['quotes'] is None, 'Ingen tilbudsadgang: ingen tilbud')
+check(dq()['contacts'] is None and dq(can_contacts=True)['contacts'][0]['name'] == 'Kontakt Test', 'Kontakter kun med se-adgang til kundekartoteket')
 
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

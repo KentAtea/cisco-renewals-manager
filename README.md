@@ -102,6 +102,21 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
   - Next TF som månedsnavn gemmes som original – ikke som dato. Days Until Renewal genberegnes ved visning, og "Udløb minus
     18 måneder" kontrolleres mod slutdatoen. Skjult Salg-fane gemmes kun som kontrolkilde.
   - Importen sker i én transaktion efter en sikkerhedskopi – en fejl giver ingen halv import.
+  - **Efter gennemgang:**
+    - EA-teamets faktiske overskrifter genkendes, fx Opportunity portfolio, Note / lead type, Cisco Segment, Attack Prio,
+      Nex TF Date, Upsell Oppotunities, LicensManager, Service ContactP, Covered Line End Date FY-FQ, Service Bill to
+      Partner Name og Sum af Item Quantity.
+    - Sektionstitler over flere celler (fx "Pipeline" + "FY27") genkendes, så pipelineområder læses som muligheder.
+    - Kolonner, der ikke genkendes, og manglende nøglefelter vises tydeligt. De gemmes som original tekst, og importen
+      kræver en udtrykkelig bekræftelse.
+    - Hver Umbrella-produktlinje bevares, også når to linjer har samme kunde, produkt, kvartal og partner.
+    - Hver række er sin egen mulighed. Kun helt ens rækker matches automatisk (alle felter, også status og ansvarlig).
+      Helt ens rækker i samme fil og ændrede muligheder ved genimport kræver et valg.
+    - Kunder kobles kun automatisk på tværs af importer via en sikker reference (et Subscription ID, der allerede hører
+      til kunden). Samme navn alene giver et tvivlstilfælde. Knappen "samme kunde for alle med præcis samme navn" gør
+      valget hurtigt, når brugeren ved, at navnene dækker samme kunde.
+    - Kundesiden viser kun de tilbudstyper (Renewal/EA), profilen må se. Kontakter vises kun med se-adgang til
+      Kundekartotek.
 - **Ikke med (afventer EA-teamet):** EA-pris, DG/kredit, True Forward-priser, finansiering, intern konkurrence,
   bookingomsætning, DB, kickback og win rate. Importerede økonomifelter gemmes rå med kilde og "betydning uafklaret".
   Contract Status, afkrydsningsfelter, Digital Consent, Renewal Teaming og Umbrella-kampagneregler vises som i filen.

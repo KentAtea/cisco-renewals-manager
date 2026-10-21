@@ -85,6 +85,10 @@ with sync_playwright() as p:
         z.dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}))}""", [b64, 'EA_Account_Mapping_TEST.xlsx'])
     pg.wait_for_timeout(1500)
     check('Forhåndsvisning: EA_Account_Mapping_TEST.xlsx' in pg.inner_text('#eaaPreview'), 'Træk-og-slip af en fil giver forhåndsvisning')
+    check('Ukendt testfelt' in pg.inner_text('.eaa-cols') and pg.is_disabled('#eaaConfirm') and 'Bekræft listen' in pg.inner_text('#eaaConfHint'),
+          'Ukendte kolonner vises tydeligt, og importen kræver udtrykkelig bekræftelse (review af PR #43)')
+    pg.check('#eaaAckCols'); pg.wait_for_timeout(200)
+    check(not pg.is_disabled('#eaaConfirm'), 'Efter bekræftelse af kolonnelisten kan importen gennemføres')
     pg.click('#eaaConfirm'); pg.wait_for_timeout(2000)
     check('Importeret: 4 nye' in pg.inner_text('#eaaImportMsg'), f"Bekræft importerer ({pg.inner_text('#eaaImportMsg')[:90]})")
     pg.set_input_files('#eaaFile', FB); pg.wait_for_timeout(1500)
@@ -97,8 +101,11 @@ with sync_playwright() as p:
     pg.click('#eaaConfirm'); pg.wait_for_timeout(2000)
     check('Importeret' in pg.inner_text('#eaaImportMsg'), 'Fil B importeres')
     pg.set_input_files('#eaaFile', FA); pg.wait_for_timeout(1500)
+    nd = pg.locator('#eaaPreview [data-kind="kunde"]').count()
+    check(nd >= 1 and pg.is_disabled('#eaaConfirm'), f'Genimport: kunder uden sikker reference (Subscription ID) kræver koblingsvalg ({nd})')
+    pg.click('#eaaSameAll'); pg.check('#eaaAckCols'); pg.wait_for_timeout(200)
     pg.click('#eaaConfirm'); pg.wait_for_timeout(1500)
-    check('0 nye og' in pg.inner_text('#eaaImportMsg'), 'Genimport giver ingen nye kunder (ingen dubletter)')
+    check('0 nye og' in pg.inner_text('#eaaImportMsg'), 'Genimport med "samme kunde" for ens navne giver ingen nye kunder (ingen dubletter)')
 
     print('3) EA-forsiden og kundevisning (EA-profil):')
     use(EA); eaa()
@@ -140,7 +147,8 @@ with sync_playwright() as p:
     before = dict(cards)
     check(cards2['customers'] == before['customers'] + 1 and cards2['overdue'] == before['overdue'] + 1 and cards2['no_owner'] == before['no_owner'] + 1,
           'Efter genindlæsning ses kunde, forfalden opgave og mulighed uden ansvarlig på forsiden')
-    use(ADMIN); settings_data(); pg.set_input_files('#eaaFile', FA); pg.wait_for_timeout(1500); pg.click('#eaaConfirm'); pg.wait_for_timeout(1500)
+    use(ADMIN); settings_data(); pg.set_input_files('#eaaFile', FA); pg.wait_for_timeout(1500)
+    pg.click('#eaaSameAll'); pg.check('#eaaAckCols'); pg.wait_for_timeout(200); pg.click('#eaaConfirm'); pg.wait_for_timeout(1500)
     use(EA); eaa()
     check(dict(pg.eval_on_selector_all('#eaaCards [data-card]', 'x=>x.map(e=>[e.dataset.card,+e.querySelector("b").textContent])')) == cards2,
           'Import af opdateret fil bagefter: intet eget arbejde er tabt')
@@ -177,6 +185,29 @@ with sync_playwright() as p:
     pg.click('#eaaCancel')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     b.close()
+
+print('1b) Review af PR #43 – fund 3: tilbud pr. type og kontakter kun med se-adgang:')
+st, cr = call('POST', '/api/eaa/customer/create', {'scope': 'real', 'name': 'TESTKUNDE KORT A/S', 'card': 'TESTKUNDE KORT A/S', 'owner': EA}, EA)
+with sqlite3.connect('renewals.db') as c:
+    cols = {x[1] for x in c.execute('PRAGMA table_info(quotes)')}
+    for kind, draft in (('ea', 'EA-TEST-1'), ('renewal', 'REN-TEST-1')):
+        c.execute(f"INSERT INTO quotes(name,draft,version{',kind' if 'kind' in cols else ''}) VALUES(?,?,1{',?' if 'kind' in cols else ''})",
+                  ('TESTKUNDE KORT A/S', draft, *((kind,) if 'kind' in cols else ())))
+    c.execute("INSERT INTO customer_contacts(customer,name,email) VALUES('TESTKUNDE KORT A/S','Kontakt Test','kontakt@example.com')")
+def shared_as(perms):
+    call('POST', '/api/users/access', {'id': emps[EA], 'teams': ['ea'], 'is_admin': False, 'perms': perms}, ADMIN)
+    st, d = call('GET', f'/api/eaa/customer?scope=real&id={cr["id"]}', profile=EA)
+    sh = d.get('shared') or {}
+    return st, (None if sh.get('quotes') is None else sorted(q['draft'] for q in sh['quotes'])), sh.get('contacts')
+st, qs_, ct = shared_as({'ea_accounts': 'edit', 'quotes_ea': 'view'})
+check(st == 200 and qs_ == ['EA-TEST-1'] and ct is None, f'Kun se-adgang til EA-tilbud: kun EA-tilbuddet vises, ingen kontakter ({qs_}, {ct})')
+st, qs_, ct = shared_as({'ea_accounts': 'view', 'quotes_renewal': 'view', 'customers': 'view'})
+check(st == 200 and qs_ == ['REN-TEST-1'] and ct and ct[0]['name'] == 'Kontakt Test', f'Kun se-adgang til Renewal-tilbud: kun Renewal-tilbuddet; kontakter med kundekartotek ({qs_})')
+st, qs_, ct = shared_as({'ea_accounts': 'view'})
+check(st == 200 and qs_ is None and ct is None, 'Uden tilbuds- og kundekartoteksadgang: hverken tilbud eller kontakter')
+st, qs_, ct = shared_as({'ea_accounts': 'view', 'quotes_ea': 'view', 'quotes_renewal': 'view'})
+check(qs_ == ['EA-TEST-1', 'REN-TEST-1'], 'Adgang til begge typer: begge tilbud vises')
+call('POST', '/api/users/access', {'id': emps[EA], 'teams': ['ea'], 'is_admin': False, 'reset': True}, ADMIN)   # tilbage til EA-forvalget
 
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

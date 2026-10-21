@@ -67,7 +67,9 @@ def setup(c):
     c.execute('''CREATE TABLE IF NOT EXISTS eaa_umbrella (id INTEGER PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'real', ukey TEXT NOT NULL,
         customer_id INTEGER, customer_raw TEXT NOT NULL DEFAULT '', product TEXT NOT NULL DEFAULT '', fy_raw TEXT NOT NULL DEFAULT '',
         partner TEXT NOT NULL DEFAULT '', qty_raw TEXT NOT NULL DEFAULT '', total_suggest INTEGER NOT NULL DEFAULT 0,
-        src TEXT NOT NULL DEFAULT '{}', updated TEXT, UNIQUE(scope, ukey))''')
+        raw TEXT NOT NULL DEFAULT '{}', src TEXT NOT NULL DEFAULT '{}', updated TEXT, UNIQUE(scope, ukey))''')
+    if 'raw' not in {r[1] for r in c.execute('PRAGMA table_info(eaa_umbrella)')}:
+        c.execute("ALTER TABLE eaa_umbrella ADD COLUMN raw TEXT NOT NULL DEFAULT '{}'")
     c.execute('''CREATE TABLE IF NOT EXISTS eaa_raw (id INTEGER PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'real', kind TEXT NOT NULL,
         import_id INTEGER NOT NULL, sheet TEXT NOT NULL, rownum INTEGER NOT NULL, data TEXT NOT NULL)''')
     c.execute('''CREATE TABLE IF NOT EXISTS eaa_imports (id INTEGER PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'real', filename TEXT NOT NULL,
@@ -246,8 +248,11 @@ def list_customers(db, scope='real', q='', owner='', focus='', status='', me='')
             'statuses': list(CUSTOMER_STATUSES), 'opp_statuses': list(OPP_STATUSES), 'focus_options': list(FOCUS)}
 
 
-def detail(db, cid, scope='real', can_subs=False, can_renewal=False, can_quotes=False):
-    """Kundevisning. Fælles Cisco-/Renewal-data medtages kun efter se-rettigheder og er altid skrivebeskyttede."""
+def detail(db, cid, scope='real', can_subs=False, can_renewal=False, quote_kinds=(), can_contacts=False):
+    """Kundevisning. Fælles Cisco-/Renewal-data medtages kun efter se-rettigheder og er altid skrivebeskyttede.
+    quote_kinds: de tilbudstyper ('renewal', 'ea'), profilen må se – filtreres her på serveren (review af PR #43).
+    can_contacts: se-adgang til kundekartoteket (kontakter)."""
+    quote_kinds = tuple(k for k in ('renewal', 'ea') if k in set(quote_kinds or ()))
     scope = _scope(scope)
     with sqlite3.connect(db) as c:
         setup(c)
@@ -261,14 +266,15 @@ def detail(db, cid, scope='real', can_subs=False, can_renewal=False, can_quotes=
                 for x in c.execute('SELECT * FROM eaa_opps WHERE customer_id=? AND scope=? ORDER BY id', (cust['id'], scope))]
         agrs = [dict(x) | {'raw': _j(x['raw'], {}), 'prov': _j(x['prov'], []), 'conflicts': _j(x['conflicts'], [])}
                 for x in c.execute('SELECT * FROM eaa_agreements WHERE customer_id=? AND scope=? ORDER BY sub_id', (cust['id'], scope))]
-        umb = [dict(x) | {'src': _j(x['src'], {})} for x in c.execute('SELECT * FROM eaa_umbrella WHERE customer_id=? AND scope=? ORDER BY product', (cust['id'], scope))]
+        umb = [dict(x) | {'src': _j(x['src'], {}), 'raw': _j(x['raw'], {})} for x in c.execute('SELECT * FROM eaa_umbrella WHERE customer_id=? AND scope=? ORDER BY product', (cust['id'], scope))]
         shared = {'card': cust['card'], 'contacts': None, 'subscriptions': None, 'lines': None, 'quotes': None}
         name = cust['card']
         if name:
-            try:
-                shared['contacts'] = [dict(x) for x in c.execute('SELECT name,email,phone,role FROM customer_contacts WHERE customer=? ORDER BY name', (name,))]
-            except sqlite3.OperationalError:
-                shared['contacts'] = []
+            if can_contacts:
+                try:
+                    shared['contacts'] = [dict(x) for x in c.execute('SELECT name,email,phone,role FROM customer_contacts WHERE customer=? ORDER BY name', (name,))]
+                except sqlite3.OperationalError:
+                    shared['contacts'] = []
             if can_subs:
                 try:
                     shared['subscriptions'] = [dict(x) for x in c.execute(
@@ -282,12 +288,14 @@ def detail(db, cid, scope='real', can_subs=False, can_renewal=False, can_quotes=
                         'ORDER BY end_iso LIMIT 200', (name,))]
                 except sqlite3.OperationalError:
                     shared['lines'] = []
-            if can_quotes:
+            if quote_kinds:
                 try:
                     shared['quotes'] = [dict(x) for x in c.execute(
-                        "SELECT id,draft,version,status,COALESCE(kind,'renewal') AS kind FROM quotes WHERE name=? COLLATE NOCASE AND COALESCE(deleted,0)=0 ORDER BY id DESC LIMIT 50", (name,))]
+                        f"SELECT id,draft,version,status,COALESCE(kind,'renewal') AS kind FROM quotes WHERE name=? COLLATE NOCASE AND COALESCE(deleted,0)=0 "
+                        f"AND COALESCE(kind,'renewal') IN ({','.join('?' * len(quote_kinds))}) ORDER BY id DESC LIMIT 50", (name, *quote_kinds))]
                 except sqlite3.OperationalError:
                     shared['quotes'] = []
+            shared['quote_kinds'] = list(quote_kinds)
     return {'customer': cust, 'activities': acts, 'opps': opps, 'agreements': agrs, 'umbrella': umb, 'shared': shared,
             'opp_statuses': list(OPP_STATUSES), 'statuses': list(CUSTOMER_STATUSES), 'focus_options': list(FOCUS)}
 
