@@ -7,7 +7,7 @@ Versionsplanen. Claude foreslår, og ejeren godkender. Opgaverne står i GitHub 
 
 Begge skal være på plads, før der bygges.
 
-Status: 21-10-2026 (opdateret efter v1.24.1).
+Status: 21-10-2026 (opdateret efter v1.25.0). Ejeren afprøver v1.25.0 lokalt; nye udviklingsopgaver afventer tilbagemeldingen.
 
 ## Næste versioner
 
@@ -17,20 +17,26 @@ Status: 21-10-2026 (opdateret efter v1.24.1).
 | v1.24.0 | Fire statuskategorier (Ikke behandlet / I gang / Booket / Fravalgt), samlet ét sted | #18 | Besluttet 21-10-2026 | Leveret |
 | v1.24.1 | Fravalgte tilbudslinjer med i Navision-udtrækket ("Fravalgt" i kolonne Q) | #20 | Besluttet | Leveret |
 | v1.24.2 | Tydelig besked, når Navision-udtrækket stoppes ved ukendt servicekode | PR #23 | Besluttet | Leveret |
-| v1.25.0 | Teamvisninger for Renewal og EA, testprofil (TESTSIMULERING), flueben pr. funktion (se/rette), Indstillinger i undersider, rettigheder i de vigtigste handlinger, EA Min side (første version) | #6 | Besluttet 20.–21-10-2026 | Under gennemgang. Mål: præsentation i uge 44. |
+| v1.25.0 | Teamvisninger for Renewal og EA, testprofil (TESTSIMULERING), flueben pr. funktion (se/rette), Indstillinger i undersider, rettigheder i de vigtigste handlinger, EA Min side (første version) | #6 | Besluttet 20.–21-10-2026 | Leveret (afprøves lokalt før uge 44) |
 | v1.25.x | Venteindikator ved længere handlinger | #7 | Besluttet | Foreslået. Kun hvis der er tid før uge 44, ellers efter. |
 
-## Senere
-- EA's Min side: flere punkter og EA-dashboard med intern konkurrence på EA-teamets egne data (ejerens ønske 21-10-2026 – særskilt opgave).
+## Ikke placeret endnu (afventer ejerens prioritering)
+| Issue | Indhold | Krav |
+|---|---|---|
+| #34 | Fejl: adressen #homePanel åbner ikke Min side ved genindlæsning | Skal bekræftes |
+| #33 | Navision: accepterer Navision tom servicetype på fravalgte linjer? | Afklaring |
+| #32 | EA's Min side: flere punkter og EA-dashboard med intern konkurrence | Afklaring (ejeren beskriver) |
+| #26 | Min side: Ugens postmand med billede og rotation | Ejerens godkendelse bekræftes i samtalen |
+| #24 | Min side: Dagens joke fra ekstern dansk kilde | Kilde skal undersøges |
 
 ## Før fælles pilot (stabilisering, foreslået rækkefølge)
-- **Rettigheder ved al relevant visning, søgning og eksport** (v1.25.0 dækker kun handlinger, der ændrer data).
-- **Aktivitetslog** med bruger (serveren sætter brugeren; testprofiler mærkes).
-- **Beskyttelse mod samtidige rettelser** ("ændret af en anden – genindlæs"), massestatus alt-eller-intet og **importlås**. Testes lokalt med samtidige rettelser og importer.
-- **Overdragelse ved deaktivering af brugere:** en bruger med åbne opgaver kan ikke deaktiveres, før opgaverne er overdraget (se brugeradministrationsplanen).
-- **Rigtigt login og sikker identitet** før fælles drift.
+- **Rettigheder ved al relevant visning, søgning og eksport** (#27). v1.25.0 dækker handlinger, der ændrer data, og Min side.
+- **Aktivitetslog** (#28) med bruger (serveren sætter brugeren; testprofiler mærkes).
+- **Beskyttelse mod samtidige rettelser** ("ændret af en anden – genindlæs"), massestatus alt-eller-intet og **importlås** (#29). Testes lokalt med samtidige rettelser og importer.
+- **Overdragelse ved deaktivering af brugere og stedfortræder for administrator (#30):** en bruger med åbne opgaver kan ikke deaktiveres, før opgaverne er overdraget (se brugeradministrationsplanen).
+- **Rigtigt login og sikker identitet** før fælles drift (#31).
 
-## Server-trin (særskilt, med IT)
+## Server-trin (særskilt, med IT – #31)
 - intern server
 - HTTPS
 - Entra ID
