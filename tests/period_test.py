@@ -186,5 +186,38 @@ renewal.rebuild(db)
 check(line(5)['customer_status'] == 'Afventer kunden' and q("SELECT period FROM renewal_edits WHERE ident='I:990105'")[0][0] == iso(50),
       'Rettelse uden periode beholder sin værdi og får linjens nuværende slutdato')
 
+print('9) Gentagne importer (gennemgang af PR #16):')
+# PMC: Booket i gammel periode -> Cisco forlænger -> nyt ark med ny udløbsdato, men uændret status og note – indlæst flere gange
+ENDS2 = {1: 385, 2: 390, 3: 395, 4: 55, 5: 50, 6: 15, 7: 18}
+cisco_svc(ENDS2)
+base = [pmc_item(2, 390), pmc_item(3, 395)]
+pmc_imp(base + [pmc_item(6, 15, 'Booket', 'Ordre 4711'), pmc_item(7, 18, 'Tilbud sendt', '')])
+check(line(6)['customer_status'] == 'Booket', 'Linje 6: Booket i den gamle periode')
+ENDS2.update({6: 200, 7: 203}); cisco_svc(ENDS2)   # Cisco forlænger linje 6 og 7
+check(line(6)['customer_status'] == '' and line(7)['customer_status'] == '', 'Cisco forlænger: begge linjer åbne')
+for i in range(1, 4):
+    st = pmc_imp(base + [pmc_item(6, 200, 'Booket', 'Ordre 4711'), pmc_item(7, 203, 'Tilbud sendt', '')])
+    check(line(6)['customer_status'] == '' and line(7)['customer_status'] == '',
+          f'Import nr. {i} af samme nye ark (ny udløbsdato, uændret status og note): linjerne forbliver åbne')
+check(sum(x['state'] == 'booked' for x in wl_for(6)) == 1, 'Min uge: kun den gamle booking tæller – ingen ny booking opstår ved gentagne importer')
+check(len(q("SELECT 1 FROM period_history WHERE key='I:990106'")) == 1, 'Historikken har én post for den gamle periode (ingen dubletter)')
+pmc_imp(base + [pmc_item(6, 200, 'Booket', 'Ny ordre 2027'), pmc_item(7, 203, 'Tilbud sendt', '')])
+check(line(6)['customer_status'] == 'Booket', 'Ændres noten (eller status) i arket, hører værdien til den nye periode')
+pmc_imp(base + [pmc_item(6, 200, 'Booket', 'Ny ordre 2027'), pmc_item(7, 203, 'Tilbud sendt', '')])
+check(line(6)['customer_status'] == 'Booket', '... og den bliver stående ved næste import af samme ark')
+
+# Subscriptions: gammelt subscription-ark efter forlængelse – også gentaget
+cisco(it('Sub3000001', iso(20)))
+subscriptions.edit(db, 'Sub3000001', 'status', 'Booket')
+cisco(it('Sub3000001', iso(200)))   # forlænget (inden for 12 mdr., så begge perioder ses i Min uge)
+for i in range(1, 3):
+    sheet(it('Sub3000001', iso(20), status='Booket', notice='gammel note', monthly='99'))
+    row = q("SELECT renewal,status,status_period,monthly FROM sub_rows WHERE sub_id='Sub3000001'")[0]
+    check(row == (iso(200), '', iso(200), '1'), f'Gammelt subscription-ark nr. {i}: flytter ikke dato eller andre felter tilbage ({row})')
+w = sorted((x['date'].isoformat(), x['state']) for x in subscriptions.work_lines(db) if x['sub_id'] == 'Sub3000001')
+check(w == [(iso(20), 'booked'), (iso(200), 'open')], f'Min uge: gammel booking på gammel dato, ny åben mulighed på ny dato ({w})')
+sheet(it('Sub3000001', iso(200), status='I gang', notice='nyt år'))
+check(q("SELECT renewal,status FROM sub_rows WHERE sub_id='Sub3000001'")[0] == (iso(200), 'I gang'), 'Et ark for den nuværende periode opdaterer som hidtil')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

@@ -192,8 +192,16 @@ def save(db,filename,parsed):
     updates=[k for k in keys if k not in ('sub_id','agent','agent_source')]
     # Cisco may never assign Atea service agents; Atea workbook may fill/update non-manual agents.
     updatevals=[vals[keys.index(k)] for k in updates]
+    # v1.23.0 (gennemgang af PR #16): en række i teamets ark fra en TIDLIGERE periode end den nuværende må ikke flytte
+    # subscriptionens datoer (eller andre felter) tilbage – ellers kommer den åbne nye periode til at stå på den gamle
+    # dato, hvor den gamle booking også tæller i Min uge. Arkets status/notice gemmes kun i historikken (længere nede).
+    old_sheet=False
+    if source=='Atea Header':
+     cur_p=(c.execute('SELECT status_period FROM sub_rows WHERE sub_id=?',(sid,)).fetchone() or [''])[0] or ''
+     old_sheet=bool(cur_p and periods.is_new(period_of(x.get('renewal'),x.get('end')),cur_p))
     # Missing fields in one export must not blank values learned from the other source.
-    c.execute('UPDATE sub_rows SET '+','.join(k+"=COALESCE(NULLIF(?,''),"+k+")" for k in updates)+' WHERE sub_id=?',updatevals+[sid])
+    if not old_sheet:
+     c.execute('UPDATE sub_rows SET '+','.join(k+"=COALESCE(NULLIF(?,''),"+k+")" for k in updates)+' WHERE sub_id=?',updatevals+[sid])
     rolled+=_roll_period(c,sid)
     manual=c.execute('SELECT agent FROM sub_edits WHERE sub_id=?',(sid,)).fetchone()
     if source=='Atea Header' and not (manual and manual[0] is not None):

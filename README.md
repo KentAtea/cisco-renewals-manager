@@ -90,10 +90,11 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 - **PMC-arket:**
   - Arkets status tæller kun, hvis arkets udløbsdato passer med Ciscos periode. Et gammelt ark genopliver ikke en gammel booking.
   - Har en linje fået en ny udløbsdato i et nyt ark, men står med præcis samme status og kommentar som før, regnes værdien
-    som ført videre fra sidste periode (tæller ikke som ny booking). Importbeskeden viser antallet.
+    som ført videre fra sidste periode (tæller ikke som ny booking). Det gælder også, når det samme ark indlæses flere
+    gange: værdien beholder den periode, den hører til, indtil status eller kommentar ændres i arket. Importbeskeden viser antallet.
   - Programmets forrang (🔒) ophører ved en ny periode; den gamle værdi gemmes i historikken.
-- **Subscriptions:** Teamets subscription-ark med en ældre Renewal Date end den nuværende periode sætter ikke den gamle
-  status igen. Cisco CANCELLED/EXPIRED virker som i v1.22.0 (Booket bevares ved EXPIRED i samme periode).
+- **Subscriptions:** En række i teamets subscription-ark med en ældre Renewal Date end den nuværende periode ændrer
+  intet på subscriptionen – hverken status, notice, datoer eller beløb. Dens status og notice gemmes kun i historikken. Cisco CANCELLED/EXPIRED virker som i v1.22.0 (Booket bevares ved EXPIRED i samme periode).
 - **Opdatering:** Eksisterende status og noter beholdes og knyttes til den periode, linjen har i dag. Undtagelse: står en
   PMC-linje med en status fra arket, og Ciscos slutdato allerede ligger mere end 30 dage efter arkets udløbsdato, flyttes
   den status til historikken ved første opstart. Prøv derfor først på en kopi af databasen.

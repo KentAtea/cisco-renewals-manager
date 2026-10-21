@@ -57,7 +57,7 @@ def setup(db):
   c.execute('CREATE TABLE IF NOT EXISTS pmc_imports (id INTEGER PRIMARY KEY,filename TEXT, imported TEXT, row_count INTEGER, mapping TEXT)')
   c.execute('CREATE TABLE IF NOT EXISTS pmc_rows (id INTEGER PRIMARY KEY, import_id INTEGER, row_number INTEGER, customer TEXT, product TEXT, serial TEXT, instance TEXT, service TEXT, expiry TEXT, owner TEXT, kam TEXT, status TEXT, offer TEXT, description TEXT, comment TEXT, quantity TEXT, cancelled TEXT, renewal_status TEXT)')
   existing={r[1] for r in c.execute('PRAGMA table_info(pmc_rows)')}
-  for name in ('customer_status','opportunity','d_item_end','n_item_end','selection','source_table','xl_status','xl_comment','st_period'):
+  for name in ('customer_status','opportunity','d_item_end','n_item_end','selection','source_table','xl_status','xl_comment','st_period','xl_period'):
    if name not in existing:c.execute(f'ALTER TABLE pmc_rows ADD COLUMN {name} TEXT DEFAULT \'\'')
   # v1.22.0 (TODO 28): felter ændret i programmet efter v1.22.0 beholder programmets værdi ved nyt PMC-ark, indtil
   # brugeren vælger "Følg PMC-arket igen". Én række pr. linje og felt. Ældre rettelser (pmc_edits) får IKKE forrang.
@@ -69,6 +69,8 @@ def setup(db):
   # v1.23.0: arkets status hører til arkets udløbsdato (st_period). Eksisterende linjer får den udløbsdato, de har i dag.
   todo=c.execute("SELECT id,expiry FROM pmc_rows WHERE COALESCE(st_period,'')=''").fetchall()
   c.executemany('UPDATE pmc_rows SET st_period=? WHERE id=?',[(_per(e),i) for i,e in todo if _per(e)])
+  todo=c.execute("SELECT id,expiry FROM pmc_rows WHERE COALESCE(xl_period,'')=''").fetchall()
+  c.executemany('UPDATE pmc_rows SET xl_period=? WHERE id=?',[(_per(e),i) for i,e in todo if _per(e)])
   # v1.12.0: log of status changes (edit in the program or difference between two PMC imports) – used by Min uge.
   c.execute('CREATE TABLE IF NOT EXISTS pmc_status_events (id INTEGER PRIMARY KEY, line_key TEXT, owner TEXT, customer TEXT, old_status TEXT, new_status TEXT, expiry TEXT, opportunity TEXT, changed TEXT, source TEXT)')
   c.execute('CREATE INDEX IF NOT EXISTS pmc_status_events_changed ON pmc_status_events(changed)')
@@ -160,7 +162,7 @@ def save_import(db,filename,items,meta,stats=None):
   KEY="customer||'|'||product||'|'||serial||'|'||instance"
   before={r[0]:r[1] or '' for r in c.execute(f'SELECT {KEY},customer_status FROM pmc_rows WHERE import_id<>?',(iid,))}
   # v1.23.0: det forrige arks udløbsdato og egne værdier pr. linje – til at genkende en status, der er ført videre fra sidste periode
-  prev_xl={r[0]:(r[1] or '',r[2] or '',r[3] or '') for r in c.execute(f"SELECT {KEY},expiry,COALESCE(xl_status,''),COALESCE(xl_comment,'') FROM pmc_rows WHERE import_id<>?",(iid,))}
+  prev_xl={r[0]:(r[1] or '',r[2] or '',r[3] or '',r[4] or '') for r in c.execute(f"SELECT {KEY},expiry,COALESCE(xl_status,''),COALESCE(xl_comment,''),COALESCE(xl_period,'') FROM pmc_rows WHERE import_id<>?",(iid,))}
   keys=['row_number','customer','product','serial','instance','service','expiry','owner','kam','status','offer','description','comment','quantity','cancelled','renewal_status','customer_status','opportunity','d_item_end','n_item_end','selection','source_table']
   c.executemany('INSERT INTO pmc_rows(import_id,'+','.join(keys)+') VALUES('+','.join(['?']*(len(keys)+1))+')',((iid,)+tuple(x.get(k,'') for k in keys) for x in items))
   # Preserve user edits (columns AD Kommentar / AE Status på kunden) across imports.
@@ -168,18 +170,20 @@ def save_import(db,filename,items,meta,stats=None):
   # customer name (Debitor Navn) in the new file does not lose the edit.
   # v1.22.0: arkets egne værdier (før programmets rettelser lægges på) – bruges til mærket "Excel: …" og "Følg PMC-arket igen"
   c.execute('UPDATE pmc_rows SET xl_status=COALESCE(customer_status,\'\'),xl_comment=COALESCE(comment,\'\') WHERE import_id=?',(iid,))
-  # v1.23.0 (én fornyelse ad gangen): arkets status og kommentar hører til arkets udløbsdato. Har linjen fået en ny,
-  # senere udløbsdato end i det forrige ark, men står med PRÆCIS samme status og kommentar, er værdierne ført videre fra
-  # sidste periode – de hører så til den gamle udløbsdato og tæller ikke som en ny booking (det sikre valg).
+  # v1.23.0 (én fornyelse ad gangen): arkets status og kommentar hører til en periode (xl_period) – som udgangspunkt
+  # arkets udløbsdato. Står linjen med PRÆCIS samme status og kommentar som i det forrige ark, arver værdierne det
+  # forrige arks periode. Har linjen samtidig fået en ny, senere udløbsdato, er værdierne altså ført videre fra sidste
+  # periode og tæller ikke som en ny booking (det sikre valg). Fordi perioden arves, holder det også, når det samme ark
+  # indlæses igen og igen (gennemgang af PR #16). Først en ændret status eller kommentar i arket hører til den nye periode.
   carried=0;upd=[]
   for rid,k,ex,xs,xc in c.execute(f"SELECT id,{KEY},expiry,xl_status,xl_comment FROM pmc_rows WHERE import_id=?",(iid,)).fetchall():
    per=_per(ex)
    old=prev_xl.get(k)
-   if old and (xs or xc).strip() and (xs or '').strip()==old[1].strip() and (xc or '').strip()==old[2].strip():
-    oldp=_per(old[0])
+   if old and ((xs or '').strip() or (xc or '').strip()) and (xs or '').strip()==old[1].strip() and (xc or '').strip()==old[2].strip():
+    oldp=old[3] or _per(old[0])
     if periods.is_new(oldp,per):per=oldp;carried+=1
-   upd.append((per,rid))
-  c.executemany('UPDATE pmc_rows SET st_period=? WHERE id=?',upd)
+   upd.append((per,per,rid))
+  c.executemany('UPDATE pmc_rows SET xl_period=?,st_period=? WHERE id=?',upd)
   stats['carried_old_period']=carried
   _apply_edits(c,iid,stats)
   if before:
