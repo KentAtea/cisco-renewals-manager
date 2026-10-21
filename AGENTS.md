@@ -76,7 +76,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Opgradering af subscriptions | `python tests/v1105_test.py fresh` (kræver tom database) |
 | Hastighed, massesøgning, sikre skrivninger | `python tests/speed_test.py` (stor test: `python tests/speed_test.py 830000`) · med server: `python tests/speed_ui_test.py` |
 | PMC-forrang, valutakurs, subscriptions (v1.22.0) | `python tests/override_test.py` · `python tests/subs_window_test.py` · med server: `python tests/fx_test.py` |
-| Én fornyelse ad gangen (v1.23.0) | `python tests/period_test.py` · med server: `python tests/period_ui_test.py` |
+| Én fornyelse ad gangen (v1.23.0/v1.23.1) | `python tests/period_test.py` · med server: `python tests/period_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -94,6 +94,10 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   Ciscos slutdato for service-/licenslinjer, arkets udløbsdato for PMC-arket). Viser Cisco en dato mere end 30 dage
   senere, flyttes den gamle værdi til `period_history` (kan kun tilføjes til), og linjen er åben igen. Det er den eneste
   automatiske ophævelse af forrangen. En booket/tabt tidligere periode tæller fortsat på sin egen dato i Min uge.
+  **v1.23.1:** I PMC-arket har status og kommentar hver sin periode. En uændret status beholder sin periode, også når
+  kommentaren er ændret.
+- PMC-arket udfases, når programmet overtager arbejdsgangen. Navision får sin egen import med klare feltregler og arver
+  ikke PMC-reglerne for status og kommentar.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.
