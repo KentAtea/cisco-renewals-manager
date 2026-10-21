@@ -3,6 +3,7 @@
 v1.21.0: from the switch date (Indstillinger, default today) the renewal lines come from the new Fornyelsesoverblik
 (Cisco Service + Licenser, FYRR/PYRR, ansvarlig også for linjer der ikke er i PMC) instead of the PMC sheet.
 Licences have no amount: they are counted as lines, service lines carry the list price (beslutning 4)."""
+import jokes
 import sqlite3, json, datetime, collections
 import pmc, subscriptions, ccwr_lines, navstate, eastate, fun, statuses
 
@@ -304,7 +305,8 @@ def overview(db, args, allow=None):
             'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'forecast': forecast, 'undated': undated,
             'quarters': quarters, 'subscriptions': subs, 'quotes': {'waiting': waiting[:15], 'waiting_total': len(waiting), 'drafts': drafts},
             'stale': [{'source': x['source'], 'age_days': x['age_days'], 'detail': x.get('detail', '')} for x in stale],
-            'access': access}
+            'access': access,
+            'joke': jokes.today()}   # v1.25.1: dagens joke uafhængigt af adgang (ingen data)
     return out
 
 

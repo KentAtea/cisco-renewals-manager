@@ -7,53 +7,13 @@ Everything is computed locally from the PMC data (all owners) and the status-cha
 Fair by design: rankings use percentages, only top 3 + your own position are shown, and the section can be hidden.
 """
 import sqlite3, datetime, collections
+import jokes
 import bookings
 
 import statuses
 BOOKED = statuses.BOOKED  # v1.24.0: fælles statuskategorier
 
-JOKES = [
-    'Hvorfor tog switchen altid den første plads i køen? Den var født til at forwarde.',
-    'Min kunde spurgte, om fornyelsen kunne vente til næste år. Jeg sagde ja – den hedder bare "udløbet" i mellemtiden.',
-    'Hvad siger en router, når den er træt? "Jeg tager lige en hop mere og så går jeg i seng."',
-    'Renewal-reglen nr. 1: Hvis det står i PMC, er det sandt. Indtil næste import.',
-    'Hvorfor er Excel så god til konkurrencer? Den sorterer altid de bedste øverst.',
-    'Jeg prøvede at fortælle en UDP-joke, men jeg er ikke sikker på, at du fik den.',
-    'Hvad kalder man en kunde, der booker 90 dage før udløb? En myte. Men vi tror på den.',
-    'Min kaffe og mine fornyelser har én ting til fælles: De skal begge bookes i god tid, ellers bliver de kolde.',
-    'Hvorfor skilte firewallen sig fra routeren? Der var for mange regler i forholdet.',
-    'Instansnummeret skiftede igen. Det må være i et vidneudskydelsesprogram.',
-    'Hvad er en EA-specialists yndlingsmusik? Alt, der har et godt "True Forward"-beat.',
-    'Status på kunden: "Afventer kunden". Status på mig: "Afventer kaffe".',
-    'Hvorfor gik serienummeret til terapeut? Det følte, at ingen kunne finde det i Navision.',
-    'Jeg har en TCP-joke. Jeg bliver ved med at fortælle den, indtil du siger, at du har fået den.',
-    'Hvad sagde Wi-Fi-accesspointet til gæsten? "Du er velkommen – bare ikke 2,4 GHz."',
-    'Booket til EOS er ligesom at aflevere opgaven klokken 23:59. Det tæller stadig!',
-    'Hvorfor er renewal-folk gode til at danse? De har styr på alle datoer og trin.',
-    'Et tilbud uden kundesvar i 14 dage er ikke glemt. Det modner bare, som en god ost.',
-    'Hvad er forskellen på en LDoS-dato og min nytårsforsæt? LDoS-datoen bliver faktisk overholdt.',
-    'Hvorfor tog kabelbakken fri? Den havde for meget at bære på.',
-    'Ugens motivation: Hver booking er et lille "pling" i universet.',
-    'Hvad siger man til en Cisco-switch på fødselsdagen? Tillykke med din uptime!',
-    'Hvorfor elsker vi drag-and-drop? Fordi "drag-and-panik" lød mindre professionelt.',
-    'Hvad kalder man en linje uden status? En åben invitation til oprydningspokalen.',
-    'Min PC sagde "Opdatering klar". Jeg sagde: "Det samme, når jeg har fået kaffe."',
-    'Hvorfor kom VLAN 10 altid for sent? Det var tagget i et andet møde.',
-    'Den bedste co-term er den, kunden tror var deres egen idé.',
-    'Hvad gør en netværkstekniker til Halloween? Klæder sig ud som en ubesvaret ping.',
-    'Hvorfor er kvartalets sidste uge så hurtig? Den kører på 10 Gbit.',
-    'Hvis en fornyelse udløber i skoven, og ingen ser det i PMC – er den så udløbet? Ja. Det er den.',
-    'Hvad er en renewal-managers superkraft? At kunne læse Excel-datoer som 46200 uden at blinke.',
-    'Hvorfor fik DHCP-serveren aldrig venner? Den gav bare alle en adresse og gik videre.',
-    'En god fredag: alle tilbud sendt, alle statusser sat, og kagen er ikke spist endnu.',
-    'Hvad sagde den udløbne licens til den nye? "Nyd det, mens det varer – vi ses om tre år."',
-    'Hvorfor ringer kunden altid fredag kl. 15:55? For at se, om vi stadig er vågne. Det er vi!',
-    'Hvad har en god KAM og en god router til fælles? De finder altid den bedste vej frem.',
-    'Hvorfor er Smart Accounts så kloge? De har styr på hver eneste licens – i modsætning til kunden.',
-    'Det er ikke en deadline. Det er en "Renewal Date" med selvtillid.',
-    'Hvad er en "true forward"? Når man faktisk følger op på det, man lovede i sidste uge.',
-    'Ugens visdom: Den hurtigste vej til booking går gennem en venlig opfølgningsmail.',
-]
+# v1.25.1 (issue #24): Dagens joke kommer fra jokes.py (lokal samling, ingen gentagelse inden for 90 dage).
 
 
 def _canon_events(c, canon, since):
@@ -89,7 +49,7 @@ def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or
         quarters, bounds = [quarters], [bounds]
     in_focus = lambda d: bool(d) and any(a <= d <= b for a, b in bounds)
     owners = sorted({x['owner'] for x in all_lines if x['owner']}, key=str.casefold)
-    out = {'joke': JOKES[today.toordinal() % len(JOKES)], 'quarter': ' + '.join(labels or quarters), 'me': me, 'source': source}
+    out = {'joke': jokes.today(), 'quarter': ' + '.join(labels or quarters), 'me': me, 'source': source}
 
     # 1) Top 3 – booked % of own lines expiring in the current quarter (lost/declined lines do not count).
     board = []

@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 import statuses
-import users
+import users, postman, jokes
 import pmc
 import pmc_assistant
 import ea_finder
@@ -299,6 +299,7 @@ def init():
    for display_name, initials in [('Anna','ANDA'),('Bo','BOHE'),('Carl','CAMO'),('Dorthe','DOLU'),('Erik','ERMA'),('Frida','FRPE'),('Gustav','GUSO')]:
     c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,1)',(display_name,initials,'[]'))
   users.setup(c)   # v1.25.0: teams, administrator og flueben
+  postman.setup(c)   # v1.25.1: ugens postmand (rotation og billeder gemmes kun lokalt)
   c.execute('CREATE TABLE IF NOT EXISTS quote_autosave (slot TEXT PRIMARY KEY, payload TEXT NOT NULL, updated TEXT NOT NULL)')
   c.execute('CREATE TABLE IF NOT EXISTS quotes (id INTEGER PRIMARY KEY, name TEXT, draft TEXT, dg TEXT, fx TEXT, fx_date TEXT, version INTEGER, created TEXT, source TEXT, lines TEXT)')
   columns={x[1] for x in c.execute('PRAGMA table_info(quotes)')}
@@ -933,6 +934,14 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/me':   # v1.25.0: valgt testprofil, team og flueben (testsimulering)
    with sqlite3.connect(DB) as c:self.respond(200,users.me(c,self.profile_name()))
    return
+  elif p=='/api/joke':   # v1.25.1: dagens joke (lokal samling, dansk dato)
+   self.respond(200,{'joke':jokes.today()});return
+  elif p=='/api/postman':   # v1.25.1: ugens postmand – synlig for alle profiler og teams
+   self.respond(200,postman.current(DB));return
+  elif p=='/api/postman/config':
+   try:self.need_admin()
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   self.respond(200,postman.config(DB));return
   elif p=='/api/users':   # v1.25.0: Brugeradministration – kun administrator (eller før der findes en administrator)
    try:self.need_admin()
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
@@ -1046,7 +1055,7 @@ class Handler(BaseHTTPRequestHandler):
  # profilskifteren i browseren og giver ikke reel adgangsbeskyttelse. Før der findes en administrator, er alt åbent som hidtil.
  ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/subscriptions/import',
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/renewal/threshold','/api/fx/markup',
-             '/api/settings/proxy','/api/backups/now'}
+             '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo'}
  FUNC_POST={'/api/renewal/edit':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
@@ -1072,6 +1081,13 @@ class Handler(BaseHTTPRequestHandler):
      users.set_team(c,self.profile_name(),str(json.loads(self.rfile.read(length)).get('team','')))
      self.respond(200,users.me(c,self.profile_name()))
     return
+   if p in ('/api/postman/config','/api/postman/photo'):   # v1.25.1: kun administrator (ADMIN_POST)
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>700000:raise ValueError('Ugyldig forespørgsel eller for stort billede')
+    d=json.loads(self.rfile.read(length))
+    with sqlite3.connect(DB) as c:
+     r=postman.save_config(c,d) if p=='/api/postman/config' else postman.save_photo(c,d)
+    self.respond(200,r);return
    if p=='/api/users/access':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>20000:raise ValueError('Ugyldig forespørgsel')
