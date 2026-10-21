@@ -125,5 +125,48 @@ check(dash['booked'] == 1 and dash['outstanding'] == 1, f"PMC-ark-visningen: 1 b
 a = pmc_assistant.ask(db, 'hvad er ikke booket')
 check(all(r.get('customer_status') not in ('SFC/SEA', 'Tech refresh') for r in a.get('rows', [])), 'PMC-assistenten: "ikke booket" udelader SFC/SEA og Tech refresh')
 
+print('8) EA Finder – kundeopsummering med kommende og udløbne linjer (gennemgang af PR #21):')
+def prow(n, days, st, cm=''):
+    return {'row_number': n, 'customer': 'TESTKUNDE ETA A/S', 'product': 'C9300-%d' % n, 'serial': 'SE%d' % n, 'instance': str(5500 + n), 'service': 'SNT',
+            'expiry': iso(days), 'owner': 'Bo', 'kam': 'Carl', 'customer_status': st, 'comment': cm, 'opportunity': '100', 'selection': 'Tilvalgt'}
+pmc.save_import(db, 'pmc2.xlsx', [prow(1, 30, ''), prow(2, 45, 'Tilbud sendt', 'Afventer svar fra kunden'), prow(3, -10, ''), prow(4, -12, 'SFC/SEA'),
+                                  prow(5, -14, 'Tech refresh'), prow(6, -16, 'Afventer kunden'), prow(7, 60, 'Take Over')], {})
+try:
+    sm = ea_finder.customer_summary(db, 'TESTKUNDE ETA A/S'); err = ''
+except Exception as e:
+    sm, err = {}, f'{type(e).__name__}: {e}'
+check(not err and 'error' not in sm, f'Kundeopsummeringen kører uden fejl ({err or "ok"})')
+if sm:
+    check(sm['lines'] == 7 and sm['upcoming_90'] == 3, f"7 linjer, 3 udløber inden for 90 dage ({sm['lines']}, {sm['upcoming_90']})")
+    check(sm['booked'] == 1, f"Booket = 1 (SFC/SEA tæller som booket) ({sm['booked']})")
+    check(sm['overdue'] == 2, f"Overskredet = 2 udløbne og åbne (Ikke behandlet + I gang); SFC/SEA og Tech refresh tæller ikke ({sm['overdue']})")
+    check(sm['unhandled'] == 4, f"Ikke afsluttet = 4 (hverken Booket eller Fravalgt; Take Over og Tech refresh er Fravalgt) ({sm['unhandled']})")
+    check(sm['status'].get('SFC/SEA') == 1 and sm['status'].get('Ingen status') == 2, f"Optælling pr. detaljeret status bevares ({sm['status']})")
+check(ea_finder.customer_summary(db, 'TESTKUNDE FINDES IKKE').get('error') == 'Kunden blev ikke fundet', 'Ukendt kunde giver en tydelig besked')
+
+print('9) Ingen lokale navne skjuler statusmodulet:')
+import ast
+bad = []
+for f in ('app.py', 'ea_finder.py', 'fun.py', 'home.py', 'koncern.py', 'pmc.py', 'pmc_assistant.py', 'recon.py', 'renewal.py', 'subscriptions.py'):
+    tree = ast.parse(open(f, encoding='utf-8').read())
+    if not any(isinstance(n, ast.Import) and any(a.name == 'statuses' for a in n.names) for n in ast.walk(tree)):
+        continue
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for m in ast.walk(n):
+                if isinstance(m, ast.Name) and m.id == 'statuses' and isinstance(m.ctx, ast.Store):
+                    bad.append(f'{f}:{n.name}')
+                if isinstance(m, ast.arg) and m.arg == 'statuses':
+                    bad.append(f'{f}:{n.name}(argument)')
+check(not bad, f'Ingen funktion bruger "statuses" som lokalt navn i filer, der importerer modulet ({bad or "ingen"})')
+
+print('10) Udløbet uden booking (subscriptions over 30 dage):')
+rs = {x['sub_id']: x for x in subscriptions.search(db, {'window': 'all', 'show_inactive': '1', 'show_declined': '1', 'q': 'Sub40000'})['rows']}
+check(rs['Sub4000005']['cat_reason'] == 'Udløbet uden booking', f"Over 30 dage: årsagen står på subscriptionen ({rs['Sub4000005'].get('cat_reason')!r})")
+check(rs['Sub4000006']['cat_reason'] == '' and rs['Sub4000004']['cat_reason'] == '' and rs['Sub4000003']['cat_reason'] == '',
+      'Ingen årsag ved udløbet inden for 30 dage, Fravalgt sat af teamet eller Booket')
+sw = {x['sub_id']: x for x in subscriptions.work_lines(db) if x['sub_id'].startswith('Sub4')}
+check(sw['Sub4000005']['reason'] == 'Udløbet uden booking' and sw['Sub4000004']['reason'] == '', 'Min uge-linjen bærer årsagen')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

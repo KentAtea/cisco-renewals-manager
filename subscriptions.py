@@ -320,6 +320,7 @@ def window_of(d,group):
  return 'pyrr_done' if group in ('booked','declined','cancelled','expired') else 'pyrr'
 
 GRACE_DAYS=30
+EXPIRED_REASON='Udløbet uden booking'   # v1.24.0: årsag, når en udløbet subscription tæller under Fravalgt
 
 def grace_left(x,today=None):
  """v1.22.0 (ejerens beslutning 21-10-2026): en udløbet subscription kan bookes i 30 dage efter udløb (End Date).
@@ -353,7 +354,8 @@ def work_lines(db,today=None):
   else:state='open'
   # v1.24.0: kategori (ejerens beslutning): Booket / Fravalgt (også udløbet over 30 dage) / I gang / ellers Ikke behandlet
   cat={'booked':'booked','lost':'declined'}.get(state) or ('in_progress' if st=='i gang' else 'none')
-  out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '','cat':cat,
+  reason=EXPIRED_REASON if (state=='lost' and st!='fravalgt') else ''
+  out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '','cat':cat,'reason':reason,
               'value':0.0,'kind':'subscription','sub_id':x.get('sub_id'),'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':x.get('offer') or ''})
  # v1.23.0: en tidligere periode, der blev booket (eller fravalgt), tæller fortsat på sin egen dato – også når Cisco har
  # forlænget subscriptionen, og den nuværende periode er åben igen.
@@ -440,6 +442,8 @@ def search(db,args,_skip=None,_raw=False):
   if from_date and (not d or d<from_date):continue
   if to_date and (not d or d>to_date):continue
   x['grace_left']=grace_left(x)
+  # v1.24.0 (ejerens beslutning): udløbet over 30 dage uden booking står under Fravalgt – årsagen skal fremgå tydeligt
+  x['cat_reason']=EXPIRED_REASON if (lifecycle(x)=='expired' and x['grace_left'] is None and (x.get('status') or '').strip().casefold() not in ('booket','fravalgt')) else ''
   # udløbne vises kun med "Vis EXPIRED / CANCELLED" – undtagen de første 30 dage, hvor de stadig kan bookes
   if not show_inactive and _cisco_state(x.get('cisco_status')) in ('EXPIRED','CANCELLED','CANCELED') and x['grace_left'] is None:continue
   st0=(x.get('status') or '').strip().casefold()

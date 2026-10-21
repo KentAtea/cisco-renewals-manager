@@ -330,10 +330,10 @@ def link_for_row(row,links):
  matches=links.get(('I',instance),[]) if instance else []
  if not matches and serial:matches=links.get(('S',serial),[])
  if not matches:return {'treatment':'not_started','quote_links':[]}
- statuses=[str(q['status']).lower() for q in matches]
- if any(st in ('godkendt',) for st in statuses): treatment='approved'
- elif any(st in ('sendt til kunden','afventer svar') for st in statuses):treatment='sent'
- elif any(st=='kladde' for st in statuses):treatment='in_quote'
+ quote_statuses=[str(q['status']).lower() for q in matches]   # v1.24.0: må ikke hedde 'statuses' (modulet)
+ if any(st in ('godkendt',) for st in quote_statuses): treatment='approved'
+ elif any(st in ('sendt til kunden','afventer svar') for st in quote_statuses):treatment='sent'
+ elif any(st=='kladde' for st in quote_statuses):treatment='in_quote'
  else:treatment='closed'
  return {'treatment':treatment,'quote_links':matches[:8]}
 

@@ -22,6 +22,10 @@ with sync_playwright() as p:
         for (const v of ['SFC/SEA', 'Tech refresh', 'Cisco Case Vundet', '']) { s.value = v; s.dispatchEvent(new Event('change', {bubbles: true})); out.push(s.dataset.statusKind || ''); }
         return out; }""")
     check(kind == ['booked', 'lost', 'pending', 'none'], f'Statusfeltets farve følger kategorierne ({kind})')
+    badge = pg.evaluate("subDeadline({cat_reason:'Udløbet uden booking',grace_left:null,status:'Expired'})")
+    check('Fravalgt · Udløbet uden booking' in badge and 'ikke det samme som tabt omsætning' in badge,
+          'Subscriptions: udløbet over 30 dage vises tydeligt som "Fravalgt · Udløbet uden booking"')
+    check(pg.evaluate("subDeadline({cat_reason:'',grace_left:null,status:'Fravalgt'})") == '', 'Intet mærke, når teamet selv har valgt Fravalgt')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     b.close()
 

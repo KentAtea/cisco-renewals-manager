@@ -92,7 +92,8 @@ kategorier, som alle beregninger nu bruger – ét sted i koden (`statuses.py`):
   - Åbne linjer vises nu som **Ikke behandlet** og **I gang** hver for sig (kvartalskort, prognose).
 - **Navisions "Fravalgt"** (Servicetilstand) tæller i kategorien Fravalgt; kilden vises fortsat som Navision.
 - **Subscriptions:** Booket → Booket, Fravalgt → Fravalgt, I gang → I gang, tom → Ikke behandlet. Reglerne for
-  Cancelled/Expired, Booket og 30-dagesfristen er uændrede; en subscription udløbet over 30 dage tæller under Fravalgt.
+  Cancelled/Expired, Booket og 30-dagesfristen er uændrede. En subscription udløbet over 30 dage uden booking tæller under
+  Fravalgt med den tydelige årsag **"Udløbet uden booking"** (mærke i Subscriptions-overblikket; ejerens beslutning).
 - **Skel, der bevares:** Kategorien **Booket er en status – ikke dokumenteret bookingomsætning** (se "Faktiske bookinger").
   **Fravalgt er ikke det samme som tabt omsætning.** Tekster med "tabt" om kategorien er ændret til "Fravalgt".
 - **Ét sted:** Grupperingen stod før 9 steder (7 Python-filer og 2 lister i brugerfladen) og var ikke ens – nogle steder

@@ -872,6 +872,8 @@ const subEsc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 // v1.22.0: tidsvindue som i Fornyelsesoverblikket (Renewal Date) + frist for ændring/opsigelse
 let subWindow='counts';
 function subDeadline(x){
+ // v1.24.0: udløbet over 30 dage uden booking – tæller under Fravalgt, og årsagen vises tydeligt
+ if(x.cat_reason)return '<div style="margin-top:4px"><span class="sub-cat-reason" title="Tæller under statuskategorien Fravalgt, fordi subscriptionen er udløbet hos Cisco for mere end 30 dage siden uden booking. Det er ikke det samme som tabt omsætning." style="display:inline-block;padding:3px 7px;border-radius:6px;font-size:11px;font-weight:700;background:#FBE9EA;color:#AB1D21">Fravalgt · '+subEsc(x.cat_reason)+'</span></div>';
  // v1.22.0: udløbet hos Cisco, men inden for 30 dage – kan stadig bookes
  if(x.grace_left!==null&&x.grace_left!==undefined&&!['booket','fravalgt'].includes((x.status||'').toLowerCase()))return '<div style="margin-top:4px"><span title="Udløbet hos Cisco. Kan bookes i 30 dage efter udløb (End Date)." style="display:inline-block;padding:3px 7px;border-radius:6px;font-size:11px;font-weight:700;background:#FDF2D1;color:#8E491C">Udløbet – kan stadig bookes · '+x.grace_left+' dage tilbage</span></div>';
  const n=x.deadline_days;if(n===null||n===undefined||!x.change_deadline)return '';const st=(x.status||'').toLowerCase();if(['booket','fravalgt','cancelled','expired'].includes(st))return '';
