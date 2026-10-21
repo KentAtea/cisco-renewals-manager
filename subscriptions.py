@@ -1,6 +1,7 @@
 """Local subscription snapshot import; no cloud integration."""
 import colfilter
 import json
+import periods
 import csv
 import sqlite3,zipfile,io,xml.etree.ElementTree as ET,re,datetime,posixpath
 N={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main','r':'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
@@ -19,8 +20,12 @@ def setup(db):
   for name in ('unit_net_price','unit_list_price','line_monthly','line_currency'):
    if name not in linecols:c.execute("ALTER TABLE sub_lines ADD COLUMN "+name+" TEXT DEFAULT ''")
   existing={x[1] for x in c.execute('PRAGMA table_info(sub_rows)')}
-  for name in ('last_seen','source_type','agent_source','auto_renew_term','change_deadline'):
+  for name in ('last_seen','source_type','agent_source','auto_renew_term','change_deadline','status_period'):
    if name not in existing:c.execute("ALTER TABLE sub_rows ADD COLUMN "+name+" TEXT DEFAULT ''")
+  # v1.23.0: status og notice hører til én fornyelse. Eksisterende værdier knyttes til den periode, de har i dag.
+  periods.setup(c)
+  todo=[(r[0],r[1],r[2]) for r in c.execute("SELECT sub_id,renewal,end FROM sub_rows WHERE COALESCE(status_period,'')=''")]
+  c.executemany('UPDATE sub_rows SET status_period=? WHERE sub_id=?',[(period_of(rn,en),sid) for sid,rn,en in todo if period_of(rn,en)])
 def _sheets(blob):
  if len(blob)>30000000:raise ValueError('Filen er for stor (maks. 30 MB)')
  with zipfile.ZipFile(io.BytesIO(blob)) as z:
@@ -155,22 +160,53 @@ def parse(blob):
    return {'source':'Atea Header','items':list(items.values()),'lines':None}
  raise ValueError('Ukendt Subscription Excel-format. Forventet fane: Subscription Details-Line Level (Cisco) eller Subscription Details-Header (Atea).')
 
+def _roll_period(c,sid):
+ """v1.23.0: viser importen en ny periode (Renewal Date mere end 30 dage efter den periode, status/notice blev sat for),
+ flyttes status og notice til historikken, og subscriptionen er åben igen. Ansvarlig (agent) følger med – den hører
+ ikke til en periode. Cisco-livscyklus (Cancelled/Expired) sættes bagefter som hidtil. Returnerer 1, hvis der skiftede."""
+ r=c.execute('SELECT renewal,end,status_period,status,notice,customer,agent,offer FROM sub_rows WHERE sub_id=?',(sid,)).fetchone()
+ if not r:return 0
+ newp=period_of(r[0],r[1]);oldp=r[2] or ''
+ if not oldp:
+  if newp:c.execute('UPDATE sub_rows SET status_period=? WHERE sub_id=?',(newp,sid))
+  return 0
+ if not periods.is_new(oldp,newp):return 0
+ ed=c.execute('SELECT status,notice FROM sub_edits WHERE sub_id=?',(sid,)).fetchone()
+ src='program' if ed and (ed[0] is not None or ed[1] is not None) else 'ark'
+ st=(r[3] or '').strip()
+ periods.archive(c,'sub',sid,oldp,'' if st in ('Cancelled','Expired') else st,r[4],src,owner=r[6],category='subscription',customer=r[5],meta={'product':r[7] or ''})
+ c.execute("UPDATE sub_rows SET status='',notice='',status_period=? WHERE sub_id=?",(newp,sid))
+ c.execute('UPDATE sub_edits SET status=NULL,notice=NULL WHERE sub_id=?',(sid,))
+ return 1
+
 def save(db,filename,parsed):
  items=parsed['items'];lines=parsed['lines'];source=parsed['source']
+ rolled=0;stale=0
  keys=['sub_id','customer','offer','agent','renewal','end','start','currency','monthly','po','cisco_status','last_seen','source_type','agent_source','auto_renew_term','change_deadline']
  stamp=datetime.datetime.now().isoformat(timespec='seconds')
  with sqlite3.connect(db) as c:
   for x in items:
    sid=x['sub_id'];existing=c.execute('SELECT sub_id,status,cisco_status,agent,agent_source FROM sub_rows WHERE sub_id=?',(sid,)).fetchone()
+   old_sheet=False   # v1.23.0: rækken er fra teamets ark og fra en tidligere periode end den nuværende
    vals=[(stamp if k=='last_seen' else source if k=='source_type' else ('atea' if source=='Atea Header' and x.get('agent') else '') if k=='agent_source' else x.get(k,'')) for k in keys]
    if existing:
     updates=[k for k in keys if k not in ('sub_id','agent','agent_source')]
     # Cisco may never assign Atea service agents; Atea workbook may fill/update non-manual agents.
     updatevals=[vals[keys.index(k)] for k in updates]
+    # v1.23.0 (gennemgang af PR #16): en række i teamets ark fra en TIDLIGERE periode end den nuværende må ikke flytte
+    # subscriptionens datoer (eller andre felter) tilbage – ellers kommer den åbne nye periode til at stå på den gamle
+    # dato, hvor den gamle booking også tæller i Min uge. Arkets status/notice gemmes kun i historikken (længere nede).
+    if source=='Atea Header':
+     cur_p=(c.execute('SELECT status_period FROM sub_rows WHERE sub_id=?',(sid,)).fetchone() or [''])[0] or ''
+     old_sheet=bool(cur_p and periods.is_new(period_of(x.get('renewal'),x.get('end')),cur_p))
     # Missing fields in one export must not blank values learned from the other source.
-    c.execute('UPDATE sub_rows SET '+','.join(k+"=COALESCE(NULLIF(?,''),"+k+")" for k in updates)+' WHERE sub_id=?',updatevals+[sid])
+    if not old_sheet:
+     c.execute('UPDATE sub_rows SET '+','.join(k+"=COALESCE(NULLIF(?,''),"+k+")" for k in updates)+' WHERE sub_id=?',updatevals+[sid])
+    rolled+=_roll_period(c,sid)
     manual=c.execute('SELECT agent FROM sub_edits WHERE sub_id=?',(sid,)).fetchone()
-    if source=='Atea Header' and not (manual and manual[0] is not None):
+    if old_sheet:
+     pass   # v1.23.0: en række fra en tidligere periode ændrer heller ikke ansvarlig (den kan være skiftet siden)
+    elif source=='Atea Header' and not (manual and manual[0] is not None):
      # Blank Atea assignments mean unassigned, including when Cisco supplied a legacy agent.
      c.execute('UPDATE sub_rows SET agent=?,agent_source=? WHERE sub_id=?',(x.get('agent',''),'atea' if x.get('agent') else '',sid))
     elif source=='Cisco Line Level' and not (manual and manual[0] is not None) and existing[4] not in ('atea','manual') and existing[3]:
@@ -180,10 +216,19 @@ def save(db,filename,parsed):
      # v1.10.0: the internal sheet also updates status/notes when the subscription already exists
      # (e.g. Workbench imported first). Fields edited manually in the tool (sub_edits) still win.
      ed=c.execute('SELECT status,notice FROM sub_edits WHERE sub_id=?',(sid,)).fetchone()
-     for i,f in enumerate(('status','notice')):
-      if not (ed and ed[i] is not None):c.execute(f'UPDATE sub_rows SET {f}=? WHERE sub_id=?',(x.get(f,''),sid))
+     # v1.23.0: arkets status/notice gælder kun, hvis arkets række ikke er fra en tidligere periode end den nuværende.
+     # Ellers gemmes arkets værdier i historikken for den gamle periode og "genopliver" ikke den gamle booking.
+     sheet_p=period_of(x.get('renewal'),x.get('end'));cur_p=(c.execute('SELECT status_period FROM sub_rows WHERE sub_id=?',(sid,)).fetchone() or [''])[0] or ''
+     if cur_p and periods.is_new(sheet_p,cur_p):
+      st=str(x.get('status') or '').strip()
+      stale+=periods.archive(c,'sub',sid,sheet_p,'' if st in ('Cancelled','Expired') else st,x.get('notice',''),'ark',owner=x.get('agent',''),
+                             category='subscription',customer=x.get('customer',''),meta={'product':x.get('offer') or ''})
+     else:
+      for i,f in enumerate(('status','notice')):
+       if not (ed and ed[i] is not None):c.execute(f'UPDATE sub_rows SET {f}=? WHERE sub_id=?',(x.get(f,''),sid))
    else:
     c.execute('INSERT INTO sub_rows ('+','.join(keys)+') VALUES ('+','.join('?' for _ in keys)+')',vals)
+    c.execute('UPDATE sub_rows SET status_period=? WHERE sub_id=?',(period_of(x.get('renewal'),x.get('end')),sid))
    # Keep locally edited status/notes; imported legacy fields are only initial defaults.
    edit=c.execute('SELECT status,notice,agent FROM sub_edits WHERE sub_id=?',(sid,)).fetchone()
    if edit:
@@ -192,6 +237,9 @@ def save(db,filename,parsed):
    elif not existing:
     c.execute('UPDATE sub_rows SET status=?,notice=? WHERE sub_id=?',(x.get('status',''),x.get('notice',''),sid))
    # Cisco lifecycle status is authoritative for Cancelled/Expired; never change agent or notes.
+   # v1.23.0 (gennemgang af PR #16): en række fra en tidligere periode i teamets ark må ikke sætte eller fjerne
+   # Cancelled/Expired på den nuværende periode – dens status står kun i historikken.
+   if old_sheet:continue
    cs=_cisco_state(x.get('cisco_status'))
    lifecycle={'CANCELLED':'Cancelled','CANCELED':'Cancelled','EXPIRED':'Expired'}.get(cs)
    # v1.22.0 (ejerens beslutning 21-10-2026): Cisco EXPIRED må ikke overskrive "Booket", som teamet har sat (i programmet
@@ -219,7 +267,7 @@ def save(db,filename,parsed):
    c.execute('CREATE TABLE IF NOT EXISTS sub_sheet_rows (sub_id TEXT,customer TEXT,offer TEXT,agent TEXT,status TEXT,notice TEXT,renewal TEXT,end TEXT,start TEXT,monthly TEXT,currency TEXT,po TEXT,filename TEXT,imported TEXT)')
    c.execute('DELETE FROM sub_sheet_rows')
    c.executemany('INSERT INTO sub_sheet_rows VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[(x.get('sub_id',''),x.get('customer',''),x.get('offer',''),x.get('agent',''),x.get('status',''),x.get('notice',''),x.get('renewal',''),x.get('end',''),x.get('start',''),x.get('monthly',''),x.get('currency',''),x.get('po',''),filename,stamp) for x in items])
- return {'count':len(items),'line_count':len(lines) if lines is not None else None,'source':source}
+ return {'count':len(items),'line_count':len(lines) if lines is not None else None,'source':source,'new_period':rolled,'old_period_values':stale}
 
 def details(db,sid):
  with sqlite3.connect(db) as c:
@@ -234,9 +282,15 @@ def edit(db,sid,field,value):
  with sqlite3.connect(db) as c:
   if not c.execute('SELECT 1 FROM sub_rows WHERE sub_id=?',(sid,)).fetchone():raise ValueError('Subscription ikke fundet')
   c.execute('UPDATE sub_rows SET '+field+'=? WHERE sub_id=?',(value,sid))
+  if field in ('status','notice'):   # v1.23.0: værdien hører til den nuværende periode
+   rn=c.execute('SELECT renewal,end FROM sub_rows WHERE sub_id=?',(sid,)).fetchone()
+   c.execute("UPDATE sub_rows SET status_period=COALESCE(NULLIF(status_period,''),?) WHERE sub_id=?",(period_of(rn[0],rn[1]),sid))
   c.execute('INSERT OR IGNORE INTO sub_edits(sub_id) VALUES(?)',(sid,))
   c.execute('UPDATE sub_edits SET '+field+'=? WHERE sub_id=?',(value,sid))
   if field=='agent':c.execute("UPDATE sub_rows SET agent_source='manual' WHERE sub_id=?",(sid,))
+def period_of(renewal,end):
+ """v1.23.0: perioden for én subscription = Renewal Date, ellers End Date ('YYYY-MM-DD' eller '')."""
+ return iso_date(renewal or '') or iso_date(end or '')
 def iso_date(s):
  for fmt in ('%d %b %Y','%Y-%m-%d','%d-%m-%Y'):
   try:return datetime.datetime.strptime(s,fmt).date().isoformat()
@@ -299,6 +353,14 @@ def work_lines(db,today=None):
   else:state='open'
   out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '',
               'value':0.0,'kind':'subscription','sub_id':x.get('sub_id'),'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':x.get('offer') or ''})
+ # v1.23.0: en tidligere periode, der blev booket (eller fravalgt), tæller fortsat på sin egen dato – også når Cisco har
+ # forlænget subscriptionen, og den nuværende periode er åben igen.
+ import recon
+ today=today or datetime.date.today()
+ with sqlite3.connect(db) as c:
+  for h in periods.history_lines(c,'sub',recon.add_months(today,-12).isoformat(),recon.add_months(today,12).isoformat(),{'Booket'},{'Fravalgt'}):
+   out.append({'customer':h['customer'],'owner':h['owner'],'date':h['date'],'state':h['state'],'status':h['status'],'value':0.0,'kind':'subscription',
+               'sub_id':h['key'],'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':h['meta'].get('product',''),'period':'tidligere'})
  return out
 
 def column_values(db,args):
@@ -409,6 +471,9 @@ def search(db,args,_skip=None,_raw=False):
  try:offset=max(0,int(args.get('offset','0')))
  except ValueError:offset=0
  page=filtered[offset:offset+50]
+ # v1.23.0: tidligere perioders status og notice (historik) for de viste subscriptions
+ with sqlite3.connect(db) as c:prev=periods.lookup(c,'sub',[x['sub_id'] for x in page])
+ page=[dict(x,prev=prev.get(x['sub_id'],[])) for x in page]
  return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts}
 
 

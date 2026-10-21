@@ -29,6 +29,7 @@ import time
 import colfilter
 import eastate
 import history
+import periods
 import navstate
 import pmc
 import recon
@@ -65,6 +66,11 @@ def setup(db):
         c.execute('CREATE TABLE IF NOT EXISTS renewal_meta (k TEXT PRIMARY KEY, v TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS renewal_dirty (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, key TEXT, changed TEXT)')
         history.setup(c)
+        # v1.23.0: den periode (Ciscos slutdato), programmets status/kommentar blev sat for. Tom = før v1.23.0 – udfyldes
+        # ved næste ombygning med linjens slutdato i dag (eksisterende værdier bevares og tilhører den nuværende periode).
+        if 'period' not in {x[1] for x in c.execute('PRAGMA table_info(renewal_edits)')}:
+            c.execute("ALTER TABLE renewal_edits ADD COLUMN period TEXT DEFAULT ''")
+        periods.setup(c)
 
 
 def _fingerprint(c):
@@ -79,7 +85,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v4|' + '|'.join(parts)  # v4 (v1.21.3): nye opslagskolonner -> bygges om én gang
+    return 'v5|' + '|'.join(parts)  # v5 (v1.23.0): status og note følger perioden -> bygges om én gang
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -198,6 +204,18 @@ def work_lines(db, today=None):
                         'kind': 'license' if r['category'] == 'license' else 'service', 'instance': r['instance'] or '', 'serial': r['serial'] or '',
                         'product': r['product'] or '', 'description': r['description'] or '', 'service': r['service_level'] or '', 'nav': r['nav'] or '',
                         'contract': r['contract'] or ''})
+        # v1.23.0: en tidligere periode, der blev booket eller tabt, tæller fortsat på sin egen dato i Min uge, prognose og
+        # konkurrence – også når Cisco har forlænget linjen, og den nuværende periode er åben igen.
+        lo, hi = recon.add_months(today, -12).isoformat(), recon.add_months(today, 12).isoformat()
+        for h in periods.history_lines(c, 'line', lo, hi, BOOKED, LOST):
+            m = h['meta']
+            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
+                continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke
+            out.append({'customer': h['customer'], 'gu_name': m.get('gu_name', ''), 'gu': m.get('gu', ''), 'customer_id': m.get('customer_id', ''),
+                        'owner': h['owner'], 'date': h['date'], 'state': h['state'], 'status': h['status'],
+                        'value': h['value'] if h['category'] == 'service' else 0.0, 'kind': h['category'], 'instance': m.get('instance', ''),
+                        'serial': m.get('serial', ''), 'product': m.get('product', ''), 'description': m.get('description', ''),
+                        'service': m.get('service_level', ''), 'nav': m.get('nav', ''), 'contract': m.get('contract', ''), 'period': 'tidligere'})
     return out
 
 
@@ -295,6 +313,33 @@ def _cached(c, db, name, fn):
     value = fn()
     _CACHE[(db, name)] = (stamp, value)
     return value
+
+
+def _meta(r):
+    return {k: r.get(k) or '' for k in ('gu_name', 'gu', 'customer_id', 'instance', 'serial', 'product', 'description', 'service_level', 'nav', 'contract', 'rule')} | {'minor': r.get('minor') or 0}
+
+
+def _roll(c, roll_edit, roll_pmc, fill_period):
+    """v1.23.0: Én fornyelse ad gangen. Linjer, hvor Cisco viser en ny periode: den gamle status og kommentar gemmes i
+    historikken (period_history), og programmets rettelse/forrang for den gamle periode ophører. Kun værdier, der ikke er
+    ændret, siden ombygningen læste dem, røres (en rettelse gemt imens vinder). Intet slettes fra historikken."""
+    for ident, (e, r) in roll_edit.items():
+        periods.archive(c, 'line', ident, e['period'], e['customer_status'], e['comment'], 'program', r['owner'],
+                        r['value'] if r['category'] == 'service' else None, r['category'], r['customer'], _meta(r))
+        c.execute('UPDATE renewal_edits SET customer_status=NULL,comment=NULL,period=? WHERE ident=? AND COALESCE(changed,\'\')=?',
+                  (r['end_iso'], ident, e['changed'] or ''))
+    for pid, (p, r) in roll_pmc.items():
+        cur = c.execute("SELECT customer_status,comment,COALESCE(st_period,''),customer,product,serial,instance FROM pmc_rows WHERE id=?", (pid,)).fetchone()
+        if not cur or (cur[0] or '') != (p['customer_status'] or '') or (cur[1] or '') != (p['comment'] or ''):
+            continue  # ændret imens – rør den ikke
+        key = '|'.join(str(v or '') for v in cur[3:7])
+        src = 'program' if c.execute('SELECT 1 FROM field_overrides WHERE line_key=?', (key,)).fetchone() else 'pmc-ark'
+        periods.archive(c, 'line', r['ident'], cur[2] or pmc._per(p['expiry']), cur[0], cur[1], src, r['owner'],
+                        r['value'] if r['category'] == 'service' else None, r['category'], r['customer'], _meta(r))
+        c.execute("UPDATE pmc_rows SET customer_status='',comment='',st_period=? WHERE id=?", (r['end_iso'], pid))
+        c.execute('DELETE FROM field_overrides WHERE line_key=?', (key,))  # forrangen gjaldt den gamle periode
+        c.execute('UPDATE pmc_edits SET customer_status=NULL,comment=NULL,period=? WHERE line_key=?', (r['end_iso'], key))
+    c.executemany("UPDATE renewal_edits SET period=? WHERE ident=? AND COALESCE(period,'')=''", [(v, k) for k, v in fill_period.items()])
 
 
 SEARCH_COLS = ('customer', 'gu_name', 'product', 'description', 'serial', 'instance', 'contract', 'comment', 'owner')
@@ -459,7 +504,7 @@ def _rebuild(db, force):
         except sqlite3.OperationalError:
             imp = None
         prow = [dict(r) for r in c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,comment,selection,'
-                                            'opportunity,service,description,quantity FROM pmc_rows WHERE import_id=?', (imp,))] if imp else []
+                                            "opportunity,service,description,quantity,COALESCE(st_period,'') AS st_period FROM pmc_rows WHERE import_id=?", (imp,))] if imp else []
         p_inst, p_ser = {}, {}
         for r in prow:
             for d, k in ((p_inst, history._norm(r['instance'])), (p_ser, history._norm(r['serial']))):
@@ -483,12 +528,16 @@ def _rebuild(db, force):
 
         used_pmc = set()
         rows = []
+        roll_pmc, roll_edit, fill_period = {}, {}, {}  # v1.23.0: ny periode -> gammel værdi til historikken
         for ln in lines:
             ident = history.ident(ln['instance'], ln['serial'], ln['product'])
             i, s = history._norm(ln['instance']), history._norm(ln['serial'])
             p, how = (p_inst[i], 'instance') if i and i in p_inst else ((p_ser[s], 'serial') if s and s in p_ser else (None, ''))
             if p:
                 used_pmc.add(p['id'])
+            # v1.23.0: PMC-linjens status/kommentar hører til en tidligere periode, hvis Ciscos slutdato ligger mere end
+            # 30 dage efter den periode (arkets udløbsdato eller den dato, programmets rettelse blev lavet for).
+            old_p = bool(p and (p['customer_status'] or p['comment']) and periods.is_new(p['st_period'] or pmc._per(p['expiry']), ln['end_date_iso']))
             rule = recon.classify(ln, ea, nav, today)
             minor = 1 if str(ln['major_minor'] or '').strip().casefold().startswith('minor') else 0
             if minor and rule in recon.COUNTS:
@@ -505,10 +554,12 @@ def _rebuild(db, force):
                          'ea': eastate.lookup(ea[0], ea[1], ln['instance'], ln['serial'], ln['service_level']) or '',
                          'nav': navstate.lookup(nav[0], nav[1], ln['instance'], ln['serial']) or '', 'in_pmc': how,
                          'pmc_id': p['id'] if p else None, 'owner': canon(p['owner']) if p else '', 'owner_src': 'PMC' if p and str(p['owner'] or '').strip() else '',
-                         'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p else '',
-                         'comment': (p['comment'] or '') if p else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',
+                         'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p and not old_p else '',
+                         'comment': (p['comment'] or '') if p and not old_p else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',
                          'value_est': 0, 'inelig': str(ln['inelig'] or '').strip(), 'dear_optout': 0, 'value_est_amt': None, 'est_note': ''})
             r = rows[-1]
+            if old_p:
+                roll_pmc.setdefault(p['id'], (p, r))
             for k in _SHARED:  # v1.20.2: the same customer/product text is stored once, not once per line
                 r[k] = sys.intern(r[k])
         # PMC rows that are not in Cisco's latest Service/Licenser export.
@@ -578,8 +629,14 @@ def _rebuild(db, force):
         for r in rows:
             e = edits.get(r['ident'])
             if e and r['pmc_id'] is None:
-                r['customer_status'] = e['customer_status'] or ''
-                r['comment'] = e['comment'] or ''
+                per = str(e.get('period') or '')
+                if per and (e['customer_status'] or e['comment']) and periods.is_new(per, r['end_iso']):
+                    roll_edit.setdefault(r['ident'], (e, r))  # v1.23.0: ny periode – den gamle værdi gemmes i historikken
+                else:
+                    r['customer_status'] = e['customer_status'] or ''
+                    r['comment'] = e['comment'] or ''
+                    if not per and r['end_iso'] and r['src'] == 'cisco':
+                        fill_period[r['ident']] = max(fill_period.get(r['ident'], ''), r['end_iso'])
             sig = signals.get(r['ident'])
             r['signal'], r['signal_key'] = ('', '')
             if sig and r['customer_status'] not in BOOKED and r['customer_status'] not in LOST and not (e and e.get('dismissed') == sig[1]):
@@ -614,6 +671,7 @@ def _rebuild(db, force):
         try:
             c.execute('DROP TABLE IF EXISTS renewal_rows')
             c.execute('ALTER TABLE renewal_rows_new RENAME TO renewal_rows')
+            _roll(c, roll_edit, roll_pmc, fill_period)  # før _reapply: ændringer gemt under ombygningen vinder
             _reapply(c, started)  # ændringer gemt, mens overblikket blev regnet ud, går ikke tabt
             c.execute("INSERT INTO renewal_meta(k,v) VALUES('fp',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (fp,))
             c.execute("INSERT INTO renewal_meta(k,v) VALUES('built',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
@@ -787,9 +845,12 @@ def search(db, args):
     if rows:  # v1.22.0: felter, hvor programmets værdi har forrang over PMC-arket (og om arket siger noget andet)
         with sqlite3.connect(db) as c2:
             info = pmc.override_info(c2, [r['pmc_id'] for r in rows if r.get('pmc_id') is not None])
+            prev = periods.lookup(c2, 'line', [r.get('ident') for r in rows])  # v1.23.0: tidligere perioder
         for r in rows:
             if r.get('pmc_id') in info:
                 r['ov'] = info[r['pmc_id']]
+            if prev.get(r.get('ident')):
+                r['prev'] = prev[r['ident']]
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r.pop('stext', None)
@@ -893,7 +954,7 @@ def update(db, data):
             if r['pmc_id'] is not None:
                 if r['pmc_id'] in done:
                     continue
-                pmc.update_line_c(c, r['pmc_id'], field, value)
+                pmc.update_line_c(c, r['pmc_id'], field, value, r['end_iso'] or None)
                 done.add(r['pmc_id'])
                 _mark(c, 'pmc', r['pmc_id'])
                 c.execute(f'UPDATE renewal_rows SET {field}=? WHERE pmc_id=?', (value, r['pmc_id']))
@@ -905,8 +966,10 @@ def update(db, data):
                 _mark(c, 'ident', r['ident'])
                 if field == 'customer_status' and (r['customer_status'] or '') != value:
                     _event(c, r['ident'], r, r['customer_status'], value)
-                c.execute(f'INSERT INTO renewal_edits(ident,{field},changed) VALUES(?,?,?) ON CONFLICT(ident) DO UPDATE SET {field}=excluded.{field},changed=excluded.changed',
-                          (r['ident'], value, stamp))
+                # v1.23.0: værdien hører til linjens nuværende periode (Ciscos slutdato)
+                c.execute(f'INSERT INTO renewal_edits(ident,{field},changed,period) VALUES(?,?,?,?) ON CONFLICT(ident) DO UPDATE SET {field}=excluded.{field},changed=excluded.changed,'
+                          "period=CASE WHEN excluded.period<>'' THEN excluded.period ELSE renewal_edits.period END",
+                          (r['ident'], value, stamp, r['end_iso'] or ''))
                 c.execute(f'UPDATE renewal_rows SET {field}=? WHERE ident=? AND pmc_id IS NULL', (value, r['ident']))
                 where, key = 'ident=? AND pmc_id IS NULL', r['ident']
             if field == 'comment':
