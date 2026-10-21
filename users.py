@@ -18,6 +18,47 @@ import urllib.parse
 TEAMS = ('renewal', 'ea')
 TEAM_LABELS = {'renewal': 'Renewal', 'ea': 'EA'}
 
+# v1.25.0 (ejerens beslutning 21-10-2026): administratoren sætter flueben for, hvilke funktioner hver bruger har adgang
+# til – "se" og (hvor man kan ændre data) "rette". Teamet giver et forvalg, som administratoren kan tilpasse.
+# (nøgle, navn, kan rettes, særskilt tilladelse – ikke i teamenes forvalg)
+FUNCTIONS = (
+    ('home', 'Min side', False, False),
+    ('renewal', 'Fornyelsesoverblik (med PMC-ark og Cisco-kilder)', True, False),
+    ('subs', 'Subscription', True, False),
+    ('quotes_renewal', 'Renewal tilbud', True, False),
+    ('quotes_ea', 'EA-team-tilbud', True, False),
+    ('ea_finder', 'EA Opportunity Finder', True, False),
+    ('customers', 'Kundekartotek (kontakter og noter)', True, False),
+    ('koncern', 'Koncernstruktur (flytte selskaber, koble navne)', True, True),
+)
+FUNC_KEYS = tuple(f[0] for f in FUNCTIONS)
+EDITABLE = {f[0] for f in FUNCTIONS if f[2]}
+SPECIAL = {f[0] for f in FUNCTIONS if f[3]}
+VIEW, EDIT = 'view', 'edit'
+# Teamenes forvalg (ejerens beslutning 21-10-2026). Import og koncernstruktur er ikke med i noget forvalg.
+TEAM_DEFAULTS = {
+    'renewal': {'home': VIEW, 'renewal': EDIT, 'subs': EDIT, 'quotes_renewal': EDIT, 'quotes_ea': VIEW, 'customers': EDIT},
+    'ea': {'home': VIEW, 'quotes_ea': EDIT, 'ea_finder': EDIT, 'quotes_renewal': VIEW, 'subs': VIEW, 'customers': EDIT},
+}
+_RANK = {'': 0, VIEW: 1, EDIT: 2}
+
+
+def team_defaults(teams):
+    out = {}
+    for t in teams:
+        for k, v in TEAM_DEFAULTS.get(t, {}).items():
+            if _RANK[v] > _RANK[out.get(k, '')]:
+                out[k] = v
+    return out
+
+
+def clean_perms(perms):
+    out = {}
+    for k, v in (perms or {}).items():
+        if k in FUNC_KEYS and v in (VIEW, EDIT):
+            out[k] = EDIT if (v == EDIT and k in EDITABLE) else VIEW
+    return out
+
 
 class Forbidden(Exception):
     """Handlingen kræver en anden profil (svar 403)."""
@@ -30,6 +71,8 @@ def setup(c):
         c.execute("ALTER TABLE employees ADD COLUMN teams TEXT NOT NULL DEFAULT '[\"renewal\"]'")
     if 'is_admin' not in cols:
         c.execute('ALTER TABLE employees ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0')
+    if 'perms' not in cols:
+        c.execute('ALTER TABLE employees ADD COLUMN perms TEXT')   # NULL = teamets forvalg
     c.execute('CREATE TABLE IF NOT EXISTS user_prefs (employee_id INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, '
               'PRIMARY KEY(employee_id, key))')
 
@@ -60,21 +103,51 @@ def profile(c, name):
     key = str(name or '').strip().casefold()
     if not key:
         return None
-    for r in c.execute('SELECT id,display_name,initials,aliases,teams,is_admin FROM employees WHERE active=1'):
+    for r in c.execute('SELECT id,display_name,initials,aliases,teams,is_admin,perms FROM employees WHERE active=1'):
         tokens = [r[1], r[2], *(json.loads(r[3] or '[]') if r[3] else [])]
         if any(str(t or '').strip().casefold() == key for t in tokens):
             teams = _teams(r[4])
             pref = c.execute("SELECT value FROM user_prefs WHERE employee_id=? AND key='team'", (r[0],)).fetchone()
             team = pref[0] if pref and pref[0] in teams else (teams[0] if teams else '')
-            return {'id': r[0], 'name': r[1], 'teams': teams, 'is_admin': bool(r[5]), 'team': team}
+            custom = r[6] is not None
+            try:
+                perms = clean_perms(json.loads(r[6])) if custom else team_defaults(teams)
+            except ValueError:
+                perms, custom = team_defaults(teams), False
+            if r[5]:
+                perms = {k: (EDIT if k in EDITABLE else VIEW) for k in FUNC_KEYS}   # administrator må alt
+            return {'id': r[0], 'name': r[1], 'teams': teams, 'is_admin': bool(r[5]), 'team': team, 'perms': perms, 'custom_perms': custom}
     return None
+
+
+def active(c):
+    """Rettighederne er slået til, når der findes mindst én aktiv administrator. Før det (ny installation eller
+    opdatering fra før v1.25.0) er programmet åbent som hidtil, og brugerfladen viser, at der mangler en administrator."""
+    return has_admin(c)
+
+
+def can(c, name, func, level=VIEW):
+    if not active(c):
+        return True
+    p = profile(c, name)
+    return bool(p) and _RANK[p['perms'].get(func, '')] >= _RANK[level]
+
+
+def require(c, name, func, level=VIEW):
+    if can(c, name, func, level):
+        return True
+    label = next((f[1] for f in FUNCTIONS if f[0] == func), func)
+    p = profile(c, name)
+    who = f'Profilen "{p["name"]}"' if p else 'Uden valgt profil'
+    raise Forbidden(f'{who} har ikke adgang til at {"rette i" if level == EDIT else "se"} {label}. Administratoren kan give adgang under '
+                    'Indstillinger → Brugeradministration (testsimulering).')
 
 
 def me(c, name):
     """Svar til brugerfladen: profil, valgt team, og om der mangler en administrator (opstart)."""
     p = profile(c, name)
     return {'profile': p, 'admin_missing': not has_admin(c), 'teams': [{'key': t, 'label': TEAM_LABELS[t]} for t in TEAMS],
-            'simulation': True}
+            'functions': [{'key': f[0], 'label': f[1], 'editable': f[2], 'special': f[3]} for f in FUNCTIONS], 'simulation': True}
 
 
 def require_admin(c, name):
@@ -106,7 +179,7 @@ def set_team(c, name, team):
     return team
 
 
-def set_access(c, actor_name, employee_id, teams, is_admin):
+def set_access(c, actor_name, employee_id, teams, is_admin, perms=None, reset=False):
     """Administrator sætter teams og administratorret for én medarbejder. Den sidste aktive administrator kan ikke
     fjernes. Køres i én skrivetransaktion, så to samtidige ændringer ikke kan fjerne den sidste administrator."""
     teams = [t for t in TEAMS if t in (teams or [])]
@@ -119,8 +192,26 @@ def set_access(c, actor_name, employee_id, teams, is_admin):
         others = c.execute('SELECT COUNT(*) FROM employees WHERE active=1 AND is_admin=1 AND id<>?', (row[0],)).fetchone()[0]
         if row[1] and not others:
             raise ValueError('Den sidste aktive administrator kan ikke fjernes. Gør en anden til administrator først.')
-    c.execute('UPDATE employees SET teams=?,is_admin=? WHERE id=?', (json.dumps(teams), int(bool(is_admin)), row[0]))
+    stored = None if (reset or perms is None) else json.dumps(clean_perms(perms))
+    if perms is None and not reset:   # kun teams/administrator ændret: behold eventuelle tilpassede flueben
+        stored = c.execute('SELECT perms FROM employees WHERE id=?', (row[0],)).fetchone()[0]
+    c.execute('UPDATE employees SET teams=?,is_admin=?,perms=? WHERE id=?', (json.dumps(teams), int(bool(is_admin)), stored, row[0]))
     return {'id': row[0], 'teams': teams, 'is_admin': bool(is_admin)}
+
+
+def access_list(c):
+    """Til Brugeradministration: alle medarbejdere med teams, administrator og flueben."""
+    out = []
+    for r in c.execute('SELECT id,display_name,initials,active,teams,is_admin,perms FROM employees ORDER BY display_name COLLATE NOCASE'):
+        teams = _teams(r[4])
+        try:
+            perms = clean_perms(json.loads(r[6])) if r[6] is not None else team_defaults(teams)
+        except ValueError:
+            perms = team_defaults(teams)
+        out.append({'id': r[0], 'name': r[1], 'initials': r[2], 'active': bool(r[3]), 'teams': teams, 'is_admin': bool(r[5]),
+                    'perms': perms, 'custom_perms': r[6] is not None})
+    return {'users': out, 'functions': [{'key': f[0], 'label': f[1], 'editable': f[2], 'special': f[3]} for f in FUNCTIONS],
+            'team_defaults': TEAM_DEFAULTS, 'teams': [{'key': t, 'label': TEAM_LABELS[t]} for t in TEAMS], 'active': has_admin(c)}
 
 
 def guard_deactivate(c, employee_id):
