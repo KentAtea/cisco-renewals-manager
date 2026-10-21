@@ -90,7 +90,48 @@ async def main():
         await pg.wait_for_timeout(4000)
         check(await pg.get_attribute('#pmcDrop', 'data-crm-busy') is None and not await wait.is_visible(), 'Importfeltet frigives, når importen er færdig')
 
-        print('7) Reduceret bevægelse:')
+        print('7) Filoverførsel: hurtige headers, langsomt eller afbrudt filindhold (gennemgang af PR #37):')
+        # Efterligner serveren i browseren: headers kommer med det samme, filindholdet i bidder (eller afbrydes)
+        fake = '''(()=>{const real=window.fetch;window.__exp={mode:'slow',calls:0};
+          window.fetch=function(input,init){const url=typeof input==='string'?input:input.url;
+            if(!url.includes('/api/renewal/export'))return real.apply(this,arguments);window.__exp.calls++;const mode=window.__exp.mode;
+            const enc=new TextEncoder();let n=0;
+            const body=new ReadableStream({async pull(ctl){await new Promise(r=>setTimeout(r,700));n++;
+              if(mode==='abort'&&n===2){ctl.error(new TypeError('network error'));return}
+              if(n>3){ctl.close();return}ctl.enqueue(enc.encode('del'+n+' '))}});
+            return Promise.resolve(new Response(body,{status:200,headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'Content-Disposition':'attachment; filename="Fornyelsesoverblik_test.xlsx"'}}))}})()'''
+        p2 = await ctx.new_page(); await p2.add_init_script(fake); errs2 = []; p2.on('pageerror', lambda e: errs2.append(str(e)))
+        await p2.goto(B); await p2.evaluate("localStorage.setItem('crm_show_collection_modules','1')"); await p2.reload(); await p2.wait_for_timeout(1200)
+        await p2.click('a.nav-item[href="#renewalPanel"]'); await p2.wait_for_timeout(1200)
+        w2, eb = p2.locator('#crmWait'), p2.locator('#rnExport')
+        async with p2.expect_download(timeout=15000) as dl2:
+            await eb.click(); await p2.wait_for_timeout(1000)
+            check(await w2.is_visible() and 'Laver Excel-udtræk' in await w2.inner_text() and await eb.get_attribute('data-crm-busy') == '1',
+                  'Efter headers, men før filen er hentet: indikatoren vises, og knappen er stadig optaget')
+            await eb.click(force=True); await eb.click(force=True); await p2.wait_for_timeout(300)
+            check(await p2.evaluate('window.__exp.calls') == 1, f"Gentagne klik under overførslen starter ikke en ny eksport ({await p2.evaluate('window.__exp.calls')} kald)")
+        d2 = await dl2.value
+        await p2.wait_for_timeout(300)
+        check(d2.suggested_filename == 'Fornyelsesoverblik_test.xlsx' and not await w2.is_visible() and await eb.get_attribute('data-crm-busy') is None,
+              'Når hele filen er hentet: filen gemmes, indikatoren forsvinder, og knappen frigives')
+        await p2.evaluate("window.__exp.mode='abort';window.__exp.calls=0")
+        downloads = []; p2.on('download', lambda d: downloads.append(d))
+        await eb.click(); await p2.wait_for_timeout(500)
+        check(await eb.get_attribute('data-crm-busy') == '1', 'Afbrudt overførsel: knappen er optaget, mens der hentes')
+        await p2.wait_for_timeout(1500)
+        t2 = await w2.inner_text() if await w2.is_visible() else ''
+        check('afbrudt' in t2 and await p2.locator('#crmWait [data-crm-retry]').count() == 1 and await eb.get_attribute('data-crm-busy') is None,
+              f'Afbrudt overførsel: forståelig fejl med "Prøv igen", og knappen frigives ({t2!r})')
+        check(not downloads, 'Ingen halv fil gemmes ved afbrudt overførsel')
+        await p2.evaluate("window.__exp.mode='slow'")
+        async with p2.expect_download(timeout=15000) as dl3:
+            await p2.click('#crmWait [data-crm-retry]')
+        check((await dl3.value).suggested_filename == 'Fornyelsesoverblik_test.xlsx' and await p2.evaluate('window.__exp.calls') == 2, '"Prøv igen" henter filen igen')
+        check(not errs2, f'Ingen JS-fejl ved langsom og afbrudt overførsel ({errs2[:2]})')
+        await p2.close()
+
+        print('8) Reduceret bevægelse:')
         await pg.emulate_media(reduced_motion='reduce')
         anim = await pg.evaluate("""()=>{const s=document.createElement('span');s.className='crm-spin';document.body.append(s);const a=getComputedStyle(s).animationName;s.remove();return a}""")
         check(anim == 'none', f'Ingen rotation ved "reduceret bevægelse" ({anim})')

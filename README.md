@@ -75,7 +75,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 # Versionshistorik
 
 # v1.25.1 – Venteindikator, bedre dagens joke, Ugens postmand og læsbare faner (21-10-2026)
-**Issue #7, #24, #26 og #36** – samlet i én version efter ejerens beslutning 21-10-2026.
+**Issue #7, #24, #26, #36 og #38** – samlet i én version efter ejerens beslutning 21-10-2026.
 
 **Ugens postmand (#26)**
 - Nyt felt på Min side (Renewal og EA): **Ugens postmand** – postfordeler for sager uden ejer i FocalScope – med uge,
@@ -85,6 +85,8 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
   Startugen er som aftalt mandag 19-10-2026 (uge 43). Navne og billeder gemmes **kun lokalt** i programmets database –
   aldrig i GitHub. Billeder gøres små (højst 300 × 300 px) i browseren, før de gemmes; kun JPEG, PNG og WebP.
 - Skifter mandag kl. 00:00 dansk tid. Ugen regnes fra startugen, så rotationen fortsætter over årsskifte og uge 53.
+- Ugemte valg (personer, rækkefølge, startuge) bevares, når der vælges billede, eller formularen tegnes igen. Der står
+  "Ændringerne er ikke gemt endnu", indtil der trykkes "Gem rotation".
 
 **Dagens joke (#24)**
 - Ny samling med 132 originale danske jokes til en arbejdsplads (15 emner) i stedet for de tidligere 40. Samme joke hele
@@ -103,9 +105,13 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 - **Fejl:** Indikatoren forsvinder både ved succes og fejl. Ved fejl vises serverens besked med "Prøv igen" og "Luk".
 - **Excel-udtræk** fra Fornyelsesoverblik, Kundekartotek og EA Opportunity Finder hentes nu på samme måde, så de også
   viser indikatoren og en forståelig fejl i stedet for en rå fejlside.
+- Ved filudtræk (Excel, Navision, KAM-pakke) følger indikatoren og beskyttelsen mod dobbeltklik hele overførslen af
+  filen – ikke kun serverens første svar. Afbrydes overførslen, vises "Overførslen af filen blev afbrudt" med "Prøv igen".
 - Understøtter "reduceret bevægelse" (ingen rotation) og skærmlæsere (statusmeddelelse).
 - **Rettet (#36):** Fanerne under Indstillinger, der ikke er valgt, havde hvid tekst på hvid baggrund. Teksten er nu
   mørk og læsbar.
+- **Rettet (#38):** Banneret "Kun visning" vises ikke længere på Min side (som ikke kan rettes). Det vises fortsat på
+  sider, hvor profilen kun må se en funktion, der kan rettes.
 - Ingen nye forretningsfunktioner.
 
 Tests: `tests/wait_ui_test.py`, `tests/jokes_postman_test.py`, `tests/postman_ui_test.py`; `tests/teams_ui_test.py` kontrollerer fanerne.

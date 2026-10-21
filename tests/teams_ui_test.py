@@ -56,6 +56,7 @@ with sync_playwright() as p:
     check(pg.is_visible('#crmEaHome') and 'EA-tilbud' in pg.inner_text('#crmEaHome') and 'EA Opportunity Finder' in pg.inner_text('#crmEaHome'),
           "EA's Min side viser EA-tilbud og et udsnit af EA Finder")
     check(not pg.is_visible('#homeKpis'), 'Renewal-tallene vises ikke på EA-teamets Min side')
+    check(pg.locator('#homePanel .crm-readonly').count() == 0, 'Intet "Kun visning"-banner på Min side, som ikke kan rettes (#38)')
     check(pg.input_value('#homeMe') == EA, 'Testprofilen står også i skifteren på EA-teamets Min side')
     check(pg.is_visible('#crmProfileBar .crm-who') and pg.evaluate("getComputedStyle(document.querySelector('#crmProfileBar .crm-who')).color") != 'rgb(255, 255, 255)',
           'Profilnavnet i båndet er læsbart (ikke hvid tekst)')
@@ -71,6 +72,10 @@ with sync_playwright() as p:
     nv = nav_visible()
     check('#renewalPanel' in nv and '#subPanel' in nv and '#eaPanel' not in nv and 'ea#managePanel' in nv, f'Menuen følger Renewal-forvalget ({nv})')
     check(pg.inner_text('.sidebar').count('RENEWAL TILBUD') == 1, 'Menupunktet hedder "Renewal tilbud"')
+    pg.click('a.nav-item[href="#homePanel"]'); pg.wait_for_timeout(1000)
+    check(pg.locator('#homePanel .crm-readonly').count() == 0, 'Renewal-profil: intet "Kun visning"-banner på Min side (#38)')
+    pg.click('a.nav-item[href="#managePanel"][data-qkind="ea"]'); pg.wait_for_timeout(600)
+    check(pg.is_visible('.crm-readonly') and 'Kun visning' in pg.inner_text('.crm-readonly'), 'Banneret vises fortsat, hvor profilen kun må se (EA-tilbud for Renewal-profil)')
     pg.click('a.nav-item[href="#homePanel"]'); pg.wait_for_timeout(1200)
     check(pg.input_value('#homeMe') == REN and pg.is_visible('#homeKpis'), 'Testprofilen vælges med den eksisterende skifter på Min side (ingen ny profilvælger)')
     pg.select_option('#homeScope', 'team'); pg.wait_for_timeout(1000)

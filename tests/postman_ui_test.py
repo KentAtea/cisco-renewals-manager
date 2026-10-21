@@ -63,16 +63,41 @@ with sync_playwright() as p:
         pg.select_option('#pmAdd', str(emps[n])); pg.wait_for_timeout(150)
     check(not pg.is_visible('#crmPostmanCfg input[type=file]') and pg.is_visible('#crmPostmanCfg label:has-text("Vælg billede")'), 'Kun linket "Vælg billede" vises – ikke en rå filvælger')
     pg.click('#crmPostmanCfg tr[data-i="0"] [data-pm-del]'); pg.wait_for_timeout(150)
-    for n in (ADMIN, REN, EA):
+    # Første opsætning (gennemgang af PR #37): ugemte valg må ikke nulstilles af billedvalg eller genoptegning
+    rows = lambda: pg.eval_on_selector_all('#crmPostmanCfg [data-pm-emp]', 'x=>x.map(e=>+e.value)')
+    pg.fill('#pmAnchor', this_monday.isoformat()); pg.wait_for_timeout(150)
+    check(pg.input_value('#pmAnchor') == this_monday.isoformat() and f'Uge {WEEK},' in pg.inner_text('#pmAnchorWeek'), 'Valgt startuge vises med ugenummer, før der er gemt')
+    for n in (EA, ADMIN):
         pg.select_option('#pmAdd', str(emps[n])); pg.wait_for_timeout(150)
-    pg.fill('#pmAnchor', this_monday.isoformat())
-    pg.click('#pmSave'); pg.wait_for_timeout(1000)
-    msg = pg.inner_text('#crmPostmanMsg')
-    check('Gemt' in msg and f'uge {WEEK}' in msg and ADMIN in msg and f'næste uge: {REN}' in msg, f'Rotationen gemmes og viser denne og næste uges postmand ({msg!r})')
+    check(pg.input_value('#pmAnchor') == this_monday.isoformat(), 'Startugen bevares, når der tilføjes personer (genoptegning)')
+    pg.click('#crmPostmanCfg tr[data-i="1"] [data-pm-up]'); pg.wait_for_timeout(150)
+    check(rows() == [emps[ADMIN], emps[EA]] and pg.input_value('#pmAnchor') == this_monday.isoformat(), 'Startugen bevares, når en person flyttes')
+    check(pg.is_visible('#pmDirty'), 'Formularen viser, at ændringerne ikke er gemt endnu')
     pg.set_input_files('#crmPostmanCfg tr[data-i="0"] [data-pm-photo]', PIC); pg.wait_for_timeout(1500)
     check('gemt lokalt' in pg.inner_text('#crmPostmanMsg') and pg.locator('#crmPostmanCfg tr[data-i="0"] [title="Har billede"]').count() == 1, 'Billedet uploades og gemmes lokalt')
+    check(rows() == [emps[ADMIN], emps[EA]] and pg.input_value('#pmAnchor') == this_monday.isoformat() and pg.is_visible('#pmDirty'),
+          'Billedvalg før "Gem rotation" bevarer den ugemte rækkefølge og startuge')
+    check(call('GET', '/api/postman/config', profile=ADMIN)[1]['order'] == [], '... og intet af rotationen er gemt endnu')
+    pg.select_option('#pmAdd', str(emps[REN])); pg.wait_for_timeout(150)
+    pg.click('#crmPostmanCfg tr[data-i="2"] [data-pm-up]'); pg.wait_for_timeout(150)
+    pg.click('#settingsTabs [data-tab="profil"]'); pg.wait_for_timeout(300); pg.click('#settingsTabs [data-tab="brugere"]'); pg.wait_for_timeout(900)
+    check(rows() == [emps[ADMIN], emps[REN], emps[EA]] and pg.input_value('#pmAnchor') == this_monday.isoformat(), 'Ugemte valg bevares, når fanen skiftes og vises igen')
+    pg.click('#pmSave'); pg.wait_for_timeout(1000)
+    msg = pg.inner_text('#crmPostmanMsg')
+    check('Gemt' in msg and f'uge {WEEK}' in msg and ADMIN in msg and f'næste uge: {REN}' in msg and not pg.is_visible('#pmDirty'),
+          f'Rotationen gemmes og viser denne og næste uges postmand ({msg!r})')
     st, cfg = call('GET', '/api/postman/config', profile=ADMIN)
-    check(cfg['order'] == [emps[ADMIN], emps[REN], emps[EA]] and cfg['photos'] == [emps[ADMIN]], 'Rotation og billede er gemt på serveren')
+    check(cfg['order'] == [emps[ADMIN], emps[REN], emps[EA]] and cfg['anchor'] == this_monday.isoformat() and cfg['photos'] == [emps[ADMIN]],
+          'Rotation, startuge og billede er gemt på serveren')
+    # Efter gemt opsætning: ændring af startuge + billede til en anden person bevarer også den ugemte dato
+    other = (this_monday - datetime.timedelta(weeks=1)).isoformat()
+    pg.fill('#pmAnchor', other); pg.wait_for_timeout(150)
+    pg.set_input_files('#crmPostmanCfg tr[data-i="1"] [data-pm-photo]', PIC); pg.wait_for_timeout(1500)
+    check(pg.input_value('#pmAnchor') == other and call('GET', '/api/postman/config', profile=ADMIN)[1]['anchor'] == this_monday.isoformat(),
+          'Ændret startuge bevares ved billedvalg og gemmes ikke uden "Gem rotation"')
+    pg.fill('#pmAnchor', this_monday.isoformat()); pg.click('#pmSave'); pg.wait_for_timeout(900)
+    pg.click('#crmPostmanCfg tr[data-i="1"] [data-pm-nophoto]'); pg.wait_for_timeout(900)
+    check(call('GET', '/api/postman/config', profile=ADMIN)[1]['photos'] == [emps[ADMIN]], 'Billede kan fjernes igen')
     pic = call('GET', '/api/postman')[1]['person']['photo']
     check(pic.startswith('data:image/jpeg;base64,') and len(pic) < 120_000, f'Billedet er gjort lille (JPEG, {len(pic) // 1024} kB som tekst)')
     pg.click('#crmPostmanCfg tr[data-i="0"] [data-pm-down]'); pg.click('#pmSave'); pg.wait_for_timeout(900)
