@@ -246,7 +246,7 @@ body:not([data-view="home"]) #homePanel{display:none!important}
 .crm-sim-off{background:#EDEEEE;color:#2E3438;font-weight:700;letter-spacing:0}
 .crm-team select{font-size:12px;padding:2px 4px}
 .crm-readonly{background:#FDF2D1;color:#5C3A12;border:1px solid #F6BD18;border-radius:8px;padding:8px 12px;margin:0 0 12px;font-size:13px}
-[data-stab][hidden],.sidebar [hidden]{display:none!important}
+[data-stab][hidden],.sidebar [hidden],#homePanel [hidden]{display:none!important}
 .settings-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 14px;align-items:center}
 .settings-tab{border:1px solid #DBDDDF;background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit}
 .settings-tab[aria-selected="true"]{background:#2E3438;color:#fff;border-color:#2E3438}
@@ -1365,6 +1365,17 @@ function funRender(d){const f=d.fun||{},box=el('homeFun'),j=el('homeJoke');
  if(tm.pct>=100){const k='crm_confetti_'+f.quarter;try{if(!localStorage.getItem(k)){localStorage.setItem(k,'1');confetti()}}catch(e){}}
 }
 
+// v1.25.0: Min side følger fluebenene – kort uden adgang vises ikke (serveren sender dem heller ikke)
+function homeAccess(A){const show=(n,on)=>{if(n)n.hidden=!on};const k=g=>document.querySelector(`#homeKpis [data-go="${g}"]`);
+ ['overdue','d30','d60','d90','nostatus'].forEach(g=>show(k(g),A.renewal));show(k('subs'),A.subs);show(k('quotes'),A.quotes);
+ show(el('homeCustomers').closest('.home-card'),A.renewal);show(el('homeQuotes').closest('.home-card'),A.quotes);show(el('homeAllQuotes'),A.quotes_renewal);
+ show(el('homeChart').closest('.home-card'),A.renewal);show(el('homeTargets').closest('.home-card'),A.renewal);
+ if(!A.renewal){show(el('homeFun'),false);show(el('homeJoke'),false)}
+ const M=window.CRM_ME,gs=el('homeGoSettings');if(gs&&M&&!M.admin_missing&&!(M.profile&&M.profile.is_admin))gs.hidden=true;   // import kræver administrator
+ let n=el('homeNoAccess');const none=!A.renewal&&!A.subs&&!A.quotes;
+ if(none&&!n){n=document.createElement('div');n.id='homeNoAccess';n.className='home-empty';n.textContent='Profilen har ikke adgang til nogen af kortene på Min side. Administratoren kan give adgang under Indstillinger → Brugeradministration (testsimulering).';el('homeKpis').before(n)}
+ if(n)n.hidden=!none}
+
 window.homeLoad=async function(){
  // v1.25.0: Testprofil (den eksisterende skifter) er den valgte profil; "Vis" vælger egne tal eller hele teamet
  const sel=el('homeMe'),profile=getMe();el('homeScope').value=homeScope();const me=homeOwner();
@@ -1377,7 +1388,8 @@ window.homeLoad=async function(){
   el('homeHello').textContent=greet+(profile?', '+profile.split(' ')[0]:'')+' 👋';
   const now=new Date();el('homeDate').textContent=`Uge ${d.week} · ${now.toLocaleDateString('da-DK',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${me?'Dine':'Teamets'} fornyelser`+(d.source==='Fornyelsesoverblik'?' · Kilde: Fornyelsesoverblikket':(d.pmc_import?` · PMC importeret ${dk(d.pmc_import.imported.slice(0,10))}`:''))+(d.ea_hidden?` · ${num(d.ea_hidden)} linjer under EA er ikke med`:'');
   const ff=d.fun||{};if(focusQ&&ff.focus&&ff.focus_ignored){try{if(ff.focus_default)localStorage.removeItem('crm_focus_q');else localStorage.setItem('crm_focus_q',ff.focus.join(','))}catch(e){}}
-  stale(d);kpis(d);customers(d);quotes(d);chart(d);targets(d);funRender(d);
+  const A=d.access||{renewal:true,subs:true,quotes:true,quotes_renewal:true};
+  stale(d);kpis(d);customers(d);quotes(d);if(A.renewal){chart(d);targets(d);funRender(d)}homeAccess(A);
  }catch(e){el('homeKpis').innerHTML='<div class="home-empty">Fejl: '+esc(e.message)+'</div>'}};
 
 el('homeMe').onchange=()=>{setMe(el('homeMe').value);if(window.crmRefreshMe)window.crmRefreshMe().then(()=>homeLoad());else homeLoad()};
@@ -1829,15 +1841,19 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
   const prof=ME&&ME.profile;$q('#homeHello').textContent='EA – Min side'+(prof?', '+prof.name.split(' ')[0]:'');
   $q('#homeDate').textContent=(me?'Dine':'Teamets')+' EA-tilbud og EA-muligheder';
   box.innerHTML='<p class="hint">Henter…</p>';
+  // v1.25.0: hvert kort hentes og vises kun med "se"-adgang til funktionen (EA-team-tilbud / EA Opportunity Finder)
+  const canQ=!!perm('quotes_ea'),canF=!!perm('ea_finder');
   let quotes=[],ea={customers:[]};
-  try{const r=await fetch('/api/quotes');quotes=(await r.json()).filter(q=>q.kind==='ea'&&!q.deleted&&!q.archived&&(!me||q.owner===me))}catch(e){}
-  try{const r=await fetch('/api/ea2?'+new URLSearchParams({owner:me}));if(r.ok)ea=await r.json()}catch(e){}
+  if(!perm('home')){box.innerHTML='<p class="home-empty">Profilen har ikke adgang til Min side (testsimulering).</p>';return}
+  if(canQ)try{const r=await fetch('/api/quotes?from=ea-home');quotes=(await r.json()).filter(q=>q.kind==='ea'&&!q.deleted&&!q.archived&&(!me||q.owner===me))}catch(e){}
+  if(canF)try{const r=await fetch('/api/ea2?'+new URLSearchParams({owner:me,from:'ea-home'}));if(r.ok)ea=await r.json()}catch(e){}
   const open=quotes.filter(q=>['Kladde','Sendt til kunden','Afventer svar'].includes(q.status||'Kladde'));
-  box.innerHTML=`<div class="crm-ea-grid"><div class="home-card"><h3>EA-tilbud</h3><p class="hint">${quotes.length} aktive · ${open.length} åbne (kladde, sendt eller afventer svar)</p>
+  const qCard=!canQ?'':`<div class="home-card" id="crmEaQuotesCard"><h3>EA-tilbud</h3><p class="hint">${quotes.length} aktive · ${open.length} åbne (kladde, sendt eller afventer svar)</p>
    ${quotes.length?`<table class="home-list"><thead><tr><th>Kunde / reference</th><th>Status</th><th>Ansvarlig</th></tr></thead><tbody>${quotes.slice(0,10).map(q=>`<tr><td>${E(q.name)}<br><small class="hint">${E(q.draft)} · v${q.version}</small></td><td>${E(q.status||'Kladde')}</td><td>${E(q.owner||'')}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">Ingen EA-tilbud endnu.</p>'}
-   <button type="button" class="secondary" id="crmEaQuotes">Gå til Gemte EA-tilbud</button></div>
-   <div class="home-card"><h3>EA Opportunity Finder – udsnit</h3>${(ea.customers||[]).length?`<table class="home-list"><thead><tr><th>Kunde</th><th>Bedste mulighed</th><th>Næste udløb</th></tr></thead><tbody>${ea.customers.slice(0,8).map(x=>`<tr><td>${E(x.customer)}</td><td>${E(((x.candidates||[])[0]||{}).type||'')} ${x.best!=null?'· '+E(x.best):''}</td><td>${E(x.next_end||'')}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">Ingen EA-muligheder at vise (kræver Cisco-data).</p>'}
-   ${perm('ea_finder')?'<button type="button" class="secondary" id="crmEaFinder">Åbn EA Opportunity Finder</button>':''}</div></div>
+   <button type="button" class="secondary" id="crmEaQuotes">Gå til Gemte EA-tilbud</button></div>`;
+  const fCard=!canF?'':`<div class="home-card" id="crmEaFinderCard"><h3>EA Opportunity Finder – udsnit</h3>${(ea.customers||[]).length?`<table class="home-list"><thead><tr><th>Kunde</th><th>Bedste mulighed</th><th>Næste udløb</th></tr></thead><tbody>${ea.customers.slice(0,8).map(x=>`<tr><td>${E(x.customer)}</td><td>${E(((x.candidates||[])[0]||{}).type||'')} ${x.best!=null?'· '+E(x.best):''}</td><td>${E(x.next_end||'')}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">Ingen EA-muligheder at vise (kræver Cisco-data).</p>'}
+   <button type="button" class="secondary" id="crmEaFinder">Åbn EA Opportunity Finder</button></div>`;
+  box.innerHTML=(qCard||fCard?`<div class="crm-ea-grid">${qCard}${fCard}</div>`:'<p class="home-empty" id="crmEaNone">Profilen har ikke adgang til EA-tilbud eller EA Opportunity Finder. Administratoren kan give adgang under Indstillinger → Brugeradministration (testsimulering).</p>')+`
    <p class="hint">Første version af EA's Min side. Flere punkter og et EA-dashboard med intern konkurrence kommer i en senere opgave.</p>`;
   const go=(href,kind)=>{const a=$qa('.sidebar .nav-item').find(x=>x.getAttribute('href')===href&&(!kind||x.dataset.qkind===kind));if(a)a.click()};
   const q1=$q('#crmEaQuotes');if(q1)q1.onclick=()=>go('#managePanel','ea');const f1=$q('#crmEaFinder');if(f1)f1.onclick=()=>go('#eaPanel');

@@ -976,7 +976,10 @@ class Handler(BaseHTTPRequestHandler):
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p=='/api/home':
    from urllib.parse import parse_qs
-   self.respond(200,home.overview(DB,{k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}));return
+   try:
+    with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,users.profile_name(self.headers))   # v1.25.0: kun kort, profilen må se
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   self.respond(200,home.overview(DB,{k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()},allow=allow));return
   elif p=='/api/datasources':
    self.respond(200,ccwr_lines.sources(DB));return
   elif p=='/api/pmc/values':

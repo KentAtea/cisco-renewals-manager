@@ -221,3 +221,14 @@ def guard_deactivate(c, employee_id):
         others = c.execute('SELECT COUNT(*) FROM employees WHERE active=1 AND is_admin=1 AND id<>?', (int(employee_id),)).fetchone()[0]
         if not others:
             raise ValueError('Den sidste aktive administrator kan ikke deaktiveres. Gør en anden til administrator først.')
+
+
+def home_allow(c, name):
+    """Min side (v1.25.0): None, når rettighederne ikke er slået til; ellers de funktioner, profilen må se.
+    Uden "Min side" afvises siden."""
+    if not active(c):
+        return None
+    p = profile(c, name)
+    if not p or not p['perms'].get('home'):
+        require(c, name, 'home', VIEW)
+    return set(p['perms'])
