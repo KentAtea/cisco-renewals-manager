@@ -94,7 +94,8 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
     gange: værdien beholder den periode, den hører til, indtil status eller kommentar ændres i arket. Importbeskeden viser antallet.
   - Programmets forrang (🔒) ophører ved en ny periode; den gamle værdi gemmes i historikken.
 - **Subscriptions:** En række i teamets subscription-ark med en ældre Renewal Date end den nuværende periode ændrer
-  intet på subscriptionen – hverken status, notice, datoer eller beløb. Dens status og notice gemmes kun i historikken. Cisco CANCELLED/EXPIRED virker som i v1.22.0 (Booket bevares ved EXPIRED i samme periode).
+  intet på subscriptionen – hverken status, notice, ansvarlig, datoer, beløb eller Ciscos livscyklus (Cancelled/Expired
+  sættes eller fjernes ikke). Dens status og notice gemmes kun i historikken. Cisco CANCELLED/EXPIRED virker som i v1.22.0 (Booket bevares ved EXPIRED i samme periode).
 - **Opdatering:** Eksisterende status og noter beholdes og knyttes til den periode, linjen har i dag. Undtagelse: står en
   PMC-linje med en status fra arket, og Ciscos slutdato allerede ligger mere end 30 dage efter arkets udløbsdato, flyttes
   den status til historikken ved første opstart. Prøv derfor først på en kopi af databasen.

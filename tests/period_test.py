@@ -219,5 +219,29 @@ check(w == [(iso(20), 'booked'), (iso(200), 'open')], f'Min uge: gammel booking 
 sheet(it('Sub3000001', iso(200), status='I gang', notice='nyt år'))
 check(q("SELECT renewal,status FROM sub_rows WHERE sub_id='Sub3000001'")[0] == (iso(200), 'I gang'), 'Et ark for den nuværende periode opdaterer som hidtil')
 
+print('10) Gammelt subscription-ark ændrer hverken ansvarlig eller livscyklus (gennemgang af PR #16):')
+def sub_row(sid): return q("SELECT status,agent,cisco_status,renewal FROM sub_rows WHERE sub_id=?", sid)[0]
+def wl_sub(sid): return sorted((x['date'].isoformat(), x['state'], x['owner']) for x in subscriptions.work_lines(db) if x['sub_id'] == sid)
+for sid, old_cs in (('Sub3000010', 'CANCELLED'), ('Sub3000011', 'EXPIRED'), ('Sub3000013', 'CANCELED')):
+    cisco(it(sid, iso(-215)))
+    cisco(it(sid, iso(150)))                                                  # nuværende periode
+    sheet(it(sid, iso(150), status='I gang', agent='Bo'))                     # teamets ark for den nuværende periode
+    before = sub_row(sid)
+    check(before == ('I gang', 'Bo', 'ACTIVE', iso(150)), f'{sid}: udgangspunkt I gang / Bo / ACTIVE ({before})')
+    for i in (1, 2):
+        sheet(it(sid, iso(-215), st=old_cs, status='Cancelled' if old_cs != 'EXPIRED' else 'Expired', agent='Anna'))
+        after = sub_row(sid)
+        check(after == before, f'{sid}: gammelt ark med {old_cs} og ansvarlig Anna (import {i}): status, ansvarlig, Cisco-status og dato uændret ({after})')
+    check(wl_sub(sid) == [(iso(150), 'open', 'Bo')], f'{sid}: Min uge viser stadig den aktuelle fornyelse som åben hos Bo ({wl_sub(sid)})')
+# Cisco har selv sat den nuværende periode til EXPIRED – et gammelt ark med ACTIVE må ikke "genaktivere" den
+cisco(it('Sub3000012', iso(-400)))
+cisco(it('Sub3000012', iso(-10), st='EXPIRED'))
+check(sub_row('Sub3000012')[0] == 'Expired', 'Sub3000012: Cisco EXPIRED i den nuværende periode')
+sheet(it('Sub3000012', iso(-400), st='ACTIVE', status='I gang', agent='Anna'))
+check(sub_row('Sub3000012')[:3] == ('Expired', '', 'EXPIRED'), f"Gammelt ark med ACTIVE fjerner ikke Expired og sætter ingen ansvarlig ({sub_row('Sub3000012')})")
+# Et ark for den NUVÆRENDE periode virker som hidtil: ansvarlig og livscyklus opdateres
+sheet(it('Sub3000010', iso(150), st='CANCELLED', status='I gang', agent='Carl'))
+check(sub_row('Sub3000010')[:2] == ('Cancelled', 'Carl'), f"Ark for den nuværende periode: ansvarlig og CANCELLED bruges som hidtil ({sub_row('Sub3000010')})")
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

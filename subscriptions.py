@@ -187,6 +187,7 @@ def save(db,filename,parsed):
  with sqlite3.connect(db) as c:
   for x in items:
    sid=x['sub_id'];existing=c.execute('SELECT sub_id,status,cisco_status,agent,agent_source FROM sub_rows WHERE sub_id=?',(sid,)).fetchone()
+   old_sheet=False   # v1.23.0: rækken er fra teamets ark og fra en tidligere periode end den nuværende
    vals=[(stamp if k=='last_seen' else source if k=='source_type' else ('atea' if source=='Atea Header' and x.get('agent') else '') if k=='agent_source' else x.get(k,'')) for k in keys]
    if existing:
     updates=[k for k in keys if k not in ('sub_id','agent','agent_source')]
@@ -195,7 +196,6 @@ def save(db,filename,parsed):
     # v1.23.0 (gennemgang af PR #16): en række i teamets ark fra en TIDLIGERE periode end den nuværende må ikke flytte
     # subscriptionens datoer (eller andre felter) tilbage – ellers kommer den åbne nye periode til at stå på den gamle
     # dato, hvor den gamle booking også tæller i Min uge. Arkets status/notice gemmes kun i historikken (længere nede).
-    old_sheet=False
     if source=='Atea Header':
      cur_p=(c.execute('SELECT status_period FROM sub_rows WHERE sub_id=?',(sid,)).fetchone() or [''])[0] or ''
      old_sheet=bool(cur_p and periods.is_new(period_of(x.get('renewal'),x.get('end')),cur_p))
@@ -204,7 +204,9 @@ def save(db,filename,parsed):
      c.execute('UPDATE sub_rows SET '+','.join(k+"=COALESCE(NULLIF(?,''),"+k+")" for k in updates)+' WHERE sub_id=?',updatevals+[sid])
     rolled+=_roll_period(c,sid)
     manual=c.execute('SELECT agent FROM sub_edits WHERE sub_id=?',(sid,)).fetchone()
-    if source=='Atea Header' and not (manual and manual[0] is not None):
+    if old_sheet:
+     pass   # v1.23.0: en række fra en tidligere periode ændrer heller ikke ansvarlig (den kan være skiftet siden)
+    elif source=='Atea Header' and not (manual and manual[0] is not None):
      # Blank Atea assignments mean unassigned, including when Cisco supplied a legacy agent.
      c.execute('UPDATE sub_rows SET agent=?,agent_source=? WHERE sub_id=?',(x.get('agent',''),'atea' if x.get('agent') else '',sid))
     elif source=='Cisco Line Level' and not (manual and manual[0] is not None) and existing[4] not in ('atea','manual') and existing[3]:
@@ -235,6 +237,9 @@ def save(db,filename,parsed):
    elif not existing:
     c.execute('UPDATE sub_rows SET status=?,notice=? WHERE sub_id=?',(x.get('status',''),x.get('notice',''),sid))
    # Cisco lifecycle status is authoritative for Cancelled/Expired; never change agent or notes.
+   # v1.23.0 (gennemgang af PR #16): en række fra en tidligere periode i teamets ark må ikke sætte eller fjerne
+   # Cancelled/Expired på den nuværende periode – dens status står kun i historikken.
+   if old_sheet:continue
    cs=_cisco_state(x.get('cisco_status'))
    lifecycle={'CANCELLED':'Cancelled','CANCELED':'Cancelled','EXPIRED':'Expired'}.get(cs)
    # v1.22.0 (ejerens beslutning 21-10-2026): Cisco EXPIRED må ikke overskrive "Booket", som teamet har sat (i programmet
