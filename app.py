@@ -21,7 +21,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.24.0'
+VERSION='1.24.1'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -642,7 +642,12 @@ def make_xlsx(quote,kind):
  """Portable Excel export; Navision journal layout is preserved."""
  if kind=='customer':return make_customer_xlsx(quote)
  from xml.sax.saxutils import escape as xml_escape
- lines=[x for x in json.loads(quote['lines']) if x.get('excluded') is not True]; customer=kind=='customer'
+ all_lines=json.loads(quote['lines'])
+ lines=[x for x in all_lines if x.get('excluded') is not True]; customer=kind=='customer'
+ # v1.24.1 (issue #20, ejerens beslutning): fravalgte linjer fra Renewal-tilbuddet kommer med i Navision-udtrækket med
+ # præcis "Fravalgt" i kolonne Q (Service Tilstand). Linjens øvrige oplysninger eksporteres som normalt. Rækkefølgen er
+ # tilbuddets egen, så minor-linjer stadig står under deres hovedlinje. Kundeudgaver (Excel/PDF) er uændrede.
+ if kind=='journal':lines=all_lines
  currency=quote['currency'] or 'DKK'
  lang=quote['language'] if 'language' in quote.keys() and quote['language']=='en' else 'da'
  if customer:lines=[x for x in lines if str(x.get('major_minor','')).lower()!='minor']
@@ -657,7 +662,7 @@ def make_xlsx(quote,kind):
   for x in lines:
    if str(x.get('major_minor','')).lower()=='major':parent=x.get('instance','')
    qty=D(x['qty']);cost=D(x['net_usd'])/qty;sell=journal_unit_price(x['sales_dkk'],qty)
-   data.append(['',x['product'],str(x['serial']),str(x['instance']),float(qty),journal_service_code(x),'',float(x['start']) if str(x.get('start','')).replace('.','',1).isdigit() else x.get('start',''),float(x['end']) if str(x.get('end','')).replace('.','',1).isdigit() else x.get('end',''),float(cost.quantize(D('.01'),rounding=decimal.ROUND_HALF_EVEN)),'',float(sell),'','','',parent if str(x.get('major_minor','')).lower()=='minor' else '','','',''])
+   data.append(['',x['product'],str(x['serial']),str(x['instance']),float(qty),journal_service_code(x),'',float(x['start']) if str(x.get('start','')).replace('.','',1).isdigit() else x.get('start',''),float(x['end']) if str(x.get('end','')).replace('.','',1).isdigit() else x.get('end',''),float(cost.quantize(D('.01'),rounding=decimal.ROUND_HALF_EVEN)),'',float(sell),'','','',parent if str(x.get('major_minor','')).lower()=='minor' else '','Fravalgt' if x.get('excluded') is True else '','',''])
   widths=[22]*19;sheetname='Journal'
  def col_name(n):
   s=''
