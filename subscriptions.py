@@ -194,7 +194,11 @@ def save(db,filename,parsed):
    # Cisco lifecycle status is authoritative for Cancelled/Expired; never change agent or notes.
    cs=_cisco_state(x.get('cisco_status'))
    lifecycle={'CANCELLED':'Cancelled','CANCELED':'Cancelled','EXPIRED':'Expired'}.get(cs)
-   if lifecycle:
+   # v1.22.0 (ejerens beslutning 21-10-2026): Cisco EXPIRED må ikke overskrive "Booket", som teamet har sat (i programmet
+   # eller i teamets ark). Ciscos status står fortsat i cisco_status. CANCELLED overskriver stadig.
+   cur=(c.execute('SELECT status FROM sub_rows WHERE sub_id=?',(sid,)).fetchone() or [''])[0] or ''
+   if lifecycle=='Expired' and cur.strip().casefold()=='booket':pass
+   elif lifecycle:
     c.execute('UPDATE sub_rows SET status=? WHERE sub_id=?',(lifecycle,sid))
    elif existing and existing[1] in ('Cancelled','Expired') and cs:
     # Clear only the old Cisco-derived lifecycle status when Cisco reactivates.

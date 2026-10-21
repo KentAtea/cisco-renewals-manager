@@ -139,5 +139,22 @@ with sqlite3.connect(db) as c:
 check({x['sub_id']: x for x in subscriptions.work_lines(db)}['Sub0000016']['state'] == 'lost', 'Fravalgt efter fristen: tabt')
 check(subscriptions.search(db, {'window': 'all', 'show_inactive': '1', 'q': 'Sub0000007'})['stats']['cancelled'] == 1, 'Opsagt (CANCELLED) med intern "Booket" er stadig opsagt')
 
+print('7) Cisco-import overskriver ikke "Booket" med "Expired":')
+it = lambda sid, st: {'sub_id': sid, 'customer': 'TESTKUNDE PHI A/S', 'offer': 'C9K-NETWORK-SUB', 'agent': '', 'status': '', 'notice': '', 'renewal': iso(-39),
+                      'end': iso(-40), 'start': iso(-405), 'currency': 'USD', 'monthly': '1', 'po': '', 'cisco_status': st}
+subscriptions.save(db, 'a', {'source': 'Cisco CCW-R', 'items': [it('Sub0000020', 'ACTIVE'), it('Sub0000021', 'ACTIVE'), it('Sub0000022', 'ACTIVE')], 'lines': None})
+subscriptions.edit(db, 'Sub0000020', 'status', 'Booket')
+subscriptions.edit(db, 'Sub0000021', 'status', 'I gang')
+subscriptions.edit(db, 'Sub0000022', 'status', 'Booket')
+subscriptions.save(db, 'b', {'source': 'Cisco CCW-R', 'items': [it('Sub0000020', 'EXPIRED'), it('Sub0000021', 'EXPIRED'), it('Sub0000022', 'CANCELLED')], 'lines': None})
+with sqlite3.connect(db) as c:
+    st = dict(c.execute("SELECT sub_id,status FROM sub_rows WHERE sub_id IN ('Sub0000020','Sub0000021','Sub0000022')").fetchall())
+    cs = c.execute("SELECT cisco_status FROM sub_rows WHERE sub_id='Sub0000020'").fetchone()[0]
+check(st['Sub0000020'] == 'Booket' and cs == 'EXPIRED', 'Booket + Cisco EXPIRED ved import: status forbliver Booket (Ciscos status står for sig)')
+check(st['Sub0000021'] == 'Expired', 'Ikke booket + Cisco EXPIRED ved import: bliver Expired som hidtil')
+check(st['Sub0000022'] == 'Cancelled', 'Cisco CANCELLED overskriver stadig – også Booket')
+wl = {x['sub_id']: x for x in subscriptions.work_lines(db)}
+check(wl['Sub0000020']['state'] == 'booked' and wl['Sub0000021']['state'] == 'lost' and 'Sub0000022' not in wl, 'Min uge: booket / tabt (40 dage efter udløb) / opsagt tæller ikke')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)
