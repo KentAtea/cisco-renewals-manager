@@ -18,8 +18,8 @@ Status: 21-10-2026 (opdateret efter v1.25.0). Ejeren afprøver v1.25.0 lokalt; n
 | v1.24.1 | Fravalgte tilbudslinjer med i Navision-udtrækket ("Fravalgt" i kolonne Q) | #20 | Besluttet | Leveret |
 | v1.24.2 | Tydelig besked, når Navision-udtrækket stoppes ved ukendt servicekode | PR #23 | Besluttet | Leveret |
 | v1.25.0 | Teamvisninger for Renewal og EA, testprofil (TESTSIMULERING), flueben pr. funktion (se/rette), Indstillinger i undersider, rettigheder i de vigtigste handlinger, EA Min side (første version) | #6 | Besluttet 20.–21-10-2026 | Leveret (afprøves lokalt før uge 44) |
-| v1.25.1 | Venteindikator ved længere handlinger | #7 / PR #37 | Besluttet | Bygget efter ejerens besked 21-10-2026. Under gennemgang. |
-| v1.25.1/v1.25.2 | Usynlig tekst på ikke-valgte faner under Indstillinger (fejl fra v1.25.0) | #36 | Besluttet | Foreslået |
+| v1.25.1 | Venteindikator ved længere handlinger | #7 / PR #37 | Besluttet | Godkendt af ejeren 21-10-2026. Under gennemgang. |
+| v1.25.1 | Usynlig tekst på ikke-valgte faner under Indstillinger (fejl fra v1.25.0) | #36 / PR #37 | Besluttet | Godkendt af ejeren 21-10-2026. Under gennemgang. |
 | v1.25.2 | Bedre dagens jokes | #24 | Afventer beslutning: ingen verificeret dansk ekstern kilde – forslag om lokal samling | Foreslået |
 | v1.25.2 | Ugens postfordeler på Min side | #26 | Afventer beslutning: kollegers navne/billeder i repoet strider mod AGENTS.md – forslag om lokal opsætning | Foreslået |
 
