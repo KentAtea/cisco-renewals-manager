@@ -80,8 +80,11 @@ def _date(v):
         return None
 
 
-def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or '').strip(), labels=None, source='PMC-ark'):
-    """quarters: Cisco quarter keys in focus (v1.21.2, e.g. ['FY27-Q2']); bounds: [(start, end)] for each."""
+def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or '').strip(), labels=None, source='PMC-ark',
+            snapshot_lines=None):
+    """quarters: Cisco quarter keys in focus (v1.21.2, e.g. ['FY27-Q2']); bounds: [(start, end)] for each.
+    snapshot_lines (v1.25.0): det fulde datagrundlag, når all_lines er afgrænset efter profilens rettigheder. Teamets
+    fælles øjebliksbillede skrives altid fra det fulde grundlag; streak (som bygger på øjebliksbilledet) vises da ikke."""
     if isinstance(quarters, str):  # older callers: one quarter
         quarters, bounds = [quarters], [bounds]
     in_focus = lambda d: bool(d) and any(a <= d <= b for a, b in bounds)
@@ -104,7 +107,7 @@ def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or
     with sqlite3.connect(db) as c:
         # Daily snapshot per owner (and '' = team) – basis for streaks.
         snap = collections.defaultdict(lambda: [0, 0, 0])
-        for x in all_lines:
+        for x in (all_lines if snapshot_lines is None else snapshot_lines):
             for o in (x['owner'], ''):
                 s = snap[o]
                 if x['state'] == 'open' and x['date'] and x['date'] < today:
@@ -146,6 +149,8 @@ def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or
     streaks = sorted(({'owner': o, 'weeks': streak(o)} for o in owners), key=lambda r: -r['weeks'])
     out['streak'] = {'me': streak(me) if me else streak(''), 'best': streaks[0] if streaks and streaks[0]['weeks'] else None,
                      'team': streak('')}
+    if snapshot_lines is not None:   # streak bygger på det fulde grundlag (inkl. subscriptions) – vises ikke for en afgrænset profil
+        out['streak'] = {'me': 0, 'best': None, 'team': 0, 'hidden': True}
 
     # 2) Oprydningspokalen – blank status -> a real status this week.
     cleaned = collections.Counter(e['owner'] for e in week_events if not (e['old'] or '').strip() and (e['new'] or '').strip() and e['owner'])

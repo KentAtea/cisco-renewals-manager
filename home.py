@@ -81,7 +81,9 @@ def _employees(c):
     return mapping, names
 
 
-def overview(db, args):
+def overview(db, args, allow=None):
+    """allow (v1.25.0): None = ingen rettigheder slået til (alt vises); ellers de funktioner, profilen må se. Kort uden
+    adgang sendes tomme, og tilbud medtages kun for de tilbudstyper, profilen må se."""
     me = str(args.get('me', '')).strip()[:120]
     today = datetime.date.today()
     with sqlite3.connect(db) as c:
@@ -92,7 +94,7 @@ def overview(db, args):
         rows = [dict(r) for r in c.execute('SELECT customer,product,expiry,owner,customer_status,opportunity,selection,instance,serial,service FROM pmc_rows WHERE import_id=?', (imp['id'],))] if imp else []
         owners = sorted({canon(r['owner']) for r in rows if str(r['owner'] or '').strip()} | set(names), key=str.casefold)
         try:
-            quotes = [dict(r) for r in c.execute('SELECT id,name,draft,version,owner,status,created,archived,deleted FROM quotes ORDER BY id DESC LIMIT 3000')]
+            quotes = [dict(r) for r in c.execute("SELECT id,name,draft,version,owner,status,created,archived,deleted,COALESCE(kind,'renewal') AS kind FROM quotes ORDER BY id DESC LIMIT 3000")]
         except sqlite3.OperationalError:
             quotes = []
         targets = {r['quarter']: r['amount'] for r in c.execute('SELECT quarter,amount FROM home_targets WHERE owner=?', (me,))}
@@ -143,6 +145,13 @@ def overview(db, args):
         except Exception:
             sub_all = []
         owners = sorted(set(owners) | {x['owner'] for x in sub_all if x['owner']}, key=str.casefold)
+    # v1.25.0 (gennemgang af PR #25): uden adgang til Subscription indgår subscriptions – også tidligere perioder – ikke i
+    # nogen af Min sides fælles beregninger (prognose, kvartalskort og konkurrence). Teamets fælles øjebliksbillede
+    # (home_snapshots, grundlag for streak) skrives fortsat kun ud fra det fulde datagrundlag.
+    sub_full = sub_all
+    subs_hidden = allow is not None and 'subs' not in allow
+    if subs_hidden:
+        sub_all = []
     plines = lines + [x for x in sub_all if not me or x['owner'] == me]
 
     def bucket(lo, hi):
@@ -231,8 +240,10 @@ def overview(db, args):
 
     # ---- Quotes waiting for the customer (latest version per draft) ----
     latest = {}
+    if allow is not None:
+        quotes = [q for q in quotes if 'quotes_' + ('ea' if q.get('kind') == 'ea' else 'renewal') in allow]
     for q in quotes:
-        key = (q['draft'] or '', q['name'] or '')
+        key = (q.get('kind') or 'renewal', q['draft'] or '', q['name'] or '')
         if key not in latest:
             latest[key] = q
     waiting = []
@@ -269,20 +280,32 @@ def overview(db, args):
     focus = [q for q in options if q in requested] or [cur_q]
     try:
         fun_data = fun.compute(db, me, all_lines + sub_all, today, focus, [(_quarter_bounds(q)) for q in focus], canon,
-                               labels=[_quarter_label(q) for q in focus], source=source)
+                               labels=[_quarter_label(q) for q in focus], source=source,
+                               snapshot_lines=(all_lines + sub_full) if subs_hidden else None)
         fun_data['focus_options'] = [{'key': q, 'label': _quarter_label(q), 'current': q == cur_q} for q in options]
         fun_data['focus'] = focus
         fun_data['focus_ignored'] = len(requested - set(focus))   # the page cleans up its saved choice when > 0
         fun_data['focus_default'] = not (requested & set(options))  # nothing valid picked -> the quarter we are in
     except Exception as exc:  # the fun part must never break the start page
         fun_data = {'error': str(exc)}
-    return {'fun': fun_data, 'me': me, 'today': today.isoformat(), 'week': today.isocalendar()[1], 'owners': owners,
+    access = {'renewal': allow is None or 'renewal' in allow, 'subs': allow is None or 'subs' in allow,
+              'quotes': allow is None or bool({'quotes_renewal', 'quotes_ea'} & set(allow)),
+              'quotes_renewal': allow is None or 'quotes_renewal' in allow}
+    if not access['renewal']:   # v1.25.0: Fornyelsesoverblikkets tal sendes ikke til en profil uden adgang
+        kpi = {k: {'count': 0, 'value': 0} for k in kpi}
+        customers, forecast, undated, quarters, ea_hidden, lines = [], [], 0, [], 0, []
+        fun_data = {'hidden': True}
+    if not access['subs']:
+        subs = {'total': 0, 'expired': 0, 'next30': 0, 'all': 0}
+    out = {'fun': fun_data, 'me': me, 'today': today.isoformat(), 'week': today.isocalendar()[1], 'owners': owners,
             'pmc_loaded': bool(imp) or (use_new and bool(all_lines)), 'source': source,
             'lic_lines': sum(x['kind'] == 'license' for x in lines),
             'pmc_import': {'filename': imp['filename'], 'imported': imp['imported']} if imp else None,
             'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'forecast': forecast, 'undated': undated,
             'quarters': quarters, 'subscriptions': subs, 'quotes': {'waiting': waiting[:15], 'waiting_total': len(waiting), 'drafts': drafts},
-            'stale': [{'source': x['source'], 'age_days': x['age_days'], 'detail': x.get('detail', '')} for x in stale]}
+            'stale': [{'source': x['source'], 'age_days': x['age_days'], 'detail': x.get('detail', '')} for x in stale],
+            'access': access}
+    return out
 
 
 def set_target(db, data):

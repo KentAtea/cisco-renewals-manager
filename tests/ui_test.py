@@ -13,6 +13,7 @@ async def main():
         await pg.click('a[href="#settingsPanel"]'); await pg.wait_for_timeout(500)
         await pg.check('#showCollectionModules'); await pg.wait_for_timeout(300)
         print('Licenser synlig efter tilvalg:',await pg.is_visible('a[href="#ciscoLicensePanel"]'))
+        await pg.click('#settingsTabs [data-tab="data"]'); await pg.wait_for_timeout(300)   # v1.25.0: import ligger under Data og import
         await pg.locator('#ccwrDrop').scroll_into_view_if_needed()
         await pg.screenshot(path=S+'1_indstillinger.png',full_page=False)
         # upload via filvælger -> forhåndsvisning

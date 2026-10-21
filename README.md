@@ -74,6 +74,45 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.25.0 – Teamvisninger for Renewal og EA, flueben pr. funktion og Indstillinger i undersider (21-10-2026)
+**Issue #6 og ejerens beslutninger 21-10-2026.** Mål: en sammenhængende version til præsentationen i uge 44.
+
+- **TESTSIMULERING:** Profilen vælges med den eksisterende skifter på Min side ("Testprofil"). Det er **ikke et login** og
+  giver ikke reel adgangsbeskyttelse – den, der sidder ved pc'en, kan vælge en anden profil. Øverst vises et gult bånd
+  "TESTSIMULERING" med den valgte profil og team. Rigtigt login (Entra ID) kommer før fælles drift.
+- **Teams:** En medarbejder kan være i Renewal, EA eller begge. Teams og administratorret er adskilt.
+  Brugere i begge teams har en **teamskifter**, der husker seneste valg.
+- **Flueben pr. funktion (Indstillinger → Brugeradministration, kun administrator):** For hver medarbejder sættes,
+  hvilke funktioner de må **se** og **rette**. Teamet giver et forvalg, som kan tilpasses:
+  - Renewal: Min side, Fornyelsesoverblik (rette), Subscription (rette), Renewal tilbud (rette), EA-team-tilbud (se),
+    Kundekartotek (rette).
+  - EA: Min side, EA-team-tilbud (rette), EA Opportunity Finder (rette), Renewal tilbud (se), Subscription (se),
+    Kundekartotek (rette).
+  - Koncernstruktur er en særskilt tilladelse uden for forvalget. Import og fælles indstillinger kræver administrator.
+- **Menuen** viser kun de funktioner, profilen har adgang til. "Opret tilbud" kræver "rette". Hvor profilen kun må se,
+  står "Kun visning" øverst på siden. "Tilbud" hedder nu **Renewal tilbud**.
+- **Serveren kontrollerer rettighederne** i de handlinger, der ændrer data: status og kommentar (Fornyelsesoverblik,
+  PMC-ark), subscriptions, tilbud (gem og status/ansvarlig/arkiv/papirkurv efter tilbuddets type), EA Finder,
+  Kundekartotek, koncernstruktur, import, fælles indstillinger, brugere og opdatering. Afvisning giver en dansk besked.
+- **Ikke beskyttet i denne version (demo):** visning og søgning i data (menuen skjuler, men serveren afviser ikke),
+  eksport, kvartalsmål, kladde-autosave. Det skal være på plads før fælles pilot.
+- **Administrator:** Den sidste aktive administrator kan ikke fjernes eller deaktiveres. **Før der er valgt en
+  administrator, er programmet åbent som hidtil** – eksisterende installationer opfører sig uændret efter opdateringen,
+  indtil administratoren sættes under Indstillinger → Brugeradministration. Den, der sætter den første administrator,
+  får automatisk den profil.
+- **Min side:** "Testprofil" (hvem du afprøver som) og "Vis" (Mine tal / Hele teamet). EA-teamet får sin egen Min side
+  med EA-tilbud og et udsnit af EA Opportunity Finder (første version).
+- **Min side følger fluebenene** (rettet efter gennemgang): hvert kort vises og hentes kun, når profilen må se den
+  funktion – Fornyelsesoverblikkets tal, kunder, prognose, kvartalsmål og konkurrence (Fornyelsesoverblik),
+  subscriptions (Subscription), tilbud efter type (Renewal tilbud / EA-team-tilbud), EA-tilbud og EA Finder-udsnit på
+  EA's Min side. Serveren sender ikke data til kort uden adgang, og uden "Min side" afvises siden.
+  Uden adgang til Subscription indgår subscriptions – også tidligere bookede perioder – heller ikke i prognose,
+  kvartalskort og konkurrence; streak (som bygger på teamets fælles tal) vises da ikke. Teamets fælles tal ændres ikke
+  af, hvilken profil der ser siden.
+- **Indstillinger i undersider:** Min profil · Brugeradministration · Data og import · System og opdatering. Alle
+  eksisterende indstillinger er flyttet til den relevante underside; almindelige profiler ser kun Min profil.
+- Tests: `tests/users_test.py`, `tests/access_test.py`, `tests/teams_ui_test.py`, `tests/home_access_test.py`, `tests/home_subs_access_test.py`; `tests/ui_test.py` vælger nu Data og import.
+
 # v1.24.2 – Tydelig besked, når Navision-udtrækket stoppes (21-10-2026)
 - **Ejerens beslutning:** Eksporten til Navision stoppes fortsat, når en linje har en Cisco-servicekode uden verificeret
   Navision-varenummer – også på fravalgte linjer (det er endnu ikke afklaret, om Navision accepterer tom servicetype).

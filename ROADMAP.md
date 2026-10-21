@@ -7,18 +7,24 @@ Versionsplanen. Claude foreslår, og ejeren godkender. Opgaverne står i GitHub 
 
 Begge skal være på plads, før der bygges.
 
-Status: 21-10-2026.
+Status: 21-10-2026 (opdateret efter v1.24.1).
 
 ## Næste versioner
 
 | Version | Indhold | Issue/PR | Krav | Version |
 |---|---|---|---|---|
-| v1.23.1 | PMC: status og kommentar hver for sig + "Følg PMC-arket igen" med arkets periode | PR #17 | Besluttet | Godkendt. Under gennemgang. |
-| v1.24.0 | Fire statuskategorier (Ikke behandlet / I gang / Booket / Fravalgt), samlet ét sted | #18 | Besluttet 21-10-2026 | Godkendt som egen version efter v1.23.1 og før teamvisningerne |
-| v1.25.0 | Teamvisninger for Renewal og EA med den eksisterende profilskifter (tydeligt mærket som testsimulering), Indstillinger delt i undersider, adgangskontrol i handlinger | #6 | Besluttet | Prioriteret. Mål: præsentation i uge 44. Omfang vurderes, når v1.24.0 er færdig. |
+| v1.23.1 | PMC: status og kommentar hver for sig + "Følg PMC-arket igen" med arkets periode | PR #17 | Besluttet | Leveret |
+| v1.24.0 | Fire statuskategorier (Ikke behandlet / I gang / Booket / Fravalgt), samlet ét sted | #18 | Besluttet 21-10-2026 | Leveret |
+| v1.24.1 | Fravalgte tilbudslinjer med i Navision-udtrækket ("Fravalgt" i kolonne Q) | #20 | Besluttet | Leveret |
+| v1.24.2 | Tydelig besked, når Navision-udtrækket stoppes ved ukendt servicekode | PR #23 | Besluttet | Leveret |
+| v1.25.0 | Teamvisninger for Renewal og EA, testprofil (TESTSIMULERING), flueben pr. funktion (se/rette), Indstillinger i undersider, rettigheder i de vigtigste handlinger, EA Min side (første version) | #6 | Besluttet 20.–21-10-2026 | Under gennemgang. Mål: præsentation i uge 44. |
 | v1.25.x | Venteindikator ved længere handlinger | #7 | Besluttet | Foreslået. Kun hvis der er tid før uge 44, ellers efter. |
 
+## Senere
+- EA's Min side: flere punkter og EA-dashboard med intern konkurrence på EA-teamets egne data (ejerens ønske 21-10-2026 – særskilt opgave).
+
 ## Før fælles pilot (stabilisering, foreslået rækkefølge)
+- **Rettigheder ved al relevant visning, søgning og eksport** (v1.25.0 dækker kun handlinger, der ændrer data).
 - **Aktivitetslog** med bruger (serveren sætter brugeren; testprofiler mærkes).
 - **Beskyttelse mod samtidige rettelser** ("ændret af en anden – genindlæs"), massestatus alt-eller-intet og **importlås**. Testes lokalt med samtidige rettelser og importer.
 - **Overdragelse ved deaktivering af brugere:** en bruger med åbne opgaver kan ikke deaktiveres, før opgaverne er overdraget (se brugeradministrationsplanen).

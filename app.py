@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 import statuses
+import users
 import pmc
 import pmc_assistant
 import ea_finder
@@ -21,7 +22,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.24.2'
+VERSION='1.25.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -297,6 +298,7 @@ def init():
   if not c.execute('SELECT 1 FROM employees LIMIT 1').fetchone():
    for display_name, initials in [('Anna','ANDA'),('Bo','BOHE'),('Carl','CAMO'),('Dorthe','DOLU'),('Erik','ERMA'),('Frida','FRPE'),('Gustav','GUSO')]:
     c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,1)',(display_name,initials,'[]'))
+  users.setup(c)   # v1.25.0: teams, administrator og flueben
   c.execute('CREATE TABLE IF NOT EXISTS quote_autosave (slot TEXT PRIMARY KEY, payload TEXT NOT NULL, updated TEXT NOT NULL)')
   c.execute('CREATE TABLE IF NOT EXISTS quotes (id INTEGER PRIMARY KEY, name TEXT, draft TEXT, dg TEXT, fx TEXT, fx_date TEXT, version INTEGER, created TEXT, source TEXT, lines TEXT)')
   columns={x[1] for x in c.execute('PRAGMA table_info(quotes)')}
@@ -333,6 +335,7 @@ def save_employee(data):
   if data.get('active',True):
    for token in [name,initials,*aliases]:
     if token.strip().casefold() in seen:raise ValueError('Alias/navn bruges allerede af '+seen[token.strip().casefold()]+': '+token)
+  if eid and not data.get('active',True):users.guard_deactivate(c,eid)   # v1.25.0: den sidste administrator kan ikke deaktiveres
   if eid:c.execute('UPDATE employees SET display_name=?,initials=?,aliases=?,active=? WHERE id=?',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True))),eid))
   else:c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,?)',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True)))))
 
@@ -927,6 +930,14 @@ class Handler(BaseHTTPRequestHandler):
    from urllib.parse import parse_qs
    args=parse_qs(urlparse(self.path).query)
    self.respond(200,customers.detail(DB,args.get('name',[''])[0]));return
+  elif p=='/api/me':   # v1.25.0: valgt testprofil, team og flueben (testsimulering)
+   with sqlite3.connect(DB) as c:self.respond(200,users.me(c,self.profile_name()))
+   return
+  elif p=='/api/users':   # v1.25.0: Brugeradministration – kun administrator (eller før der findes en administrator)
+   try:self.need_admin()
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   with sqlite3.connect(DB) as c:self.respond(200,users.access_list(c))
+   return
   elif p=='/api/employees':
    self.respond(200,{'employees':employee_list(),'discovered':employee_discovery()});return
   elif p=='/api/subscriptions/lines':
@@ -978,7 +989,10 @@ class Handler(BaseHTTPRequestHandler):
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p=='/api/home':
    from urllib.parse import parse_qs
-   self.respond(200,home.overview(DB,{k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}));return
+   try:
+    with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,users.profile_name(self.headers))   # v1.25.0: kun kort, profilen må se
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   self.respond(200,home.overview(DB,{k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()},allow=allow));return
   elif p=='/api/datasources':
    self.respond(200,ccwr_lines.sources(DB));return
   elif p=='/api/pmc/values':
@@ -1028,10 +1042,51 @@ class Handler(BaseHTTPRequestHandler):
     c.row_factory=sqlite3.Row; q=[dict(x) for x in c.execute('SELECT id,name,draft,dg,fx,fx_date,currency,currency_rate,language,version,created,source,owner,status,archived,deleted,COALESCE(kind,"renewal") AS kind FROM quotes ORDER BY id DESC LIMIT 500')]
    self.respond(200,q)
   else:self.respond(404,{'error':'Ikke fundet'})
+ # v1.25.0 (issue #6): rettigheder pr. funktion (flueben i Brugeradministration). TESTSIMULERING: profilen kommer fra
+ # profilskifteren i browseren og giver ikke reel adgangsbeskyttelse. Før der findes en administrator, er alt åbent som hidtil.
+ ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/subscriptions/import',
+             '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/renewal/threshold','/api/fx/markup',
+             '/api/settings/proxy','/api/backups/now'}
+ FUNC_POST={'/api/renewal/edit':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
+            '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
+            '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
+            '/api/koncern/move':'koncern'}
+ def profile_name(self):return users.profile_name(self.headers)
+ def need(self,func,level='edit'):
+  with sqlite3.connect(DB) as c:users.require(c,self.profile_name(),func,level)
+ def need_admin(self):
+  with sqlite3.connect(DB) as c:users.require_admin(c,self.profile_name())
  def do_POST(self):
   p=urlparse(self.path).path
   if not self.guard(True):return
   try:
+   if p in self.ADMIN_POST:self.need_admin()
+   elif p in self.FUNC_POST:self.need(self.FUNC_POST[p])
+  except users.Forbidden as e:
+   self.respond(403,{'error':str(e),'forbidden':True});return
+  try:
+   if p=='/api/me/team':
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>500:raise ValueError('Ugyldig forespørgsel')
+    with sqlite3.connect(DB) as c:
+     users.set_team(c,self.profile_name(),str(json.loads(self.rfile.read(length)).get('team','')))
+     self.respond(200,users.me(c,self.profile_name()))
+    return
+   if p=='/api/users/access':
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>20000:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length))
+    c=sqlite3.connect(DB,timeout=30,isolation_level=None)
+    try:
+     c.execute('BEGIN IMMEDIATE')
+     users.set_access(c,self.profile_name(),d.get('id'),d.get('teams') or [],bool(d.get('is_admin')),d.get('perms'),bool(d.get('reset')))
+     c.execute('COMMIT')
+    except BaseException:
+     if c.in_transaction:c.execute('ROLLBACK')
+     raise
+    finally:c.close()
+    with sqlite3.connect(DB) as c:self.respond(200,users.access_list(c))
+    return
    if p=='/api/update':
     if self.client_address[0] not in ('127.0.0.1','::1'):raise ValueError('Opdatering kun tilladt lokalt')
     length=int(self.headers.get('Content-Length','0'))
@@ -1219,10 +1274,15 @@ class Handler(BaseHTTPRequestHandler):
       c.execute('INSERT INTO quote_autosave(slot,payload,updated) VALUES(?,?,?) ON CONFLICT(slot) DO UPDATE SET payload=excluded.payload,updated=excluded.updated',('current',json.dumps(payload),datetime.datetime.now().isoformat(timespec='seconds')))
     self.respond(200,{'ok':True});return
    if p=='/api/save':
+    self.need('quotes_'+('ea' if str(data.get('kind',''))=='ea' else 'renewal'))   # v1.25.0: rettighed før alt andet
     lines=calculate(data['lines'],data['dg'],data['fx'],data.get('currency','DKK'),data.get('currency_rate'));
     if not any(x.get('excluded') is not True for x in lines):raise ValueError('Tilbuddet skal have mindst én aktiv servicelinje')
     name=str(data.get('name','')).strip();draft=str(data.get('draft','')).strip();debtor=str(data.get('debtor_number','')).strip()
     qkind='ea' if str(data.get('kind',''))=='ea' else 'renewal'
+    if data.get('quote_id') is not None:   # et eksisterende tilbud: rettigheden følger tilbuddets egen type
+     with sqlite3.connect(DB) as c0:
+      k0=c0.execute('SELECT kind FROM quotes WHERE id=?',(int(data['quote_id']),)).fetchone()
+     if k0:self.need('quotes_'+('ea' if (k0[0] or '')=='ea' else 'renewal'))
     if qkind=='ea':debtor=''  # v1.17.0: Cisco EA Team – no Navision debtor/journal
     if qkind=='ea' and not draft:raise ValueError('Tilbudsreference mangler. Importér Cisco EA-filen igen.')
     if not name or not draft:raise ValueError('Kunde og Navision Gentegningskladde nummer er påkrævet')
@@ -1267,8 +1327,9 @@ class Handler(BaseHTTPRequestHandler):
     qid=int(data['id']);action=data['action']
     if action not in ('status','owner','archive','restore','trash','untrash'):raise ValueError('Ukendt handling')
     with sqlite3.connect(DB) as c:
-     old=c.execute('SELECT owner FROM quotes WHERE id=?',(qid,)).fetchone()
+     old=c.execute('SELECT owner,kind FROM quotes WHERE id=?',(qid,)).fetchone()
      if old is None:raise ValueError('Tilbud ikke fundet')
+     self.need('quotes_'+('ea' if (old[1] or '')=='ea' else 'renewal'))   # v1.25.0
      if action in ('status','owner'):
       value=str(data.get('value','')).strip()[:120]
       if action=='status' and value not in ('Kladde','Sendt til kunden','Afventer svar','Godkendt','Afvist','Udløbet'):raise ValueError('Ukendt status')
@@ -1280,6 +1341,8 @@ class Handler(BaseHTTPRequestHandler):
       c.execute(f'UPDATE quotes SET {column}=? WHERE id=?',(1 if action in ('archive','trash') else 0,qid))
     self.respond(200,{'ok':True});return
    self.respond(404,{'error':'Ikke fundet'})
+  except users.Forbidden as e:
+   self.respond(403,{'error':str(e),'forbidden':True})
   except Exception as e:
    log_failure(p,e)
    self.respond(400,{'error':str(e)})
