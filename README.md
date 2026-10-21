@@ -84,12 +84,21 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 - Rettelser fra før v1.22.0 følger den gamle regel (et udfyldt felt i arket vinder). Efter import vises, hvor mange
   felter der er beholdt, og hvor mange arket er uenig i.
 
+- **Sikker genkendelse af linjer:** En rettelse lægges kun på en linje i det nye ark, hvis den passer entydigt. Findes samme
+  instans- eller serienummer på flere linjer, lægges den ikke på nogen af dem – den gemmes uændret, og importen melder
+  det. En rettelse flyttes aldrig ind over en anden linjes rettelse.
+
 **Valutakurs i tilbud (TODO 31)** – almindelige tilbud og EA-tilbud
 - Kursen er ECB's dagskurs + et tillæg (standard 2 % – svarer til teamets ark, der bruger WMR-kurs × 1,02). Tillægget
   ændres under Indstillinger → Valutakurser. Tilbuddet viser fx "ECB 6,5861 + 2 % tillæg = 6,7178 DKK pr. USD".
 - "✎ Ret kurs manuelt" er altid tilgængelig. Den indtastede kurs er den endelige kurs (der lægges intet tillæg på) og
   kræver en kort begrundelse. Tilbuddet gemmer hvem (tilbuddets ansvarlige), hvornår og hvorfor – også tidligere kurser.
 - Serveren afviser en kurs, der ikke passer med kildekurs + tillæg (fx dobbelt tillæg). Gemte tilbud beholder deres kurs.
+- **Kurshistorik skrives af serveren** (tabellen `quote_fx_events`) med serverens tidspunkt og kan ikke ændres eller slettes
+  bagefter. Den gemmer ECB-kurs, kursdato, tillæg, brugt kurs, begrundelse og "angivet ansvarlig" (tilbuddets ansvarlige –
+  der er endnu intet login). Historik sendt fra browseren bruges ikke.
+- **Nye tilbud skal have en kurs med kilde** (dagskurs + tillæg eller manuel kurs med begrundelse). Kun tilbud fra før
+  v1.22.0 må beholde deres oprindelige kurs uden kildeoplysninger – og kun uændret.
 
 **Subscriptions-overblik (v1.22.0, TODO 5)**
 - Samme tidsvindue som Fornyelsesoverblikket, efter **Renewal Date** (mangler den: End Date): næste 12 måneder og
@@ -99,6 +108,9 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 - **Min uge:** subscriptions tæller med i prognose, kvartalskort og konkurrence – som antal (intet beløb, fordi
   månedsprisen er i forskellige valutaer). Opsagte tæller aldrig; udløbne tæller som tabt. Kortene øverst og "Kunder
   at tage fat i" (der åbner Fornyelsesoverblikket) er uændrede.
+- Ciscos livscyklus (EXPIRED/CANCELLED) gælder ens i overblikket, tidsvinduerne og Min uge – også hvis der er sat en anden
+  intern status. En subscription med indbygget support, der allerede tæller som linje i Fornyelsesoverblikket (samme
+  kontrakt-/Subscription ID), tælles ikke igen i Min uge.
 
 # v1.21.3 – Hurtigere søgning og gem, søg på mange numre (20-10-2026)
 - **Fejlen "database is locked" er rettet.** Årsagen var, at hver søgning læste hele overblikket (op til 8 sek. med store

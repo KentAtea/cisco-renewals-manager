@@ -118,5 +118,50 @@ with sqlite3.connect(db) as c:
     edits1 = c.execute('SELECT COUNT(*) FROM pmc_edits').fetchone()[0]
 check(edits1 == edits0 + 1, f'Programmets egne rettelser er bevaret ({edits0} -> {edits1}, +1 for linje 3)')
 
+print('8) Tvetydige og kolliderende nøgler:')
+def items_with(extra):
+    return [item(1, 'Afventer kunden', 'x', customer='TESTKUNDE ALFA ApS'), item(2, 'Udbud'), item(3, 'Tilbud sendt'), item(4), item(5), item(6)] + extra
+imp(items_with([item(11, customer='TESTKUNDE BETA A/S')]))
+pmc.update_line(db, row(11)['id'], 'customer_status', 'Booket')
+with sqlite3.connect(db) as c:
+    k11 = pmc._line_key(c, row(11)['id'])
+# samme instansnummer på to nye linjer med nye kundenavne -> rettelsen må ikke lægges på nogen af dem
+dup = [item(11, 'Tilbud sendt', customer='TESTKUNDE GAMMA A/S'), dict(item(11, 'Afventer kunden', customer='TESTKUNDE DELTA A/S'), serial='FOCX9999')]
+st = imp(items_with(dup))
+with sqlite3.connect(db) as c:
+    vals = sorted(r[0] for r in c.execute("SELECT customer_status FROM pmc_rows WHERE instance='7011'"))
+    kept_edit = c.execute('SELECT customer_status FROM pmc_edits WHERE line_key=?', (k11,)).fetchone()
+    kept_ov = c.execute('SELECT value FROM field_overrides WHERE line_key=? AND field=?', (k11, 'customer_status')).fetchone()
+check(vals == ['Afventer kunden', 'Tilbud sendt'], f'Samme instansnummer på to linjer: programmets status lægges ikke på nogen af dem ({vals})')
+check(st.get('edits_ambiguous') == 1, f"Importen melder 1 rettelse, der kræver afklaring ({st.get('edits_ambiguous')})")
+check(kept_edit and kept_edit[0] == 'Booket' and kept_ov and kept_ov[0] == 'Booket', 'Rettelse og forrang bevares uændret til senere')
+st = imp(items_with([item(11, 'Tilbud sendt', customer='TESTKUNDE GAMMA A/S')]))
+check(row(11)['customer_status'] == 'Booket' and st.get('edits_ambiguous') == 0, 'Når nummeret igen er entydigt, lægges rettelsen på igen')
+# kollision: to linjer med samme instans og hver sin rettelse; næste ark har kun den ene
+imp(items_with([item(12, customer='TESTKUNDE BETA A/S'), dict(item(12, customer='TESTKUNDE EPSILON A/S'), serial='FOCX8888')]))
+with sqlite3.connect(db) as c:
+    c.row_factory = sqlite3.Row
+    r12 = [dict(x) for x in c.execute("SELECT * FROM pmc_rows WHERE instance='7012' ORDER BY customer")]
+pmc.update_line(db, r12[0]['id'], 'customer_status', 'Booket')        # BETA
+pmc.update_line(db, r12[1]['id'], 'customer_status', 'Afventer salg')  # EPSILON
+with sqlite3.connect(db) as c:
+    kb, ke = pmc._line_key(c, r12[0]['id']), pmc._line_key(c, r12[1]['id'])
+st = imp(items_with([dict(item(12, 'Udbud', customer='TESTKUNDE EPSILON A/S'), serial='FOCX8888')]))
+with sqlite3.connect(db) as c:
+    now = c.execute("SELECT customer_status FROM pmc_rows WHERE instance='7012'").fetchone()[0]
+    both = {k: c.execute('SELECT value FROM field_overrides WHERE line_key=?', (k,)).fetchone() for k in (kb, ke)}
+check(now == 'Afventer salg', 'Præcis nøgle vinder: linjen får sin egen lokale status (ikke den anden linjes)')
+check(both[kb] and both[kb][0] == 'Booket' and both[ke][0] == 'Afventer salg', 'Den anden linjes lokale ændring er bevaret – intet overskrevet')
+with sqlite3.connect(db) as c:
+    c.execute("INSERT INTO pmc_edits(line_key,customer_status,changed) VALUES('TESTKUNDE ZETA A/S|C9300-48P|FOCT0013|7013','Booket','x')")
+    c.execute("INSERT INTO field_overrides(line_key,field,value,changed) VALUES('TESTKUNDE ZETA A/S|C9300-48P|FOCT0013|7013','customer_status','Booket','x')")
+    c.execute("INSERT INTO field_overrides(line_key,field,value,changed) VALUES('TESTKUNDE ETA A/S|C9300-48P|FOCT0013|7013','comment','Ny note','x')")
+st = imp(items_with([item(13, 'Udbud', customer='TESTKUNDE ETA A/S')]))
+with sqlite3.connect(db) as c:
+    old = c.execute("SELECT COUNT(*) FROM field_overrides WHERE line_key LIKE 'TESTKUNDE ZETA%'").fetchone()[0]
+    new = c.execute("SELECT field,value FROM field_overrides WHERE line_key LIKE 'TESTKUNDE ETA%'").fetchall()
+check(old == 1 and new == [('comment', 'Ny note')] and st.get('edits_rekey_blocked') == 1,
+      'Ny nøgle har allerede en lokal ændring: den gamle flyttes ikke ind over den (begge bevares, meldes)')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

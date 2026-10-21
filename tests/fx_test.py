@@ -45,10 +45,49 @@ s, d = call('/api/save', ea); check(s == 200, 'Manuel kurs virker også på EA-t
 s, q = call(f'/api/quotes/{mid}')
 meta = json.loads(q.get('fx_meta') or '{}')
 check(q.get('fx') == '6.70' and meta.get('mode') == 'manual' and meta.get('markup') == '0' and meta.get('reason') == 'Aftalt kurs med kunden', 'Manuel kurs gemmes som den endelige kurs (intet tillæg) med begrundelse')
-check(meta.get('history') and meta['history'][0]['from'] == '6.717822' and meta['history'][0]['by'] == 'Anna', 'Historik: hvem, hvornår, fra/til og hvorfor')
+check(q.get('fx_history') and q['fx_history'][0]['reason'] == 'Aftalt kurs med kunden' and q['fx_history'][0]['declared_by'] == 'Anna', 'Historik: angivet ansvarlig, hvornår og hvorfor')
 s, q = call(f'/api/quotes/{qid}')
 check(json.loads(q.get('fx_meta') or '{}').get('source_rate') == '6.586100', 'Automatisk kurs gemmer kildekurs og tillæg hver for sig')
-s, d = call('/api/save', dict(base, draft='KL-9005', fx='6.60')); check(s == 200, 'Tilbud uden kursoplysninger (fra før v1.22.0) kan stadig gemmes')
+s, d = call('/api/save', dict(base, draft='KL-9005', fx='6.60')); check(s == 400 and 'kilde' in d.get('error', ''), 'Nyt tilbud uden kursoplysninger afvises')
+s, d = call('/api/save', dict(base, draft='KL-9005', fx='6.60', fx_meta={'mode': 'legacy'})); check(s == 400, 'Nyt tilbud kan ikke bruge undtagelsen for gamle tilbud')
+
+print('2b) Tilbud fra før v1.22.0:')
+import sqlite3, datetime as _dt
+with sqlite3.connect('renewals.db') as c:  # et gammelt tilbud uden kursoplysninger (som efter opdatering)
+    c.execute("INSERT INTO quotes(kind,name,draft,dg,fx,fx_date,version,created,source,lines,owner,status,currency,fx_meta) VALUES('renewal','TESTKUNDE BETA A/S','KL-0001','20','6.40','2026-09-01',1,'2026-09-01T10:00:00','x',?,'Bo','Kladde','DKK','{}')", (json.dumps([line]),))
+    oid = c.execute('SELECT last_insert_rowid()').fetchone()[0]
+old = dict(base, draft='KL-0001', name='TESTKUNDE BETA A/S', owner='Bo', fx='6.40', fx_date='2026-09-01', quote_id=oid)
+s, d = call('/api/save', dict(old, fx_meta={'mode': 'legacy'})); check(s == 200, 'Gammelt tilbud kan åbnes og gemmes med sin oprindelige kurs')
+s, d = call('/api/save', dict(old, fx='6.90', fx_meta={'mode': 'legacy'})); check(s == 400, 'Gammelt tilbud kan ikke få en ny kurs uden kilde')
+s, d = call('/api/save', dict(old, save_mode='new_version', fx_meta={'mode': 'legacy'})); check(s == 200 and d.get('version') == 2, 'Ny version af gammelt tilbud med uændret kurs kan gemmes')
+s, d = call('/api/save', dict(old, save_mode='new_version', fx='6.717822', fx_meta={'mode': 'auto', 'source_rate': '6.586100', 'markup': '2'}))
+check(s == 200, 'Gammelt tilbud kan få dagens kurs + tillæg som ny version')
+
+print('2c) Historik skrevet af serveren:')
+fake = dict(base, draft='KL-9006', fx='6.65', fx_meta={'mode': 'manual', 'reason': 'Aftalt med kunden', 'declared_by': 'Carl', 'at': '2000-01-01T00:00:00',
+                                                    'history': [{'at': '1999-01-01', 'by': 'Falsk', 'type': 'manual', 'from': '1', 'to': '2', 'reason': 'snyd'}]})
+s, d = call('/api/save', fake); fid = d.get('id')
+s, q = call(f'/api/quotes/{fid}')
+meta = json.loads(q.get('fx_meta') or '{}')
+today = _dt.date.today().isoformat()
+check(meta.get('at', '').startswith(today) and 'history' not in meta, 'Tidspunkt sættes af serveren; historik fra browseren gemmes ikke')
+check(len(q.get('fx_history', [])) == 1 and q['fx_history'][0]['at'].startswith(today) and q['fx_history'][0]['declared_by'] == 'Carl'
+      and 'Falsk' not in json.dumps(q['fx_history']), 'Kurshistorikken kommer fra serveren (angivet ansvarlig: Carl)')
+at0 = meta['at']
+s, d = call('/api/save', dict(fake, quote_id=fid))
+s, q = call(f'/api/quotes/{fid}')
+check(json.loads(q['fx_meta'])['at'] == at0 and len(q['fx_history']) == 1, 'Uændret manuel kurs: samme tidspunkt, ingen ny historik')
+s, d = call('/api/save', dict(fake, quote_id=fid, fx='6.66', fx_meta=dict(fake['fx_meta'], reason='Ny aftale')))
+s, q = call(f'/api/quotes/{fid}')
+check(len(q['fx_history']) == 2 and q['fx_history'][-1]['fx'] == '6.66', 'Ændret manuel kurs: ny række i historikken')
+with sqlite3.connect('renewals.db') as c:
+    try:
+        c.execute("UPDATE quote_fx_events SET fx='1'"); check(False, 'Historik kan ikke ændres')
+    except sqlite3.DatabaseError:
+        check(True, 'Historikken kan ikke ændres eller slettes i databasen')
+s, q = call(f'/api/quotes/{qid}')
+check(q['fx_history'][0]['source_rate'] == '6.586100' and q['fx_history'][0]['markup'] == '2' and q['fx_history'][0]['fx_date'] == '2026-10-20',
+      'ECB-kurs, tillæg og kursdato gemmes, så tilbuddet kan efterprøves')
 
 print('3) Brugerflade:')
 with sync_playwright() as p:

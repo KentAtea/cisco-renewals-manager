@@ -130,7 +130,11 @@ def overview(db, args):
     sub_all = []
     if use_new:
         try:
-            sub_all = [dict(x, owner=canon(x['owner'])) for x in subscriptions.work_lines(db, today)]
+            # Ingen dobbelttælling: en subscription med indbygget support, der allerede tæller som linje i
+            # Fornyelsesoverblikket (samme kontrakt-/Subscription ID), tælles ikke igen som subscription.
+            counted = {str(x.get('contract') or '').strip().upper() for x in all_lines if x.get('contract')}
+            sub_all = [dict(x, owner=canon(x['owner'])) for x in subscriptions.work_lines(db, today)
+                       if str(x.get('sub_id') or '').strip().upper() not in counted]
         except Exception:
             sub_all = []
         owners = sorted(set(owners) | {x['owner'] for x in sub_all if x['owner']}, key=str.casefold)

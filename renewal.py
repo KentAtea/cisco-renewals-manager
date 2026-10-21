@@ -184,7 +184,7 @@ def work_lines(db, today=None):
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
         for r in c.execute('SELECT customer,gu_name,gu,customer_id,owner,end_iso,rule,customer_status,value,category,instance,serial,product,'
-                           f'description,service_level,nav FROM renewal_rows WHERE {work_where(today)}'):
+                           f'description,service_level,nav,contract FROM renewal_rows WHERE {work_where(today)}'):
             st = (r['customer_status'] or '').strip()
             state = 'booked' if st in BOOKED else ('lost' if (st in LOST or r['rule'] == 'optout') else 'open')
             try:
@@ -196,7 +196,8 @@ def work_lines(db, today=None):
                         # beslutning 4: licenser har intet beløb – de tælles som antal
                         'value': float(r['value'] or 0) if r['category'] == 'service' else 0.0,
                         'kind': 'license' if r['category'] == 'license' else 'service', 'instance': r['instance'] or '', 'serial': r['serial'] or '',
-                        'product': r['product'] or '', 'description': r['description'] or '', 'service': r['service_level'] or '', 'nav': r['nav'] or ''})
+                        'product': r['product'] or '', 'description': r['description'] or '', 'service': r['service_level'] or '', 'nav': r['nav'] or '',
+                        'contract': r['contract'] or ''})
     return out
 
 

@@ -261,16 +261,24 @@ def window_of(d,group):
  if d>=today.isoformat():return 'fyrr'
  return 'pyrr_done' if group in ('booked','declined','cancelled','expired') else 'pyrr'
 
+def lifecycle(x):
+ """'cancelled' / 'expired' ud fra intern status ELLER Ciscos status (Cisco er autoritativ for livscyklus, jf. import),
+ ellers None. Bruges ens i Subscriptions-overblikket, tidsvinduerne og Min uge."""
+ st=(x.get('status') or '').strip().casefold();cs=_cisco_state(x.get('cisco_status'))
+ if st=='cancelled' or cs in ('CANCELLED','CANCELED'):return 'cancelled'
+ if st=='expired' or cs=='EXPIRED':return 'expired'
+ return None
+
 def work_lines(db,today=None):
  """v1.22.0: subscriptions i tidsvinduet til Min uge (prognose, kvartaler, konkurrence) – tælles som antal (intet beløb,
  fordi månedsprisen er i forskellige valutaer). Opsagte (Cancelled) tæller aldrig; udløbne (Expired) tæller som tabt."""
  out=[]
  for x in search(db,{'window':'counts','show_inactive':'1','show_declined':'1'},_raw=True)+search(db,{'window':'pyrr_done','show_inactive':'1','show_declined':'1'},_raw=True):
-  st=(x.get('status') or '').strip().casefold()
-  if st=='cancelled' or _cisco_state(x.get('cisco_status')) in ('CANCELLED','CANCELED'):continue
+  st=(x.get('status') or '').strip().casefold();lc=lifecycle(x)
+  if lc=='cancelled':continue   # opsagte tæller aldrig
   try:d=datetime.date.fromisoformat(x['renewal_iso'])
   except (ValueError,TypeError):continue
-  state='booked' if st=='booket' else 'lost' if st in ('fravalgt','expired') else 'open'
+  state='lost' if lc=='expired' or st=='fravalgt' else 'booked' if st=='booket' else 'open'
   out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '',
               'value':0.0,'kind':'subscription','sub_id':x.get('sub_id'),'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':x.get('offer') or ''})
  return out
@@ -315,8 +323,8 @@ def search(db,args,_skip=None,_raw=False):
  agents=sorted({x['agent'] for x in rows if x['agent']})
  def status_group(x):
   st=(x.get('status') or '').strip().casefold()
-  if st=='cancelled':return 'cancelled'
-  if st=='expired':return 'expired'
+  lc=lifecycle(x)
+  if lc:return lc   # v1.22.0: Ciscos livscyklus (EXPIRED/CANCELLED) gælder altid – samme regel overalt
   if st=='booket':return 'booked'
   if st=='fravalgt':return 'declined'
   if st=='i gang':return 'in_progress'

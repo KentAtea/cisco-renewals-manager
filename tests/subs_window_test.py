@@ -27,6 +27,7 @@ def sub(n, renewal_days=None, end_days=None, deadline_days=None, status='ACTIVE'
 rows = [sub(1, 30, deadline_days=12), sub(2, -30), sub(3, -30), sub(4, 500), sub(5, -500), sub(6, None, end_days=60), sub(7, 45, status='CANCELLED'),
         sub(8, -60, status='EXPIRED'), sub(9, 70, deadline_days=-3), sub(10, None, end_days=None)]
 rows[9]['End Date'] = ''
+rows[0]['Product /Offer Name'] = 'C9K-NETWORK-SUB'  # ikke en EA – bruges til testen for dobbelttælling
 b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
 ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
 for n, r in enumerate(rows): ws.write_row(5 + n, 0, [r.get(h, '') for h in HDR])
@@ -73,6 +74,30 @@ check('Anna' in ov['owners'], 'Agent på en subscription kan vælges under "Vis 
 mine = home.overview(db, {'me': 'Anna'})
 check(sum(q['sub_lines'] for q in mine['quarters']) >= 1 and sum(f['sub'] for f in mine['forecast']) == 2, 'Vis for: kun egne subscriptions')
 check(ov['subscriptions']['all'] == 4, f"Kortet 'Subscriptions kræver handling' bruger tidsvinduet ({ov['subscriptions']})")
+
+print('4) Ens livscyklus og ingen dobbelttælling:')
+subscriptions.edit(db, 'Sub0000008', 'status', 'I gang')   # Cisco siger EXPIRED, men nogen har sat "I gang"
+subscriptions.edit(db, 'Sub0000007', 'status', 'Booket')   # Cisco siger CANCELLED
+allr = {x['sub_id']: x for x in subscriptions.search(db, {'window': 'all', 'show_inactive': '1', 'show_declined': '1'}, _raw=True)}
+wl = {x['sub_id']: x for x in subscriptions.work_lines(db)}
+check(allr['Sub0000008']['window'] == 'pyrr_done' and wl['Sub0000008']['state'] == 'lost', 'Cisco EXPIRED behandles som udløbet overalt – også med en anden intern status')
+check('Sub0000007' not in wl, 'Cisco CANCELLED tæller aldrig – også med intern status "Booket"')
+st = subscriptions.search(db, {'window': 'all', 'show_inactive': '1'})['stats']
+check(st['expired'] == 1 and st['cancelled'] == 1, f"Subscriptions-overblikkets kort bruger samme regel ({st['expired']} udløbet, {st['cancelled']} opsagt)")
+before = sum(q['sub_lines'] for q in home.overview(db, {})['quarters'])
+svc = {'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': 'Sub0000001', 'Status': 'ACTIVE', 'End Date': d(30), 'PAK/Serial Number': 'FOCS0001',
+       'Instance Number': '990001', 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'L0SPT', 'End Customer ID': '777', 'End Customer Name': 'TESTKUNDE OMEGA A/S',
+       'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
+b2 = io.BytesIO(); wb = xlsxwriter.Workbook(b2, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
+ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR); ws.write_row(5, 0, [svc.get(h, '') for h in HDR]); wb.close()
+p = ccwr_lines.preview(db, b2.getvalue(), 'svc.xlsx'); ccwr_lines.confirm(db, p['token'], 'svc.xlsx', '', 'service')
+ov = home.overview(db, {})
+after = sum(q['sub_lines'] for q in ov['quarters'])
+lines_q = sum(q['lines'] for q in ov['quarters'])
+check(after == before - 1, f'Subscription med indbygget support, der tæller som service-linje, tælles ikke to gange ({before} -> {after})')
+with sqlite3.connect(db) as c:
+    rule = c.execute("SELECT rule FROM renewal_rows WHERE instance='990001'").fetchone()[0]
+check(rule == 'active' and lines_q == after + 1, f'Linjen tæller én gang – som service-linje i Fornyelsesoverblikket ({rule})')
 
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

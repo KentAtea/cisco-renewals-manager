@@ -73,6 +73,11 @@ def _split_key(k):
  return parts if len(parts)==4 else None
 
 def _apply_edits(c,iid,stats):
+ """Læg programmets rettelser (pmc_edits) og forrang (field_overrides) på det nye PMC-ark.
+ v1.22.0 (gennemgang): matchning i to trin. 1) Præcis linjenøgle. 2) Ellers instansnummer, så serienummer+produkt –
+ men KUN hvis det er entydigt: passer en rettelse til flere nye linjer (fx samme instans- eller serienummer på flere
+ linjer), lægges den ikke på nogen af dem. Den bevares uændret og tælles som "kræver afklaring" i stedet for at gætte.
+ En rettelse flyttes aldrig over i en nøgle, der allerede har en rettelse (intet overskrives)."""
  edits=[r for r in c.execute('SELECT line_key,customer_status,comment FROM pmc_edits')]
  by_key={e[0]:e for e in edits}
  by_inst=collections.defaultdict(list);by_ser=collections.defaultdict(list)
@@ -82,21 +87,34 @@ def _apply_edits(c,iid,stats):
   cu,pr,se,ins=p
   if ins.strip():by_inst[ins.strip().upper()].append(e)
   if se.strip():by_ser[(se.strip().upper(),pr.strip().upper())].append(e)
- used=set();applied=0;moved=0
+ used=set();applied=0;moved=0;ambiguous=set();blocked=0
  rows=c.execute("SELECT id,customer,product,serial,instance,customer_status,comment FROM pmc_rows WHERE import_id=?",(iid,)).fetchall()
  overruled=0;kept=0;differs=0
  ov={}
  for k,f,v in c.execute('SELECT line_key,field,value FROM field_overrides'):ov.setdefault(k,{})[f]=v
- for rid,cu,pr,se,ins,x_status,x_comment in rows:
-  key='|'.join(str(v or '') for v in (cu,pr,se,ins))
-  e=by_key.get(key)
-  if e is None and str(ins or '').strip():
+ keyof=lambda r:'|'.join(str(v or '') for v in r[1:5])
+ # trin 1: præcise nøgler
+ plan=[];exact=set()
+ for r in rows:
+  e=by_key.get(keyof(r))
+  if e is not None:plan.append((r,e));exact.add(e[0])
+ # trin 2: entydig matchning på instans / serie+produkt for linjer uden præcis nøgle
+ fall=collections.defaultdict(list)
+ for r in rows:
+  if keyof(r) in by_key:continue
+  rid,cu,pr,se,ins=r[:5];e=None
+  if str(ins or '').strip():
    cand=by_inst.get(str(ins).strip().upper(),[])
    e=cand[0] if len(cand)==1 else None
   if e is None and str(se or '').strip():
    cand=by_ser.get((str(se).strip().upper(),str(pr or '').strip().upper()),[])
    e=cand[0] if len(cand)==1 else None
-  if e is None:continue
+  if e is not None and e[0] not in exact:fall[e[0]].append((r,e))
+ for k,lst in fall.items():
+  if len(lst)==1:plan.append(lst[0])
+  else:ambiguous.add(k)   # samme rettelse passer til flere linjer -> læg den ikke på nogen
+ for r,e in plan:
+  rid,cu,pr,se,ins,x_status,x_comment=r;key=keyof(r)
   # v1.19.0 (beslutning 8): Excel bestemmer. Et udfyldt felt i det nye PMC-ark vinder; kun et TOMT felt i arket
   # udfyldes med programmets værdi, så en tom celle aldrig sletter det, der er skrevet.
   sets=[];vals=[];lo=ov.get(e[0],{})
@@ -112,12 +130,17 @@ def _apply_edits(c,iid,stats):
   if sets:c.execute('UPDATE pmc_rows SET '+','.join(sets)+' WHERE id=?',vals+[rid])
   applied+=1;used.add(e[0])
   if e[0]!=key:
-   # Re-key the edit to the new line key so the next import matches exactly.
-   c.execute('INSERT OR REPLACE INTO pmc_edits(line_key,customer_status,comment,changed) SELECT ?,customer_status,comment,changed FROM pmc_edits WHERE line_key=?',(key,e[0]))
+   # Flyt rettelsen til den nye nøgle, så næste import matcher præcist – men kun hvis den nye nøgle er ledig
+   # (ingen rettelse og ingen forrang dér). Ellers bevares begge uændret.
+   if c.execute('SELECT 1 FROM pmc_edits WHERE line_key=?',(key,)).fetchone() or c.execute('SELECT 1 FROM field_overrides WHERE line_key=?',(key,)).fetchone():
+    blocked+=1;continue
+   c.execute('INSERT INTO pmc_edits(line_key,customer_status,comment,changed) SELECT ?,customer_status,comment,changed FROM pmc_edits WHERE line_key=?',(key,e[0]))
    c.execute('DELETE FROM pmc_edits WHERE line_key=?',(e[0],))
-   c.execute('UPDATE OR REPLACE field_overrides SET line_key=? WHERE line_key=?',(key,e[0]))
+   c.execute('UPDATE field_overrides SET line_key=? WHERE line_key=?',(key,e[0]))
    moved+=1
- stats.update({'local_kept':kept,'local_differs':differs,'edits_overruled_by_excel':overruled,'edits_total':len(edits),'edits_applied':applied,'edits_rekeyed':moved,'edits_unmatched':len([e for e in edits if e[0] not in used])})
+ stats.update({'local_kept':kept,'local_differs':differs,'edits_overruled_by_excel':overruled,'edits_total':len(edits),'edits_applied':applied,
+               'edits_rekeyed':moved,'edits_ambiguous':len(ambiguous),'edits_rekey_blocked':blocked,
+               'edits_unmatched':len([e for e in edits if e[0] not in used and e[0] not in ambiguous])})
 
 def save_import(db,filename,items,meta,stats=None):
  if stats is None:stats={}
