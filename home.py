@@ -145,6 +145,13 @@ def overview(db, args, allow=None):
         except Exception:
             sub_all = []
         owners = sorted(set(owners) | {x['owner'] for x in sub_all if x['owner']}, key=str.casefold)
+    # v1.25.0 (gennemgang af PR #25): uden adgang til Subscription indgår subscriptions – også tidligere perioder – ikke i
+    # nogen af Min sides fælles beregninger (prognose, kvartalskort og konkurrence). Teamets fælles øjebliksbillede
+    # (home_snapshots, grundlag for streak) skrives fortsat kun ud fra det fulde datagrundlag.
+    sub_full = sub_all
+    subs_hidden = allow is not None and 'subs' not in allow
+    if subs_hidden:
+        sub_all = []
     plines = lines + [x for x in sub_all if not me or x['owner'] == me]
 
     def bucket(lo, hi):
@@ -273,7 +280,8 @@ def overview(db, args, allow=None):
     focus = [q for q in options if q in requested] or [cur_q]
     try:
         fun_data = fun.compute(db, me, all_lines + sub_all, today, focus, [(_quarter_bounds(q)) for q in focus], canon,
-                               labels=[_quarter_label(q) for q in focus], source=source)
+                               labels=[_quarter_label(q) for q in focus], source=source,
+                               snapshot_lines=(all_lines + sub_full) if subs_hidden else None)
         fun_data['focus_options'] = [{'key': q, 'label': _quarter_label(q), 'current': q == cur_q} for q in options]
         fun_data['focus'] = focus
         fun_data['focus_ignored'] = len(requested - set(focus))   # the page cleans up its saved choice when > 0

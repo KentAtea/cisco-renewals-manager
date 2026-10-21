@@ -106,9 +106,12 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
   funktion – Fornyelsesoverblikkets tal, kunder, prognose, kvartalsmål og konkurrence (Fornyelsesoverblik),
   subscriptions (Subscription), tilbud efter type (Renewal tilbud / EA-team-tilbud), EA-tilbud og EA Finder-udsnit på
   EA's Min side. Serveren sender ikke data til kort uden adgang, og uden "Min side" afvises siden.
+  Uden adgang til Subscription indgår subscriptions – også tidligere bookede perioder – heller ikke i prognose,
+  kvartalskort og konkurrence; streak (som bygger på teamets fælles tal) vises da ikke. Teamets fælles tal ændres ikke
+  af, hvilken profil der ser siden.
 - **Indstillinger i undersider:** Min profil · Brugeradministration · Data og import · System og opdatering. Alle
   eksisterende indstillinger er flyttet til den relevante underside; almindelige profiler ser kun Min profil.
-- Tests: `tests/users_test.py`, `tests/access_test.py`, `tests/teams_ui_test.py`, `tests/home_access_test.py`; `tests/ui_test.py` vælger nu Data og import.
+- Tests: `tests/users_test.py`, `tests/access_test.py`, `tests/teams_ui_test.py`, `tests/home_access_test.py`, `tests/home_subs_access_test.py`; `tests/ui_test.py` vælger nu Data og import.
 
 # v1.24.1 – Fravalgte tilbudslinjer med i Navision-udtrækket (21-10-2026)
 - **Issue #20 (ejerens beslutning):** En linje, der er fravalgt i et Renewal-tilbud, kommer nu med i Navision-udtrækket
