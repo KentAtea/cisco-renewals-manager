@@ -22,6 +22,7 @@ Status: 21-10-2026 (opdateret efter v1.25.0). Ejeren afprøver v1.25.0 lokalt; n
 | v1.25.1 | Usynlig tekst på ikke-valgte faner under Indstillinger (fejl fra v1.25.0) | #36 / PR #37 | Besluttet | Godkendt af ejeren 21-10-2026. Under gennemgang. |
 | v1.25.1 | Dagens joke: lokal samling af originale danske jokes (ingen ekstern kilde) | #24 / PR #37 | Besluttet 21-10-2026 | Godkendt af ejeren 21-10-2026 (samlet i v1.25.1). Under gennemgang. |
 | v1.25.1 | Ugens postmand på Min side – personer, rækkefølge og billeder sættes lokalt af administratoren | #26 / PR #37 | Besluttet 21-10-2026 | Godkendt af ejeren 21-10-2026 (samlet i v1.25.1). Under gennemgang. |
+| v1.25.1 | "Kun visning"-banneret vises ikke på Min side (fejl fra v1.25.0) | #38 / PR #37 | Besluttet | Godkendt af ejeren 21-10-2026. Under gennemgang. |
 
 ## Ikke placeret endnu (afventer ejerens prioritering)
 
@@ -29,7 +30,6 @@ Fotogrenen `assets/ugens-postmand` (kollegers billeder) slettes først efter eje
 
 | Issue | Indhold | Krav |
 |---|---|---|
-| #38 | Fejl: "Kun visning"-banneret vises på Min side for alle almindelige profiler | Fundet under v1.25.1 |
 | #34 | Fejl: adressen #homePanel åbner ikke Min side ved genindlæsning | Skal bekræftes |
 | #33 | Navision: accepterer Navision tom servicetype på fravalgte linjer? | Afklaring |
 | #32 | EA's Min side: flere punkter og EA-dashboard med intern konkurrence | Afklaring (ejeren beskriver) |
