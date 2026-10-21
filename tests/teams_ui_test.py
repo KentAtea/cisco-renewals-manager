@@ -28,6 +28,8 @@ with sync_playwright() as p:
     pg.click('a.nav-item[href="#settingsPanel"]'); pg.wait_for_timeout(500)
     tabs = pg.eval_on_selector_all('#settingsTabs [data-tab]', 'b=>b.map(x=>x.textContent)')
     check(tabs == ['Min profil', 'Brugeradministration', 'Data og import', 'System og opdatering'], f'Indstillinger har fire undersider ({tabs})')
+    unread = pg.evaluate("""[...document.querySelectorAll('#settingsTabs [data-tab]')].filter(b=>{const s=getComputedStyle(b);return s.color===s.backgroundColor}).map(b=>b.textContent)""")
+    check(not unread, f'Alle faner har læsbar tekst – også de ikke-valgte (#36) ({unread})')
     untagged = pg.evaluate("[...document.querySelectorAll('#settingsPanel > *')].filter(x=>!x.matches('h2,#settingsTabs,[data-stab]')).map(x=>x.outerHTML.slice(0,60))")
     check(not untagged, f'Alle eksisterende indstillinger ligger på en underside ({untagged[:2]})')
     pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_timeout(300)
