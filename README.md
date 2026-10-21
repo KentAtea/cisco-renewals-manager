@@ -110,7 +110,8 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
   at tage fat i" (der åbner Fornyelsesoverblikket) er uændrede.
 - **Udløbet hos Cisco (EXPIRED):** kan bookes i 30 dage efter udløb (End Date). I den periode er den en åben mulighed –
   den vises i standardvisningen, under "Kræver handling" og i Min uge med mærket "Udløbet – kan stadig bookes · N dage
-  tilbage". Efter 30 dage tæller den som tabt. Booket/fravalgt tæller som hidtil (ejerens beslutning 21-10-2026).
+  tilbage". Efter 30 dage tæller den som tabt – medmindre den er booket: en booket subscription forbliver booket, også
+  efter fristen (også på statuskortene). Fravalgt tæller som tabt (ejerens beslutning 21-10-2026).
 - Ciscos livscyklus (EXPIRED/CANCELLED) gælder ens i overblikket, tidsvinduerne og Min uge – også hvis der er sat en anden
   intern status. En subscription med indbygget support, der allerede tæller som linje i Fornyelsesoverblikket (samme
   kontrakt-/Subscription ID), tælles ikke igen i Min uge.

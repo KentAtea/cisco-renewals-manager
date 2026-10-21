@@ -119,5 +119,25 @@ check('Sub0000011' in foc and 'Sub0000012' not in foc and 'Sub0000013' not in fo
 ov = home.overview(db, {'me': 'Bo'})
 check(ov['fun']['team']['missing_sub'] >= 2 or sum(q['sub_open'] for q in ov['quarters']) >= 2, 'Min uge: udløbne inden for 30 dage tæller som "mangler at booke"')
 
+print('6) Booket subscription efter 30-dages-fristen:')
+with sqlite3.connect(db) as c:
+    for sid, end in (('Sub0000015', -30), ('Sub0000016', -31)):
+        c.execute("INSERT INTO sub_rows(sub_id,customer,offer,agent,status,notice,renewal,end,start,currency,monthly,po,cisco_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (sid, 'TESTKUNDE TAU A/S', 'C9K-NETWORK-SUB', 'Carl', 'Booket', '', iso(end + 1), iso(end), iso(end - 365), 'USD', '100', '', 'EXPIRED'))
+allr = {x['sub_id']: x for x in subscriptions.search(db, {'window': 'all', 'show_inactive': '1', 'show_declined': '1'}, _raw=True)}
+wl = {x['sub_id']: x for x in subscriptions.work_lines(db)}
+check(wl['Sub0000015']['state'] == 'booked' and wl['Sub0000016']['state'] == 'booked', 'Booket + Cisco EXPIRED: booket på dag 30 og stadig booket på dag 31')
+check(allr['Sub0000016']['window'] == 'pyrr_done' and allr['Sub0000015']['window'] == 'pyrr_done', 'Begge ligger under "udløbet, booket/fravalgt" (tæller ikke som åben)')
+r = subscriptions.search(db, {'window': 'all', 'show_inactive': '1', 'q': 'TESTKUNDE TAU'})
+check(r['stats']['booked'] == 2 and r['stats']['expired'] == 0, f"Statuskortene viser dem som Booket ({r['stats']['booked']} booket, {r['stats']['expired']} udløbet)")
+foc = {x['sub_id'] for x in subscriptions.search(db, {'window': 'counts', 'card': 'focus'})['rows']}
+check(not ({'Sub0000015', 'Sub0000016'} & foc), 'Bookede er ikke under "Kræver handling"')
+mine = home.overview(db, {'me': 'Carl'})
+check(sum(q['sub_booked'] for q in mine['quarters']) == 2 and sum(q['sub_open'] for q in mine['quarters']) == 0, 'Min uge tæller begge som booket')
+with sqlite3.connect(db) as c:
+    c.execute("UPDATE sub_rows SET status='Fravalgt' WHERE sub_id='Sub0000016'")
+check({x['sub_id']: x for x in subscriptions.work_lines(db)}['Sub0000016']['state'] == 'lost', 'Fravalgt efter fristen: tabt')
+check(subscriptions.search(db, {'window': 'all', 'show_inactive': '1', 'q': 'Sub0000007'})['stats']['cancelled'] == 1, 'Opsagt (CANCELLED) med intern "Booket" er stadig opsagt')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

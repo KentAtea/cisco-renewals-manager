@@ -289,8 +289,10 @@ def work_lines(db,today=None):
   if lc=='cancelled':continue   # opsagte tæller aldrig
   try:d=datetime.date.fromisoformat(x['renewal_iso'])
   except (ValueError,TypeError):continue
-  if lc=='expired' and grace_left(x) is None:state='lost'   # mere end 30 dage efter udløb: tabt
-  else:state='lost' if st=='fravalgt' else 'booked' if st=='booket' else 'open'
+  # En booket subscription forbliver booket – også efter 30-dages-fristen. Fristen gælder kun det, der ikke er booket.
+  if st=='booket':state='booked'
+  elif st=='fravalgt' or (lc=='expired' and grace_left(x) is None):state='lost'   # fravalgt / mere end 30 dage efter udløb
+  else:state='open'
   out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '',
               'value':0.0,'kind':'subscription','sub_id':x.get('sub_id'),'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':x.get('offer') or ''})
  return out
@@ -336,8 +338,10 @@ def search(db,args,_skip=None,_raw=False):
  def status_group(x):
   st=(x.get('status') or '').strip().casefold()
   lc=lifecycle(x)
-  if lc:return lc   # v1.22.0: Ciscos livscyklus (EXPIRED/CANCELLED) gælder altid – samme regel overalt
+  # v1.22.0: opsagt (CANCELLED) gælder altid. Booket går forud for udløbet (EXPIRED) – samme regel som i Min uge.
+  if lc=='cancelled':return 'cancelled'
   if st=='booket':return 'booked'
+  if lc:return lc
   if st=='fravalgt':return 'declined'
   if st=='i gang':return 'in_progress'
   return 'unhandled'
