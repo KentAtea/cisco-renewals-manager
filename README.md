@@ -74,6 +74,48 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.25.1 – Venteindikator, bedre dagens joke, Ugens postmand og læsbare faner (21-10-2026)
+**Issue #7, #24, #26, #36 og #38** – samlet i én version efter ejerens beslutning 21-10-2026.
+
+**Ugens postmand (#26)**
+- Nyt felt på Min side (Renewal og EA): **Ugens postmand** – postfordeler for sager uden ejer i FocalScope – med uge,
+  navn, lille profilbillede og næste uges postmand. Samme person vises for alle profiler og teams. Kan billedet ikke
+  indlæses, vises initialer og navn.
+- Administratoren vælger personer, rækkefølge, startuge og billeder under **Indstillinger → Brugeradministration**.
+  Startugen er som aftalt mandag 19-10-2026 (uge 43). Navne og billeder gemmes **kun lokalt** i programmets database –
+  aldrig i GitHub. Billeder gøres små (højst 300 × 300 px) i browseren, før de gemmes; kun JPEG, PNG og WebP.
+- Skifter mandag kl. 00:00 dansk tid. Ugen regnes fra startugen, så rotationen fortsætter over årsskifte og uge 53.
+- Ugemte valg (personer, rækkefølge, startuge) bevares, når der vælges billede, eller formularen tegnes igen. Der står
+  "Ændringerne er ikke gemt endnu", indtil der trykkes "Gem rotation".
+
+**Dagens joke (#24)**
+- Ny samling med 132 originale danske jokes til en arbejdsplads (15 emner) i stedet for de tidligere 40. Samme joke hele
+  dagen efter dansk dato; en joke kommer tidligst igen efter 132 dage. Ingen ekstern kilde (ejerens beslutning).
+- Dagens joke vises nu også på EA-teamets Min side og for profiler uden adgang til Fornyelsesoverblikket.
+- Dansk dato og tid regnes uden ekstra pakker (`dktime.py`), så det også virker på Windows uden tidszonedata.
+
+**Venteindikator (#7)** – gør det tydeligt, når programmet arbejder, så det ikke opleves som frosset.
+
+- **Fælles venteindikator** nederst til højre med en kort tekst for handlingen, fx "Importerer PMC-arket", "Læser
+  CCW-R-filen", "Genererer tilbud", "Laver Navision-udtræk", "Laver Excel-udtræk", "Indlæser fornyelser" og
+  "Laver backup". Den vises kun, når en handling varer mere end et øjeblik, og viser forløbet tid efter 3 sekunder. Der
+  vises ingen procent, fordi programmet ikke kender den reelle fremdrift.
+- **Ingen dobbeltkørsel:** Knappen eller importfeltet, der startede handlingen, markeres og kan ikke startes igen, før
+  kørslen er færdig. Resten af programmet kan bruges imens.
+- **Fejl:** Indikatoren forsvinder både ved succes og fejl. Ved fejl vises serverens besked med "Prøv igen" og "Luk".
+- **Excel-udtræk** fra Fornyelsesoverblik, Kundekartotek og EA Opportunity Finder hentes nu på samme måde, så de også
+  viser indikatoren og en forståelig fejl i stedet for en rå fejlside.
+- Ved filudtræk (Excel, Navision, KAM-pakke) følger indikatoren og beskyttelsen mod dobbeltklik hele overførslen af
+  filen – ikke kun serverens første svar. Afbrydes overførslen, vises "Overførslen af filen blev afbrudt" med "Prøv igen".
+- Understøtter "reduceret bevægelse" (ingen rotation) og skærmlæsere (statusmeddelelse).
+- **Rettet (#36):** Fanerne under Indstillinger, der ikke er valgt, havde hvid tekst på hvid baggrund. Teksten er nu
+  mørk og læsbar.
+- **Rettet (#38):** Banneret "Kun visning" vises ikke længere på Min side (som ikke kan rettes). Det vises fortsat på
+  sider, hvor profilen kun må se en funktion, der kan rettes.
+- Ingen nye forretningsfunktioner.
+
+Tests: `tests/wait_ui_test.py`, `tests/jokes_postman_test.py`, `tests/postman_ui_test.py`; `tests/teams_ui_test.py` kontrollerer fanerne.
+
 # v1.25.0 – Teamvisninger for Renewal og EA, flueben pr. funktion og Indstillinger i undersider (21-10-2026)
 **Issue #6 og ejerens beslutninger 21-10-2026.** Mål: en sammenhængende version til præsentationen i uge 44.
 
