@@ -74,6 +74,18 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.25.2 – Profilskifteren kan altid nås, Ugens postmand kun for Renewal (21-10-2026)
+**Issue #39 (fejl fra v1.25.0, fundet af ejeren under afprøvning) og ejerens beslutning om #26.**
+
+- Valgte man en testprofil uden adgang til Min side, forsvandt både Min side og profilskifteren, og man kunne ikke komme
+  tilbage til administratorprofilen.
+- **Rettet:** Profilskifteren står nu altid i det gule TESTSIMULERING-bånd øverst ("Skift profil") og under
+  Indstillinger → Min profil – uanset hvad den valgte profil har adgang til. Skifteren på Min side virker som før.
+- Det er fortsat en testsimulering, ikke et login. Rigtigt login (Entra ID) kommer før fælles drift (#31).
+- **Ugens postmand vises kun på Renewal's Min side** – ikke på EA's Min side (ejerens beslutning 21-10-2026). Brugere i
+  begge teams ser feltet, når de har valgt team Renewal. Dagens joke vises fortsat på begge.
+- Test: `tests/teams_ui_test.py` vælger en profil uden adgang til noget og skifter tilbage via båndet og via Min profil.
+
 # v1.25.1 – Venteindikator, bedre dagens joke, Ugens postmand og læsbare faner (21-10-2026)
 **Issue #7, #24, #26, #36 og #38** – samlet i én version efter ejerens beslutning 21-10-2026.
 
