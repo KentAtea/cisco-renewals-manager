@@ -1,7 +1,8 @@
 """Local, explainable EA screening. Heuristic leads, never Cisco eligibility decisions."""
 import sqlite3, datetime, collections, re
 STATUSES=['Ikke vurderet','Sendt til KAM','Under dialog','Kræver IB-validering','Ikke relevant','EA oprettet']
-BOOKED={'Booket','Booket til EOS'}
+import statuses
+BOOKED=statuses.BOOKED   # v1.24.0: fælles statuskategorier
 def setup(db):
  with sqlite3.connect(db) as c:
   c.execute('CREATE TABLE IF NOT EXISTS ea_opportunities (customer TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT \'Ikke vurderet\', note TEXT NOT NULL DEFAULT \'\', updated TEXT)')
@@ -86,9 +87,9 @@ def customer_summary(db,customer):
   try:return datetime.date.fromisoformat(str(x['expiry'])[:10])
   except (ValueError,TypeError):return None
  upcoming=[x for x in rows if (d:=exp_date(x)) and today<=d<=today+datetime.timedelta(days=90)]
- overdue=[x for x in rows if (d:=exp_date(x)) and d<today and x['customer_status'] not in BOOKED]
+ overdue=[x for x in rows if (d:=exp_date(x)) and d<today and statuses.state(x['customer_status'])=='open']
  booked=sum(x['customer_status'] in BOOKED for x in rows)
- excluded={'Kunden har fravalgt','Linje annulleret','AP’er fravalgt'}
+ excluded=statuses.DECLINED_SET
  unhandled=sum(x['customer_status'] not in BOOKED and x['customer_status'] not in excluded for x in rows)
  # This is a heuristic only; dates and shared customer do not prove co-term feasibility.
  consolidation=len(dates)>=3 and len(rows)>=3

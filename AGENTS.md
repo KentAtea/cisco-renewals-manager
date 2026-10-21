@@ -133,6 +133,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Hastighed, massesøgning, sikre skrivninger | `python tests/speed_test.py` (stor test: `python tests/speed_test.py 830000`) · med server: `python tests/speed_ui_test.py` |
 | PMC-forrang, valutakurs, subscriptions (v1.22.0) | `python tests/override_test.py` · `python tests/subs_window_test.py` · med server: `python tests/fx_test.py` |
 | Én fornyelse ad gangen (v1.23.0/v1.23.1) | `python tests/period_test.py` · med server: `python tests/period_ui_test.py` |
+| Statuskategorier (v1.24.0) | `python tests/status_category_test.py` · med server: `python tests/status_category_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -154,6 +155,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   kommentaren er ændret.
 - PMC-arket udfases, når programmet overtager arbejdsgangen. Navision får sin egen import med klare feltregler og arver
   ikke PMC-reglerne for status og kommentar.
+- **Statuskategorier (v1.24.0):** Ikke behandlet / I gang / Booket / Fravalgt defineres kun i `statuses.py`. Ingen egne
+  statuslister i andre moduler eller i brugerfladen. Booket (status) ≠ bookingomsætning; Fravalgt ≠ tabt omsætning.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

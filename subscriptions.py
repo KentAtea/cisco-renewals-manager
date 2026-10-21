@@ -351,7 +351,9 @@ def work_lines(db,today=None):
   if st=='booket':state='booked'
   elif st=='fravalgt' or (lc=='expired' and grace_left(x) is None):state='lost'   # fravalgt / mere end 30 dage efter udløb
   else:state='open'
-  out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '',
+  # v1.24.0: kategori (ejerens beslutning): Booket / Fravalgt (også udløbet over 30 dage) / I gang / ellers Ikke behandlet
+  cat={'booked':'booked','lost':'declined'}.get(state) or ('in_progress' if st=='i gang' else 'none')
+  out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '','cat':cat,
               'value':0.0,'kind':'subscription','sub_id':x.get('sub_id'),'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':x.get('offer') or ''})
  # v1.23.0: en tidligere periode, der blev booket (eller fravalgt), tæller fortsat på sin egen dato – også når Cisco har
  # forlænget subscriptionen, og den nuværende periode er åben igen.
@@ -359,7 +361,7 @@ def work_lines(db,today=None):
  today=today or datetime.date.today()
  with sqlite3.connect(db) as c:
   for h in periods.history_lines(c,'sub',recon.add_months(today,-12).isoformat(),recon.add_months(today,12).isoformat(),{'Booket'},{'Fravalgt'}):
-   out.append({'customer':h['customer'],'owner':h['owner'],'date':h['date'],'state':h['state'],'status':h['status'],'value':0.0,'kind':'subscription',
+   out.append({'customer':h['customer'],'owner':h['owner'],'date':h['date'],'state':h['state'],'status':h['status'],'cat':{'booked':'booked','lost':'declined'}[h['state']],'value':0.0,'kind':'subscription',
                'sub_id':h['key'],'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':h['meta'].get('product',''),'period':'tidligere'})
  return out
 

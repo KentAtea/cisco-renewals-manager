@@ -24,7 +24,7 @@ LABELS = {'ea': 'Under EA', 'optout': 'Fravalgt i Navision', 'cancelled': 'Opsag
           'ldos': 'Last Date of Support passeret (tech refresh)', 'history': 'Historik – udløbet for mere end 12 mdr. siden',
           'expired': 'PYRR – udløbet de seneste 12 mdr., kan vindes tilbage',
           'pyrr_booked': 'PYRR – udløbet de seneste 12 mdr., allerede booket (ikke åben)',
-          'pyrr_lost': 'PYRR – udløbet de seneste 12 mdr., tabt/fravalgt (ikke åben)', 'active': 'FYRR – udløber de næste 12 mdr.',
+          'pyrr_lost': 'PYRR – udløbet de seneste 12 mdr., fravalgt (ikke åben)', 'active': 'FYRR – udløber de næste 12 mdr.',
           'later': 'Senere – udløber om mere end 12 mdr.', 'nodate': 'Uden slutdato'}
 # v1.20.0 (beslutning 13): only FYRR (next 12 months) and PYRR (last 12 months) count – the same window as the PMC sheet.
 COUNTS = {'expired', 'active'}

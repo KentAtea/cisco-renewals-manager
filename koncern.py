@@ -5,6 +5,7 @@ subscription ID) – not by guessing on names. Exact name matches and approved a
 Anything that cannot be linked safely is listed as "Ikke koblet" for manual linking. Nothing is deleted.
 Later, the Navision debitor number becomes the primary key per selskab; the GU stays as the Cisco link.
 """
+import statuses
 import sqlite3, json, datetime, collections, threading
 import customers
 
@@ -221,9 +222,9 @@ def _pmc_stats(c, names):
             out['lines'] += 1
             st = (st or '').strip()
             iso = pmc.iso_date(exp)
-            if st in ('Booket', 'Booket til EOS'):
+            if st in statuses.BOOKED:   # v1.24.0: fælles statuskategorier
                 out['booked'] += 1
-            elif st not in ('Kunden har fravalgt', 'Linje annulleret', 'AP’er fravalgt', 'Anden partner', 'Cisco Case Tabt') and not navstate.is_optout(sel):
+            elif st not in statuses.LOST and not navstate.is_optout(sel):
                 out['open'] += 1
                 if len(iso) == 10 and iso < today.isoformat():
                     out['overdue'] += 1

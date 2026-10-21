@@ -5,6 +5,7 @@ _vendor_sys.path.insert(0, str(_vendor_Path(__file__).resolve().parent / 'xlsxwr
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+import statuses
 import pmc
 import pmc_assistant
 import ea_finder
@@ -20,7 +21,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.23.1'
+VERSION='1.24.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -817,6 +818,9 @@ class Handler(BaseHTTPRequestHandler):
    self.send_header('X-Content-Type-Options','nosniff');self.send_header('Cache-Control','no-cache');self.end_headers();self.wfile.write(b);return
   if p=='/':
    b=(ROOT/'index.html').read_bytes().replace(b'__CRM_TOKEN__',API_TOKEN.encode('ascii')).replace(b'__CRM_VERSION__',VERSION.encode('ascii'))
+   # v1.24.0: de fælles statuskategorier (statuses.py) sendes med til siden, så brugerfladen bruger samme liste som serveren
+   b=b.replace(b'__CRM_STATUS_CATEGORIES__',json.dumps({'booked':statuses.BOOKED_STATUSES,'declined':statuses.DECLINED_STATUSES,
+      'in_progress':statuses.IN_PROGRESS_STATUSES,'labels':statuses.LABELS},ensure_ascii=True).encode('ascii'))
    self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Cache-Control','no-store')
    # Do not allow other websites to show the program inside a frame.
    self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"frame-ancestors 'none'")

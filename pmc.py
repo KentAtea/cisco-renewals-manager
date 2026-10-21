@@ -2,6 +2,7 @@
 import zipfile, io, json, sqlite3, datetime, re, collections
 import navstate
 import periods
+import statuses
 import eastate, xml.etree.ElementTree as ET
 from pathlib import Path
 NS={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main','r':'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
@@ -209,7 +210,7 @@ def save_import(db,filename,items,meta,stats=None):
  return iid
 
 CUSTOMER_STATUSES=['Afventer kunden','Anden partner','AP’er fravalgt','Afventer salg','Booket','Booket til EOS','Cisco Case','Cisco Case Tabt','Cisco Case Vundet','Kunden har fravalgt','Kvalificeret','Linje annulleret','SFC/SEA','Sendt Til Riga','Take Over','Tilbud sendt','Tech refresh','Udbud','Ingen svar fra kunden']
-BOOKED={'Booket','Booket til EOS'}
+BOOKED=statuses.BOOKED   # v1.24.0: fælles statuskategorier (statuses.py)
 def update_line(db,line_id,field,value):
  if field not in ('customer_status','comment'):raise ValueError('Ugyldigt felt')
  if field=='customer_status' and value and value not in CUSTOMER_STATUSES:raise ValueError('Ukendt kundestatus')
@@ -483,7 +484,7 @@ def search(db,filters):
    try:return float(str(v or '0').replace(',','.'))
    except (ValueError,TypeError):return 0.0
   booked=[x for x in summary if x['customer_status'] in BOOKED]
-  outstanding=[x for x in summary if x['customer_status'] not in BOOKED and x['customer_status'] not in ('Kunden har fravalgt','Linje annulleret','AP’er fravalgt') and not navstate.is_optout(x['selection'])]
+  outstanding=[x for x in summary if statuses.state(x['customer_status'],navstate.is_optout(x['selection']))=='open']
   optout=sum(1 for x in summary if navstate.is_optout(x['selection']) and x['customer_status'] not in BOOKED)
   dashboard={'lines':len(summary),'booked':len(booked),'outstanding':len(outstanding),'booked_value':sum(money(x['opportunity']) for x in booked),'outstanding_value':sum(money(x['opportunity']) for x in outstanding),'total_value':sum(money(x['opportunity']) for x in summary),'booked_percent':round(100*len(booked)/len(summary),1) if summary else 0,'optout':optout}
 

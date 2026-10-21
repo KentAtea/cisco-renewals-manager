@@ -9,7 +9,8 @@ Fair by design: rankings use percentages, only top 3 + your own position are sho
 import sqlite3, datetime, collections
 import bookings
 
-BOOKED = {'Booket', 'Booket til EOS'}
+import statuses
+BOOKED = statuses.BOOKED  # v1.24.0: fælles statuskategorier
 
 JOKES = [
     'Hvorfor tog switchen altid den første plads i køen? Den var født til at forwarde.',
