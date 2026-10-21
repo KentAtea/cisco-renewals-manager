@@ -74,6 +74,38 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.25.0 – Teamvisninger for Renewal og EA, flueben pr. funktion og Indstillinger i undersider (21-10-2026)
+**Issue #6 og ejerens beslutninger 21-10-2026.** Mål: en sammenhængende version til præsentationen i uge 44.
+
+- **TESTSIMULERING:** Profilen vælges med den eksisterende skifter på Min side ("Testprofil"). Det er **ikke et login** og
+  giver ikke reel adgangsbeskyttelse – den, der sidder ved pc'en, kan vælge en anden profil. Øverst vises et gult bånd
+  "TESTSIMULERING" med den valgte profil og team. Rigtigt login (Entra ID) kommer før fælles drift.
+- **Teams:** En medarbejder kan være i Renewal, EA eller begge. Teams og administratorret er adskilt.
+  Brugere i begge teams har en **teamskifter**, der husker seneste valg.
+- **Flueben pr. funktion (Indstillinger → Brugeradministration, kun administrator):** For hver medarbejder sættes,
+  hvilke funktioner de må **se** og **rette**. Teamet giver et forvalg, som kan tilpasses:
+  - Renewal: Min side, Fornyelsesoverblik (rette), Subscription (rette), Renewal tilbud (rette), EA-team-tilbud (se),
+    Kundekartotek (rette).
+  - EA: Min side, EA-team-tilbud (rette), EA Opportunity Finder (rette), Renewal tilbud (se), Subscription (se),
+    Kundekartotek (rette).
+  - Koncernstruktur er en særskilt tilladelse uden for forvalget. Import og fælles indstillinger kræver administrator.
+- **Menuen** viser kun de funktioner, profilen har adgang til. "Opret tilbud" kræver "rette". Hvor profilen kun må se,
+  står "Kun visning" øverst på siden. "Tilbud" hedder nu **Renewal tilbud**.
+- **Serveren kontrollerer rettighederne** i de handlinger, der ændrer data: status og kommentar (Fornyelsesoverblik,
+  PMC-ark), subscriptions, tilbud (gem og status/ansvarlig/arkiv/papirkurv efter tilbuddets type), EA Finder,
+  Kundekartotek, koncernstruktur, import, fælles indstillinger, brugere og opdatering. Afvisning giver en dansk besked.
+- **Ikke beskyttet i denne version (demo):** visning og søgning i data (menuen skjuler, men serveren afviser ikke),
+  eksport, kvartalsmål, kladde-autosave. Det skal være på plads før fælles pilot.
+- **Administrator:** Den sidste aktive administrator kan ikke fjernes eller deaktiveres. **Før der er valgt en
+  administrator, er programmet åbent som hidtil** – eksisterende installationer opfører sig uændret efter opdateringen,
+  indtil administratoren sættes under Indstillinger → Brugeradministration. Den, der sætter den første administrator,
+  får automatisk den profil.
+- **Min side:** "Testprofil" (hvem du afprøver som) og "Vis" (Mine tal / Hele teamet). EA-teamet får sin egen Min side
+  med EA-tilbud og et udsnit af EA Opportunity Finder (første version).
+- **Indstillinger i undersider:** Min profil · Brugeradministration · Data og import · System og opdatering. Alle
+  eksisterende indstillinger er flyttet til den relevante underside; almindelige profiler ser kun Min profil.
+- Tests: `tests/users_test.py`, `tests/access_test.py`, `tests/teams_ui_test.py`; `tests/ui_test.py` vælger nu Data og import.
+
 # v1.24.1 – Fravalgte tilbudslinjer med i Navision-udtrækket (21-10-2026)
 - **Issue #20 (ejerens beslutning):** En linje, der er fravalgt i et Renewal-tilbud, kommer nu med i Navision-udtrækket
   med præcis **Fravalgt** i kolonne Q (Service Tilstand). Linjens øvrige oplysninger eksporteres som normalt, og
