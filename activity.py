@@ -31,7 +31,7 @@ CATALOG = {
     'sub_status': 'Subscription-status ændret',
     'sub_notice': 'Subscription-note ændret',
     'sub_agent': 'Subscription-ansvarlig ændret',
-    'subs_transfer': 'Subscriptions overdraget',
+    'subs_transfer': 'Subscription overdraget',
     'quote_created': 'Tilbud oprettet',
     'quote_updated': 'Tilbud opdateret',
     'quote_new_version': 'Ny tilbudsversion gemt',
@@ -68,7 +68,10 @@ ENTITY_LABELS = {'line': 'Fornyelseslinje', 'pmc_line': 'PMC-linje', 'subscripti
                  'target': 'Kvartalsmål', 'setting': 'Indstilling', 'ea': 'EA'}
 
 _ctx = threading.local()
-_MAX = 600
+# Felternes egne grænser er 3.000 tegn (kommentar, note, status). Før/efter gemmes med hele værdien op til VALUE_MAX;
+# en længere værdi (kun muligt ved fremtidige felter) afkortes synligt med en markering – aldrig stiltiende.
+VALUE_MAX = 10000
+DETAILS_MAX = 8000
 
 
 def set_context(actor='', kind=''):
@@ -99,10 +102,27 @@ def setup(c):
         c.execute(f"CREATE TRIGGER IF NOT EXISTS {t}_no_delete BEFORE DELETE ON {t} BEGIN SELECT RAISE(ABORT,'{what} kan ikke slettes'); END")
 
 
-def _s(v, n=_MAX):
+def _s(v, n=200):
     if v is None:
         return ''
     return str(v)[:n]
+
+
+def _value(v):
+    """Før/efter-værdi: hele teksten. Kun over VALUE_MAX afkortes den – og så med en tydelig markering og den fulde længde."""
+    t = '' if v is None else str(v)
+    if len(t) <= VALUE_MAX:
+        return t
+    return t[:VALUE_MAX] + f' … [afkortet i loggen – {len(t)} tegn i alt]'
+
+
+def _details(d):
+    """Detaljer gemmes altid som gyldig JSON. Er de for store, gemmes en markering og nøglerne – aldrig et halvt objekt."""
+    raw = _payload(d or {})
+    if len(raw) <= DETAILS_MAX:
+        return raw
+    keys = sorted(map(str, d.keys())) if isinstance(d, dict) else []
+    return _payload({'afkortet': True, 'oprindelig_længde': len(raw), 'nøgler': keys[:50]})
 
 
 def _payload(row):
@@ -127,8 +147,8 @@ def log(c, action, entity_type, entity_key='', *, field='', old='', new='', peri
            'actor': _s(a if actor is None else actor, 120), 'actor_kind': _s(k if actor_kind is None else actor_kind, 20),
            'source': source if source in SOURCES else 'manuel', 'entity_type': _s(entity_type, 30), 'entity_key': _s(entity_key, 300),
            'period': _s(period, 10), 'customer': _s(customer, 200), 'action': action, 'field': _s(field, 60),
-           'old_value': _s(old), 'new_value': _s(new), 'reason': _s(reason, 1000), 'ref': _s(ref, 300),
-           'details': _payload(details or {})[:4000], 'app_version': _s(APP_VERSION, 20)}
+           'old_value': _value(old), 'new_value': _value(new), 'reason': _value(reason), 'ref': _s(ref, 300),
+           'details': _details(details), 'app_version': _s(APP_VERSION, 20)}
     cur = c.execute('INSERT INTO activity_log(ts,actor,actor_kind,source,entity_type,entity_key,period,customer,action,field,old_value,'
                     'new_value,reason,ref,details,app_version) VALUES(:ts,:actor,:actor_kind,:source,:entity_type,:entity_key,:period,'
                     ':customer,:action,:field,:old_value,:new_value,:reason,:ref,:details,:app_version)', row)
@@ -147,19 +167,35 @@ def log_db(db, action, entity_type, entity_key='', **kw):
 
 def verify(c):
     """Genberegn kæden. {'ok', 'count', 'broken_at', 'message'}."""
+    # Hele kontrollen læser fra ét og samme øjeblik i databasen (én læsetransaktion): hændelser, der gemmes imens af andre,
+    # er ikke med – så en samtidig gemning kan aldrig give falsk alarm. Er forbindelsen allerede i en transaktion,
+    # bruges den.
+    own = not c.in_transaction
+    if own:
+        c.execute('BEGIN')
+    try:
+        return _verify(c)
+    finally:
+        if own and c.in_transaction:
+            c.execute('ROLLBACK')
+
+
+def _verify(c):
     cur = c.cursor()
     cur.row_factory = sqlite3.Row
     prev, n = '', 0
-    seals = dict(c.execute('SELECT id,hash FROM activity_seal'))
-    for r in cur.execute(f'SELECT {",".join(COLS)} FROM activity_log ORDER BY id'):
+    cols = ','.join('l.' + k for k in COLS)
+    # Hændelser og forseglinger hentes i ÉN forespørgsel (og samme læsetransaktion).
+    for r in cur.execute(f'SELECT {cols}, s.hash AS seal FROM activity_log l LEFT JOIN activity_seal s ON s.id=l.id ORDER BY l.id'):
         n += 1
-        h = seals.get(r['id'])
-        if h is None or h != _hash(prev, dict(r)):
-            return {'ok': False, 'count': n, 'broken_at': r['id'],
-                    'message': f'Loggen er ikke intakt fra hændelse nr. {r["id"]}. Kontakt administratoren.'}
+        d = dict(r)
+        h = d.pop('seal')
+        if h is None or h != _hash(prev, d):
+            return {'ok': False, 'count': n, 'broken_at': d['id'],
+                    'message': f'Loggen er ikke intakt fra hændelse nr. {d["id"]}. Kontakt administratoren.'}
         prev = h
-    extra = len(seals) - n
-    if extra:
+    orphan = c.execute('SELECT COUNT(*) FROM activity_seal s LEFT JOIN activity_log l ON l.id=s.id WHERE l.id IS NULL').fetchone()[0]
+    if orphan:
         return {'ok': False, 'count': n, 'broken_at': None, 'message': 'Der findes forseglinger uden hændelse – loggen er ikke intakt.'}
     return {'ok': True, 'count': n, 'broken_at': None, 'message': f'Loggen er intakt ({n} hændelser).'}
 

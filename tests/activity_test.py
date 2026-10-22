@@ -11,6 +11,7 @@ os.makedirs('tdb', exist_ok=True)
 db = os.path.abspath('tdb/activity.db')
 for x in (db, db + '-wal', db + '-shm', db + '-journal'):
     if os.path.exists(x): os.remove(x)
+with sqlite3.connect(db) as c: c.execute('PRAGMA journal_mode=WAL')   # som programmet (app.db_wal)
 ccwr_lines.setup(db); pmc.setup(db); renewal.setup(db); home.setup(db); subscriptions.setup(db)
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
@@ -143,6 +144,89 @@ try:
     check(False, 'Ukendt hændelse afvises')
 except ValueError:
     check(True, 'Ukendt hændelse afvises (fast hændelseskatalog)')
+
+print('8) Gennemgang af PR #57 – fund 1: hele værdien bevares (ingen stiltiende afkortning):')
+activity.set_context('Anna', 'testprofil')
+upd([2], field='comment', value='x' * 600 + 'OLD')
+upd([2], field='comment', value='x' * 600 + 'NEW')
+e = events(action='line_comment', entity_key=line(2)['ident'])[-1]
+check(e[4] == 'x' * 600 + 'OLD' and e[5] == 'x' * 600 + 'NEW', f'Ændring efter tegn 600 står i før/efter ({len(e[4])}/{len(e[5])} tegn)')
+long3000 = 'y' * 2999 + 'Z'
+upd([2], field='comment', value=long3000)
+check(events(action='line_comment', entity_key=line(2)['ident'])[-1][5] == long3000, 'En kommentar på 3.000 tegn (feltets grænse) gemmes helt')
+with sqlite3.connect(db) as c:
+    big = {f'felt{i}': 'z' * 200 for i in range(100)}
+    eid = activity.log(c, 'export', 'export', 'stor', details=big)
+    d = activity.entity(c, [('export', 'stor')])[0]['details']
+check(d.get('afkortet') is True and d.get('oprindelig_længde', 0) > 8000 and 'felt0' in d.get('nøgler', []), 'Store detaljer gemmes som gyldig JSON med markering "afkortet" – ikke et halvt objekt')
+with sqlite3.connect(db) as c:
+    activity.log(c, 'export', 'export', 'meget-lang', old='q' * 12000)
+    v = activity.entity(c, [('export', 'meget-lang')])[0]['old_value']
+check(v.startswith('q' * 10000) and 'afkortet i loggen – 12000 tegn i alt' in v, 'En værdi over loggens grænse afkortes synligt med markering og fuld længde')
+
+print('9) Fund 2: kontrollen bruger ét øjeblik i databasen – samtidig gemning giver ikke falsk alarm:')
+injected, selects = [], []
+def inject(sql):
+    # Når kontrollen har læst første gang og går i gang med næste læsning, gemmer en anden forbindelse en ny hændelse
+    # (midt i selve kontrollen). Med den gamle kode lå netop her skiftet mellem forseglinger og hændelser.
+    if sql.lstrip().upper().startswith('SELECT') and 'activity_' in sql:
+        selects.append(sql)
+        if len(selects) == 2 and not injected:
+            injected.append(1)
+            with sqlite3.connect(db, timeout=30) as o:
+                activity.log(o, 'export', 'export', 'samtidig')
+c = sqlite3.connect(db, timeout=30)
+c.set_trace_callback(inject)
+v = activity.verify(c)
+c.set_trace_callback(None); c.close()
+check(injected and v['ok'], f'Hændelse gemt af en anden under kontrollen: ingen falsk alarm ({v["message"]})')
+with sqlite3.connect(db) as c:
+    v2 = activity.verify(c)
+check(v2['ok'] and v2['count'] == v['count'] + 1, 'Næste kontrol tager den nye hændelse med og er intakt')
+c = sqlite3.connect(db, timeout=30); c.execute('BEGIN'); c.execute('SELECT COUNT(*) FROM activity_log').fetchone()
+with sqlite3.connect(db, timeout=30) as o: activity.log(o, 'export', 'export', 'samtidig-2')
+v3 = activity.verify(c)
+check(v3['ok'] and c.in_transaction and v3['count'] == v2['count'], 'Er forbindelsen allerede i en transaktion, bruges dens øjeblik (transaktionen lades urørt)')
+c.rollback(); c.close()
+
+print('10) Fund 4: overdragelse logges pr. subscription i samme transaktion:')
+import app
+app.DB = db
+with sqlite3.connect(db) as c:
+    c.execute('CREATE TABLE IF NOT EXISTS employees (id INTEGER PRIMARY KEY, display_name TEXT NOT NULL, initials TEXT DEFAULT "", aliases TEXT DEFAULT "[]", active INTEGER DEFAULT 1)')
+    c.executemany('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,1)', [('Erik', 'ERMA', '[]'), ('Frida', 'FRPE', '[]')])
+ren = (T + datetime.timedelta(days=45)).isoformat()
+subscriptions.save(db, 'cisco', {'source': 'Cisco CCW-R', 'lines': None, 'items': [
+    {'sub_id': f'Sub700010{i}', 'customer': 'TESTKUNDE BETA A/S', 'offer': 'X', 'agent': '', 'status': '', 'notice': '', 'renewal': ren,
+     'end': '', 'start': '', 'currency': 'USD', 'monthly': '1', 'po': '', 'cisco_status': 'ACTIVE'} for i in (1, 2, 3)]})
+for i in (1, 2, 3): subscriptions.edit(db, f'Sub700010{i}', 'agent', 'ERMA' if i == 3 else 'Erik')
+real_log = activity.log
+calls = []
+def flaky(c, action, *a, **kw):
+    if action == 'subs_transfer':
+        calls.append(1)
+        if len(calls) == 2: raise RuntimeError('testfejl midt i overdragelsen')
+    return real_log(c, action, *a, **kw)
+activity.log = flaky
+try:
+    app.transfer_subscriptions({'from': 'Erik', 'to': 'Frida'}); check(False, 'Fejl midt i overdragelsen afbryder')
+except RuntimeError:
+    pass
+activity.log = real_log
+check([r[0] for r in q("SELECT agent FROM sub_rows WHERE sub_id LIKE 'Sub70001%' ORDER BY sub_id")] == ['Erik', 'Erik', 'ERMA'] and not events(action='subs_transfer')
+      and not q("SELECT 1 FROM employee_transfer_log"), 'Fejl midt i overdragelsen: intet er ændret, og ingen hændelser er gemt (alt eller intet)')
+activity.set_context('Anna', 'testprofil')
+n = app.transfer_subscriptions({'from': 'Erik', 'to': 'Frida'})
+e = events(action='subs_transfer')
+check(n == 3 and len(e) == 3 and sorted(x[2] for x in e) == ['Sub7000101', 'Sub7000102', 'Sub7000103'], f'Én hændelse pr. overdraget subscription ({len(e)})')
+check(all(x[5] == 'Frida' and x[6] == 'Anna' and x[9] == ren for x in e) and {x[4] for x in e} == {'Erik', 'ERMA'}, 'Før (den hidtidige ansvarlige, også initialer), efter, person og periode')
+check(len({x[8] for x in e}) == 1 and e[0][8].startswith('Overdragelse Erik → Frida (3 subscriptions'), f'Fælles reference for massehandlingen ({e[0][8]})')
+with sqlite3.connect(db) as c:
+    h = activity.entity(c, [('subscription', 'Sub7000102')])
+check(any(x['action'] == 'subs_transfer' and x['new_value'] == 'Frida' for x in h), 'Overdragelsen står i den enkelte subscriptions historik')
+check(len(q("SELECT 1 FROM employee_transfer_log")) == 3, 'Den gamle overdragelseslog skrives fortsat')
+with sqlite3.connect(db) as c:
+    check(activity.verify(c)['ok'], 'Loggen er intakt efter alle testene')
 
 print('\nALLE OK' if not fails else f'\n{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

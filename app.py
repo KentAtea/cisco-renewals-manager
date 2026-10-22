@@ -373,12 +373,17 @@ def transfer_subscriptions(data):
   if source:names=[source['display_name'],source['initials'],*json.loads(source['aliases'] or '[]')]
   names=[x.casefold() for x in names if x]
   c.execute('CREATE TABLE IF NOT EXISTS employee_transfer_log (id INTEGER PRIMARY KEY, source TEXT NOT NULL, destination TEXT NOT NULL, sub_id TEXT NOT NULL, changed_at TEXT NOT NULL)')
-  rows=[r['sub_id'] for r in c.execute('SELECT sub_id,agent FROM sub_rows') if (r['agent'] or '').strip().casefold() in names]
+  rows=[dict(r) for r in c.execute('SELECT sub_id,agent,customer,renewal,end FROM sub_rows') if (r['agent'] or '').strip().casefold() in names]
   stamp=datetime.datetime.now(datetime.timezone.utc).isoformat()
-  for sid in rows:
+  ref=f'Overdragelse {old} → {target["display_name"]} ({len(rows)} subscriptions, {stamp[:19]})'
+  for r in rows:
+   sid=r['sub_id']
    c.execute('UPDATE sub_rows SET agent=?,agent_source=? WHERE sub_id=?',(target['display_name'],'manual',sid))
    c.execute('INSERT INTO sub_edits(sub_id,agent) VALUES(?,?) ON CONFLICT(sub_id) DO UPDATE SET agent=excluded.agent',(sid,target['display_name']))
    c.execute('INSERT INTO employee_transfer_log(source,destination,sub_id,changed_at) VALUES(?,?,?,?)',(old,new,sid,stamp))
+   # v1.30.0: én hændelse pr. subscription i samme transaktion (fejler én, gemmes intet) med fælles reference
+   activity.log(c,'subs_transfer','subscription',sid,field='agent',old=r['agent'] or '',new=target['display_name'],
+                period=subscriptions.period_of(r['renewal'],r['end']),customer=r['customer'] or '',ref=ref,details={'antal i overdragelsen':len(rows)})
   return len(rows)
 
 EA_HEADERS={'product':'Product Number','description':'Product Description','last_support':'Last Date of Support','serial':'PAK/Serial Number',
@@ -570,13 +575,27 @@ def calculate(lines,dg,fx,currency='DKK',currency_rate=None):
   result.append(x)
  return result
 
-def quote_summary(lines,dg,currency,owner,status):
- """v1.30.0: kort sammendrag af et tilbud til aktivitetsloggen (ikke hele tilbuddet)."""
+QUOTE_LOG_FIELDS=(('name','kunde'),('debtor_number','debitornummer'),('price_protection','prisbeskyttelse'),('dg','DG'),('fx','kurs'),
+                  ('fx_date','kursdato'),('currency','valuta'),('currency_rate','valutakurs'),('language','sprog'),('source','kilde'),
+                  ('owner','ansvarlig'),('status','status'))
+def quote_summary(q):
+ """v1.30.0: sammendrag af et tilbud til aktivitetsloggen – alle gemte felter, der kan ændres, plus linjernes antal og total
+ (ikke hele linjelisten). q: dict med kolonnenavne fra quotes."""
+ lines=q.get('lines')
  try:lines=json.loads(lines) if isinstance(lines,str) else (lines or [])
  except ValueError:lines=[]
  act=[x for x in lines if isinstance(x,dict) and x.get('excluded') is not True]
  tot=sum((D(str(x.get('sales_currency') or '0')) for x in act),D('0'))
- return {'DG':str(dg),'valuta':str(currency or ''),'total':str(money(tot)),'tilvalgte linjer':len(act),'fravalgte linjer':len(lines)-len(act),'ansvarlig':str(owner or ''),'status':str(status or '')}
+ out={label:str(q.get(k) if q.get(k) is not None else '') for k,label in QUOTE_LOG_FIELDS}
+ out|={'total':str(money(tot)),'tilvalgte linjer':len(act),'fravalgte linjer':len(lines)-len(act)}
+ return out
+
+def quote_diff(a,b,lines_a,lines_b):
+ """Kun de felter, der er ændret (før, efter). Ændrede linjer uden ændret sammendrag noteres som 'linjer ændret'."""
+ ka={k:v for k,v in a.items() if b.get(k)!=v};kb={k:b[k] for k in ka}
+ if (lines_a or '')!=(lines_b or '') and not any(k in ka for k in ('total','tilvalgte linjer','fravalgte linjer')):
+  ka['linjer'],kb['linjer']='før','ændret'
+ return ka,kb
 
 def log_quote(c,action,qid,old=None,new=None,reason=''):
  r=c.execute("SELECT draft,version,name,COALESCE(kind,'renewal'),owner FROM quotes WHERE id=?",(qid,)).fetchone()
@@ -1260,8 +1279,7 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/employees/transfer':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<4000:raise ValueError('Ugyldig overdragelse')
-    d=json.loads(self.rfile.read(length));count=transfer_subscriptions(d)
-    self.alog('subs_transfer','subscription','',old=str(d.get('from','')),new=str(d.get('to','')),details={'antal':count})
+    count=transfer_subscriptions(json.loads(self.rfile.read(length)))   # v1.30.0: logges pr. subscription i transaktionen
     self.respond(200,{'ok':True,'count':count});return
    if p=='/api/employees/save':
     length=int(self.headers.get('Content-Length','0'))
@@ -1470,7 +1488,8 @@ class Handler(BaseHTTPRequestHandler):
       try: existing_id=int(existing_id)
       except (ValueError,TypeError):raise ValueError('Ugyldigt tilbuds-ID')
       old=c.execute('SELECT id,draft,version,archived,deleted FROM quotes WHERE id=?',(existing_id,)).fetchone()
-      prev=c.execute('SELECT lines,dg,currency,owner,status FROM quotes WHERE id=?',(existing_id,)).fetchone()
+      prev_cur=c.cursor();prev_cur.row_factory=sqlite3.Row
+      prev=dict(prev_cur.execute('SELECT * FROM quotes WHERE id=?',(existing_id,)).fetchone())
       if old is None or old[3] or old[4]:raise ValueError('Tilbuddet findes ikke eller er arkiveret/slettet')
       if old[1]!=draft:raise ValueError('Kladdenummeret er ændret. Brug Gem som ny version for at undgå at overskrive forkert tilbud.')
       fx_meta=check_fx_meta(data,c.execute('SELECT fx,fx_date,fx_meta FROM quotes WHERE id=?',(existing_id,)).fetchone())
@@ -1478,8 +1497,10 @@ class Handler(BaseHTTPRequestHandler):
       log_fx_event(c,existing_id,data['fx'],fx_meta)
       c.execute('UPDATE quotes SET price_protection=?,debtor_number=?,name=?,dg=?,fx=?,fx_date=?,currency=?,currency_rate=?,language=?,source=?,lines=?,owner=?,status=? WHERE id=?',
        (pp,debtor,name,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '')),language,str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde')),existing_id))
-      a,b=quote_summary(prev[0],prev[1],prev[2],prev[3],prev[4]),quote_summary(lines,data['dg'],data.get('currency','DKK'),data.get('owner',''),data.get('status','Kladde'))
-      if a!=b or (prev[0] or '')!=json.dumps(lines):log_quote(c,'quote_updated',existing_id,a,b)   # v1.30.0
+      after_cur=c.cursor();after_cur.row_factory=sqlite3.Row
+      after=dict(after_cur.execute('SELECT * FROM quotes WHERE id=?',(existing_id,)).fetchone())
+      ka,kb=quote_diff(quote_summary(prev),quote_summary(after),prev.get('lines'),after.get('lines'))
+      if ka:log_quote(c,'quote_updated',existing_id,ka,kb)   # v1.30.0: alle ændrede felter (fx prisbeskyttelse, debitornummer)
       self.respond(200,{'version':old[2],'id':existing_id,'message':'Tilbud opdateret'});return
      # "Gem som ny version" af et eksisterende tilbud: kontrollér mod seneste version; helt nyt tilbud: ingen undtagelser
      prior=c.execute("SELECT fx,fx_date,fx_meta FROM quotes WHERE draft=? AND COALESCE(kind,'renewal')=? AND COALESCE(deleted,0)=0 ORDER BY version DESC LIMIT 1",(draft,qkind)).fetchone() if mode=='new_version' else None
@@ -1490,7 +1511,8 @@ class Handler(BaseHTTPRequestHandler):
      saved_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
      c.execute('UPDATE quotes SET fx_meta=? WHERE id=?',(fx_meta,saved_id))
      log_fx_event(c,saved_id,data['fx'],fx_meta)
-     log_quote(c,'quote_created' if version==1 else 'quote_new_version',saved_id,None,quote_summary(lines,data['dg'],data.get('currency','DKK'),data.get('owner',''),data.get('status','Kladde')))   # v1.30.0
+     new_cur=c.cursor();new_cur.row_factory=sqlite3.Row
+     log_quote(c,'quote_created' if version==1 else 'quote_new_version',saved_id,None,quote_summary(dict(new_cur.execute('SELECT * FROM quotes WHERE id=?',(saved_id,)).fetchone())))   # v1.30.0
     self.respond(200,{'version':version,'id':saved_id,'message':'Tilbudsversion gemt lokalt'});return
    if p=='/api/quote-action':
     qid=int(data['id']);action=data['action']

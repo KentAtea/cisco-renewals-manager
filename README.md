@@ -109,6 +109,15 @@ tidspunkter. Opdateringen ændrer ingen eksisterende data. Den tilføjer kun de 
 **Foreløbige valg, til ejerens beslutning (#28):** Kun administratoren ser hele loggen. Intet slettes, indtil Atea
 fastsætter en opbevaringstid.
 
+**Rettet efter gennemgang (ChatGPT, 22-10-2026):**
+- Før/efter gemmes med hele teksten (kommentarer op til 3.000 tegn). Lange tekster kan foldes ud i historikken. Store
+  detaljer gemmes altid som gyldige data med en markering, hvis de er forkortet.
+- "Kontrollér loggen" læser fra ét øjeblik i databasen, så en samtidig gemning ikke giver falsk alarm.
+- Opdatering af et tilbud logger alle ændrede felter – også prisbeskyttelse, debitornummer, kunde, kurs og sprog – og
+  kun dem.
+- Overdragelse af subscriptions logges som én hændelse pr. subscription (før, efter, periode, fælles reference) i samme
+  transaktion som overdragelsen.
+
 **Ikke med endnu:** opgaver, kontrolpunkter, risiko og forsidens handlinger (næste etaper, se ROADMAP). Profilen er
 stadig ikke et login (#31).
 

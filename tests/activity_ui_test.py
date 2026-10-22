@@ -44,6 +44,19 @@ upd = next(x for x in h['rows'] if x['action'] == 'quote_updated')
 check(json.loads(upd['old_value'])['DG'] == '20' and json.loads(upd['new_value'])['DG'] == '25', 'Opdatering viser før/efter-sammendrag (DG)')
 check(h['rows'][0]['old_value'] == 'Kladde' and h['rows'][0]['new_value'] == 'Sendt til kunden', 'Statusskift med før/efter; samme status igen giver ingen ny hændelse')
 
+print('2b) Gennemgang af PR #57 – fund 3: alle gemte tilbudsfelter logges:')
+hq = lambda: call('GET', '/api/activity?' + urllib.parse.urlencode({'type': 'quote', 'key': 'renewal:KL-7301'}), profile=REN)[1]['rows']
+n0 = len(hq())
+st, _ = call('POST', '/api/save', dict(q, save_mode='update', quote_id=qid, dg='25', status='Sendt til kunden', price_protection='2026-12-01'), profile=REN)
+h = hq()
+check(st == 200 and len(h) == n0 + 1 and h[0]['action'] == 'quote_updated' and json.loads(h[0]['old_value']) == {'prisbeskyttelse': ''}
+      and json.loads(h[0]['new_value']) == {'prisbeskyttelse': '2026-12-01'}, f'Kun prisbeskyttelse ændret: logges med før/efter for netop det felt ({h[0]["old_value"]} → {h[0]["new_value"]})')
+st, _ = call('POST', '/api/save', dict(q, save_mode='update', quote_id=qid, dg='25', status='Sendt til kunden', price_protection='2026-12-01', debtor_number='D-1001'), profile=REN)
+h = hq()
+check(st == 200 and len(h) == n0 + 2 and json.loads(h[0]['new_value']) == {'debitornummer': 'D-1001'}, 'Kun debitornummer ændret: logges med før/efter')
+st, _ = call('POST', '/api/save', dict(q, save_mode='update', quote_id=qid, dg='25', status='Sendt til kunden', price_protection='2026-12-01', debtor_number='D-1001'), profile=REN)
+check(len(hq()) == n0 + 2, 'Gem uden ændringer: ingen ny hændelse')
+
 print('3) Hvem må se loggen:')
 st, _ = call('GET', '/api/activity?' + urllib.parse.urlencode({'type': 'quote', 'key': 'renewal:KL-7301'}), profile=EA)
 check(st == 200, 'EA må se historikken på et Renewal-tilbud (EA har se-adgang til Renewal-tilbud)')
@@ -66,7 +79,9 @@ print('5) Brugerflade:')
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
-    print('  (Playwright mangler – brugerfladen er ikke testet)'); sys.exit(1 if fails else 0)
+    # Gennemgang af PR #57: et overspring må ikke ligne en bestået test.
+    print('  IKKE TESTET Brugerfladen: Playwright mangler (pip install playwright; playwright install chromium)')
+    print('\nAPI-delen ' + ('OK' if not fails else f'{len(fails)} FEJL') + ' · brugerfladen IKKE TESTET'); sys.exit(1 if fails else 2)
 os.makedirs('shots', exist_ok=True)
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1400, 'height': 900})

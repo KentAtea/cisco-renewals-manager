@@ -2360,7 +2360,7 @@ function who(x){
  if(!x.actor)return '<span class="hist-who old">Ingen profil valgt</span>';
  return '<span class="hist-who sim" title="Testsimulering: profilen er valgt i profilskifteren – ikke et login">'+esc(x.actor)+' · testprofil</span>';
 }
-function val(v){if(v===''||v==null)return '<span class="hint">–</span>';let t=String(v);try{const o=JSON.parse(t);if(o&&typeof o==='object'){return Object.entries(o).map(([k,w])=>'<div><span class="hint">'+esc(k)+':</span> '+esc(typeof w==='object'?JSON.stringify(w):w)+'</div>').join('')}}catch(e){}return esc(t.length>300?t.slice(0,300)+'…':t)}
+function val(v){if(v===''||v==null)return '<span class="hint">–</span>';let t=String(v);try{const o=JSON.parse(t);if(o&&typeof o==='object'){return Object.entries(o).map(([k,w])=>'<div><span class="hint">'+esc(k)+':</span> '+esc(typeof w==='object'?JSON.stringify(w):w)+'</div>').join('')}}catch(e){}return t.length>300?'<details><summary>'+esc(t.slice(0,300))+'… <span class="hint">vis hele ('+t.length.toLocaleString('da-DK')+' tegn)</span></summary><div style="white-space:pre-wrap">'+esc(t)+'</div></details>':esc(t)}
 function rowsHtml(rows,withEntity){
  if(!rows.length)return '<p class="hint">Ingen registrerede hændelser endnu.</p>';
  return '<table class="hist-table"><thead><tr><th>Tidspunkt</th><th>Hvem</th><th>Hændelse</th>'+(withEntity?'<th>Hvad</th>':'')+'<th>Før</th><th>Efter</th><th>Periode / reference</th></tr></thead><tbody>'+rows.map(x=>
