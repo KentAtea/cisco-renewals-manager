@@ -44,7 +44,7 @@ Bevis for at fejl opdages: `--inject-fail` (bevidst fejlende test) og `--inject-
 | Suite | Indhold | Tid (Linux, ca.) | Hvor |
 |---|---|---|---|
 | `core` | 24 hurtige tests uden server | 45 sek. | lokalt |
-| `ci` (standard) | `core` + 13 udvalgte server-/browsertests | 3 min. | **GitHub på hver PR** og lokalt |
+| `ci` (standard) | `core` + 13 udvalgte server-/browsertests | 3 min. lokalt; ca. 2,5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
 | `full` | `ci` + resten af server-/browsertestene | 10–12 min. | lokalt/manuelt |
 | `slow` | `speed_test` (60.000 linjer) og `large_import_test` (120.003 linjer) | 5–6 min. | lokalt/manuelt |
 | `all` | `full` + `slow` | 16–18 min. | lokalt/manuelt |
@@ -87,7 +87,9 @@ Workflow: `.github/workflows/tests.yml`.
 - **Hvornår:** pull requests mod `main` og push til `main` (ikke når kun `.md`-filer eller `docs/` ændres), og manuelt.
 - **Sikkerhed:** kun læseadgang (`contents: read`), ingen hemmeligheder, ingen `pull_request_target`, handlinger låst til
   faste versioner (commit-SHA), adgangsnøglen gemmes ikke i checkout. Ingen merge, udgivelse eller AI-kørsel.
-- **Forbrug:** én job på Linux, maks. 20 minutter, typisk ca. 5 minutter inkl. installation. En ny kørsel på samme PR
+- **Forbrug:** én job på Linux, maks. 20 minutter, målt ca. 2,5–3 minutter inkl. installation (Chromiums mindre
+  "headless shell"; med fuld Chromium tog installationen alene over 5 minutter). Ca. 3 minutter pr. push til en PR svarer
+  til omkring 600 kørsler inden for de 2.000 minutter. En ny kørsel på samme PR
   annullerer den gamle. Logs fra fejlede tests gemmes 7 dage (kun syntetiske testdata). Repoet er privat på en personlig
   GitHub Free-konto: 2.000 minutter/md. er inkluderet, og ifølge GitHubs dokumentation blokeres kørsler, når kvoten er brugt,
   medmindre der er en betalingsmetode og et budget, der tillader mere. Det aktuelle forbrug og budget kan kun ses af ejeren
