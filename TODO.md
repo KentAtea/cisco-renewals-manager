@@ -131,6 +131,17 @@ Kun krav. Ingen implementering, datamodel eller version godkendt. Detaljer, genb
   (se TODO 39).
 - **Ejerens spørgsmål (a)–(e) er besvaret 22-10-2026** (se ovenfor). Tilbage står kun undersøgelsen af debitorkilden (#58).
 
+**Fornyelseskurv – beslutninger 22-10-2026 (aften):**
+- Nummerering fra `FK-00001`, fem cifre, aldrig genbrug.
+- Behandlingsfrist: **tre kalendermåneder** fra lagt-i-datoen (ejerens seneste beslutning, erstatter seks). Aktiv
+  forlængelse: forslag = tre måneder oven i den nuværende frist; anden dato skal ligge efter den hidtidige; årsag påkrævet;
+  logges med før/efter. Fælles for kurve og tilbud (#64).
+- Manuel Booket låser også mod booking i et tilbud og kræver en årsag (logges). Kontrolleret rettelse er ikke besluttet (#63).
+- Alle linjer fravalgt: Booket-handlingen skal kunne gennemføres; alle forbliver Fravalgt, ingen bookinglås (#63).
+- Varsel 14 dage før prisbeskyttelsen udløber; følger sin egen dato og udsættes ikke af intern forlængelse (#64).
+- Leverancer: 1 grundfunktioner (kodning godkendt, PR #65) → afslut/annullér/genåbn (#62) → bookinglås m.m. (#63) →
+  frister og notifikationer (#64) → del 2 quote-import (foreslået v1.32.0).
+
 ## P2 – derefter
 
 | # | Opgave | Status / afklaring |
