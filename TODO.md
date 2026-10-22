@@ -88,26 +88,30 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Versionsplan (ejerens beslutning 22-10-2026): v1.28.0 = #50/PR #56, v1.29.0 = Mac/PR #53, v1.30.0 = aktivitetslog/PR #57.
   Mac-testpakkerne "v1.28.0"/"v1.28.1" var testpakker, ikke udgivelser.
 
-## Gentegningskladde – #59 (ejerens afklaring 22-10-2026)
+## Fornyelseskurv – #59 (ejerens afklaring 22-10-2026)
 
 Kun krav. Ingen implementering, datamodel eller version godkendt. Detaljer, genbrug og konflikter: `ROADMAP.md` →
-"Gentegningskladde før CCWR og tilbud".
+"Fornyelseskurv før CCWR og tilbud".
 
+- **Navn:** fornyelseskurv (kan omdøbes senere). "Gentegningskladde" = kun Navisions nummer; "Kladde" = kun tilbudsstatus.
+  Kurven er en ny, selvstændig ting – ikke et tilbud med status Kladde.
+- **Nummer:** programmets eget nummer på 5–6 cifre (præfiks fx `FK-` er et forslag).
 - Kunder findes via enheder med udløb i en valgt periode; på kunden kan perioden udvides og flere enheder vælges.
-- De valgte linjer samles i en gentegningskladde. Forskellige start- og udløbsdatoer er tilladt; ingen automatisk
-  afgrænsning efter måned, kvartal eller dato. Kladden vises på linjerne, også før der er et tilbudsnummer, og regnes
-  ikke som sendt tilbud.
-- Arbejdsgang: kladde → CCWR (konfiguration, pris, evt. fælles udløbsdato) → import af Ciscos fil, sammenholdt med kladden
-  → tilbud → eksisterende Navision-/Excel-eksport. Ingen beslutning om integration med CCWR.
-- GU = samlet overblik; tilbud og faktura knyttes til Navision-debitornummer og kundenavn. Flere kladder/tilbud pr. GU.
+  Linjerne markeres i oversigten → knappen **"Flyt til fornyelseskurv"**.
+- Forskellige start- og udløbsdatoer i samme kurv; ingen automatisk afgrænsning efter måned, kvartal eller dato. Kurven
+  vises på linjerne, også før der er et tilbudsnummer, og regnes ikke som sendt tilbud.
+- Arbejdsgang: kurv → CCWR (konfiguration, pris, evt. fælles udløbsdato) → Cisco-quoten eksporteres og importeres i
+  samme kurv og sammenholdes → tilbud → godkendelse og booking → eksisterende Navision-/Excel-eksport → faktura.
+  Ingen beslutning om integration med CCWR.
+- GU = samlet overblik; tilbud og faktura knyttes til Navision-debitornummer og kundenavn. Flere kurve/tilbud pr. GU.
   Valgfri opdeling pr. kundekonto uden dubletter. Debitornummer vælges pr. tilbud. Ingen antagelse om én-til-én mellem GU,
   Cisco-kundekonto og debitor. QS-filens indhold til koblingen er ikke verificeret (#58).
-- Afsluttet fornyelse bevares med kladde, tilbud og historik; ny udløbsdato flytter den ikke. Næste udløb = ny kladde.
-- Sagsbegreb og ny datamodel er fortsat uafklaret. Automatisk gruppering efter kunde + periode er **ikke** valgt som
-  grundlag for kladder (påvirker forslaget i TODO 39 på PR #57, som opdateres, når PR #57 er lagt sammen).
-- **Åbne spørgsmål til ejeren:** (a) er kladden det samme som et Renewal-tilbud med status Kladde, der får tilbuds- og
-  gentegningskladde-nummer senere – eller noget separat? (b) giver en kladde I gang eller en egen markering? (c) hvilken
-  kilde har Navision-debitorerne (#58)? (d) skal "kundeaccept" og "booking i Cisco" være to registreringer (TODO 40)?
+- Afsluttet fornyelse bevares med kurv, tilbud og historik; ny udløbsdato flytter den ikke. Næste udløb = ny kurv.
+- Sagsbegreb er fortsat uafklaret. Automatisk gruppering efter kunde + periode er **ikke** valgt som grundlag for kurve
+  (påvirker forslaget i TODO 39 på PR #57, som opdateres, når PR #57 er lagt sammen).
+- **Åbne spørgsmål til ejeren:** (a) giver en kurv I gang eller en egen markering? (b) må en linje ligge i to kurve på én
+  gang (med ⚠, som ved tilbud i dag)? (c) hvilken kilde har Navision-debitorerne (#58)? (d) skal "kundeaccept" og
+  "booking i Cisco" være to registreringer (TODO 40)? (e) skal nummeret have præfikset `FK-`?
 
 ## P2 – derefter
 
