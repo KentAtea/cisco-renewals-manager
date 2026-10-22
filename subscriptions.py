@@ -1,4 +1,5 @@
 """Local subscription snapshot import; no cloud integration."""
+import activity
 import colfilter
 import json
 import periods
@@ -9,6 +10,7 @@ FIELDS={'customer':'End Customer','offer':'Offer Name','sub_id':'Subscription ID
 STATES=('Booket','Fravalgt','I gang','Cancelled','Expired')
 def setup(db):
  with sqlite3.connect(db) as c:
+  activity.setup(c)   # v1.30.0
   c.execute('CREATE TABLE IF NOT EXISTS sub_rows (sub_id TEXT PRIMARY KEY,customer TEXT,offer TEXT,agent TEXT,status TEXT,notice TEXT,renewal TEXT,end TEXT,start TEXT,currency TEXT,monthly TEXT,po TEXT,cisco_status TEXT)')
   c.execute('CREATE TABLE IF NOT EXISTS sub_edits (sub_id TEXT PRIMARY KEY,status TEXT,notice TEXT,agent TEXT)')
   editcols={x[1] for x in c.execute('PRAGMA table_info(sub_edits)')}
@@ -281,7 +283,10 @@ def edit(db,sid,field,value):
  if field=='agent' and len(value)>120:raise ValueError('Agentnavnet er for langt')
  with sqlite3.connect(db) as c:
   if not c.execute('SELECT 1 FROM sub_rows WHERE sub_id=?',(sid,)).fetchone():raise ValueError('Subscription ikke fundet')
+  o=c.execute('SELECT COALESCE('+field+",''),customer,renewal,end FROM sub_rows WHERE sub_id=?",(sid,)).fetchone()
   c.execute('UPDATE sub_rows SET '+field+'=? WHERE sub_id=?',(value,sid))
+  if (o[0] or '')!=value:   # v1.30.0: aktivitetslog i samme transaktion
+   activity.log(c,'sub_'+field,'subscription',sid,field=field,old=o[0] or '',new=value,period=period_of(o[2],o[3]),customer=o[1] or '')
   if field in ('status','notice'):   # v1.23.0: værdien hører til den nuværende periode
    rn=c.execute('SELECT renewal,end FROM sub_rows WHERE sub_id=?',(sid,)).fetchone()
    c.execute("UPDATE sub_rows SET status_period=COALESCE(NULLIF(status_period,''),?) WHERE sub_id=?",(period_of(rn[0],rn[1]),sid))

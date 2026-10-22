@@ -21,9 +21,10 @@ import kam
 import fun
 import koncern
 import finder, recon, history, renewal
+import activity
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.27.0'
+VERSION='1.30.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -281,6 +282,8 @@ NS={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 
 def init():
  db_wal(DB)
+ activity.APP_VERSION=VERSION
+ with sqlite3.connect(DB) as c:activity.setup(c)   # v1.30.0: fælles aktivitetslog (kan kun tilføjes til)
  pmc.setup(DB)
  ea_finder.setup(DB)
  subscriptions.setup(DB)
@@ -567,6 +570,21 @@ def calculate(lines,dg,fx,currency='DKK',currency_rate=None):
   result.append(x)
  return result
 
+def quote_summary(lines,dg,currency,owner,status):
+ """v1.30.0: kort sammendrag af et tilbud til aktivitetsloggen (ikke hele tilbuddet)."""
+ try:lines=json.loads(lines) if isinstance(lines,str) else (lines or [])
+ except ValueError:lines=[]
+ act=[x for x in lines if isinstance(x,dict) and x.get('excluded') is not True]
+ tot=sum((D(str(x.get('sales_currency') or '0')) for x in act),D('0'))
+ return {'DG':str(dg),'valuta':str(currency or ''),'total':str(money(tot)),'tilvalgte linjer':len(act),'fravalgte linjer':len(lines)-len(act),'ansvarlig':str(owner or ''),'status':str(status or '')}
+
+def log_quote(c,action,qid,old=None,new=None,reason=''):
+ r=c.execute("SELECT draft,version,name,COALESCE(kind,'renewal'),owner FROM quotes WHERE id=?",(qid,)).fetchone()
+ if not r:return
+ activity.log(c,action,'quote',f'{r[3]}:{r[0]}',old='' if old is None else (json.dumps(old,ensure_ascii=False) if isinstance(old,dict) else str(old)),
+              new='' if new is None else (json.dumps(new,ensure_ascii=False) if isinstance(new,dict) else str(new)),customer=r[2] or '',
+              ref=f'{r[0]} v{r[1]}',reason=reason,details={'quote_id':qid,'type':'EA' if r[3]=='ea' else 'Renewal','ansvarlig':r[4] or ''})
+
 def clean_name(value):
  return re.sub(r'[^a-zA-Z0-9_-]+','_',str(value))[:55]
 
@@ -831,6 +849,7 @@ class Handler(BaseHTTPRequestHandler):
  def _get(self):
   p=urlparse(self.path).path
   if not self.guard(False):return
+  self.actor_context()
   if p=='/api/settings/proxy':self.respond(200,{'proxy':fx_net.get_proxy(DB)});return
   if p=='/api/backups':self.respond(200,backup_list());return
   if p in ('/atea-logo.png','/cisco-logo.png'):
@@ -886,6 +905,7 @@ class Handler(BaseHTTPRequestHandler):
     if p=='/api/renewal/numbers':self.respond(200,renewal.numbers_for(DB,args,args.get('kind','instance')));return   # v1.27.0 (#42)
     payload=renewal.export_xlsx(DB,args)
    except ValueError as e:self.respond(400,{'error':str(e)});return
+   self.alog('export','export','fornyelsesoverblik',ref='Fornyelsesoverblik (Excel)',details={'filtre':{k:str(v)[:80] for k,v in args.items() if not str(k).startswith('_') and v}})   # v1.30.0
    name='Fornyelsesoverblik_'+datetime.date.today().isoformat()+'.xlsx'
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p=='/api/renewal/threshold':
@@ -928,6 +948,7 @@ class Handler(BaseHTTPRequestHandler):
     data=customer360.overview(DB,args.get('name',[''])[0],args.get('unquoted',['0'])[0]=='1')
     payload=customer360.excel_export(data,tab)
    except ValueError as e:self.respond(400,{'error':str(e)});return
+   self.alog('export','export','kundeoverblik',ref='Kundeoverblik – '+tab,customer=args.get('name',[''])[0][:160])   # v1.30.0
    filename='Kundeoverblik_'+tab+'.xlsx'
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{filename}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p=='/api/customers/detail':
@@ -1013,6 +1034,7 @@ class Handler(BaseHTTPRequestHandler):
     name,payload=kam.package(DB,args.get('key',''),author)
     fun.log_activity(DB,author,'kam_xlsx',args.get('key',''))
    except ValueError as e:self.respond(400,{'error':str(e)});return
+   self.alog('export','export','kam-pakke',ref='KAM-pakke',customer=str(args.get('key',''))[:160])   # v1.30.0
    ascii_name=re.sub(r'[^A-Za-z0-9._-]+','_',name)
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}");self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p in ('/api/ea2','/api/ea2/customer','/api/ea2/export'):
@@ -1023,6 +1045,7 @@ class Handler(BaseHTTPRequestHandler):
     if p=='/api/ea2/customer':self.respond(200,ea_engine.customer_detail(DB,args.get('key','')));return
     payload=ea_engine.export_xlsx(DB,args)
    except ValueError as e:self.respond(400,{'error':str(e)});return
+   self.alog('export','export','ea-kandidater',ref='EA-kandidater (Excel)',details={'filtre':{k:str(v)[:80] for k,v in args.items() if not str(k).startswith('_') and v}})   # v1.30.0
    name='EA-kandidater_'+datetime.date.today().isoformat()+'.xlsx'
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p=='/api/home':
@@ -1069,8 +1092,32 @@ class Handler(BaseHTTPRequestHandler):
     # v1.24.2: tippet om PDF-installation vises kun ved PDF-eksport
     self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+str(exc),'hint':'Kør INSTALL_PDF.bat ved manglende reportlab, og genstart programmet.' if kind=='pdf' else ''})
     return
+   self.alog('export','quote',f"{(row['kind'] if 'kind' in row.keys() else '') or 'renewal'}:{row['draft']}",ref=f"{row['draft']} v{row['version']}",customer=row['name'] or '',
+             details={'eksport':{'pdf':'Kundetilbud (PDF)','customer':'Kundetilbud (Excel)','journal':'Navision-journal'}[kind],'quote_id':int(qid)})   # v1.30.0
    filename=clean_name(row['draft'])+('_'+clean_name(row['name']) if kind in ('pdf','customer') and row['name'] else '')+('_Kundetilbud.pdf' if kind=='pdf' else '_Kundetilbud.xlsx' if kind=='customer' else '_Journal.xlsx')
    self.send_response(200);self.send_header('Content-Type','application/pdf' if kind=='pdf' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{filename}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+  elif p in ('/api/activity','/api/activity/log','/api/activity/verify'):
+   # v1.30.0: aktivitetsloggen. Historik på én enhed følger enhedens se-rettighed; hele loggen og kontrollen kun administrator
+   # (indtil ejeren har besluttet, hvem der må se loggen – #28).
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    with sqlite3.connect(DB) as c:
+     if p!='/api/activity':
+      users.require_admin(c,self.profile_name())
+      self.respond(200,activity.verify(c) if p=='/api/activity/verify' else activity.search(c,args,int(args.get('limit','500') or 500)));return
+     et=str(args.get('type',''));key=str(args.get('key',''))[:300]
+     if et not in activity.ENTITY_FUNC:raise ValueError('Ukendt type')
+     func=activity.ENTITY_FUNC[et] or ('quotes_ea' if key.startswith('ea:') else 'quotes_renewal')
+     users.require(c,self.profile_name(),func,'view')
+     items=[(et,key)]
+     if et=='line' and str(args.get('pmc_id','')).isdigit():   # samme linje i PMC-arket
+      r=c.execute('SELECT customer,product,serial,instance FROM pmc_rows WHERE id=?',(int(args['pmc_id']),)).fetchone()
+      if r:items.append(('pmc_line','|'.join(str(v or '') for v in r)))
+     self.respond(200,{'rows':activity.entity(c,items),'since':activity.SINCE})
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True})
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
   elif p=='/api/autosave':
    with sqlite3.connect(DB) as c:
     row=c.execute('SELECT payload,updated FROM quote_autosave WHERE slot=?',('current',)).fetchone()
@@ -1093,6 +1140,18 @@ class Handler(BaseHTTPRequestHandler):
             '/api/eaa/customer/create':'ea_accounts','/api/eaa/customer/update':'ea_accounts','/api/eaa/activity':'ea_accounts',
             '/api/eaa/task':'ea_accounts','/api/eaa/opp':'ea_accounts'}
  def profile_name(self):return users.profile_name(self.headers)
+ def actor_context(self):
+  """v1.30.0: aktøren til aktivitetsloggen sættes af serveren ud fra profilskifteren (testsimulering, ikke login)."""
+  nm=self.profile_name()
+  try:
+   with sqlite3.connect(DB) as c:pr=users.profile(c,nm) if nm else None
+  except sqlite3.Error:pr=None
+  activity.set_context(pr['name'] if pr else nm,'testprofil' if pr else ('ukendt profil' if nm else 'ingen profil'))
+ def alog(self,action,entity_type,key='',**kw):
+  """Hændelse lige efter en gennemført ændring (egne korte transaktioner). Fejl i loggen stopper ikke brugerens arbejde,
+  men skrives i Systemloggen."""
+  try:activity.log_db(DB,action,entity_type,key,**kw)
+  except Exception as exc:log_failure('aktivitetslog',exc)
  def need(self,func,level='edit'):
   with sqlite3.connect(DB) as c:users.require(c,self.profile_name(),func,level)
  def need_admin(self):
@@ -1100,6 +1159,7 @@ class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   p=urlparse(self.path).path
   if not self.guard(True):return
+  self.actor_context()
   try:
    if p in self.ADMIN_POST:self.need_admin()
    elif p in self.FUNC_POST:self.need(self.FUNC_POST[p])
@@ -1128,7 +1188,10 @@ class Handler(BaseHTTPRequestHandler):
     if p=='/api/eaa/import/cancel':self.respond(200,ea_import.cancel(d.get('token')));return
     if p in ('/api/eaa/import/confirm','/api/eaa/demo/load'):
      if not backup_database(force=True):raise ValueError('Importen er stoppet: der kunne ikke laves en sikkerhedskopi af databasen. Intet er ændret.')
-     self.respond(200,ea_import.confirm(DB,d.get('token'),d.get('choices') or {},actor) if p=='/api/eaa/import/confirm' else ea_demo.load(DB,actor));return
+     res=ea_import.confirm(DB,d.get('token'),d.get('choices') or {},actor) if p=='/api/eaa/import/confirm' else ea_demo.load(DB,actor)
+     self.alog('import_ea','import','ea-demo' if p=='/api/eaa/demo/load' else str((res or {}).get('filename') or 'ea-import')[:160],source='import',
+               details={k:res.get(k) for k in ('import_id','customers','agreements','opps','filename') if isinstance(res,dict) and k in res})   # v1.30.0
+     self.respond(200,res);return
     with sqlite3.connect(DB) as c:
      if p=='/api/eaa/demo/clear':r=ea_accounts.demo_clear(c)
      else:r={'/api/eaa/customer/create':ea_accounts.create_customer,'/api/eaa/customer/update':ea_accounts.update_customer,
@@ -1148,7 +1211,12 @@ class Handler(BaseHTTPRequestHandler):
     c=sqlite3.connect(DB,timeout=30,isolation_level=None)
     try:
      c.execute('BEGIN IMMEDIATE')
+     before=c.execute('SELECT display_name,teams,is_admin,perms FROM employees WHERE id=?',(int(d.get('id') or 0),)).fetchone()
      users.set_access(c,self.profile_name(),d.get('id'),d.get('teams') or [],bool(d.get('is_admin')),d.get('perms'),bool(d.get('reset')))
+     after=c.execute('SELECT display_name,teams,is_admin,perms FROM employees WHERE id=?',(int(d.get('id') or 0),)).fetchone()
+     if before and tuple(before)!=tuple(after):   # v1.30.0
+      fmt=lambda r:json.dumps({'teams':json.loads(r[1] or '[]'),'administrator':bool(r[2]),'rettigheder':json.loads(r[3]) if r[3] else 'teamets forvalg'},ensure_ascii=False)
+      activity.log(c,'user_access','user',str(d.get('id')),old=fmt(before),new=fmt(after),customer='',ref=before[0])
      c.execute('COMMIT')
     except BaseException:
      if c.in_transaction:c.execute('ROLLBACK')
@@ -1173,24 +1241,33 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/customers/save':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<30000:raise ValueError('Ugyldige kundedata')
-    self.respond(200,customers.save(DB,json.loads(self.rfile.read(length))));return
+    d=json.loads(self.rfile.read(length));r=customers.save(DB,d)
+    self.alog('customer_saved','customer',str(d.get('name') or '')[:160],customer=str(d.get('name') or '')[:160],
+              details={'tidligere navn':str(d.get('old_name') or '')[:160],'ansvarlig':str(d.get('owner') or '')[:100]})
+    self.respond(200,r);return
    if p=='/api/customers/alias':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>5000:raise ValueError('Ugyldigt alias')
-    self.respond(200,customers.add_alias(DB,json.loads(self.rfile.read(length))));return
+    d=json.loads(self.rfile.read(length));r=customers.add_alias(DB,d)
+    self.alog('alias_saved','customer',str(d.get('customer') or d.get('name') or ''),new=str(d.get('alias') or ''),customer=str(d.get('customer') or d.get('name') or ''))
+    self.respond(200,r);return
    if p=='/api/customers/contact':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<12000:raise ValueError('Ugyldige kontaktdata')
-    self.respond(200,customers.save_contact(DB,json.loads(self.rfile.read(length))));return
+    d=json.loads(self.rfile.read(length));r=customers.save_contact(DB,d)
+    self.alog('contact_saved','customer',str(d.get('customer') or ''),customer=str(d.get('customer') or ''),details={'rolle':str(d.get('role') or '')[:80],'slettet':bool(d.get('delete'))})
+    self.respond(200,r);return
    if p=='/api/employees/transfer':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<4000:raise ValueError('Ugyldig overdragelse')
-    count=transfer_subscriptions(json.loads(self.rfile.read(length)))
+    d=json.loads(self.rfile.read(length));count=transfer_subscriptions(d)
+    self.alog('subs_transfer','subscription','',old=str(d.get('from','')),new=str(d.get('to','')),details={'antal':count})
     self.respond(200,{'ok':True,'count':count});return
    if p=='/api/employees/save':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<12000:raise ValueError('Ugyldige medarbejderdata')
-    save_employee(json.loads(self.rfile.read(length)))
+    d=json.loads(self.rfile.read(length));save_employee(d)
+    self.alog('employee_saved','user',str(d.get('id') or ''),new=str(d.get('display_name',''))[:80],details={'aktiv':d.get('active'),'initialer':str(d.get('initials',''))[:30]})
     self.respond(200,{'ok':True,'employees':employee_list()});return
    if p=='/api/subscriptions/import':
     length=int(self.headers.get('Content-Length','0'))
@@ -1198,8 +1275,10 @@ class Handler(BaseHTTPRequestHandler):
     from urllib.parse import unquote
     filename=unquote(self.headers.get('X-Filename','Subscriptions.xlsx'))[:160]
     if not filename.lower().endswith(('.xlsx','.csv')):raise ValueError('Vælg en .xlsx- eller .csv-fil')
-    rows=subscriptions.parse_file(self.rfile.read(length),filename)
-    self.respond(200,{'ok':True,**subscriptions.save(DB,filename,rows)});return
+    raw=self.rfile.read(length);rows=subscriptions.parse_file(raw,filename)
+    res=subscriptions.save(DB,filename,rows)
+    self.alog('import_subs','import',filename,source='import',ref=filename,details={'sha256':hashlib.sha256(raw).hexdigest(),'rækker':len(rows)})
+    self.respond(200,{'ok':True,**res});return
    if p=='/api/subscriptions/edit':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<=5000:raise ValueError('Ugyldig ændring')
@@ -1235,37 +1314,51 @@ class Handler(BaseHTTPRequestHandler):
     if not 0<length<=2000:raise ValueError('Ugyldig forespørgsel')
     data=json.loads(self.rfile.read(length))
     if p=='/api/ccwr/cancel':self.respond(200,ccwr_lines.cancel(DB,data.get('token','')));return
-    self.respond(200,ccwr_lines.confirm(DB,data.get('token',''),data.get('filename',''),data.get('report_date',''),data.get('force_category','')));return
+    res=ccwr_lines.confirm(DB,data.get('token',''),data.get('filename',''),data.get('report_date',''),data.get('force_category',''))
+    self.alog('import_ccwr','import',str(data.get('filename',''))[:160],source='import',ref=str(data.get('filename',''))[:160],
+              details={k:res.get(k) for k in ('category','count','new','changed','report_date','import_id') if isinstance(res,dict) and k in res})
+    self.respond(200,res);return
    if p=='/api/pmc/import':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<=35_000_000:raise ValueError('Ugyldig PMC-filstørrelse')
     from urllib.parse import unquote
     filename=unquote(self.headers.get('X-Filename','PMC.xlsx'))[:160]
     if not filename.lower().endswith('.xlsx'):raise ValueError('Vælg en .xlsx-fil')
-    items,meta=pmc.import_pmc(self.rfile.read(length))
+    raw=self.rfile.read(length);items,meta=pmc.import_pmc(raw)
     st={}
     iid=pmc.save_import(DB,filename,items,meta,st)
+    self.alog('import_pmc','import',filename,source='import',ref=filename,details={'sha256':hashlib.sha256(raw).hexdigest(),'rækker':len(items),'import_id':iid})
     self.respond(200,{'ok':True,'id':iid,'count':len(items),'mapping':meta['mapping'],'edits':st});return
    if p in ('/api/koncern/save','/api/koncern/link','/api/koncern/move','/api/koncern/contact'):
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>20000:raise ValueError('Ugyldig forespørgsel')
     data=json.loads(self.rfile.read(length))
     fn={'/api/koncern/save':koncern.save_group,'/api/koncern/link':koncern.link_name,'/api/koncern/move':koncern.move_entity,'/api/koncern/contact':koncern.save_contact}[p]
-    self.respond(200,fn(DB,data));return
+    res=fn(DB,data)
+    ak={'/api/koncern/save':'koncern_saved','/api/koncern/link':'koncern_link','/api/koncern/move':'koncern_move','/api/koncern/contact':'koncern_contact'}[p]
+    keep=('key','group_key','entity_key','owner','role') if ak=='koncern_contact' else ('key','group_key','entity_key','name','owner')
+    self.alog(ak,'koncern',str(data.get('key') or data.get('group_key') or '')[:200],
+              details={k:str(v)[:160] for k,v in data.items() if k in keep})   # kontaktpersoners navn/e-mail logges ikke
+    self.respond(200,res);return
    if p=='/api/home/target':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>2000:raise ValueError('Ugyldigt mål')
-    self.respond(200,home.set_target(DB,json.loads(self.rfile.read(length))));return
+    d=json.loads(self.rfile.read(length));res=home.set_target(DB,d)
+    self.alog('target_set','target',f"{d.get('quarter','')}|{d.get('owner','')}",new=str(d.get('amount','')),details={'kvartal':str(d.get('quarter','')),'medarbejder':str(d.get('owner','')) or 'teamet'})
+    self.respond(200,res);return
    if p=='/api/ea2/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>5000:raise ValueError('Ugyldig EA-ændring')
     data=json.loads(self.rfile.read(length))
-    self.respond(200,ea_engine.update(DB,str(data.get('key','')),str(data.get('status','')),str(data.get('note',''))));return
+    res=ea_engine.update(DB,str(data.get('key','')),str(data.get('status','')),str(data.get('note','')))
+    self.alog('ea_status','ea',str(data.get('key',''))[:200],new=str(data.get('status','')),reason=str(data.get('note',''))[:500])
+    self.respond(200,res);return
    if p=='/api/ea/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>5000:raise ValueError('Ugyldig EA-ændring')
     data=json.loads(self.rfile.read(length))
     ea_finder.update(DB,str(data.get('customer','')),str(data.get('status','')),str(data.get('note','')))
+    self.alog('ea_status','ea',str(data.get('customer',''))[:200],new=str(data.get('status','')),reason=str(data.get('note',''))[:500],customer=str(data.get('customer',''))[:200])
     self.respond(200,{'ok':True});return
    if p=='/api/renewal/threshold':
     length=int(self.headers.get('Content-Length','0'))
@@ -1274,11 +1367,14 @@ class Handler(BaseHTTPRequestHandler):
     out=renewal.set_threshold(DB,data.get('value','')) if 'value' in data else {'ok':True}
     if 'currency' in data:out|=renewal.set_currency(DB,data.get('currency',''))
     if 'switch_date' in data:out|=renewal.set_switch_date(DB,data.get('switch_date',''))
+    self.alog('setting_changed','setting','fornyelse',new=json.dumps({k:data[k] for k in ('value','currency','switch_date') if k in data},ensure_ascii=False))
     self.respond(200,out);return
    if p=='/api/fx/markup':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<500:raise ValueError('Ugyldigt tillæg')
-    self.respond(200,{'markup':fx_net.set_markup(DB,json.loads(self.rfile.read(length)).get('markup'))});return
+    mk=fx_net.set_markup(DB,json.loads(self.rfile.read(length)).get('markup'))
+    self.alog('setting_changed','setting','valutatillæg',new=str(mk))
+    self.respond(200,{'markup':mk});return
    if p=='/api/pmc/follow':
     # v1.22.0: "Følg PMC-arket igen" i PMC-ark-visningen (linjens id i det seneste PMC-ark er stabilt mellem visninger)
     length=int(self.headers.get('Content-Length','0'))
@@ -1374,6 +1470,7 @@ class Handler(BaseHTTPRequestHandler):
       try: existing_id=int(existing_id)
       except (ValueError,TypeError):raise ValueError('Ugyldigt tilbuds-ID')
       old=c.execute('SELECT id,draft,version,archived,deleted FROM quotes WHERE id=?',(existing_id,)).fetchone()
+      prev=c.execute('SELECT lines,dg,currency,owner,status FROM quotes WHERE id=?',(existing_id,)).fetchone()
       if old is None or old[3] or old[4]:raise ValueError('Tilbuddet findes ikke eller er arkiveret/slettet')
       if old[1]!=draft:raise ValueError('Kladdenummeret er ændret. Brug Gem som ny version for at undgå at overskrive forkert tilbud.')
       fx_meta=check_fx_meta(data,c.execute('SELECT fx,fx_date,fx_meta FROM quotes WHERE id=?',(existing_id,)).fetchone())
@@ -1381,6 +1478,8 @@ class Handler(BaseHTTPRequestHandler):
       log_fx_event(c,existing_id,data['fx'],fx_meta)
       c.execute('UPDATE quotes SET price_protection=?,debtor_number=?,name=?,dg=?,fx=?,fx_date=?,currency=?,currency_rate=?,language=?,source=?,lines=?,owner=?,status=? WHERE id=?',
        (pp,debtor,name,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '')),language,str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde')),existing_id))
+      a,b=quote_summary(prev[0],prev[1],prev[2],prev[3],prev[4]),quote_summary(lines,data['dg'],data.get('currency','DKK'),data.get('owner',''),data.get('status','Kladde'))
+      if a!=b or (prev[0] or '')!=json.dumps(lines):log_quote(c,'quote_updated',existing_id,a,b)   # v1.30.0
       self.respond(200,{'version':old[2],'id':existing_id,'message':'Tilbud opdateret'});return
      # "Gem som ny version" af et eksisterende tilbud: kontrollér mod seneste version; helt nyt tilbud: ingen undtagelser
      prior=c.execute("SELECT fx,fx_date,fx_meta FROM quotes WHERE draft=? AND COALESCE(kind,'renewal')=? AND COALESCE(deleted,0)=0 ORDER BY version DESC LIMIT 1",(draft,qkind)).fetchone() if mode=='new_version' else None
@@ -1391,12 +1490,13 @@ class Handler(BaseHTTPRequestHandler):
      saved_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
      c.execute('UPDATE quotes SET fx_meta=? WHERE id=?',(fx_meta,saved_id))
      log_fx_event(c,saved_id,data['fx'],fx_meta)
+     log_quote(c,'quote_created' if version==1 else 'quote_new_version',saved_id,None,quote_summary(lines,data['dg'],data.get('currency','DKK'),data.get('owner',''),data.get('status','Kladde')))   # v1.30.0
     self.respond(200,{'version':version,'id':saved_id,'message':'Tilbudsversion gemt lokalt'});return
    if p=='/api/quote-action':
     qid=int(data['id']);action=data['action']
     if action not in ('status','owner','archive','restore','trash','untrash'):raise ValueError('Ukendt handling')
     with sqlite3.connect(DB) as c:
-     old=c.execute('SELECT owner,kind FROM quotes WHERE id=?',(qid,)).fetchone()
+     old=c.execute('SELECT owner,kind,status FROM quotes WHERE id=?',(qid,)).fetchone()
      if old is None:raise ValueError('Tilbud ikke fundet')
      self.need('quotes_'+('ea' if (old[1] or '')=='ea' else 'renewal'))   # v1.25.0
      if action in ('status','owner'):
@@ -1405,9 +1505,13 @@ class Handler(BaseHTTPRequestHandler):
       if action=='owner' and value!=str(old[0] or ''):
        c.execute('INSERT INTO owner_events(quote_id,previous_owner,new_owner,changed_at) VALUES(?,?,?,?)',(qid,str(old[0] or ''),value,datetime.datetime.now().isoformat(timespec='seconds')))
       c.execute(f'UPDATE quotes SET {action}=? WHERE id=?',(value,qid))
+      before=str((old[0] if action=='owner' else old[2]) or '')
+      if before!=value:log_quote(c,'quote_'+action,qid,before,value)   # v1.30.0
      else:
       column='archived' if action in ('archive','restore') else 'deleted'
+      cur=c.execute(f'SELECT COALESCE({column},0) FROM quotes WHERE id=?',(qid,)).fetchone()[0]
       c.execute(f'UPDATE quotes SET {column}=? WHERE id=?',(1 if action in ('archive','trash') else 0,qid))
+      if int(cur or 0)!=(1 if action in ('archive','trash') else 0):log_quote(c,'quote_'+action,qid)   # v1.30.0
     self.respond(200,{'ok':True});return
    self.respond(404,{'error':'Ikke fundet'})
   except users.Forbidden as e:

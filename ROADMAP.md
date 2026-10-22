@@ -7,7 +7,7 @@ Versionsplanen. Claude foreslår, og ejeren godkender. Opgaverne står i GitHub 
 
 Begge skal være på plads, før der bygges.
 
-Status: 22-10-2026 (opdateret efter v1.26.3). Næste: v1.27.0 (PR #44) er opdateret med v1.26.3 og afventer gennemgang.
+Status: 22-10-2026 (opdateret efter ejerens roadmap for fornyelsesarbejdsgangen). v1.27.0 er leveret (PR #44). Åbne forslag: v1.28.0 Mac (PR #53), v1.29.0 tilbud → Fornyelsesoverblik (PR #56) og v1.30.0 aktivitetslog (denne etape).
 
 ## Næste versioner
 
@@ -27,10 +27,48 @@ Status: 22-10-2026 (opdateret efter v1.26.3). Næste: v1.27.0 (PR #44) er opdate
 | v1.26.2 | Sikrere ZIP-opdatering ("Adgang nægtet"/OneDrive, ingen sletning af mapper, sikker gendannelse, tydelig besked) + profilskifteren kan altid nås og Ugens postmand kun på Renewal's Min side | #48, #39, #26 / PR #49 (#40 samlet heri) | Besluttet 21.–22-10-2026 | Samlet som v1.26.2 efter ejerens beslutning 22-10-2026. Første installation manuel. Leveret 22-10-2026 (PR #49). |
 | v1.26.3 | EA-import af den rigtige Account Mapping FY27-fil: overskrifterne genkendes, ufarlige bemærkninger skilles fra reelle problemer, flere aftaler (udløbsdatoer) pr. kunde bevares, forståelige dubletvalg | Ejerens bestilling 22-10-2026 / PR (ny) | Besluttet (ejerens bestilling 22-10-2026) | Versionsrækkefølgen v1.26.3 før v1.27.0 er godkendt af ejeren 22-10-2026. Leveret 22-10-2026 (PR #51). |
 | v1.27.0 | Fornyelsesoverblik: PMC-funktioner (dashboard, filtre, markering/kopiering, filtreret eksport), faste kolonneoverskrifter, Tilbudsnr. og Servicetilstand (E), ens kategorisering overalt | #42 / PR #44 | Besluttet (ejerens bestilling 22-10-2026) | Versionsnummer godkendt af ejeren 22-10-2026. Egen opdatering. Under gennemgang. |
+| v1.30.0 | Fælles aktivitetslog: hvem, hvornår, før/efter og begrundelse; 🕘 historik på linjer, subscriptions og tilbud; Aktivitetslog under Indstillinger (administrator); kontrol af loggen. Etape 1 af fornyelsesarbejdsgangen (punkt 10) | #28 / PR (ny) | Indhold: ejerens roadmap 22-10-2026. Åbent i #28: hvem må se hele loggen, opbevaringstid (foreløbigt: administrator, intet slettes) | Foreslået. Ejeren har bedt om at starte etape 1. |
 
 **Leveringsrækkefølge (ejerens beslutning 22-10-2026):** separate opdateringer, som gennemgås og godkendes hver for sig:
 v1.26.0 (EA-test, PR #43 – leveret) → v1.26.2 (opdateringsrettelse + profilskifter, PR #49 – første installation manuel) → v1.27.0 (Fornyelsesoverblik, PR #44). Hver ZIP bygges fra
 `main`, når den pågældende PR er lagt sammen. Godkendelse af rækkefølgen er ikke godkendelse af sammenlægning.
+
+## Fornyelsesarbejdsgang og dokumentation (ejerens roadmap 22-10-2026)
+
+Ejerens beslutning: alle 10 funktioner bevares. Første fase er godkendt som **udviklingsretning**: 1, 2, 3, 6, 9 og 10.
+Punkt 4, 5, 7 og 8 er til senere. Retningen er ikke en godkendelse af konkrete kodeændringer eller af sammenlægning.
+Arbejdsgangen er: find og fordel → kontrollér grundlag → afklar behov → tilbud → opfølgning og risiko → bestilling og
+dækning → afslut med resultat.
+
+**Cisco CX Audit:** Funktionerne gør dokumentationen lettere. De er ikke kontrolleret mod Ateas aktuelle auditcheckliste,
+så programmet påstår ingen compliance.
+
+| # | Funktion | Fase | Findes i dag (main, 22-10-2026) | Mangler |
+|---|---|---|---|---|
+| 1 | Mine næste handlinger på forsiden | Første | Min side har udløb 30/60/90, "Mangler status", kunder at tage fat i, tilbud der venter på svar, kvartaler og konkurrence. "Kræver handling" og datakvalitet findes i Fornyelsesoverblikket. | Opgaver med ejer og frist, udsæt/afslut med begrundelse, rykkere, manglende ordre, sager uden ejer, én prioriteret liste med direkte link. |
+| 2 | Fornyelsesplan og kontrolpunkter | Første | Udløbsvinduer (30/60/90, FYRR/PYRR). Perioder pr. fornyelse (v1.23.0). Prisbeskyttelse kun på tilbud. Opsigelsesfrist kun på subscriptions. | Konfigurerbare T−180/90/60/30, registrering af dato/ansvarlig/vurdering/næste handling, adskilte datotyper, håndtering af ændret udløb. |
+| 3 | Risiko og løsningsplan | Første | Intet (kun farven "risiko" og mærket Overdue på subscriptions). | Det hele. |
+| 4 | Kontrol af datagrundlag | Senere | Afstemning PMC ↔ Cisco, datakvalitetskort, "Datakilder · sidst opdateret". | Kontrol før tilbud, Navision, entydigt debitornummer. |
+| 5 | Kundens udbytte og adoption | Senere | Intet. | Det hele (manuelt først). |
+| 6 | Roller og overdragelser | Første | Teams og rettigheder (`users.py`), ansvarlig på linjer/kunder/tilbud/subscriptions, overdragelse af subscriptions, ansvarsskift på tilbud. Kontakter har en fritekst-rolle. #55 (samlet brugeradministration) og #30 (overdragelse ved deaktivering) er bestilt/åbne. | Faste roller pr. kunde/sag (Renewal-ansvarlig, sælger, CSM, EA-specialist), opgaver med ejer, FocalScope-reference. Skal bygge på #55 – ingen egen brugeradministration. |
+| 7 | Samling af kontrakter og udløb | Senere | Intet (idé: co-term-beregner). | Det hele. |
+| 8 | LDOS, manglende dækning og migration | Senere | LDOS-regel (tech refresh-leads), udækkede enheder (NEVER COVERED). | Beslutning pr. linje, erstatningstilbud. |
+| 9 | Tilbud til bekræftet fornyelse | Første | Tilbudsnr. og tilbudsbehandling på linjerne (v1.27.0). **PR #56 (v1.29.0, ikke lagt sammen):** tilbud → I gang/Fravalgt, Booket-knap, genåbning, overlap og tilbudshistorik. | Skelne kundeaccept, ordre og bekræftet ny dækning. Ordre afventer datagrundlaget i TODO 26. |
+| 10 | Målinger og dokumentationshistorik | Første | Booket % og kvartaler (pipeline), PYRR tabt, statusskift uden person, periodehistorik. **v1.30.0:** fælles aktivitetslog med person. | Renewal rate og rettidighed med definitioner, tal der kan åbnes til linjerne, auditvisning pr. kunde/periode. |
+
+**Foreslået rækkefølge (hver etape i egen PR; kræver ejerens godkendelse af versionsplaceringen):**
+
+| Etape | Indhold | Afhænger af | Acceptkriterier |
+|---|---|---|---|
+| 1 – v1.30.0 | Fælles aktivitetslog (punkt 10, grundlag for alt andet) | – | Alle ændringer i kernedata logges med person, tid, før/efter og periode, i samme transaktion. Kun tilføjelse, kontrol af kæden. Historik pr. linje/subscription/tilbud for dem, der må se dem. Ældre data vises som "ikke registreret". Ingen ændring af eksisterende regler. |
+| 2 | Opgaver og ejerskab (punkt 1 og 6, del 1): én opgavetabel knyttet til de eksisterende nøgler (linje + periode, subscription + periode, tilbud, koncern) med ejer, frist, næste handling og udsæt/afslut med begrundelse. "Uden ejer"-liste til den, der fordeler. | Etape 1. Beslutning om sagsbegrebet (se nedenfor). #55 for rollen "fordeler". | Ingen dubletter (fast nøgle pr. kilde, enhed, periode og type). Afsluttede opgaver genåbnes aldrig automatisk. Alle skift logges. Rettighed på serveren. |
+| 3 | Kontrolpunkter (punkt 2): T-dage under Indstillinger, som laver opgaver via etape 2. Udløb, prisbeskyttelse, opsigelse og interne frister holdes adskilt. | Etape 2 | Ændret udløbsdato følger periodereglen (v1.23.0). Gentagen import giver ingen nye opgaver. Afsluttede sager springes over. |
+| 4 | Risiko (punkt 3): årsag, alvor (Ukendt er standard), ansvarlig, handling, frist og resultat på samme nøgler. | Etape 2–3 | Ukendt ≠ lav. Forklaring på hver markering. Opfølgning ved kontrolpunkter. |
+| 5 | Mine næste handlinger (punkt 1): én prioriteret liste på Min side. | Etape 2–4, PR #56 | Samme tal og kategorier som Fornyelsesoverblikket. Udfør næste handling med få klik. |
+| 6 | Roller pr. kunde, FocalScope-reference, overdragelse (punkt 6, del 2) | #55, #30 | Ingen egen brugeradministration. Eksisterende ansvarlige bevares. |
+| 7 | Bekræftet fornyelse og målinger (punkt 9 rest + 10 rest): accept/ordre/ny dækning, renewal rate, rettidighed, drill-down. | PR #56, TODO 26 | Ingen opfundne bookingdatoer eller beløb. Fravalg tæller i nævneren; forkert data/dublet adskilles fra reelt tab. |
+
+**Åbne beslutninger (bygges ikke før svar):** se `TODO.md` → "Fornyelsesarbejdsgang (22-10-2026)".
 
 ## Senere (EA) – kun afklaring, ingen udvikling før ejerens beslutning
 - #45 EA-beregningsregler og økonomifelter · #46 intern konkurrence og EA-dashboard · #47 EA-importens testantagelser

@@ -72,6 +72,19 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Fornyelsesarbejdsgang (ejerens roadmap 22-10-2026)
+
+Alle 10 funktioner er gemt i `ROADMAP.md`. Første fase (retning): 1, 2, 3, 6, 9 og 10. Senere: 4, 5, 7 og 8.
+
+| # | Emne | Status / afklaring |
+|---|---|---|
+| 38 | **Etape 1 – fælles aktivitetslog (v1.30.0, #28).** | Bygget (foreslået). Foreløbige valg til ejerens beslutning: kun administratoren ser hele loggen (historikken på en linje følger se-rettigheden), intet slettes, før Atea fastsætter en opbevaringstid. Kontaktpersoners navn og e-mail logges ikke. |
+| 39 | **Sagsbegrebet.** | ⚠ Uafklaret. Forslag: ingen ny "sag"-tabel nu. Opgaver, kontrolpunkter og risici hænger på de eksisterende nøgler (linje + periode, subscription + periode, tilbud, koncern). En "sag" vises som koncern + udløbsperiode. Flere tilbud pr. linje håndteres allerede i PR #56. |
+| 40 | **Kundeaccept, ordre og ny dækning (punkt 9).** | ⚠ Uafklaret. Forslag: "Booket" bevares som i dag. Tre ekstra kendsgerninger vises ved siden af: (1) kundeaccept – registreret med Booket-knappen i PR #56; (2) ordre – en manuel ordre-/SO-reference, indtil der er Navision-data (TODO 26); (3) ny dækning bekræftet – automatisk, når Cisco viser en ny periode på en booket linje. Spørgsmål: er Booket-knappen = kundeaccept? |
+| 41 | **Fravalgsårsag i målinger.** Roadmappen kræver, at forkert data/dublet adskilles fra reelt tab, og at fravalg ikke fjernes fra nævneren. | ⚠ Uafklaret. Forslag: de eksisterende detaljerede statusser grupperes én gang i `statuses.py` i "reelt tab" (fx Kunden har fravalgt, Anden partner) og "ikke et tab" (fx Linje annulleret). Ejeren og den PMC-ansvarlige kollega skal godkende grupperingen. |
+| 42 | **Roller pr. kunde (punkt 6).** | ⚠ Afventer #55. Renewal-ansvarlig, sælger, CSM og EA-specialist er roller på kunden/sagen – ikke adgangsroller. De bruger brugerne fra #55. FocalScope-referencen gemmes som et link/nummer på opgaven. Ingen integration. |
+| 43 | **Rækkefølge med PR #56.** | PR #56 og v1.30.0 ændrer samme sted i `renewal.py`. Forslag: læg #56 sammen først, så tilpasser jeg v1.30.0. Tilbudshistorikken fra #56 (`quote_events`) skal derefter også skrive til den fælles log, så der ikke opstår to historikker. |
+
 ## P2 – derefter
 
 | # | Opgave | Status / afklaring |

@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 
+import activity
 import colfilter
 import eastate
 import history
@@ -62,6 +63,7 @@ CF_DATES = {'end'}
 
 def setup(db):
     with sqlite3.connect(db) as c:
+        activity.setup(c)   # v1.30.0: ændringer logges i samme transaktion
         c.execute('CREATE TABLE IF NOT EXISTS renewal_edits (ident TEXT PRIMARY KEY, customer_status TEXT, comment TEXT, dismissed TEXT, changed TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS renewal_meta (k TEXT PRIMARY KEY, v TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS renewal_dirty (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, key TEXT, changed TEXT)')
@@ -1019,6 +1021,14 @@ def _event(c, ident, row, old, new):
         pass
 
 
+def _alog(c, r, action, fld='', old='', new='', batch=None):
+    """v1.30.0: én hændelse pr. linje i aktivitetsloggen – i samme transaktion som ændringen."""
+    activity.log(c, action, 'line', r['ident'], field=fld, old=old, new=new, period=(r.get('end_iso') or '')[:10],
+                 customer=r.get('customer') or '', ref=batch['ref'] if batch and batch['n'] > 1 else '',
+                 details={'pmc_id': r.get('pmc_id'), 'serial': r.get('serial') or '', 'instance': r.get('instance') or '',
+                          'product': r.get('product') or '', 'mass': batch['n'] if batch and batch['n'] > 1 else 0})
+
+
 def update(db, data):
     """Set status/comment on one or more rows (flueben -> masseopdatering). data: {rids:[...], field, value} or {rids, action}."""
     rids = [int(x) for x in (data.get('rids') or [])][:5000]
@@ -1058,6 +1068,7 @@ def update(db, data):
             part = rids[k:k + 500]
             rows += [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE rid IN ({",".join("?" for _ in part)})', part)]
         followed = skipped = 0
+        batch = {'n': len(rows), 'ref': f'Massehandling {stamp} ({len(rows)} linjer)'}
         for r in rows:
             if action == 'follow_pmc':
                 if r['pmc_id'] is None:
@@ -1067,8 +1078,11 @@ def update(db, data):
                     continue
                 done.add(r['pmc_id'])
                 _mark(c, 'pmc', r['pmc_id'])
-                followed += bool(pmc.follow_pmc_c(c, r['pmc_id'], field))
+                got = pmc.follow_pmc_c(c, r['pmc_id'], field)
+                followed += bool(got)
                 p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (r['pmc_id'],)).fetchone()
+                for fld in got:
+                    _alog(c, r, 'line_follow_pmc', fld, r[fld] or '', (p[0] if fld == 'customer_status' else p[1]) or '', batch)
                 c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', r['pmc_id']))
                 _restate_rows(c, 'pmc_id=?', (r['pmc_id'],))
                 _refresh_stext(c, 'pmc_id=?', (r['pmc_id'],))
@@ -1078,6 +1092,7 @@ def update(db, data):
                           (r['ident'], r['signal_key'], stamp))
                 c.execute("UPDATE renewal_rows SET signal='',signal_key='' WHERE ident=?", (r['ident'],))
                 _mark(c, 'ident', r['ident'])
+                _alog(c, r, 'line_dismiss', '', r.get('signal') or '', '', batch)
                 continue
             if r['pmc_id'] is not None:
                 if r['pmc_id'] in done:
@@ -1100,6 +1115,8 @@ def update(db, data):
                           (r['ident'], value, stamp, r['end_iso'] or ''))
                 c.execute(f'UPDATE renewal_rows SET {field}=? WHERE ident=? AND pmc_id IS NULL', (value, r['ident']))
                 where, key = 'ident=? AND pmc_id IS NULL', r['ident']
+            if (r[field] or '') != value:
+                _alog(c, r, 'line_status' if field == 'customer_status' else 'line_comment', field, r[field] or '', value, batch)
             if field == 'comment':
                 _refresh_stext(c, where, (key,))
             if field == 'customer_status':

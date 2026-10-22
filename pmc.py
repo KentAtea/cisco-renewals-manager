@@ -1,5 +1,6 @@
 """Local PMC Excel import and searchable renewal data. No external services."""
 import zipfile, io, json, sqlite3, datetime, re, collections
+import activity
 import navstate
 import periods
 import statuses
@@ -55,6 +56,7 @@ def import_pmc(blob):
 
 def setup(db):
  with sqlite3.connect(db) as c:
+  activity.setup(c)   # v1.30.0
   c.execute('CREATE TABLE IF NOT EXISTS pmc_imports (id INTEGER PRIMARY KEY,filename TEXT, imported TEXT, row_count INTEGER, mapping TEXT)')
   c.execute('CREATE TABLE IF NOT EXISTS pmc_rows (id INTEGER PRIMARY KEY, import_id INTEGER, row_number INTEGER, customer TEXT, product TEXT, serial TEXT, instance TEXT, service TEXT, expiry TEXT, owner TEXT, kam TEXT, status TEXT, offer TEXT, description TEXT, comment TEXT, quantity TEXT, cancelled TEXT, renewal_status TEXT)')
   existing={r[1] for r in c.execute('PRAGMA table_info(pmc_rows)')}
@@ -215,7 +217,12 @@ def update_line(db,line_id,field,value):
  if field not in ('customer_status','comment'):raise ValueError('Ugyldigt felt')
  if field=='customer_status' and value and value not in CUSTOMER_STATUSES:raise ValueError('Ukendt kundestatus')
  if len(value)>3000:raise ValueError('Teksten er for lang')
- with sqlite3.connect(db) as c:update_line_c(c,line_id,field,value)
+ with sqlite3.connect(db) as c:
+  o=c.execute(f'SELECT COALESCE({field},\'\'),customer FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
+  update_line_c(c,line_id,field,value)
+  if o and (o[0] or '')!=value:   # v1.30.0: aktivitetslog i samme transaktion
+   activity.log(c,'line_status' if field=='customer_status' else 'line_comment','pmc_line',_line_key(c,line_id),field=field,old=o[0] or '',new=value,
+                period=current_period(c,line_id) or '',customer=o[1] or '',details={'pmc_id':line_id})
 
 def current_period(c,line_id):
  """v1.23.0: linjens nuværende periode = Ciscos slutdato i overblikket, ellers arkets udløbsdato."""
@@ -289,7 +296,16 @@ def follow_pmc_c(c,line_id,field=''):
  return done
 
 def follow_pmc(db,line_id,field=''):
- with sqlite3.connect(db) as c:return follow_pmc_c(c,int(line_id),field)
+ with sqlite3.connect(db) as c:
+  before=c.execute('SELECT customer_status,comment,customer FROM pmc_rows WHERE id=?',(int(line_id),)).fetchone()
+  done=follow_pmc_c(c,int(line_id),field)
+  if done and before:   # v1.30.0: aktivitetslog
+   after=c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?',(int(line_id),)).fetchone()
+   for fld in done:
+    i=0 if fld=='customer_status' else 1
+    activity.log(c,'line_follow_pmc','pmc_line',_line_key(c,int(line_id)),field=fld,old=before[i] or '',new=after[i] or '',
+                 period=current_period(c,int(line_id)) or '',customer=before[2] or '',details={'pmc_id':int(line_id)})
+  return done
 
 def override_info(c,ids):
  """{pmc_id: {felt: {'local': True, 'pmc': arkets værdi, 'differs': bool}}} for linjer med programmets forrang."""

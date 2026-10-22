@@ -74,6 +74,44 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.30.0 (foreslået) – Fælles aktivitetslog: hvem gjorde hvad, hvornår (22-10-2026)
+**Første etape af ejerens roadmap for fornyelsesarbejdsgangen (punkt 10) og issue #28.** Loggen er grundlaget for de
+næste etaper: opgaver og ejerskab, kontrolpunkter, risiko og "Mine næste handlinger". Ingen eksisterende regler ændres.
+
+**Det registreres nu – med person, tidspunkt, før og efter:**
+- Status og kommentar i Fornyelsesoverblikket og PMC-ark-visningen, "Følg PMC-arket igen" og afviste Cisco-signaler.
+  En massehandling giver én hændelse pr. linje med en fælles reference.
+- Subscriptions: status, note og ansvarlig (agent) samt overdragelser.
+- Tilbud: oprettet, opdateret (sammendrag: DG, valuta, total, antal til- og fravalgte linjer, ansvarlig, status), ny
+  version, status, ansvarlig, arkiv og papirkurv.
+- Importer (CCW-R, PMC-ark, subscription-ark, EA-fil – filnavn, antal og en kontrolsum af filen) og eksporter
+  (Fornyelsesoverblik, Kundeoverblik, KAM-pakke, EA-kandidater, kundetilbud, Navision-journal).
+- Kundekort, aliaser, kontaktpersoner (kun rolle – ikke navn eller e-mail), koncernstruktur, kvartalsmål, EA-vurderinger,
+  indstillinger, medarbejdere, teams og rettigheder.
+
+**Sådan virker det**
+- **Personen sættes af programmet** ud fra profilskifteren. Browseren kan ikke sende et andet navn. Profilen er stadig en
+  **testsimulering, ikke et login**, og står derfor som "Bo · testprofil".
+- **Ændringen og hændelsen gemmes samtidig** for linjer, PMC-linjer, subscriptions, tilbud og rettigheder: enten gemmes
+  begge, eller ingen af dem. Øvrige hændelser (import, eksport, kunder, mål, indstillinger) skrives lige efter, at
+  ændringen er gemt.
+- **Loggen kan kun tilføjes til.** Databasen afviser ændring og sletning, og hver hændelse forsegles med den forriges
+  kontrolsum. "Kontrollér loggen" viser, om noget er ændret uden om programmet.
+- **🕘 Historik** på hver linje i Fornyelsesoverblikket, hver subscription og hvert tilbud (alle versioner). Den kan ses af
+  alle, der må se linjen, subscriptionen eller tilbuddet.
+- **Indstillinger → Aktivitetslog** (kun administrator): hele loggen med søgning på kunde, nummer, person, hændelse og
+  datoer.
+
+**Ældre data:** Ændringer fra før v1.30.0 er ikke registreret med person. Statusskift fra de gamle tabeller vises som
+"Ikke registreret (før v1.30.0)", og lukkede perioder vises som automatiske hændelser. Der opdigtes ingen personer eller
+tidspunkter. Opdateringen ændrer ingen eksisterende data. Den tilføjer kun de to nye tabeller.
+
+**Foreløbige valg, til ejerens beslutning (#28):** Kun administratoren ser hele loggen. Intet slettes, indtil Atea
+fastsætter en opbevaringstid.
+
+**Ikke med endnu:** opgaver, kontrolpunkter, risiko og forsidens handlinger (næste etaper, se ROADMAP). Profilen er
+stadig ikke et login (#31).
+
 # v1.27.0 – Fornyelsesoverblik: PMC-funktioner, faste overskrifter og ens kategorisering (22-10-2026)
 **Issue #42** – udvider og præciserer #18 (fire statuskategorier). #20 om Navision-udtrækket gælder fortsat.
 Bygger oven på v1.26.3 (EA-test, sikrere opdatering og EA-import er med). Installeres som almindelig opdatering fra v1.26.2 eller v1.26.3.
