@@ -92,9 +92,32 @@ with sync_playwright() as p:
     check(pg.input_value('#crmTeam') == 'ea', 'Seneste valg huskes efter genindlæsning')
     api('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'reset': True}, ADMIN)
 
-    print('6) Uden profil:')
+    print('6) Profil uden adgang til noget – man kan altid skifte tilbage (#39):')
+    api('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'perms': {}}, ADMIN)
+    use(REN)
+    check(not pg.is_visible('a.nav-item[href="#homePanel"]') and pg.is_visible('#crmProfileBar #crmProfileSel'),
+          'Profil uden adgang: Min side er skjult, men profilskifteren står i båndet')
+    with pg.expect_navigation():
+        pg.select_option('#crmProfileBar #crmProfileSel', ADMIN)
+    pg.wait_for_timeout(1500)
+    bar = pg.inner_text('#crmProfileBar')
+    check(ADMIN in bar and 'administrator' in bar and pg.is_visible('a.nav-item[href="#homePanel"]'), f'Skift tilbage til administratoren via båndet ({bar!r})')
+    use(REN)
+    pg.click('a.nav-item[href="#settingsPanel"]'); pg.wait_for_timeout(500)
+    check(pg.is_visible('#crmMyProfile #crmProfileSel2'), 'Indstillinger → Min profil har også profilskifteren')
+    with pg.expect_navigation():
+        pg.select_option('#crmMyProfile #crmProfileSel2', ADMIN)
+    pg.wait_for_timeout(1500)
+    check(ADMIN in pg.inner_text('#crmProfileBar') and 'administrator' in pg.inner_text('#crmProfileBar'), 'Skift tilbage til administratoren via Min profil')
+    api('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'reset': True}, ADMIN)
+
+    print('7) Uden profil:')
     use('')
     check('Vælg testprofil' in pg.inner_text('#crmProfileBar'), 'Uden valgt profil beder båndet om at vælge en testprofil')
+    with pg.expect_navigation():
+        pg.select_option('#crmProfileBar #crmProfileSel', ADMIN)
+    pg.wait_for_timeout(1500)
+    check(ADMIN in pg.inner_text('#crmProfileBar'), 'Uden valgt profil kan en profil vælges direkte i båndet')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     b.close()
 

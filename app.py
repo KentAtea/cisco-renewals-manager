@@ -23,7 +23,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.26.0'
+VERSION='1.26.2'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -936,6 +936,11 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/me':   # v1.25.0: valgt testprofil, team og flueben (testsimulering)
    with sqlite3.connect(DB) as c:self.respond(200,users.me(c,self.profile_name()))
    return
+  elif p=='/api/update/status':   # fejlrettelse 22-10-2026: resultatet af den seneste ZIP-opdatering (ingen kundedata)
+   try:st=json.loads((ROOT/'update_status.json').read_text(encoding='utf-8'))
+   except (OSError,ValueError):st={}
+   keep=('time','from','to','state','message','backup','failed_files')
+   self.respond(200,{'status':{k:st.get(k) for k in keep if k in st},'version':VERSION,'help_file':(ROOT/'OPDATERING_FEJLEDE_LÆS_MIG.txt').exists()});return
   elif p=='/api/joke':   # v1.25.1: dagens joke (lokal samling, dansk dato)
    self.respond(200,{'joke':jokes.today()});return
   elif p.startswith('/api/eaa/'):   # v1.26.0 (#32): EA-test – kræver "se" på EA-kunder og muligheder
@@ -1162,7 +1167,7 @@ class Handler(BaseHTTPRequestHandler):
     if not db_checkpoint(DB):raise ValueError('Opdateringen er stoppet: databasen er optaget (fx en import eller søgning). Intet er ændret. Vent et øjeblik og prøv igen.')
     staged=stage_update(payload,ROOT,version)
     self.respond(200,{'ok':True,'version':version,'message':'Pakken er kontrolleret. Programmet genstarter og opdaterer.'})
-    threading.Thread(target=lambda: (time.sleep(1.0),subprocess.Popen([sys.executable,str(staged),str(ROOT)],cwd=str(ROOT),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
+    threading.Thread(target=lambda: (time.sleep(1.0),subprocess.Popen([sys.executable,str(staged),str(ROOT),str(version),VERSION],cwd=str(ROOT),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
     return
    if p=='/api/customers/save':
     length=int(self.headers.get('Content-Length','0'))

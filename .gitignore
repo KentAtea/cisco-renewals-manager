@@ -62,3 +62,7 @@ testrun/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Resultat af ZIP-opdatering (lokalt, aldrig i GitHub)
+update_status.json
+OPDATERING_FEJLEDE_LÆS_MIG.txt

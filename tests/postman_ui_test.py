@@ -106,7 +106,7 @@ with sync_playwright() as p:
     check(call('GET', '/api/postman')[1]['person']['name'] == ADMIN, '... og flyttes tilbage (↑)')
 
     print('4) Synlig for alle profiler og teams:')
-    for prof, team in ((REN, 'Renewal'), (EA, 'EA')):
+    for prof, team in ((REN, 'Renewal'),):
         use(prof); home()
         box = pg.inner_text('#crmPostman') if pg.is_visible('#crmPostman') else ''
         check(f'uge {WEEK}' in box.lower() and ADMIN in box and pg.locator('#crmPostman img.pm-pic').count() == 1 and f'Næste uge: {REN}' in box,
@@ -114,6 +114,7 @@ with sync_playwright() as p:
     same = {call('GET', '/api/postman', profile=x)[1]['person']['name'] for x in (ADMIN, REN, EA, '')}
     check(same == {ADMIN}, f'Samme postmand for alle profiler – også uden valgt profil ({same})')
     use(EA); home()
+    check(not pg.is_visible('#crmPostman') and pg.is_visible('#crmEaHome'), "Ugens postmand vises ikke på EA's Min side (ejerens beslutning 21-10-2026)")
     joke = call('GET', '/api/joke')[1]['joke']
     check(pg.is_visible('#crmEaJoke') and joke in pg.inner_text('#crmEaJoke'), "EA's Min side viser dagens joke")
     use(REN); home()
