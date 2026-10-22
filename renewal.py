@@ -48,7 +48,8 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'counts INTEGER', 'ea TEXT', 'nav TEXT', 'in_pmc TEXT', 'pmc_id INTEGER', 'owner TEXT', 'owner_src TEXT', 'value REAL',
         'customer_status TEXT', 'comment TEXT', 'signal TEXT', 'signal_key TEXT', 'line_key TEXT', 'quantity TEXT',
         'value_est INTEGER', 'inelig TEXT', 'dear_optout INTEGER', 'value_est_amt REAL', 'est_note TEXT',
-        'serial_n TEXT', 'instance_n TEXT', 'stext TEXT']  # v1.21.3: normaliserede numre og samlet søgetekst til hurtige opslag
+        'serial_n TEXT', 'instance_n TEXT', 'stext TEXT',  # v1.21.3: normaliserede numre og samlet søgetekst til hurtige opslag
+        'owner_base TEXT', 'owner_base_src TEXT']  # v1.28.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
 CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', 'description': 'description', 'serial': 'serial',
@@ -87,7 +88,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v6|' + '|'.join(parts)  # v6 (v1.23.1): status og kommentar hver sin periode -> bygges om én gang
+    return 'v7|' + '|'.join(parts)  # v7 (v1.28.0): ansvarlig fra Renewal-tilbud (owner_base) -> bygges om én gang
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -201,7 +202,7 @@ def _offers(c, pmc_ids):
 def classify_row(r, offers, links):
     """(kategori, afledt status, tilbudsnr., tilbudsbehandling) for én linje i overblikket – samme regel overalt."""
     offer = offers.get(r.get('pmc_id'), '') if r.get('pmc_id') is not None else ''
-    treatment = pmc.link_for_row({'instance': r.get('instance'), 'serial': r.get('serial')}, links)['treatment'] if links is not None else ''
+    treatment = pmc.link_for_row({'instance': r.get('instance'), 'serial': r.get('serial'), 'end_iso': r.get('end_iso')}, links)['treatment'] if links is not None else ''
     cat, derived = statuses.classify(r.get('customer_status'), statuses.is_optout(r.get('nav')), offer, treatment)
     return cat, derived, offer, treatment
 
@@ -314,6 +315,9 @@ def _mark(c, kind, key):
 
 def _reapply(c, start):
     for kind, key in c.execute('SELECT DISTINCT kind,key FROM renewal_dirty WHERE seq>?', (start,)).fetchall():
+        if kind == 'owners':   # v1.28.0: et tilbud er gemt/booket/slettet under ombygningen
+            apply_quote_owners(c)
+            continue
         if kind == 'pmc':
             p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (int(key),)).fetchone()
             if p:
@@ -643,6 +647,17 @@ def _rebuild(db, force):
                 r['owner'], r['owner_src'] = by_gu[r['gu']].most_common(1)[0][0], 'Samme koncern'
             elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
                 r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
+        # v1.28.0 (issue #50, ejerens beslutning 22-10-2026): Renewal-tilbuddets ansvarlige (tilbuddets egen – ikke den, der
+        # gemte) bruges KUN som sidste udvej: når hverken PMC-arket, samme Cisco-konto, samme koncern eller kundekartoteket
+        # giver en ansvarlig. Eksisterende ansvarlige ændres aldrig. owner_base er ansvarlig uden tilbud, så linjen bliver
+        # tom igen, hvis tilbuddet slettes eller hører til en tidligere periode.
+        qlinks = pmc.annotate(pmc.quote_links_c(c), pmc.rows_resolver(rows))   # sikker kobling ud fra den nye liste
+        for r in rows:
+            r['owner_base'], r['owner_base_src'] = r['owner'], r['owner_src']
+            if not r['owner'] and not r.get('minor'):   # ejerens beslutning 22-10-2026: kun som sidste udvej
+                qo = quote_owner(r, qlinks)
+                if qo:
+                    r['owner'], r['owner_src'] = canon(qo[0]), 'Tilbud ' + qo[1]
         # Beslutning 15 (rettet efter review): anslået listepris for service-linjer i vinduet, som ikke er i PMC.
         # * Sammenligneligt grundlag: PMC-listepris pr. stk. (Adjusted Opportunity / Quantity) på samme produkt OG
         #   serviceniveau, ganget med Ciscos antal. Antagelse: PMC-beløbet er 12 måneders listepris i PMC-valutaen,
@@ -948,6 +963,9 @@ def search(db, args):
         cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.27.0 (#42)
         r.update(status_cat=statuses.LABELS[cat], status_cat_key=cat, derived_status=derived, quote_no=offer,
                  treatment=pmc.TREATMENT_LABELS.get(treatment, ''), nav_label=r.get('nav') or '')
+        lf = pmc.link_for_row(r, links)   # v1.28.0 (#50): tilbud i programmet – kan åbnes fra linjen; ⚠ ved flere tilbud
+        r['quotes'] = [{k: q.get(k) for k in ('id', 'draft', 'version', 'status', 'kind', 'booked', 'excluded', 'archived')} for q in lf['quote_links']]
+        r['quote_conflict'] = lf['quote_conflict']
     return {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
             'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi, 'dashboard': dash}
 
@@ -956,7 +974,7 @@ def _dashboard(c, clause, params, links):
     """v1.27.0 (#42): teamets fornyelsesdashboard for de aktuelle filtre – samme regel og grundlag som PMC-arket:
     antal linjer og kendt listepris (PMC); booket procent = bookede linjer / alle linjer i filteret (antal, ikke beløb).
     Fravalgt tæller hverken som udestående eller booket. Anslåede beløb lægges ikke sammen med de kendte."""
-    rows = [dict(r) for r in c.execute(f'SELECT customer_status,nav,pmc_id,instance,serial,value,rule FROM renewal_rows WHERE {clause}', params)]
+    rows = [dict(r) for r in c.execute(f'SELECT customer_status,nav,pmc_id,instance,serial,value,rule,end_iso FROM renewal_rows WHERE {clause}', params)]
     offers = _offers(c, [r['pmc_id'] for r in rows])
     d = {k: {'count': 0, 'value': 0.0} for k in statuses.ORDER}
     for r in rows:
@@ -1021,10 +1039,11 @@ def _event(c, ident, row, old, new):
         pass
 
 
-def _alog(c, r, action, fld='', old='', new='', batch=None):
-    """v1.30.0: én hændelse pr. linje i aktivitetsloggen – i samme transaktion som ændringen."""
+def _alog(c, r, action, fld='', old='', new='', batch=None, ref='', reason=''):
+    """v1.30.0: én hændelse pr. linje i aktivitetsloggen – i samme transaktion som ændringen. ref/reason bruges, når
+    ændringen kommer fra et Renewal-tilbud (v1.28.0): fx ref "KL-1001 v2", reason "Fravalgt i tilbuddet"."""
     activity.log(c, action, 'line', r['ident'], field=fld, old=old, new=new, period=(r.get('end_iso') or '')[:10],
-                 customer=r.get('customer') or '', ref=batch['ref'] if batch and batch['n'] > 1 else '',
+                 customer=r.get('customer') or '', ref=ref or (batch['ref'] if batch and batch['n'] > 1 else ''), reason=reason,
                  details={'pmc_id': r.get('pmc_id'), 'serial': r.get('serial') or '', 'instance': r.get('instance') or '',
                           'product': r.get('product') or '', 'mass': batch['n'] if batch and batch['n'] > 1 else 0})
 
@@ -1077,15 +1096,7 @@ def update(db, data):
                 if r['pmc_id'] in done:
                     continue
                 done.add(r['pmc_id'])
-                _mark(c, 'pmc', r['pmc_id'])
-                got = pmc.follow_pmc_c(c, r['pmc_id'], field)
-                followed += bool(got)
-                p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (r['pmc_id'],)).fetchone()
-                for fld in got:
-                    _alog(c, r, 'line_follow_pmc', fld, r[fld] or '', (p[0] if fld == 'customer_status' else p[1]) or '', batch)
-                c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', r['pmc_id']))
-                _restate_rows(c, 'pmc_id=?', (r['pmc_id'],))
-                _refresh_stext(c, 'pmc_id=?', (r['pmc_id'],))
+                followed += follow_pmc_row_c(c, r, field, batch=batch)
                 continue
             if action == 'dismiss':
                 c.execute('INSERT INTO renewal_edits(ident,dismissed,changed) VALUES(?,?,?) ON CONFLICT(ident) DO UPDATE SET dismissed=excluded.dismissed,changed=excluded.changed',
@@ -1094,35 +1105,7 @@ def update(db, data):
                 _mark(c, 'ident', r['ident'])
                 _alog(c, r, 'line_dismiss', '', r.get('signal') or '', '', batch)
                 continue
-            if r['pmc_id'] is not None:
-                if r['pmc_id'] in done:
-                    continue
-                pmc.update_line_c(c, r['pmc_id'], field, value, r['end_iso'] or None)
-                done.add(r['pmc_id'])
-                _mark(c, 'pmc', r['pmc_id'])
-                c.execute(f'UPDATE renewal_rows SET {field}=? WHERE pmc_id=?', (value, r['pmc_id']))
-                where, key = 'pmc_id=?', r['pmc_id']
-            else:
-                if r['ident'] in done:
-                    continue
-                done.add(r['ident'])
-                _mark(c, 'ident', r['ident'])
-                if field == 'customer_status' and (r['customer_status'] or '') != value:
-                    _event(c, r['ident'], r, r['customer_status'], value)
-                # v1.23.0: værdien hører til linjens nuværende periode (Ciscos slutdato)
-                c.execute(f'INSERT INTO renewal_edits(ident,{field},changed,period) VALUES(?,?,?,?) ON CONFLICT(ident) DO UPDATE SET {field}=excluded.{field},changed=excluded.changed,'
-                          "period=CASE WHEN excluded.period<>'' THEN excluded.period ELSE renewal_edits.period END",
-                          (r['ident'], value, stamp, r['end_iso'] or ''))
-                c.execute(f'UPDATE renewal_rows SET {field}=? WHERE ident=? AND pmc_id IS NULL', (value, r['ident']))
-                where, key = 'ident=? AND pmc_id IS NULL', r['ident']
-            if (r[field] or '') != value:
-                _alog(c, r, 'line_status' if field == 'customer_status' else 'line_comment', field, r[field] or '', value, batch)
-            if field == 'comment':
-                _refresh_stext(c, where, (key,))
-            if field == 'customer_status':
-                if value in BOOKED or value in LOST:
-                    c.execute(f"UPDATE renewal_rows SET signal='',signal_key='' WHERE {where}", (key,))
-                _restate_rows(c, where, (key,))
+            write_c(c, r, field, value, stamp, done, batch=batch)
         c.execute('COMMIT')
     except BaseException:
         if c.in_transaction:
@@ -1136,6 +1119,120 @@ def update(db, data):
     return {'ok': True, 'updated': len(rows)}
 
 
+def write_c(c, r, field, value, stamp, done=None, batch=None, log=True, ref='', reason=''):
+    """Én linjes status eller kommentar – den ENE skrivevej for flueben/masseopdatering og (v1.28.0) Renewal-tilbud.
+    Linjer i PMC-arket gemmes på PMC-linjen med programmets forrang (overlever ny PMC-import); andre linjer i
+    renewal_edits. Værdien hører til linjens nuværende fornyelsesperiode (Ciscos slutdato, v1.23.0). Kaldes inde i en
+    åben skrivetransaktion. Returnerer False, hvis linjen allerede er skrevet i samme handling (samme PMC-linje).
+    v1.30.0: aktivitetsloggen skrives HER (samme transaktion) – én hændelse pr. linje og faktisk ændring, uanset om ændringen
+    kommer fra fluebenet, masseændring eller et tilbud. log=False bruges kun, når kalderen selv logger det samlede resultat
+    (genvalg: status fra før fravalget + "Følg PMC-arket igen" = én hændelse)."""
+    done = set() if done is None else done
+    if r['pmc_id'] is not None:
+        if r['pmc_id'] in done:
+            return False
+        pmc.update_line_c(c, r['pmc_id'], field, value, r['end_iso'] or None)
+        done.add(r['pmc_id'])
+        _mark(c, 'pmc', r['pmc_id'])
+        c.execute(f'UPDATE renewal_rows SET {field}=? WHERE pmc_id=?', (value, r['pmc_id']))
+        where, key = 'pmc_id=?', r['pmc_id']
+    else:
+        if r['ident'] in done:
+            return False
+        done.add(r['ident'])
+        _mark(c, 'ident', r['ident'])
+        if field == 'customer_status' and (r['customer_status'] or '') != value:
+            _event(c, r['ident'], r, r['customer_status'], value)
+        # v1.23.0: værdien hører til linjens nuværende periode (Ciscos slutdato)
+        c.execute(f'INSERT INTO renewal_edits(ident,{field},changed,period) VALUES(?,?,?,?) ON CONFLICT(ident) DO UPDATE SET {field}=excluded.{field},changed=excluded.changed,'
+                  "period=CASE WHEN excluded.period<>'' THEN excluded.period ELSE renewal_edits.period END",
+                  (r['ident'], value, stamp, r['end_iso'] or ''))
+        c.execute(f'UPDATE renewal_rows SET {field}=? WHERE ident=? AND pmc_id IS NULL', (value, r['ident']))
+        where, key = 'ident=? AND pmc_id IS NULL', r['ident']
+    if log and (r[field] or '') != value:
+        _alog(c, r, 'line_status' if field == 'customer_status' else 'line_comment', field, r[field] or '', value, batch, ref, reason)
+    if field == 'comment':
+        _refresh_stext(c, where, (key,))
+    if field == 'customer_status':
+        if value in BOOKED or value in LOST:
+            c.execute(f"UPDATE renewal_rows SET signal='',signal_key='' WHERE {where}", (key,))
+        _restate_rows(c, where, (key,))
+    return True
+
+
+def follow_pmc_row_c(c, r, field='customer_status', batch=None, log=True, ref='', reason=''):
+    """v1.22.0-reglen "Følg PMC-arket igen" for én overbliks-linje i PMC-arket (samme kode som fluebenet).
+    v1.30.0: logger én hændelse pr. felt, der følger arket igen (med værdien før og efter)."""
+    _mark(c, 'pmc', r['pmc_id'])
+    before = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (r['pmc_id'],)).fetchone()
+    got = pmc.follow_pmc_c(c, r['pmc_id'], field)
+    done = bool(got)
+    p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (r['pmc_id'],)).fetchone()
+    if log:
+        for fld in got:
+            i = 0 if fld == 'customer_status' else 1
+            _alog(c, r, 'line_follow_pmc', fld, before[i] or '', p[i] or '', batch, ref, reason)
+    c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', r['pmc_id']))
+    _restate_rows(c, 'pmc_id=?', (r['pmc_id'],))
+    _refresh_stext(c, 'pmc_id=?', (r['pmc_id'],))
+    return done
+
+
+def quote_owner(r, qlinks):
+    """(ansvarlig, tilbudsnr.) fra det nyeste Renewal-tilbud i linjens nuværende periode – eller None."""
+    best = None
+    for m in pmc.matches_for_row(r, qlinks):
+        if m.get('kind') != 'renewal' or not m.get('latest', True) or not str(m.get('owner') or '').strip():
+            continue
+        if pmc.link_is_old(m, pmc.row_period(r)):
+            continue
+        if best is None or m['id'] > best['id']:
+            best = m
+    return (best['owner'], best['draft']) if best else None
+
+
+def apply_quote_owners(c, qlinks=None):
+    """v1.28.0: genberegn ansvarlig fra Renewal-tilbud uden fuld ombygning (efter gem, booking, papirkurv m.m.).
+    Kun linjer, der kan være påvirket: linjer med ansvarlig fra et tilbud og linjer med et tilbudsnummer."""
+    if qlinks is None:
+        qlinks = pmc.quote_links_c(c)
+    canon = _employees(c)
+    inst = sorted({num_key(k[1]) for k in qlinks if k[0] == 'I'})
+    ser = sorted({num_key(k[1]) for k in qlinks if k[0] == 'S'})   # serie kun fra tilbudslinjer uden instansnummer
+    try:
+        rows = [dict(zip(('rid', 'instance', 'serial', 'end_iso', 'owner', 'owner_src', 'owner_base', 'owner_base_src'), x)) for x in c.execute(
+            "SELECT rid,instance,serial,end_iso,owner,owner_src,COALESCE(owner_base,owner),COALESCE(owner_base_src,owner_src) FROM renewal_rows "
+            "WHERE minor=0 AND (owner_src LIKE 'Tilbud %' OR instance_n IN (SELECT value FROM json_each(?)) OR serial_n IN (SELECT value FROM json_each(?)))",
+            (json.dumps(inst), json.dumps(ser)))]
+    except sqlite3.OperationalError:
+        return 0
+    changed = []
+    for r in rows:
+        owner, src = r['owner_base'] or '', r['owner_base_src'] or ''
+        if not owner:   # kun som sidste udvej – PMC, konto, koncern og kundekartotek går forrest
+            qo = quote_owner(r, qlinks)
+            if qo:
+                owner, src = canon(qo[0]), 'Tilbud ' + qo[1]
+        if (owner, src) != (r['owner'] or '', r['owner_src'] or ''):
+            c.execute('UPDATE renewal_rows SET owner=?,owner_src=? WHERE rid=?', (owner, src, r['rid']))
+            changed.append(r['rid'])
+    if changed:
+        _refresh_stext(c, 'rid IN (SELECT value FROM json_each(?))', (json.dumps(changed),))
+    return len(changed)
+
+
+def quotes_changed(db):
+    """v1.28.0: kaldes efter alle ændringer af Renewal-tilbud (gem, booking, genåbning, status, papirkurv, arkiv)."""
+    with sqlite3.connect(db, timeout=30) as c:
+        if not c.execute("SELECT name FROM sqlite_master WHERE name='renewal_rows'").fetchone():
+            return
+        if 'owner_base' not in {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}:
+            return   # bygges om ved næste søgning (fingeraftryk v7)
+        _mark(c, 'owners', 'quotes')   # ombygning i gang: genberegnes efter ombytningen
+        apply_quote_owners(c)
+    _changed(db)
+
+
 EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern', 'gu_name'), ('Cisco-konto', 'customer_id'),
                ('Produkt', 'product'), ('Beskrivelse', 'description'), ('Serienummer', 'serial'), ('Instansnummer', 'instance'),
                ('Kontrakt', 'contract'), ('Cisco-status', 'cisco_status'), ('Slutdato', 'end_iso'), ('Last Date of Support', 'ldos_iso'),
@@ -1143,7 +1240,8 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
                ('Ansvarlig fundet via', 'owner_src'), ('Listepris (PMC)', 'value'), ('Listepris anslået', 'value_est_amt'), ('Anslået – bemærkning', 'est_note'), ('Status på kunden', 'customer_status'), ('Statuskategori', 'status_cat'), ('Kommentar', 'comment'),
                ('Servicetilstand (E)', 'nav'), ('Tilbudsnr. (PMC)', 'quote_no'), ('Afledt status', 'derived_status'), ('Tilbudsbehandling', 'treatment'),
                ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
-               ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig')]
+               ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig'),
+               ('Tilbud i programmet', 'quote_refs')]   # v1.28.0 (#50)
 
 
 def export_xlsx(db, args):
@@ -1167,6 +1265,8 @@ def export_xlsx(db, args):
         r['dear_label'] = {2: 'Denne enhed', 1: 'Ja', 3: 'Mulig – valuta for PMC-priser ikke bekræftet'}.get(r.get('dear_optout'), '')
         cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.27.0 (#42): samme regel som overalt
         r.update(status_cat=statuses.LABELS[cat], derived_status=derived, quote_no=offer, treatment=pmc.TREATMENT_LABELS.get(treatment, ''))
+        r['quote_refs'] = ', '.join(f"{q['draft']} v{q['version']}" + (' (fravalgt)' if q.get('excluded') else ' (booket)' if q.get('booked') else '')
+                                    for q in pmc.link_for_row(r, links)['quote_links'])
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)
             if k in ('value', 'value_est_amt') and v is not None:
@@ -1175,7 +1275,7 @@ def export_xlsx(db, args):
                 ws.write_string(i, j, str(v))
     ws.freeze_panes(1, 0)
     ws.autofilter(0, 0, max(1, len(rows)), len(EXPORT_COLS) - 1)
-    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30]):
+    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30, 30]):
         ws.set_column(j, j, w)
     wb.close()
     return out.getvalue()

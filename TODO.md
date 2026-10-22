@@ -83,7 +83,23 @@ Alle 10 funktioner er gemt i `ROADMAP.md`. Første fase (retning): 1, 2, 3, 6, 9
 | 40 | **Kundeaccept, ordre og ny dækning (punkt 9).** | ⚠ Uafklaret. Forslag: "Booket" bevares som i dag. Tre ekstra kendsgerninger vises ved siden af: (1) kundeaccept – registreret med Booket-knappen i PR #56; (2) ordre – en manuel ordre-/SO-reference, indtil der er Navision-data (TODO 26); (3) ny dækning bekræftet – automatisk, når Cisco viser en ny periode på en booket linje. Spørgsmål: er Booket-knappen = kundeaccept? |
 | 41 | **Fravalgsårsag i målinger.** Roadmappen kræver, at forkert data/dublet adskilles fra reelt tab, og at fravalg ikke fjernes fra nævneren. | ⚠ Uafklaret. Forslag: de eksisterende detaljerede statusser grupperes én gang i `statuses.py` i "reelt tab" (fx Kunden har fravalgt, Anden partner) og "ikke et tab" (fx Linje annulleret). Ejeren og den PMC-ansvarlige kollega skal godkende grupperingen. |
 | 42 | **Roller pr. kunde (punkt 6).** | ⚠ Afventer #55. Renewal-ansvarlig, sælger, CSM og EA-specialist er roller på kunden/sagen – ikke adgangsroller. De bruger brugerne fra #55. FocalScope-referencen gemmes som et link/nummer på opgaven. Ingen integration. |
-| 43 | **Rækkefølge med PR #56.** | PR #56 og v1.30.0 ændrer samme sted i `renewal.py`. Forslag: læg #56 sammen først, så tilpasser jeg v1.30.0. Tilbudshistorikken fra #56 (`quote_events`) skal derefter også skrive til den fælles log, så der ikke opstår to historikker. Plan (efter #56 er lagt sammen): logningen flyttes fra `renewal.update` til `renewal.write_c`, så både fluebenet og tilbudssynkroniseringen logger én gang pr. linje; `quote_sync.event` (gemt/booket/genåbnet) skriver også en hændelse; fravalg og genvalg logges via `write_c`; ansvarlig fra tilbud logges som linjehændelse, kun når feltet var tomt. Ingen dobbelthændelser: én skrivevej, én hændelse. |
+| 43 | **Rækkefølge med PR #56.** | Løst 22-10-2026: #56 er lagt sammen som v1.28.0 (ejerens beslutning), og v1.30.0 er opdateret med `main`. Status og kommentar logges nu i den fælles skrivevej (`renewal.write_c`, `renewal.follow_pmc_row_c`), så flueben, masseændring og tilbud logges ét sted. Fravalg, booking og genvalg fra tilbud logges med tilbuddets reference; genvalg som én hændelse. Booking og genåbning står også på tilbuddet (`quote_booked`, `quote_reopened`); `quote_events` bevares. |
+
+## Beslutninger i v1.28.0 – #50 (22-10-2026)
+
+- Gemt Renewal-tilbud: tilvalgte linjer er I gang (afledt – ingen status skrives); fravalgte får "Kunden har fravalgt".
+- Booket: én serverhandling bag knappen i oversigten og knappen i tilbuddet. Kun sikkert koblede, tilvalgte linjer bliver
+  Booket for den aktuelle periode. Overlap med andre tilbud kræver aktiv bekræftelse. Tilbuddet får status Godkendt.
+- Genåbn: alle med redigeringsadgang til Renewal tilbud. Linjerne beholder Booket; ændring sker i Fornyelsesoverblikket.
+- Ansvarlig (ejerens beslutning 22-10-2026): tilbuddets ansvarlige kun som sidste udvej efter PMC, samme Cisco-konto,
+  samme koncern og kundekartotek. Eksisterende ansvarlige bevares. Tomme ansvarlige må udfyldes fra eksisterende, sikkert
+  koblede tilbud ved opdateringen.
+- Tilbuddets periode = linjens slutdato hos Cisco, da tilbuddet blev gemt. Kun nyeste version uden for papirkurven tæller.
+- Ingen automatisk engangsoverførsel af eksisterende tilbuds fravalg eller booking (ejerens beslutning 22-10-2026).
+  Fravalg kræver gem; booking kræver aktiv handling.
+- Booking sætter tilbudsstatus til Godkendt (ejerens beslutning 22-10-2026).
+- Versionsplan (ejerens beslutning 22-10-2026): v1.28.0 = #50/PR #56, v1.29.0 = Mac/PR #53, v1.30.0 = aktivitetslog/PR #57.
+  Mac-testpakkerne "v1.28.0"/"v1.28.1" var testpakker, ikke udgivelser.
 
 ## P2 – derefter
 

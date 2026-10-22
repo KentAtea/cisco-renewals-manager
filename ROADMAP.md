@@ -7,7 +7,7 @@ Versionsplanen. Claude foreslår, og ejeren godkender. Opgaverne står i GitHub 
 
 Begge skal være på plads, før der bygges.
 
-Status: 22-10-2026 (opdateret efter ejerens roadmap for fornyelsesarbejdsgangen). v1.27.0 er leveret (PR #44). Åbne forslag: v1.28.0 Mac (PR #53), v1.29.0 tilbud → Fornyelsesoverblik (PR #56) og v1.30.0 aktivitetslog (denne etape).
+Status: 22-10-2026. v1.28.0 (PR #56) er lagt sammen i `main` og pakket. Næste: v1.29.0 (Mac, PR #53) og v1.30.0 (aktivitetslog, PR #57) er begge opdateret med v1.28.0 og afventer gennemgang hver for sig.
 
 ## Næste versioner
 
@@ -26,11 +26,15 @@ Status: 22-10-2026 (opdateret efter ejerens roadmap for fornyelsesarbejdsgangen)
 | v1.26.0 | EA-test v1: kundeoverblik, muligheder, opfølgning, opret kunde og EA-Excel-import (træk-og-slip) | #32 / PR #43 | Besluttet 21-10-2026 (afgrænset test) | Leveret 22-10-2026 (godkendt af ejeren). Udskudte punkter: #45, #46, #47. |
 | v1.26.2 | Sikrere ZIP-opdatering ("Adgang nægtet"/OneDrive, ingen sletning af mapper, sikker gendannelse, tydelig besked) + profilskifteren kan altid nås og Ugens postmand kun på Renewal's Min side | #48, #39, #26 / PR #49 (#40 samlet heri) | Besluttet 21.–22-10-2026 | Samlet som v1.26.2 efter ejerens beslutning 22-10-2026. Første installation manuel. Leveret 22-10-2026 (PR #49). |
 | v1.26.3 | EA-import af den rigtige Account Mapping FY27-fil: overskrifterne genkendes, ufarlige bemærkninger skilles fra reelle problemer, flere aftaler (udløbsdatoer) pr. kunde bevares, forståelige dubletvalg | Ejerens bestilling 22-10-2026 / PR (ny) | Besluttet (ejerens bestilling 22-10-2026) | Versionsrækkefølgen v1.26.3 før v1.27.0 er godkendt af ejeren 22-10-2026. Leveret 22-10-2026 (PR #51). |
-| v1.27.0 | Fornyelsesoverblik: PMC-funktioner (dashboard, filtre, markering/kopiering, filtreret eksport), faste kolonneoverskrifter, Tilbudsnr. og Servicetilstand (E), ens kategorisering overalt | #42 / PR #44 | Besluttet (ejerens bestilling 22-10-2026) | Versionsnummer godkendt af ejeren 22-10-2026. Egen opdatering. Under gennemgang. |
-| v1.30.0 | Fælles aktivitetslog: hvem, hvornår, før/efter og begrundelse; 🕘 historik på linjer, subscriptions og tilbud; Aktivitetslog under Indstillinger (administrator); kontrol af loggen. Etape 1 af fornyelsesarbejdsgangen (punkt 10) | #28 / PR (ny) | Indhold: ejerens roadmap 22-10-2026. Åbent i #28: hvem må se hele loggen, opbevaringstid (foreløbigt: administrator, intet slettes) | Foreslået. Ejeren har bedt om at starte etape 1. |
+| v1.27.0 | Fornyelsesoverblik: PMC-funktioner (dashboard, filtre, markering/kopiering, filtreret eksport), faste kolonneoverskrifter, Tilbudsnr. og Servicetilstand (E), ens kategorisering overalt | #42 / PR #44 | Besluttet (ejerens bestilling 22-10-2026) | Versionsnummer godkendt af ejeren 22-10-2026. Egen opdatering. Lagt sammen i `main` 22-10-2026 (PR #44). |
+| v1.28.0 | Renewal-tilbud → Fornyelsesoverblik: I gang ved gem, Fravalgt, ansvarlig fra tilbud (kun som sidste udvej), Booket (to knapper, samme handling), grøn visning, ⚠ ved flere tilbud, Genåbn | #50 / PR #56 | Besluttet (ejerens beslutninger i #50 og 22-10-2026) | Versionsplan godkendt af ejeren 22-10-2026. Leveret 22-10-2026 (PR #56, merge-commit 9955b49). |
+| v1.29.0 | Mac-version: samme program og ZIP på Windows og Mac | #52 / PR #53 | Besluttet | Versionsplan godkendt af ejeren 22-10-2026. Startet og brugt på fysisk Mac (testpakke, 22-10-2026); opdatering, PDF, Safari og Intel ikke bekræftet. De udleverede "v1.28.0"/"v1.28.1" var testpakker. |
+| v1.30.0 | Fælles aktivitetslog: hvem, hvornår, før/efter og begrundelse; 🕘 historik på linjer, subscriptions og tilbud; Aktivitetslog under Indstillinger (administrator); kontrol af loggen. Etape 1 af fornyelsesarbejdsgangen (punkt 10) | #28 / PR (ny) | Indhold: ejerens roadmap 22-10-2026. Åbent i #28: hvem må se hele loggen, opbevaringstid (foreløbigt: administrator, intet slettes) | Versionsplan godkendt af ejeren 22-10-2026. Opdateret med `main` (v1.28.0): logger via de fælles skrivefunktioner, også fravalg, booking, genvalg og genåbning fra tilbud. Afventer gennemgang. |
 
 **Leveringsrækkefølge (ejerens beslutning 22-10-2026):** separate opdateringer, som gennemgås og godkendes hver for sig:
-v1.26.0 (EA-test, PR #43 – leveret) → v1.26.2 (opdateringsrettelse + profilskifter, PR #49 – første installation manuel) → v1.27.0 (Fornyelsesoverblik, PR #44). Hver ZIP bygges fra
+v1.26.0 (EA-test, PR #43 – leveret) → v1.26.2 (opdateringsrettelse + profilskifter, PR #49 – første installation manuel) → v1.27.0 (Fornyelsesoverblik, PR #44 – lagt sammen)
+→ v1.28.0 (Renewal-tilbud → Fornyelsesoverblik, PR #56 – lagt sammen) → v1.29.0 (Mac, PR #53) → v1.30.0 (aktivitetslog, PR #57) – rækkefølgen 1.28.0 → 1.29.0 → 1.30.0
+er godkendt af ejeren 22-10-2026. Mac-testpakkerne "v1.28.0"/"v1.28.1" var kun testpakker. Hver ZIP bygges fra
 `main`, når den pågældende PR er lagt sammen. Godkendelse af rækkefølgen er ikke godkendelse af sammenlægning.
 
 ## Fornyelsesarbejdsgang og dokumentation (ejerens roadmap 22-10-2026)

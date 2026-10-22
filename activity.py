@@ -41,6 +41,8 @@ CATALOG = {
     'quote_restore': 'Tilbud hentet fra arkiv',
     'quote_trash': 'Tilbud lagt i papirkurv',
     'quote_untrash': 'Tilbud hentet fra papirkurv',
+    'quote_booked': 'Tilbud booket',
+    'quote_reopened': 'Tilbud genåbnet',
     'import_ccwr': 'Cisco-data (CCW-R) importeret',
     'import_pmc': 'PMC-ark importeret',
     'import_subs': 'Subscription-ark importeret',
