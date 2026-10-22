@@ -6,9 +6,9 @@ ejeren. Det samlede løsningsforslag er **ikke** godkendt.
 | Leverance | Indhold | Status |
 |---|---|---|
 | 1 – grundfunktioner | Kurve og kurvtilknytninger med periodeanker, opret via "Flyt til fornyelseskurv", `FK-00001`…, liste og kurvside, tilføj/fjern/flyt (ingen forvalgte kilder, opsummering), afledt I gang med statusforrang, gul ⚠, rettigheder, aktivitetslog i samme transaktion, tidligere periode bevares | **Kodning godkendt 22-10-2026** – kode-PR #65 til gennemgang (ikke lagt sammen, ikke pakket) |
-| 2 – afslut, annullér, genåbn | Afsnit 3.4 | Krav besluttet – issue #62. Løsning og version skal gennemgås |
+| 2 – afslut, annullér, genåbn | Afsnit 3.4 og 3.4a | Krav besluttet – issue #62. **Løsningsforslag i 3.4a** – skal gennemgås |
 | 3 – bookinglås, manuel Booket med årsag, alle linjer fravalgt | Afsnit 3.6 | Krav besluttet – issue #63. Løsning og version skal gennemgås |
-| 4 – behandlingsfrist, forlængelse og notifikationer | Afsnit 3.2 | Krav i issue #64. Se modstriden om tre/seks måneder i afsnit 3.2 |
+| 4 – behandlingsfrist, forlængelse og notifikationer | Afsnit 3.2 | Krav besluttet – issue #64 (tre kalendermåneder). Løsning og version skal gennemgås |
 | Del 2 – Cisco-quoteimport og tilbud fra kurven | – | Foreslået v1.32.0, ikke godkendt |
 
 **Hvad står hvor:**
@@ -101,16 +101,18 @@ Kurven skrives aldrig som status og registreres aldrig som "Tilbud sendt". Samme
   I gang. Linjen og historikken bliver i kurven med mærket "Behandlingsfristen er udløbet – tæller ikke længere som I gang".
   Kategorien følger derefter den almindelige rækkefølge (skreven status, tilbud, andre aktive tilknytninger). Booket,
   Fravalgt og manuelle statusser overskrives ikke, og der skrives intet – fristen beregnes, når der vises data.
-- **Kalendermåneder** (beslutning). Er der ikke en tilsvarende dag, bruges månedens sidste dag (fx lagt i 31-08-2027 med
-  seks måneder → til og med 28-02-2028).
-- **⚠ Modstrid om længden – kræver ejerens bekræftelse:** i samtalen 22-10-2026 kl. 21:16 skrev ejeren, at **seks
-  kalendermåneder** er den senest besluttede frist, og at tre måneder er et forslag. Issue #64 (oprettet kl. 21:36) angiver
-  **tre kalendermåneder** som besluttet og som erstatning for seks. Leverance 1 (PR #65) indeholder ingen frist, så
-  modstriden påvirker ikke den. Den skal afgøres, før leverance 4 bygges.
-- **Aktiv forlængelse** (beslutning: ønsket). Ifølge #64: forslaget er den samme periode oven i den nuværende frist; brugeren
-  kan vælge en anden, senere dato; en kort årsag er obligatorisk; før/efter, årsag, person og tid står i aktivitetsloggen.
-  Den oprindelige lagt-i-dato bevares. Forlængelse gælder kurvens aktuelle, uafsluttede linjer – ikke bookede, fravalgte
-  eller tidligere perioder.
+- **Tre kalendermåneder** (ejerens beslutning 22-10-2026, erstatter seks måneder – se kommentarerne på PR #61 og #64).
+  Er der ikke en tilsvarende dag, bruges månedens sidste dag. Eksempler: lagt i 22-10-2026 → frist 22-01-2027; lagt i
+  30-11-2026 → frist 28-02-2027.
+- **Aktiv forlængelse** (beslutning): programmet foreslår **tre kalendermåneder oven i den nuværende frist** – ikke fra den
+  dag, der klikkes (eksempel: frist 22-01-2027 → forslag 22-04-2027). Brugeren kan vælge en anden dato, men den skal ligge
+  **efter** den hidtidige frist. En kort, ikke-tom årsag er obligatorisk. Tidligere og ny frist, årsag, person (sat af
+  serveren) og tid står i aktivitetsloggen sammen med ændringen. Den oprindelige lagt-i-dato bevares. Forlængelse af en
+  kurv gælder dens aktuelle, uafsluttede linjer – ikke bookede, fravalgte eller tidligere perioder. Princippet er fælles for
+  kurve og tilbud.
+- **Randtilfælde (forslag til leverance 4, #64):** en overskreden frist kan forlænges (forslaget regnes stadig fra den
+  overskredne frist; ligger det i fortiden, skal brugeren vælge en dato i fremtiden); forlængelse sker på kurven samlet
+  (udvalgte linjer forlænges ikke hver for sig i første version); genåbning af en kurv forlænger ikke fristen.
 - **Interne frister er adskilt fra eksterne datoer:** en intern frist ændrer aldrig Ciscos kontrakt-/dækningsudløb,
   prisbeskyttelse, tilbuddets eller Cisco-quotens gyldighed eller opsigelsesfrister.
 - **Notifikationer (#64, første version):** 21 dage før den interne frist for kurve og tilbud og **14 dage før
@@ -154,6 +156,66 @@ Kurven skrives aldrig som status og registreres aldrig som "Tilbud sendt". Samme
 - **Rettigheder (beslutning):** alle med redigeringsret til Fornyelsesoverblikket må afslutte, annullere og genåbne.
 - **Ingen sletning (beslutning):** fejloprettede kurve annulleres med årsagen "Oprettet ved en fejl". De slettes ikke.
 - **Ansvarlig:** kurvens ansvarlige ændrer ikke linjernes ansvarlige. Reglen fra v1.28.0 gælder uændret.
+
+### 3.4a Leverance 2 – afslut, annullér og genåbn: løsningsforslag (#62)
+
+**Kurvens tilstande:** `open` (Åben), `closed` (Afsluttet) og `cancelled` (Annulleret). Felterne findes allerede fra
+leverance 1 (`state`, `closed_at`, `closed_by`, `close_reason`), og kun åbne kurve giver "I gang" (`active_map`). Der
+kræves derfor ingen ny tabel og ingen datamigrering.
+
+**Én samlet tabel – handling, tilstand, efter-kategori og historik:**
+
+| Handling (fra → til) | Hvem / krav | Kurvens tilknytninger | Status på kunden | Efter-kategori pr. linje | Historik (aktivitetslog, samme transaktion) |
+|---|---|---|---|---|---|
+| **Afslut** (Åben → Afsluttet) | Redigeringsret. Årsag: "Færdig" eller "Andet" + fritekst. Ekstra bekræftelse, hvis en aktuel linje hverken er Booket eller Fravalgt | Bevares uændrede (ingen fjernmarkering) | Uændret – aldrig Fravalgt | Beregnes, som om denne kurv ikke bidrager: Servicetilstand Fravalgt → Booket/skreven status → tilbud → **anden åben kurv** → ellers Ikke behandlet. Bookede linjer forbliver Booket (og låste fra leverance 3) | `basket_closed` på kurven: årsag, før/efter-tilstand og optælling før og efter. Ingen linjehændelse, fordi linjens status ikke ændres |
+| **Annullér** (Åben → Annulleret) | Redigeringsret. Årsagen er altid "Oprettet ved en fejl" (+ valgfri note). Samme bekræftelse som ved afslut | Bevares uændrede | Uændret – aldrig Fravalgt | Som ved afslut | `basket_cancelled` på kurven: årsag, note og optælling |
+| **Genåbn** (Afsluttet/Annulleret → Åben) | Redigeringsret. Kort årsag påkrævet | Aktive igen med **oprindelig** lagt-i-dato og periode | Uændret | Som ved tilføj – men **kun** tilknytninger i linjens nuværende periode. Tidligere perioder bliver ikke aktive. Fra leverance 4: en udløbet behandlingsfrist forbliver udløbet (genåbning forlænger ikke) | `basket_reopened` på kurven: årsag og tidligere tilstand/årsag |
+| Samme handling igen (fx Afslut på en afsluttet kurv, dobbeltklik) | – | Ingen ændring | Ingen ændring | Ingen ændring | **Ingen hændelse** – svaret siger "Kurven er allerede afsluttet" |
+| Afsluttet → Annulleret (eller omvendt) | – | – | – | – | Ikke direkte (forslag): genåbn først. Det holder overgangene enkle og sporbare |
+| Tilføj/fjern/flyt/ret i en afsluttet eller annulleret kurv | – | Afvises (409) – intet ændret | – | – | Ingen hændelse |
+
+**Afslutningsdialogen (forslag):**
+- Viser **faktiske antal pr. kategori efter handlingen**, beregnet med hele statusforrangen som om netop denne kurv ikke
+  bidrager. Eksempel: "Efter afslutning: 12 Booket · 2 Fravalgt · 4 I gang (skreven status, tilbud eller anden kurv) · 3 Ikke
+  behandlet · 2 tidligere fornyelse (uændret historik)". "Uafsluttet" betyder ikke automatisk Ikke behandlet.
+- **Uafsluttede linjer** = aktuelle linjer, hvis kategori nu (med kurven) hverken er Booket eller Fravalgt. Er der nogen,
+  skal brugeren sætte et flueben: "Jeg har set, at N linjer ikke er Booket eller Fravalgt."
+- Serveren beregner optællingen igen inde i transaktionen. Har noget ændret sig siden visningen, afvises handlingen
+  (409) med den nye optælling – intet er gemt.
+
+**Visning efter afslutning (forslag):**
+- Listen har filtrene **Åbne / Afsluttede / Annullerede / Alle**. En afsluttet kurv viser linjernes **aktuelle** status
+  (uden kurvens bidrag), og hændelsen gemmer optællingen på afslutningstidspunktet, så det historiske billede kan findes.
+- Tidligere perioder vises som i 3.5: kurvens periode adskilt fra Ciscos aktuelle dato, resultat fra periodehistorikken
+  eller bookingposter, ellers "Ukendt – ikke registreret".
+- Genåbning nulstiller `closed_*`-felterne. Den forrige afslutning findes i aktivitetsloggen.
+
+**Overgange for allerede afsluttede eller annullerede kurve:**
+- En linje i en afsluttet kurv kan lægges i en ny eller anden åben kurv som normalt. Den afsluttede kurv bevarer sin
+  tilknytning som historik.
+- Viser Cisco senere en ny periode, ændres intet i en afsluttet kurv.
+- Ved genåbning bliver kun tilknytninger i nuværende periode aktive (tidligere perioder er historik).
+
+**Rettigheder og sikkerhed:**
+- Serveren kræver redigeringsret til Fornyelsesoverblikket (`FUNC_POST` → `renewal`). Se-ret giver ikke knapperne.
+- Alt sker i én transaktion med loggen. Fejler loggen, rulles alt tilbage.
+
+**Tests (planlagt, jf. acceptkriterierne i #62):**
+- Afslut med: en helt tom linje alene, en linje i en anden åben kurv, en linje i et aktivt tilbud, en skreven åben status,
+  Booket, Fravalgt og Servicetilstand Fravalgt. Optælling og kategori skal stemme med statusforrangen.
+- Afslut, annullér og genåbn efter en ny Cisco-periode: historikken bevares, og den gamle periode bliver ikke aktiv.
+- Gentaget handling skriver ingen hændelse.
+- Forældet optælling afvises (409).
+- Tilføj/flyt/fjern/ret i en lukket kurv afvises.
+- Manglende rettighed afvises på serveren, og en logfejl giver fuld rollback.
+- Skærmtest af knapper, årsag, bekræftelse og historik med opdigtede data.
+- Fra leverance 4: genåbning efter udløbet frist forlænger ikke.
+
+**Versionsplacering (forslag):**
+- **v1.31.0 = leverance 1 + 2.** Kurve, der ikke kan afsluttes, ophobes og giver "I gang" for evigt. Afslut/annullér/genåbn
+  bør derfor med, før teamet får kurvene i hænderne.
+- Det bygges som en **særskilt kode-PR** oven på PR #65, når #65 er lagt sammen. #65 bliver dermed ikke større.
+- Først derefter pakkes v1.31.0, efter ejerens godkendelse.
 
 ### 3.5 Nye udløbsperioder og tidligere resultat (én fornyelse ad gangen, v1.23.0)
 
@@ -353,7 +415,7 @@ To nye tabeller. Intet i de eksisterende tabeller ændres eller slettes. Der lav
 
 **Besluttet 22-10-2026 (står ikke længere som spørgsmål):**
 - nummerering fra `FK-00001`, fem cifre, aldrig genbrug
-- frist fra lagt-i-dato i kalendermåneder; aktiv forlængelse er ønsket
+- frist: **tre kalendermåneder** fra lagt-i-dato (erstatter seks); aktiv forlængelse med tre måneder oven i den nuværende frist, senere dato og årsag
 - flytning uden forvalgte kilder og med opsummering; fra en kurv fjernes kun fra den kurv
 - første booking låser; **manuel Booket låser også og kræver en årsag**
 - **alle linjer fravalgt: Booket-handlingen gennemføres, ingen bliver Booket**
@@ -362,7 +424,7 @@ To nye tabeller. Intet i de eksisterende tabeller ændres eller slettes. Der lav
 - varsel 14 dage før prisbeskyttelsen udløber
 
 **Åbent:**
-1. **Fristens længde:** seks (samtalen kl. 21:16) eller tre kalendermåneder (#64 kl. 21:36)? Se afsnit 3.2.
+1. **Godkendelse af løsningsforslaget til leverance 2** (3.4a), herunder versionsplaceringen (v1.31.0 = leverance 1 + 2).
 2. **Forslag til gennemgang:** slutstatus og kvittering ved "alle linjer fravalgt" (3.6), visning af ældre manuelle
    Booket-markeringer og kontrolleret rettelse (#63), samt "Læg i igen" (3.2).
-3. **Leverance 2–4:** løsningsforslag og versionsplacering for #62, #63 og #64 leveres særskilt.
+3. **Leverance 3 og 4:** løsningsforslag og versionsplacering for #63 og #64 leveres særskilt.

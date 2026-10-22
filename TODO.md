@@ -133,8 +133,9 @@ Kun krav. Ingen implementering, datamodel eller version godkendt. Detaljer, genb
 
 **Fornyelseskurv – beslutninger 22-10-2026 (aften):**
 - Nummerering fra `FK-00001`, fem cifre, aldrig genbrug.
-- Behandlingsfrist regnes fra lagt-i-datoen i kalendermåneder; aktiv forlængelse med årsag er ønsket. Længden er uafklaret:
-  seks måneder (samtalen kl. 21:16) eller tre måneder (#64, kl. 21:36) – ejeren skal bekræfte.
+- Behandlingsfrist: **tre kalendermåneder** fra lagt-i-datoen (ejerens seneste beslutning, erstatter seks). Aktiv
+  forlængelse: forslag = tre måneder oven i den nuværende frist; anden dato skal ligge efter den hidtidige; årsag påkrævet;
+  logges med før/efter. Fælles for kurve og tilbud (#64).
 - Manuel Booket låser også mod booking i et tilbud og kræver en årsag (logges). Kontrolleret rettelse er ikke besluttet (#63).
 - Alle linjer fravalgt: Booket-handlingen skal kunne gennemføres; alle forbliver Fravalgt, ingen bookinglås (#63).
 - Varsel 14 dage før prisbeskyttelsen udløber; følger sin egen dato og udsættes ikke af intern forlængelse (#64).
