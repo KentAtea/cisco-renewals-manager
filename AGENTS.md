@@ -6,11 +6,12 @@ Gælder for alle AI-agenter, der arbejder i dette repository (Claude Code, Codex
 ## Projektet kort
 
 Cisco Renewals Manager er et lokalt værktøj til Atea Danmarks Cisco Renewal-team. Det kører på brugerens egen
-Windows-pc på `http://127.0.0.1:8765` og gemmer alle data lokalt i `renewals.db`.
+pc (Windows, og fra v1.28.0 også Mac) på `http://127.0.0.1:8765` og gemmer alle data lokalt i `renewals.db`.
 
 - **Teknik:** Python 3.10+ med kun standardbiblioteket (`http.server`, `sqlite3`). Ekstra biblioteker ligger som
   `xlsxwriter_vendor.zip` og `truststore_vendor.zip`. Ét frontend-dokument: `index.html` (inline JS/CSS).
-- **Start:** `START_WINDOWS.bat` eller `python app.py`.
+- **Start:** `START_WINDOWS.bat` (Windows), `START_MAC.command` (Mac, fra v1.28.0) eller `python app.py`. Én fælles kodebase og
+  én fælles ZIP til begge styresystemer. Windows-specifikke kald skal være betinget af styresystemet (`os.name`/`sys.platform`).
 - **Version:** `VERSION='x.y.z'` i `app.py`. Hver ny version får en note øverst i versionshistorikken i `README.md`.
 - **Levering:** Brugerne opdaterer via en ZIP (Indstillinger → Opdatér programmet), bygget med
   `python tools/package.py . <version>`. `renewals.db` må aldrig overskrives af en opdatering.
@@ -140,6 +141,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
 | EA-import af Account Mapping FY27 (v1.26.3) | `python tests/ea_fy27_import_test.py` · med server (tom database): `python tests/ea_fy27_ui_test.py` |
+| Mac-version, pakke og opdatering på Mac/Linux (v1.28.0) | `python tests/mac_compat_test.py` (finder selv python3.9/3.10, hvis de findes) · med server: `python tests/export_test.py` (Excel og PDF) |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.

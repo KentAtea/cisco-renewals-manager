@@ -1,0 +1,2 @@
+# v1.28.0 (#52): Mac-startfiler skal altid have Unix-linjeskift – også ved checkout på Windows
+*.command text eol=lf

@@ -31,6 +31,11 @@ def stage_update(data,app_root,version):
    relative=entry.filename[len(root)+1:]
    if not relative:continue
    target=folder/'new'/relative;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(z.read(entry))
+   # v1.28.0 (#52): bevar Mac-/Linux-filrettigheder fra pakken (fx eksekverbar START_MAC.command). Ingen virkning på Windows.
+   mode=(entry.external_attr>>16)&0o777
+   if mode and os.name!='nt':
+    try:target.chmod(mode|0o600)
+    except OSError:pass
  # Scriptet ligger uden for programmappen, så app.py kan udskiftes. Fejlrettelse 22-10-2026: selve forløbet ligger i
  # update_runner.py (forhåndskontrol, sikkerhedskopi, ingen sletning af mapper, gentagne forsøg ved lås og en gendannelse,
  # der aldrig giver op ved første fejl).

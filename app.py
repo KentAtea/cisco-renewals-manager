@@ -23,7 +23,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.26.3'
+VERSION='1.28.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -59,6 +59,24 @@ def db_checkpoint(db, tries=10):
  return False
 ROOT=Path(__file__).parent
 DB=ROOT/'renewals.db'
+# v1.28.0 (#52): samme kode på Windows og Mac. Kun start af hjælpeprocesser og navnet på PDF-installationen afhænger af styresystemet.
+IS_MAC=sys.platform=='darwin'
+PDF_INSTALLER='INSTALL_PDF_MAC.command' if IS_MAC else 'INSTALL_PDF.bat'
+MAC_LAUNCHERS=('START_MAC.command','INSTALL_PDF_MAC.command')
+def spawn_detached(args,cwd):
+ """Start en proces, der lever videre, når programmet lukker (opdateringen). Windows: uændret (ny procesgruppe).
+ Mac/Linux: egen session, så processen ikke stoppes, når Terminal-vinduet med programmet lukker."""
+ if os.name=='nt':return subprocess.Popen(args,cwd=str(cwd),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0))
+ return subprocess.Popen(args,cwd=str(cwd),start_new_session=True)
+def ensure_mac_launchers():
+ """Startfilerne til Mac skal kunne dobbeltklikkes (eksekverbare). Gøres ved hver start, så en udpakning eller opdatering,
+ der har mistet rettigheden, retter sig selv. Gør intet på Windows."""
+ if os.name=='nt':return
+ for name in MAC_LAUNCHERS:
+  f=ROOT/name
+  try:
+   if f.exists() and not os.access(f,os.X_OK):f.chmod(f.stat().st_mode|0o755)
+  except OSError as exc:logging.warning('Kunne ikke gøre %s eksekverbar: %s',name,exc)
 # v1.14.0: Atea-designfiler. Kun disse faste filer kan hentes – ingen fri adgang til mappen.
 ASSETS={
  '/assets/atea-tokens.css':'text/css; charset=utf-8',
@@ -720,7 +738,7 @@ def make_pdf(quote):
   from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
   from reportlab.lib.enums import TA_RIGHT,TA_CENTER
   from reportlab.lib.pagesizes import A4
- except ImportError:raise ValueError('PDF kræver reportlab. Kør INSTALL_PDF.bat én gang.')
+ except ImportError:raise ValueError(f'PDF kræver reportlab. Kør {PDF_INSTALLER} én gang.')
  from xml.sax.saxutils import escape
  import atea_style as A
  # v1.14.1: Atea-farver – overskrifter grey-800, brødtekst grey-600, flader grey-50/25, grøn som accent (slogan, linje, total).
@@ -1066,7 +1084,7 @@ class Handler(BaseHTTPRequestHandler):
    except Exception as exc:
     log_failure(p,exc)
     # v1.24.2: tippet om PDF-installation vises kun ved PDF-eksport
-    self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+str(exc),'hint':'Kør INSTALL_PDF.bat ved manglende reportlab, og genstart programmet.' if kind=='pdf' else ''})
+    self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+str(exc),'hint':f'Kør {PDF_INSTALLER} ved manglende reportlab, og genstart programmet.' if kind=='pdf' else ''})
     return
    filename=clean_name(row['draft'])+('_'+clean_name(row['name']) if kind in ('pdf','customer') and row['name'] else '')+('_Kundetilbud.pdf' if kind=='pdf' else '_Kundetilbud.xlsx' if kind=='customer' else '_Journal.xlsx')
    self.send_response(200);self.send_header('Content-Type','application/pdf' if kind=='pdf' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{filename}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
@@ -1167,7 +1185,7 @@ class Handler(BaseHTTPRequestHandler):
     if not db_checkpoint(DB):raise ValueError('Opdateringen er stoppet: databasen er optaget (fx en import eller søgning). Intet er ændret. Vent et øjeblik og prøv igen.')
     staged=stage_update(payload,ROOT,version)
     self.respond(200,{'ok':True,'version':version,'message':'Pakken er kontrolleret. Programmet genstarter og opdaterer.'})
-    threading.Thread(target=lambda: (time.sleep(1.0),subprocess.Popen([sys.executable,str(staged),str(ROOT),str(version),VERSION],cwd=str(ROOT),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
+    threading.Thread(target=lambda: (time.sleep(1.0),spawn_detached([sys.executable,str(staged),str(ROOT),str(version),VERSION],ROOT),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
     return
    if p=='/api/customers/save':
     length=int(self.headers.get('Content-Length','0'))
@@ -1416,6 +1434,7 @@ class Handler(BaseHTTPRequestHandler):
    self.respond(400,{'error':str(e)})
 
 if __name__=='__main__':
+ ensure_mac_launchers()
  init()
  try:backup_database()
  except Exception as exc:log_failure('backup',exc)

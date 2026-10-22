@@ -26,7 +26,7 @@ import traceback
 from pathlib import Path
 
 PROTECTED = {'renewals.db', 'renewals.db-wal', 'renewals.db-shm'}
-KEEP_DIRS = {'backups'}
+KEEP_DIRS = {'backups', '.venv'}   # .venv: Mac-brugerens lokale Python-miljø til PDF (v1.28.0) – aldrig en del af pakken
 STATUS_FILE = 'update_status.json'
 HELP_FILE = 'OPDATERING_FEJLEDE_LÆS_MIG.txt'
 RETRY_DELAYS = (0.3, 0.7, 1.5, 3.0, 5.0)        # ca. 10 sekunder i alt
@@ -68,10 +68,13 @@ def _retry(fn, path, action):
 
 
 def _copy(src, dst):
-    """Skriv én fil (opretter mapper efter behov). Forsøges igen ved midlertidig lås."""
+    """Skriv én fil (opretter mapper efter behov). Forsøges igen ved midlertidig lås. copy2 bevarer filrettighederne, så en
+    eksekverbar Mac-startfil forbliver eksekverbar; en .command-fil gøres eksekverbar under alle omstændigheder (v1.28.0)."""
     def go():
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
+        if dst.suffix == '.command':
+            _ensure_exec(dst)
     _retry(go, dst, 'skrive')
 
 
@@ -268,8 +271,28 @@ def _finish(app, folder, status, start):
 
 
 def _start_app(app):
-    subprocess.Popen([sys.executable, str(Path(app) / 'app.py')], cwd=str(app),
-                     creationflags=getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+    """Start programmet igen efter opdateringen. Windows: uændret. Mac (v1.28.0, #52): via START_MAC.command i et nyt
+    Terminal-vindue, så brugeren kan se og lukke programmet som normalt. Andre (fx Linux i tests): i egen session."""
+    app = Path(app)
+    if os.name == 'nt':
+        subprocess.Popen([sys.executable, str(app / 'app.py')], cwd=str(app),
+                         creationflags=getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+        return
+    launcher = app / 'START_MAC.command'
+    if sys.platform == 'darwin' and launcher.exists():
+        _ensure_exec(launcher)
+        subprocess.Popen(['open', str(launcher)], cwd=str(app), start_new_session=True)
+        return
+    subprocess.Popen([sys.executable, str(app / 'app.py')], cwd=str(app), start_new_session=True)
+
+
+def _ensure_exec(p):
+    """Mac/Linux: en startfil (.command) skal være eksekverbar – også efter at være skrevet af opdateringen."""
+    try:
+        if os.name != 'nt' and p.exists() and not os.access(p, os.X_OK):
+            p.chmod(p.stat().st_mode | 0o755)
+    except OSError:
+        pass
 
 
 if __name__ == '__main__':

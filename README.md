@@ -1,7 +1,7 @@
 # Cisco Renewals Manager
 
 Lokalt værktøj til Atea Danmarks Cisco Renewal-team: fornyelsesoverblik (Cisco CCW-R + PMC-ark), Subscriptions,
-EA Opportunity Finder, kundekartotek og tilbudsgenerering. Programmet kører på brugerens egen pc (Windows) på
+EA Opportunity Finder, kundekartotek og tilbudsgenerering. Programmet kører på brugerens egen pc (Windows eller Mac) på
 http://127.0.0.1:8765. **Alle data bliver på pc'en** i `renewals.db` – den må aldrig lægges på GitHub.
 
 ## Start programmet
@@ -16,6 +16,10 @@ som `*_vendor.zip` i mappen.
 
 Kun én version kan køre ad gangen (port 8765). Starter en ny version ikke, så luk alle Python-processer først.
 PDF-eksport kræver `INSTALL_PDF.bat` én gang.
+
+**Mac (fra v1.28.0):** samme program, database og opdaterings-ZIP. Kræver Python 3.10+ fra python.org (universal2 –
+Apple Silicon og Intel). Dobbeltklik på `START_MAC.command`; PDF kræver `INSTALL_PDF_MAC.command` én gang. Se
+[MAC_INSTALLATION.md](MAC_INSTALLATION.md) for installation, godkendelse i macOS første gang og testvejledning.
 
 ## Opdatering hos brugerne
 
@@ -73,6 +77,32 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 ---
 
 # Versionshistorik
+
+# v1.28.0 – Mac-version: samme program på Windows og Mac (22-10-2026, foreslået)
+Issue #52. Ét fælles program og én fælles ZIP til Windows og Mac. Ingen ændringer i forretningslogikken eller databasen.
+
+- **Start på Mac:**
+  - `START_MAC.command` (dobbeltklik) finder Python 3.10+: først programmets eget miljø (`.venv`), derefter python.org/Homebrew.
+    macOS' egen Python 3.9 afvises.
+  - Viser Mac-type (Apple Silicon/Intel) og Python-version.
+  - Åbner bare browseren, hvis programmet allerede kører.
+  - Mangler Python, vises en dansk besked med link til python.org.
+- **PDF på Mac:** `INSTALL_PDF_MAC.command` installerer reportlab i et lokalt Python-miljø i programmappen (`.venv`). Mac'ens
+  Python ændres ikke. Beskeden ved manglende PDF-modul nævner den rigtige fil for styresystemet.
+- **Pakke og opdatering:**
+  - Mac-startfilerne pakkes som eksekverbare og med Unix-linjeskift, også hvis pakken bygges på Windows (`.gitattributes`).
+  - Opdateringen bevarer rettighederne.
+  - Programmet gør selv startfilerne eksekverbare ved start.
+  - På Mac startes opdateringen i egen session, så den ikke stoppes, når Terminal-vinduet lukker. Programmet genstartes
+    bagefter via `START_MAC.command` i et nyt Terminal-vindue.
+  - `.venv` er aldrig i pakken og røres ikke af opdateringen.
+- **Windows er uændret:** samme start (`START_WINDOWS.bat`), samme opdatering (ny procesgruppe) og samme valutakursmetoder.
+- **Valutakurs på Mac:** Python med macOS' certifikater (truststore). Windows-metoderne curl.exe/PowerShell bruges kun på Windows.
+- Ny vejledning: `MAC_INSTALLATION.md` (installation, godkendelse i macOS første gang, opdatering og testvejledning).
+- Tests:
+  - `tests/mac_compat_test.py` (pakke, rettigheder, opdatering, genstart, valg af Python, start via `START_MAC.command`),
+  - `tests/export_test.py` med server (Excel og PDF).
+  - Hele testsættet er kørt med Python 3.10 (Mac-minimum) og 3.13.
 
 # v1.26.3 – EA-import af den rigtige Account Mapping FY27-fil (22-10-2026, foreslået)
 Rettelse til EA-testen efter ejerens import af den rigtige fil. Forhåndsvisningen viste 42 ukendte/manglende felter,
