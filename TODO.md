@@ -95,23 +95,28 @@ Kun krav. Ingen implementering, datamodel eller version godkendt. Detaljer, genb
 
 - **Navn:** fornyelseskurv (kan omdøbes senere). "Gentegningskladde" = kun Navisions nummer; "Kladde" = kun tilbudsstatus.
   Kurven er en ny, selvstændig ting – ikke et tilbud med status Kladde.
-- **Nummer:** programmets eget nummer på 5–6 cifre (præfiks fx `FK-` er et forslag).
+- **Nummer:** `FK-` + fem cifre, fx `FK-12345` (ejerens beslutning 22-10-2026).
 - Kunder findes via enheder med udløb i en valgt periode; på kunden kan perioden udvides og flere enheder vælges.
   Linjerne markeres i oversigten → knappen **"Flyt til fornyelseskurv"**.
 - Forskellige start- og udløbsdatoer i samme kurv; ingen automatisk afgrænsning efter måned, kvartal eller dato. Kurven
   vises på linjerne, også før der er et tilbudsnummer, og regnes ikke som sendt tilbud.
+- **Status (ejerens beslutning 22-10-2026):** en kurvlinje tæller som I gang, også før der er et tilbud, og viser sin kurv.
+  Ikke "Tilbud sendt". Eksisterende statusforrang bevares.
+- **Flere kurve (ejerens beslutning 22-10-2026):** tilladt. Gul ⚠; ved musen over: "Linjen ligger også i fornyelseskurv
+  FK-12345 og FK-12346." Flytning fjerner fortsat linjen fra den oprindelige kurv.
+- **Kundeaccept og booking (ejerens beslutning 22-10-2026):** én samlet registrering, Tilbud → Booket. Ingen særskilt
+  kundeaccept (besvarer TODO 40 på PR #57).
 - Arbejdsgang: kurv → CCWR (konfiguration, pris, evt. fælles udløbsdato) → Cisco-quoten eksporteres og importeres i
   samme kurv og sammenholdes → tilbud → godkendelse og booking → eksisterende Navision-/Excel-eksport → faktura.
   Ingen beslutning om integration med CCWR.
 - GU = samlet overblik; tilbud og faktura knyttes til Navision-debitornummer og kundenavn. Flere kurve/tilbud pr. GU.
   Valgfri opdeling pr. kundekonto uden dubletter. Debitornummer vælges pr. tilbud. Ingen antagelse om én-til-én mellem GU,
-  Cisco-kundekonto og debitor. QS-filens indhold til koblingen er ikke verificeret (#58).
+  Cisco-kundekonto og debitor. Navision-debitornummer og kundenavn er det besluttede grundlag for tilbud og faktura.
+  **Stadig åbent:** om QS-filen indeholder debitoroplysningerne og koblingen – undersøges under #58.
 - Afsluttet fornyelse bevares med kurv, tilbud og historik; ny udløbsdato flytter den ikke. Næste udløb = ny kurv.
 - Sagsbegreb er fortsat uafklaret. Automatisk gruppering efter kunde + periode er **ikke** valgt som grundlag for kurve
   (påvirker forslaget i TODO 39 på PR #57, som opdateres, når PR #57 er lagt sammen).
-- **Åbne spørgsmål til ejeren:** (a) giver en kurv I gang eller en egen markering? (b) må en linje ligge i to kurve på én
-  gang (med ⚠, som ved tilbud i dag)? (c) hvilken kilde har Navision-debitorerne (#58)? (d) skal "kundeaccept" og
-  "booking i Cisco" være to registreringer (TODO 40)? (e) skal nummeret have præfikset `FK-`?
+- **Ejerens spørgsmål (a)–(e) er besvaret 22-10-2026** (se ovenfor). Tilbage står kun undersøgelsen af debitorkilden (#58).
 
 ## P2 – derefter
 

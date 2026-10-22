@@ -85,10 +85,15 @@ Renewal-tilbud med status Kladde og ikke den udvælgelse, der findes i dag.
 1. **Udvælgelse:** kunder findes via enheder, der udløber i en valgt periode (fx 1–3 måneder). På kunden kan perioden
    udvides (fx hele året), og flere enheder vælges. Man markerer linjerne i oversigten og trykker
    **"Flyt til fornyelseskurv"**.
-2. **Fornyelseskurven:** knappen opretter en kurv med programmets **eget nummer på 5–6 cifre** (foreslået format med
-   præfiks, fx `FK-123456`, så det ikke forveksles med Navisions numre – præfikset er et forslag). Samme kurv må have
-   forskellige start- og udløbsdatoer. Kurven afgrænses ikke automatisk efter måned, kvartal eller præcis udløbsdato.
-   Oversigten viser, at linjen ligger i en kurv, også før der er et tilbudsnummer. En kurv må ikke regnes som et sendt tilbud.
+2. **Fornyelseskurven:** knappen opretter en kurv med programmets eget nummer i formatet **`FK-` + fem cifre**, fx
+   `FK-12345` (ejerens beslutning 22-10-2026). Samme kurv må have forskellige start- og udløbsdatoer. Kurven afgrænses
+   ikke automatisk efter måned, kvartal eller præcis udløbsdato.
+   - **Status:** en linje i en kurv tæller som **I gang**, også før der er et tilbud. Oversigten viser, hvilken kurv linjen
+     tilhører. Kurven registreres ikke som "Tilbud sendt". Eksisterende regler om statusforrang bevares (fx Servicetilstand
+     Fravalgt vinder; en skrevet status går forud for den afledte).
+   - **Flere kurve:** en linje må ligge i flere kurve. Så vises en gul ⚠, og ved musen over står de øvrige kurves numre,
+     fx "Linjen ligger også i fornyelseskurv FK-12345 og FK-12346." En **flytning** fjerner stadig linjen fra den
+     oprindelige kurv.
 3. **Fra kurv til faktura:**
    1. Markér linjer → "Flyt til fornyelseskurv" → kurven får sit nummer.
    2. Arbejd med kurven; vælg serie-/instansnumre og varelinjer og overfør dem til Cisco CCWR (konfiguration, pris,
@@ -102,7 +107,8 @@ Renewal-tilbud med status Kladde og ikke den udvælgelse, der findes i dag.
    og kundenavn. Samme GU kan have flere kurve og tilbud ved siden af hinanden. Opdeling er valgfri: alle linjer fra én
    kundekonto under GU'en kan flyttes til en separat kurv med eget tilbud; resten bliver. Flytning må ikke utilsigtet
    duplikere linjer. Linjerne kan også blive samlet. Debitornummer vælges pr. tilbud. GU, Cisco-kundekonto og
-   Navision-debitornummer er **ikke** nødvendigvis én-til-én. Om QS-filen har oplysningerne til koblingen, er ikke
+   Navision-debitornummer er **ikke** nødvendigvis én-til-én. Navision-debitornummer og kundenavn er det besluttede grundlag
+   for tilbud og fakturering. Om QS-filen har debitoroplysningerne og koblingen, er ikke
    verificeret (koordineres med #58; ingen opfundet mapping).
 5. **Afslutning og næste periode:** efter kundeaccept og booking i Cisco bevares den afsluttede fornyelse med kurv,
    tilbud og historik. En ny udløbsdato flytter ikke afsluttet historik over på næste fornyelse. Ved næste udløb (fx efter
@@ -129,11 +135,11 @@ Renewal-tilbud med status Kladde og ikke den udvælgelse, der findes i dag.
   af en kurv eller flyttes til en anden kurv, er ikke et fravalg fra kunden og må ikke skrive Fravalgt.
 - **Flere tilbud på samme linje (v1.28.0):** giver ⚠ og kræver bekræftelse ved booking. En flytning mellem kurve skal
   ske i én handling, så linjen hverken optræder i begge eller i ingen. Reglen om flere tilbud/versioner ændres ikke generelt.
-  Det skal afklares, om en linje må ligge i to kurve på én gang (som i dag i to tilbud, med ⚠).
-- **"I gang":** i dag gør et gemt tilbud linjen I gang ("I tilbud"). Skal en kurv også give I gang, eller en egen
-  markering ("i fornyelseskurv")? Kategorierne må kun defineres i `statuses.py`.
-- **Kundeaccept og booking i Cisco:** #59 nævner to trin. I dag er Booket-knappen ét trin. Hænger sammen med det åbne
-  spørgsmål "Booket = kundeaccept?" (TODO 40 på PR #57).
+  Afklaret: en linje må ligge i flere kurve (gul ⚠ med de øvrige kurves numre); flytning fjerner den fra den gamle kurv.
+- **"I gang":** afklaret – en kurvlinje er I gang og viser sin kurv. Den afledte kategori skal defineres i `statuses.py`
+  (som "I tilbud" i dag) og må ikke overskrive en skrevet status eller gå forud for Fravalgt/Booket.
+- **Kundeaccept og booking:** afklaret – én samlet registrering, Tilbud → **Booket**, som Booket-knappen i dag (v1.28.0).
+  Ingen særskilt registrering af kundeaccept. Besvarer spørgsmålet i TODO 40 på PR #57, som opdateres, når #57 er lagt sammen.
 - **Sagsbegrebet (TODO 39 på PR #57):** forslaget "koncern + udløbsperiode" er ikke valgt som grundlag for kurvene.
   Etape 2–5 (opgaver, kontrolpunkter, risiko, Mine næste handlinger) skal tage højde for, at kurven – ikke en automatisk
   sag – er arbejdsenheden. Dette indarbejdes i etape-tabellen, når PR #57 er lagt sammen.
