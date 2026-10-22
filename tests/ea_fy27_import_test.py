@@ -1,0 +1,157 @@
+"""v1.26.3: import af EA-teamets rigtige "EA team - Account Mapping FY27"-format – uden server.
+Testfilen (ea_demo.build_mapping_fy27) har samme faner, sektioner og overskrifter som den rigtige fil, men KUN opdigtede data.
+Kør fra repo-roden: python tests/ea_fy27_import_test.py"""
+import os, sys, io, json, sqlite3
+sys.path.insert(0, os.path.abspath('.'))
+sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
+import xlsxwriter
+import dktime, ea_accounts as eaa, ea_import as imp, ea_demo
+
+fails = []
+def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
+T = dktime.today()
+os.makedirs('tdb', exist_ok=True)
+db = os.path.abspath('tdb/ea_fy27.db')
+def fresh():
+    for x in (db, db + '-wal', db + '-shm'):
+        if os.path.exists(x): os.remove(x)
+    with sqlite3.connect(db) as c:
+        eaa.setup(c)
+def q(sql, *a):
+    with sqlite3.connect(db) as c: return c.execute(sql, a).fetchall()
+def wb(sheets):
+    b = io.BytesIO(); w = xlsxwriter.Workbook(b, {'in_memory': True})
+    for name, rows in sheets.items():
+        ws = w.add_worksheet(name)
+        for i, r in enumerate(rows):
+            for j, v in enumerate(r):
+                if v is not None: ws.write(i, j, v)
+    w.close(); return b.getvalue()
+def choose(p, cust='new', opp='new'):
+    ch, used = {x['id']: 0 for x in p['conflicts']}, set()
+    for d in p['doubts']:
+        if d['kind'] == 'kunde':
+            ch[d['id']] = next((c['id'] for c in d['candidates'] if c.get('same_name')), 'new') if cust == 'same' else 'new'
+        elif opp == 'same':      # genimport: samme mulighed – "same" i filen, ellers en endnu ikke brugt eksisterende mulighed
+            ids = [c['id'] for c in d['candidates'] if c['id'] == 'same' or c['id'] not in used]
+            ch[d['id']] = ids[0] if ids else 'new'
+            used.add(ch[d['id']])
+        else:
+            ch[d['id']] = opp
+    return ch
+
+F = ea_demo.build_mapping_fy27(T)
+
+print('1) De rigtige overskrifter genkendes:')
+fresh()
+found, info = imp.tables(imp.read_workbook(F))
+unknown = {(t['sheet'], u) for t in found for u in t.get('unknown', [])}
+check(not unknown, f'Ingen ukendte kolonner – kontaktfelter, Smart Account Name, Renewal Teaming-deal, Atea Netværk SA, Status :: info m.fl. ({sorted(unknown)[:6]})')
+data = next(t for t in found if t['sheet'] == 'Attackliste DATA' and t['type'] == 'agreement')
+want = {'smart_account', 'renewal_teaming_deal', 'end_minus_18', 'service_contact_name', 'service_contact_email', 'service_contact_phone', 'contact_name',
+        'contact_email', 'contact_phone', 'order_submitted', 'renewal_manager_email', 'eg_anniversary', 'customer_focus'}
+check(want <= set(data['map'].values()), f'Attackliste DATA: alle aftalefelter har et kendt felt ({sorted(want - set(data["map"].values()))})')
+pipe = [t for t in found if t['type'] == 'opp' and t['sheet'].startswith('Account Mapping')]
+check(pipe and all(not t['missing'] for t in pipe) and all({'attack_prio', 'ea_status', 'agreement_today', 'status_info'} <= set(t['map'].values()) for t in pipe),
+      'Pipelineområder: Attack Prio tæller som type/fokus – intet "mangler"; EA Status, Agreement today og Status :: info genkendes')
+mp = [t for t in found if t['type'] == 'mapping' and t['sheet'].startswith('Account Mapping')]
+check(mp and all({'status_info2', 'atea_network_sa'} <= set(t['map'].values()) for t in mp), 'Kundeoplysninger: Status :: info2 og Atea Netværk SA genkendes')
+att = next(t for t in found if t['sheet'] == 'Attackliste DATA' and t['type'] == 'opp')
+check(not att['unknown'] and att['dups'] == ['Kommentar'], f'ATTACK LISTE: "Kunde fokus" genkendes; "Kommentar" ved siden af "Info" er ikke ukendt ({att["unknown"]}, {att["dups"]})')
+
+print('2) Ufarlige bemærkninger skilles fra reelle problemer:')
+p = imp.preview(db, F, 'EA team - Account Mapping FY27 TEST.xlsx')
+check(not p['needs_ack'] and not [x for x in p['columns'] if x['level'] == 'vigtig'], f'Ingen røde fejl/bekræftelse for den fuldt genkendte fil ({[(x["sheet"], x["header"]) for x in p["columns"]]})')
+check(not any(t['type'] == 'loose' for t in found) and p['blank_rows'] >= 20, f'Tomme skabelonrækker med afkrydsningsfelter bliver ikke løse rækker – de tælles ({p["blank_rows"]})')
+tmpl = next(s for s in p['sheets'] if s['name'] == 'Template overview')
+check(all(t['rows'] == 0 and not t['missing_fields'] for t in tmpl['tables']) and 'skabelonrækker' in tmpl['note'], f'Template overview: tomme tabeller giver ingen fejl ({tmpl["note"]})')
+check(not any('uden kunde' in w for w in p['warnings']), 'Skabelonrækker uden kunde giver ingen bemærkning om "uden kunde"')
+odd = wb({'Account Mapping - Anna': [
+    ['• ACTIVE TARGET ACCOUNTS', '• ACTIVITIES'],
+    ['Account Owner', 'End Customer', 'Attack Prio', 'End Date', 'Helt ny kolonne', 'Tom ny kolonne'],
+    ['Anna', 'TESTKUNDE NY A/S', 'A', '15-03-2028', 'vigtig værdi', None],
+    ['Anna', None, 'B', None, 'tekst uden kunde', None],
+    [None, None, None, None, False, False]]})
+pO = imp.preview(db, odd, 'odd.xlsx')
+lv = {x['header']: x for x in pO['columns']}
+check(lv.get('Helt ny kolonne', {}).get('level') == 'vigtig' and 'række 3' in lv['Helt ny kolonne']['explain'] and pO['needs_ack'],
+      f'En ukendt kolonne med indhold er et reelt problem, forklares konkret og skal bekræftes ({lv.get("Helt ny kolonne")})')
+check(lv.get('Tom ny kolonne', {}).get('level') == 'info', 'En tom ukendt kolonne er kun en ufarlig bemærkning')
+check(any('række 4' in w and 'uden kunde' in w for w in pO['warnings']), 'En række med tekst, men uden kunde, nævnes stadig')
+imp.cancel(pO['token'])
+
+print('3) Flere aftaler på samme kunde bevares:')
+multi = [c for c in p['conflicts'] if 'MULTI' in c['label']]
+check(not multi, f'Ingen tvungen konflikt mellem udløbsdatoer, Next TF eller rækkens øvrige felter for samme kunde ({[c["label"] for c in multi]})')
+check(any('MULTI' in g and 'forskellige udløb' in g for g in p['good_to_know']), 'Forhåndsvisningen forklarer, at datoerne gemmes hver for sig')
+owner = [c for c in p['conflicts'] if 'SIGMA' in c['label'] and 'Ansvarlig' in c['label']]
+check(len(owner) == 1, 'Forskellig ansvarlig på to faner er fortsat en reel konflikt, der skal vælges')
+r = imp.confirm(db, p['token'], choose(p))
+regs = q("SELECT r.end,r.link,r.sub_id,r.next_tf_raw,json_extract(r.data,'$.notes') FROM eaa_mapregs r JOIN eaa_customers c ON c.id=r.customer_id "
+         "WHERE c.name='TESTKUNDE MULTI A/S' ORDER BY r.end")
+check(len(regs) == 2 and regs[0][0] != regs[1][0], f'Begge udløbsdatoer er gemt som hver sin registrering ({regs})')
+check(regs[0][1] == 'slutdato' and regs[0][2] == 'Sub910001', 'Rækken med samme slutdato som Sub910001 kobles til den aftale')
+check(regs[1][1] == 'uafklaret' and regs[1][2] == '', 'Rækken uden matchende aftale står med koblingen uafklaret – den forsvinder ikke')
+check(regs[0][4] == 'Fornyelse 1' and regs[1][4] == 'Aftale 2', 'Info pr. række bevares på den enkelte registrering')
+check(regs[0][3] and not regs[0][3][0].isdigit(), 'Next TF som månedsnavn gemmes som original tekst, ikke som dato')
+cmap = json.loads(q("SELECT mapping FROM eaa_customers WHERE name='TESTKUNDE MULTI A/S'")[0][0])
+check('notes' not in cmap and 'end' not in cmap and cmap.get('attack_prio', {}).get('value') == 'A', 'Kunden får kun de fælles oplysninger – ikke én valgt dato')
+a = dict(q("SELECT sub_id,raw FROM eaa_agreements WHERE sub_id='Sub910001'"))
+raw = json.loads(a['Sub910001'])
+check(raw.get('smart_account') == 'TESTKUNDE SA 1' and raw.get('contact_email') == 'kontakt1@example.com' and raw.get('renewal_teaming_deal') == 'DEAL-TEST-1'
+      and len(raw.get('order_submitted', '')) == 10, f'Aftalens kontaktfelter, Smart Account og deal-ID gemmes i navngivne felter ({sorted(raw)[:8]} …)')
+det = eaa.detail(db, q("SELECT id FROM eaa_customers WHERE name='TESTKUNDE MULTI A/S'")[0][0])
+check(len(det['mapregs']) == 2, 'Kundevisningen viser begge registreringer')
+p2 = imp.preview(db, F, 'EA team - Account Mapping FY27 TEST.xlsx')
+r2 = imp.confirm(db, p2['token'], choose(p2, cust='same', opp='same'))
+check(q("SELECT COUNT(*) FROM eaa_mapregs")[0][0] == r['mapregs'], f'Genimport af samme fil giver ingen nye registreringer ({q("SELECT COUNT(*) FROM eaa_mapregs")[0][0]} = {r["mapregs"]})')
+two = wb({'Attackliste DATA': [['Subscription ID', 'Kundenavn', 'End Date'], ['Sub920001', 'TESTKUNDE TO A/S', '01-06-2028'], ['Sub920002', 'TESTKUNDE TO A/S', '01-06-2028']],
+          'Account Mapping - Bo': [['• ACTIVE TARGET ACCOUNTS'], ['Account Owner', 'End Customer', 'End Date'], ['Bo', 'TESTKUNDE TO A/S', '01-06-2028']]})
+pT = imp.preview(db, two, 'to.xlsx')
+imp.confirm(db, pT['token'], choose(pT))
+g = q("SELECT link,json_extract(data,'$.mulige_aftaler') FROM eaa_mapregs r JOIN eaa_customers c ON c.id=r.customer_id WHERE c.name='TESTKUNDE TO A/S'")
+check(g == [('uafklaret', 'Sub920001, Sub920002')], f'To aftaler med samme slutdato: intet gæt – uafklaret med de mulige aftaler ({g})')
+
+print('4) Forståelige valg ved dubletter:')
+fresh()
+p = imp.preview(db, F, 'EA team - Account Mapping FY27 TEST.xlsx')
+dup = [d for d in p['doubts'] if d['kind'] == 'mulighed']
+check(len(dup) == 1 and 'Mulighed "Mulighed"' not in dup[0]['label'] and 'TESTKUNDE MULTI A/S' in dup[0]['label'], f'Dubletten har en forståelig titel med kunde ({dup and dup[0]["label"]})')
+cmp = dup[0]['compare'] if dup else []
+labels = [f[0] for f in cmp[0]['fields']] if cmp else []
+check(len(cmp) == 2 and labels[:5] == ['Kunde', 'Fokus', 'Produktområde', 'Ansvarlig', 'Status'] and 'Kilde' in labels,
+      f'Begge rækker vises med kunde, fokus, produktområde, ansvarlig, status og kilde ({labels})')
+vals = {c['label']: dict(c['fields']) for c in cmp}
+check(all(v['Fokus'] == 'Expand' and v['Ansvarlig'] == 'Anna' for v in vals.values()) and len({v['Kilde'] for v in vals.values()}) == 2,
+      'Fokus kommer fra Attack Prio, og de to kilder er forskellige rækker')
+imp.confirm(db, p['token'], choose(p))
+check(q("SELECT COUNT(*) FROM eaa_opps WHERE focus_raw='Expand' AND focus='Expand'")[0][0] == 2, 'Attack Prio gemmes som mulighedens fokus')
+oid = q("SELECT id FROM eaa_opps WHERE focus_raw='Convert' AND customer_id=(SELECT id FROM eaa_customers WHERE name='TESTKUNDE OMEGA A/S') LIMIT 1")[0][0]
+with sqlite3.connect(db) as c:   # manuel ændring af status på en importeret mulighed
+    c.execute("UPDATE eaa_opps SET status='Vundet',manual='[\"status\"]' WHERE id=?", (oid,))
+    cid = c.execute("SELECT id FROM eaa_customers WHERE name='TESTKUNDE OMEGA A/S'").fetchone()[0]
+    c.execute("INSERT INTO eaa_opps(scope,customer_id,title,focus,focus_raw,status,owner,source,created,updated) VALUES('real',?,'Manuel mulighed','Expand','Expand','Åben','Anna','manual','x','x')", (cid,))
+    c.execute("INSERT INTO eaa_activities(scope,customer_id,kind,text,day,created) VALUES('real',?,'note','Manuel note','2026-10-01','x')", (cid,))
+changed = wb({'Attackliste DATA': [['• x'], ['Kunde', 'Ansvarlig', 'Type', 'Portfolio', 'Status'], ['TESTKUNDE OMEGA A/S', 'Bo', 'Expand', 'Security', 'Åben']]})
+pC = imp.preview(db, changed, 'ny.xlsx')
+dc = [d for d in pC['doubts'] if d['kind'] == 'mulighed']
+check(dc and len(dc[0]['compare']) >= 2 and any('i programmet' in c['label'] for c in dc[0]['compare'])
+      and any(dict(c['fields']).get('Kilde') == 'oprettet manuelt' for c in dc[0]['compare']),
+      'Ved en mulig dublet mod eksisterende data vises den eksisterende mulighed med samme oplysninger og kilde')
+imp.cancel(pC['token'])
+
+print('5) Eksisterende data og manuelle registreringer bevares:')
+p3 = imp.preview(db, F, 'EA team - Account Mapping FY27 TEST.xlsx')
+imp.confirm(db, p3['token'], choose(p3, cust='same', opp='same'))
+check(q("SELECT status FROM eaa_opps WHERE id=?", oid) == [('Vundet',)], 'Manuelt ændret status på en mulighed bevares ved genimport')
+check(q("SELECT COUNT(*) FROM eaa_opps WHERE title='Manuel mulighed'")[0][0] == 1 and q("SELECT COUNT(*) FROM eaa_activities WHERE text='Manuel note'")[0][0] == 1,
+      'Manuelle muligheder og noter røres ikke')
+with sqlite3.connect(db) as c:
+    ea_demo  # demodatasættet ryddes uden at røre rigtige registreringer
+    c.execute("INSERT INTO eaa_mapregs(scope,rkey,customer_id) VALUES('demo','demo|1',1)")
+    eaa.demo_clear(c)
+check(q("SELECT COUNT(*) FROM eaa_mapregs WHERE scope='demo'")[0][0] == 0 and q("SELECT COUNT(*) FROM eaa_mapregs WHERE scope='real'")[0][0] > 0,
+      'Rydning af demodata fjerner kun demo-registreringer')
+
+print('RESULTAT:', 'ALLE OK' if not fails else fails)
+sys.exit(1 if fails else 0)

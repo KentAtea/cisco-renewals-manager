@@ -155,3 +155,96 @@ def load(db, actor=''):
             if cid:
                 eaa.add_activity(c, {'customer_id': cid, 'kind': kind, 'text': text, 'due': due.isoformat() if due else ''}, actor)
     return {'ok': True, 'imports': res}
+
+
+# Overskrifter som i EA-teamets rigtige "EA team - Account Mapping FY27"-fil (v1.26.3). Kun overskrifter og struktur er gengivet –
+# alle værdier herunder er opdigtede.
+FY27_MAPPING_HDR = ['Account Owner', 'End Customer', 'Attack Prio', 'End Date', 'Next TF', 'Contract Status', 'Activity Status', 'Upsell Opportunities',
+                    'Next QBR/meeting', 'Next Step', 'Status :: info2', 'Info', 'Atea KAM', 'Atea Netværk SA', 'Cisco KAM', 'Renewal Teaming', 'Digital Consent']
+FY27_PIPE_HDR = ['Account Owner', 'End Customer', 'Attack Prio', 'EA Status', 'Agreement today', 'Status :: info', 'Next Step']
+FY27_DATA_HDR = ['Subscription ID', 'Kundenavn', 'Ansvarlig', 'Kunde Fokus', 'Offer Name', 'Status', 'Start Date', 'End Date', 'Renewal Date',
+                 'Next True Forward', 'Nyt deal ID fra Renewal Teaming Godkendt', 'End Date minus 18 måneder', 'Service To Contact Name',
+                 'Service To Contact Email', 'Service To Contact Phone', 'End Customer Contact Name', 'End Customer Contact Email',
+                 'End Customer Contact Phone', 'Order Submitted Date', 'Smart Account Name', 'Renewal Manager Email', 'Exceptional Growth TF Eligible']
+FY27_ATTACK_HDR = ['Kunde', 'Ansvarlig', 'Kunde fokus', 'Type', 'Portfolio', 'Status', 'Info', 'Kommentar']
+
+
+def build_mapping_fy27(today=None):
+    """Samme faner, sektioner og overskrifter som den rigtige Account Mapping FY27-fil – med opdigtede data og de svære tilfælde:
+    flere aftaler (udløbsdatoer) på samme kunde, tomme skabelonrækker med afkrydsningsfelter, helt ens pipelinerækker,
+    "Info" og "Kommentar" i samme tabel, ansvarlig forskellig mellem fanerne og lignende kundenavne på to faner."""
+    import xlsxwriter
+    today = today or dktime.today()
+    b = io.BytesIO()
+    wb = xlsxwriter.Workbook(b, {'in_memory': True})
+    bold = wb.add_format({'bold': True})
+    df = wb.add_format({'num_format': 'dd-mm-yyyy'})
+    e_multi1, e_multi2 = _d(today, 210), _d(today, 900)
+    staff = {
+        'Anna': [('TESTKUNDE MULTI A/S', 'A', e_multi1, 'Active', 'Møde booket', 'Mere Security', 'Send oplæg', 'Fornyelse 1', True, False),
+                 ('TESTKUNDE MULTI A/S', 'A', e_multi2, 'Active', 'Møde booket', 'Mere Security', 'Send oplæg', 'Aftale 2', False, True),
+                 ('TESTKUNDE OMEGA A/S', 'B', _d(today, 400), 'Active', 'Afventer', '', 'Ring kunden op', '', False, False)],
+        'Bo': [('TESTKUNDE SIGMA A/S', 'C', _d(today, 300), 'Pending', 'Kontakt etableret', '', 'Følg op', '', False, False),
+               ('Testkunde Force', 'B', _d(today, 500), 'Active', '', '', '', '', False, False)],
+        'Carl': [('TESTKUNDE FORCE AS', 'B', _d(today, 500), 'Active', 'Første møde', '', 'Book QBR', '', False, False)],
+    }
+    pipes = {
+        'Anna': [('TESTKUNDE MULTI A/S', 'Expand', 'Åben', 'EA 3.0 Networking', 'Venter på budget', 'Send tilbud'),
+                 ('TESTKUNDE MULTI A/S', 'Expand', 'Åben', 'EA 3.0 Networking', 'Venter på budget', 'Send tilbud'),   # helt ens række
+                 ('TESTKUNDE OMEGA A/S', 'Convert', 'I gang', 'Ingen EA', 'Workshop holdt', 'Opfølgning')],
+        'Bo': [('TESTKUNDE SIGMA A/S', 'Renewal', 'Åben', 'EA 2.0', '', 'Afklar kontaktperson')],
+        'Carl': [('TESTKUNDE FORCE AS', 'Nyt logo', '', '', 'Ny mulighed', '')],
+    }
+
+    def mapping_sheet(ws, owner, accounts, pipe):
+        ws.write_row(0, 0, ['• ACTIVE TARGET ACCOUNTS', '• ACTIVITIES', '• INFO ON ACCOUNTS'], bold)
+        _write(ws, 1, FY27_MAPPING_HDR, bold)
+        r = 2
+        for cust, prio, end, cstat, astat, upsell, step, info, teaming, consent in accounts:
+            _write(ws, r, [owner, cust, prio, end, MONTHS_DA[end.month - 1], cstat, astat, upsell or None, None, step or None, 'Syntetisk status',
+                           info or None, owner, 'netvaerk.sa@example.com', 'cisco.kam@example.com', teaming, consent], None, df)
+            r += 1
+        for _ in range(3):        # tomme skabelonrækker: kun afkrydsningsfelter (FALSK) og pladsholdere
+            _write(ws, r, [None] * 15 + [False, False])
+            r += 1
+        _write(ws, r, [None, None, '-', None, None, None, None, None, None, None, None, None, None, None, None, False, False])
+        r += 3
+        ws.write_row(r, 0, ['• PIPELINE / ADDITIONAL TARGET ACCOUNTS', '• ACTIVITIES'], bold)
+        _write(ws, r + 1, FY27_PIPE_HDR, bold)
+        r += 2
+        for cust, prio, ea_status, agreement, status_info, step in pipe:
+            _write(ws, r, [owner, cust, prio, ea_status or None, agreement or None, status_info or None, step or None])
+            r += 1
+        _write(ws, r, [None, None, '-', None, None, None, None])         # tom skabelonrække i pipelineområdet
+        ws.autofilter(1, 0, 1 + len(accounts), len(FY27_MAPPING_HDR) - 1)
+
+    for owner in ('Anna', 'Bo', 'Carl'):
+        mapping_sheet(wb.add_worksheet(f'Account Mapping - {owner}'), owner, staff[owner], pipes[owner])
+    ws = wb.add_worksheet('Umbrella Attack')
+    _write(ws, 0, ['SAV Name', 'Produktbeskrivelse', 'FY/FQ', 'Partner', 'Antal'], bold)
+    _write(ws, 1, ['TESTKUNDE MULTI A/S', 'Umbrella DNS Essentials', 'FY27 Q3', 'Atea', 250])
+    _write(ws, 2, ['TESTKUNDE OMEGA A/S', 'Umbrella SIG Add-on', 'FY28 Q1', 'Atea', 40])
+    _write(ws, 3, ['Total', None, None, None, 290])
+    ws = wb.add_worksheet('Attackliste DATA')
+    _write(ws, 0, FY27_DATA_HDR, bold)
+    data = [('Sub910001', 'TESTKUNDE MULTI A/S', 'Anna', 'Expand', 'Cisco EA 3.0 Networking', 'ACTIVE', _d(today, -900), e_multi1, e_multi1, _d(today, 60)),
+            ('Sub910002', 'TESTKUNDE SIGMA A/S', 'Carl', 'Renewal', 'Cisco EA 3.0 Security', 'ACTIVE', _d(today, -700), _d(today, 300), _d(today, 300), None),
+            ('Sub910003', 'TESTKUNDE OMEGA A/S', 'Anna', 'Convert', 'Cisco EA 3.0 Collaboration', 'ACTIVE', _d(today, -300), _d(today, 400), _d(today, 400), None)]
+    for i, (sid, cust, own, focus, offer, st, start, end, ren, tf) in enumerate(data, 1):
+        _write(ws, i, [sid, cust, own, focus, offer, st, start, end, ren, tf, f'DEAL-TEST-{i}', eaa.add_months(end, -18), 'Service Kontakt',
+                       f'service{i}@example.com', '+45 00 00 00 0' + str(i), 'Kunde Kontakt', f'kontakt{i}@example.com', '+45 11 11 11 1' + str(i),
+                       _d(today, -30), f'TESTKUNDE SA {i}', 'renewal.manager@example.com', 'Nej'], None, df)
+    ws.write(6, 0, 'ATTACK LISTE', bold)
+    _write(ws, 7, FY27_ATTACK_HDR, bold)
+    _write(ws, 8, ['TESTKUNDE OMEGA A/S', 'Anna', 'Convert', 'Convert', 'Collaboration', 'Åben', 'Kunden overvejer', 'Syntetisk kommentar'])
+    _write(ws, 9, ['TESTKUNDE SIGMA A/S', 'Bo', 'Renewal', 'Renewal', 'Security', 'I gang', '', 'Afventer svar'])
+    ws = wb.add_worksheet('Template overview')
+    ws.write_row(0, 0, ['• ACTIVE TARGET ACCOUNTS', '• ACTIVITIES', '• INFO ON ACCOUNTS'], bold)
+    _write(ws, 1, FY27_MAPPING_HDR, bold)
+    for r in range(2, 8):
+        _write(ws, r, [None] * 15 + [False, False])
+    ws.write_row(10, 0, ['• PIPELINE / ADDITIONAL TARGET ACCOUNTS', '• ACTIVITIES'], bold)
+    _write(ws, 11, FY27_PIPE_HDR, bold)
+    _write(ws, 12, [None, None, '-'])
+    wb.close()
+    return b.getvalue()

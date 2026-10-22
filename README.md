@@ -74,6 +74,46 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.26.3 – EA-import af den rigtige Account Mapping FY27-fil (22-10-2026, foreslået)
+Rettelse til EA-testen efter ejerens import af den rigtige fil. Forhåndsvisningen viste 42 ukendte/manglende felter,
+4 konflikter og 3 tvivlstilfælde. Intet var gemt. Kan installeres som almindelig opdatering fra v1.26.2.
+
+- **Overskrifterne genkendes:**
+  - Kontaktfelter (Service To Contact og End Customer Contact: navn, e-mail og telefon), Smart Account Name, Nyt deal ID fra
+    Renewal Teaming Godkendt, End Date minus 18 måneder, Order Submitted Date, Renewal Manager Email og Exceptional Growth TF Eligible.
+  - Kunde fokus, Status :: info, Status :: info2, Atea Netværk SA, EA Status og Agreement today.
+  - I pipelineområderne tæller **Attack Prio** som type/fokus, så "mangler type/fokus" forsvinder, og muligheden får Attack Prio som fokus.
+  - En kendt overskrift, der står to gange i samme tabel (fx "Info" og "Kommentar"), regnes ikke som ukendt. Værdien gemmes under sin overskrift.
+- **Ufarlige bemærkninger skilles fra reelle problemer:**
+  - Tomme skabelonrækker og afkrydsningsfelter uden kunde tælles kun ("22 tomme skabelonrækker … sprunget over – ufarligt").
+  - Ukendte eller manglende kolonner i tomme tabeller (fx "Template overview") er ufarlige bemærkninger i en lukket liste.
+  - Kun det, der påvirker importen, står i den røde liste "Skal ses før import" og skal bekræftes:
+    - en ukendt kolonne **med indhold**,
+    - et manglende nøglefelt i en tabel **med rækker**,
+    - rækker med tekst uden for en tabel.
+  - Hvert punkt forklares konkret (fx "Kolonnen har indhold i 12 række(r) (fx række 5) …").
+  - En række med tekst, men uden kunde, nævnes stadig.
+- **Flere aftaler på samme kunde bevares:**
+  - Hver række i kundeoversigten (Account Mapping) gemmes som sin egen registrering med kilde: udløb, Next TF, Contract Status og
+    rækkens øvrige felter.
+  - Der skal ikke længere vælges én dato.
+  - Felter, der varierer mellem rækker for samme kunde i samme tabel (fx Info pr. aftale), gemmes på den enkelte række og giver ingen konflikt.
+  - Forskellige værdier fra forskellige faner, fx ansvarlig, er stadig en konflikt.
+  - Koblingen til en aftale sker kun via Subscription ID eller præcis én aftale for samme kunde med samme slutdato. Ellers står den
+    som "Kobling uafklaret" (med de mulige aftaler, hvis der er flere).
+  - Kundevisningen viser rækkerne under "Rækker fra Account Mapping".
+- **Forståelige dubletvalg:**
+  - En mulig dublet viser begge rækker side om side: kunde, fokus, produktområde, ansvarlig, status, note og kilde. Forskelle er markeret.
+  - Det gælder også mod en eksisterende mulighed i programmet.
+  - Titlen er ikke længere blot "Mulighed".
+- **Bevaret:**
+  - Eksisterende data, manuelle kunder, noter, opgaver og manuelt ændrede felter.
+  - Gamle kundeoplysninger om slutdato/Next TF fra tidligere importer slettes ikke.
+  - Rækkerne fra Account Mapping tælles endnu ikke med i EA-forsidens tal for aftaleudløb (der tælles kun aftaler med Subscription ID),
+    så intet tælles dobbelt.
+- Tests: `tests/ea_fy27_import_test.py` og med server `tests/ea_fy27_ui_test.py`. Testfilen (`ea_demo.build_mapping_fy27`) har samme
+  faner, sektioner og overskrifter som den rigtige fil, men kun opdigtede data.
+
 # v1.26.2 – Sikrere ZIP-opdatering og profilskifteren kan altid nås (22-10-2026)
 Samlet efter ejerens beslutning 22-10-2026: opdateringsrettelsen (#48) og profilrettelsen (#39, tidligere foreslået
 som v1.25.2/v1.26.1). Leveres efter EA-testen v1.26.0. Fornyelsesoverblikket kommer separat som v1.27.0.
