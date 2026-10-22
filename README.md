@@ -106,7 +106,9 @@ Rettelse til EA-testen efter ejerens import af den rigtige fil. Forhåndsvisning
   - **Genimport:** en række genkendes kun på sit indhold, aldrig alene på placeringen i filen.
     - Helt ens indhold er samme registrering.
     - Har kunden en registrering med samme udløb, men andet indhold, vælger brugeren "samme" eller "ny" med begge rækkers
-      oplysninger side om side. De gamle oplysninger gemmes som tidligere værdier.
+      oplysninger side om side, stillet op efter feltnavn (tomt, hvor en række mangler feltet).
+    - De gamle oplysninger gemmes som tidligere versioner med kilde. Historikken bevares ved uændrede genimporter og gennem flere
+      rettelser i træk (nyeste først) og kan ses i kundevisningen.
     - Er kunden selv i tvivl, vises spørgsmålet under valget "samme kunde".
     - Intet overskrives i stilhed.
   - **Koblingen til en aftale beregnes først ved importen**, efter kunde- og konfliktvalgene. Forhåndsvisningen viser kun et foreløbigt bud.

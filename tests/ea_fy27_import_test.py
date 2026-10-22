@@ -208,7 +208,7 @@ target = before[0][0]
 ch5 = choose(p5, cust='same'); ch5[d5['id']] = target
 imp.confirm(db, p5['token'], ch5)
 t5 = json.loads(q("SELECT data FROM eaa_mapregs WHERE id=?", target)[0][0])
-check(t5['notes'] == 'Første aftale – rettet igen' and t5['_tidligere']['data']['notes'] == 'Første aftale', 'Vælges "samme", gemmes de gamle oplysninger som tidligere værdier')
+check(t5['notes'] == 'Første aftale – rettet igen' and t5['_tidligere'][0]['data']['notes'] == 'Første aftale', 'Vælges "samme", gemmes de gamle oplysninger som tidligere værdier')
 
 fresh()
 AD = ['Subscription ID', 'Kundenavn', 'End Date']
@@ -257,6 +257,59 @@ pl3 = imp.preview(db, mapfile([['Anna', 'TESTKUNDE LAMBDA A/S', '01-07-2028', 'j
 d3 = [d for d in pl3['doubts'] if d['kind'] == 'registrering']
 check(len(d3) == 1 and not d3[0].get('when') and len(d3[0]['candidates']) == 2, 'Via Subscription ID: ændret række med samme udløb kræver et valg')
 imp.cancel(pl3['token'])
+
+print('7) Review af PR #51 (2. runde) – historik og sammenligning efter feltnavn:')
+fresh()
+def same_reg(p, choice):
+    ch = choose(p, cust='same')
+    for d in p['doubts']:
+        if d['kind'] == 'registrering':
+            ch[d['id']] = choice
+    return ch
+H = lambda note: mapfile([['Anna', 'TESTKUNDE HIST A/S', '01-08-2028', 'august', 'Active', note, None]], S2)
+S2 = {'Attackliste DATA': [AD, ['Sub970001', 'TESTKUNDE HIST A/S', '01-02-2029']]}    # sikker kundekobling via Subscription ID
+ph = imp.preview(db, H('Note 1'), 'h1.xlsx'); imp.confirm(db, ph['token'], choose(ph))
+rid = q("SELECT id FROM eaa_mapregs")[0][0]
+hist = lambda: json.loads(q("SELECT data FROM eaa_mapregs WHERE id=?", rid)[0][0]).get('_tidligere', [])
+ph = imp.preview(db, H('Note 2'), 'h2.xlsx'); imp.confirm(db, ph['token'], same_reg(ph, rid))
+check([x['data']['notes'] for x in hist()] == ['Note 1'], f'Ændret note + "samme registrering": den gamle note gemmes ({hist()})')
+ph = imp.preview(db, H('Note 2'), 'h2.xlsx')
+check(ph['counts']['mapregs']['update'] == 1 and not [d for d in ph['doubts'] if d['kind'] == 'registrering'], 'Uændret genimport genkendes uden spørgsmål')
+imp.confirm(db, ph['token'], choose(ph))
+check([x['data']['notes'] for x in hist()] == ['Note 1'], f'Uændret genimport bevarer historikken ({hist()})')
+ph = imp.preview(db, H('Note 3'), 'h3.xlsx'); imp.confirm(db, ph['token'], same_reg(ph, rid))
+check([x['data']['notes'] for x in hist()] == ['Note 2', 'Note 1'], f'Flere rettelser i træk: hele historikken bevares, nyeste først ({[x["data"]["notes"] for x in hist()]})')
+ph = imp.preview(db, H('Note 3'), 'h3.xlsx'); imp.confirm(db, ph['token'], choose(ph))
+ph = imp.preview(db, H('Note 3'), 'h3.xlsx'); imp.confirm(db, ph['token'], choose(ph))
+check([x['data']['notes'] for x in hist()] == ['Note 2', 'Note 1'] and all(x.get('src', {}).get('file') for x in hist()),
+      'To uændrede genimporter efter rettelserne: historikken er uændret og har kilde')
+check(json.loads(q("SELECT data FROM eaa_mapregs WHERE id=?", rid)[0][0])['notes'] == 'Note 3', 'Den nuværende note er den seneste')
+
+fresh()   # sammenligning: rækkerne har forskellige felter
+CH = ['Account Owner', 'End Customer', 'End Date', 'Next TF', 'Contract Status', 'Info', 'Atea KAM']
+c1 = wb({'Account Mapping - Anna': [['• ACTIVE TARGET ACCOUNTS'], CH, ['Anna', 'TESTKUNDE CMP A/S', '01-09-2028', None, 'Active', 'Gammel info', 'Anna']], **S2})
+c2 = wb({'Account Mapping - Bo': [['• ACTIVE TARGET ACCOUNTS'], ['End Customer', 'End Date', 'Contract Status', 'Kommentar'],
+                                  ['TESTKUNDE CMP A/S', '01-09-2028', 'Active', 'Ny kommentar']],
+         'Attackliste DATA': [AD, ['Sub970002', 'TESTKUNDE CMP A/S', '01-02-2029']]})
+with sqlite3.connect(db) as c:
+    pass
+pc1 = imp.preview(db, c1, 'c1.xlsx'); imp.confirm(db, pc1['token'], choose(pc1))
+with sqlite3.connect(db) as c:   # samme kunde i begge filer: kobl aftalen i fil 2 til kunden, så kunden kendes sikkert
+    c.execute("INSERT INTO eaa_agreements(scope,sub_id,customer_id) VALUES('real','Sub970002',(SELECT id FROM eaa_customers WHERE name='TESTKUNDE CMP A/S'))")
+pc2 = imp.preview(db, c2, 'c2.xlsx')
+dcmp = [d for d in pc2['doubts'] if d['kind'] == 'registrering']
+cards = dcmp[0]['compare'] if dcmp else []
+heads = [[f[0] for f in cd['fields']] for cd in cards]
+check(len(cards) == 2 and heads[0] == heads[1] and heads[0][-1] == 'Kilde', f'Begge kort har de samme overskrifter i samme rækkefølge, Kilde sidst ({heads[:1]})')
+fileC, progC = (dict(cd['fields']) for cd in cards) if len(cards) == 2 else ({}, {})
+check(progC.get('Ansvarlig i filen') == 'Anna' and progC.get('Contract Status') == 'Active' and progC.get('Slutdato') == '2028-09-01'
+      and progC.get('Info/noter') == 'Gammel info' and progC.get('Atea KAM') == 'Anna',
+      f'Den eksisterende registrering: hver værdi står under sin egen overskrift ({progC})')
+check(fileC.get('Info/noter') == 'Ny kommentar' and fileC.get('Atea KAM') == '' and fileC.get('Ansvarlig i filen') == ''
+      and fileC.get('Contract Status') == 'Active' and fileC.get('Slutdato') == '2028-09-01',
+      f'Felter, en række ikke har, står tomme – intet rykker til en forkert overskrift ({fileC})')
+check('c2.xlsx' in fileC.get('Kilde', '') and 'c1.xlsx' in progC.get('Kilde', ''), 'Kilden står under "Kilde" for begge rækker')
+imp.cancel(pc2['token'])
 
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

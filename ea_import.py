@@ -895,7 +895,7 @@ def build_plan(db, blob, filename, scope='real'):
             x = {'id': did, 'kind': 'registrering',
                  'label': f'Række fra kundeoversigten for {custs[g["cust"]]["name"]} ({g["where"]}) har samme udløb som en registrering i programmet, '
                           'men andet indhold. Er det den samme?' + (' (gælder kun, hvis du vælger "samme kunde")' if when else ''),
-                 'compare': [{'label': f'Rækken i filen ({g["where"]})', 'fields': card(g['data'], g['where'])}] +
+                 'compare': [{'label': f'Rækken i filen ({g["where"]})', 'fields': card({**g['data'], 'ansvarlig_i_filen': g['owner']}, f"{filename} · {g['where']}")}] +
                             [{'label': f'#{r["id"]} i programmet', 'fields': card(json.loads(r['data'] or '{}'), _src_text(r['src']))} for r in base[:5]],
                  'candidates': [{'id': r['id'], 'label': f'#{r["id"]} ({_src_text(r["src"])}) – opdatér den med rækkens oplysninger (de gamle gemmes som tidligere værdier)'}
                                 for r in base],
@@ -980,6 +980,9 @@ def build_plan(db, blob, filename, scope='real'):
                             'explain': (f'Tabellen har {len(t["rows"])} række(r), men ingen kolonne med {m}. Rækkerne importeres uden det felt.'
                                         if t['rows'] else 'Tabellen har ingen rækker (fx en skabelon) – der går intet tabt.')})
     columns.sort(key=lambda x: x['level'] != 'vigtig')
+    for d in doubts:     # sammenligningen stilles op efter feltnavn – ikke efter placering (review af PR #51)
+        if d.get('compare'):
+            d['compare'] = align_compare(d['compare'])
     blank_rows = sum(s.get('blank_rows', 0) for s in info)
     plan = {
         'scope': scope, 'filename': filename, 'imported': imported, 'format': fmt, 'format_label': fmt_label, 'sheets': info,
@@ -995,6 +998,22 @@ def build_plan(db, blob, filename, scope='real'):
                   'unsupported': unsupported, 'regs': regs},
     }
     return plan
+
+
+def align_compare(cards):
+    """Stil kortene op med de samme overskrifter i samme rækkefølge: foreningen af alle felter (i den rækkefølge, de først
+    optræder), "Kilde" til sidst og tomt, hvor et kort ikke har feltet. Så står hver værdi altid under sin egen overskrift."""
+    order = []
+    for cd in cards:
+        for lbl, _ in cd['fields']:
+            if lbl not in order and lbl != 'Kilde':
+                order.append(lbl)
+    order.append('Kilde')
+    out = []
+    for cd in cards:
+        m = {lbl: v for lbl, v in cd['fields']}
+        out.append({**cd, 'fields': [[lbl, m.get(lbl, '')] for lbl in order]})
+    return out
 
 
 def reg_fp(g):
@@ -1285,8 +1304,17 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
                 if not row or row[0] != cid:
                     raise ValueError(f'Rækken {g["where"]}: den valgte registrering hører til en anden kunde. Intet er gemt.')
                 used_r.add(rid)
+                # Historikken følger med ved hver opdatering – også ved uændret genimport (review af PR #51). Vælges "samme
+                # registrering" med nyt indhold, lægges de hidtidige oplysninger forrest i historikken. Intet fjernes.
+                cur = c.execute('SELECT data,src FROM eaa_mapregs WHERE id=?', (rid,)).fetchone()
+                old = json.loads(cur[0] or '{}')
+                hist = old.get('_tidligere') or []
+                if isinstance(hist, dict):
+                    hist = [hist]
                 if prev:
-                    data['_tidligere'] = {'data': json.loads(prev[0] or '{}'), 'src': json.loads(prev[1] or '{}'), 'erstattet': t}
+                    hist = [{'data': {k: v for k, v in old.items() if k != '_tidligere'}, 'src': json.loads(cur[1] or '{}'), 'erstattet': t}] + hist
+                if hist:
+                    data['_tidligere'] = hist
                 c.execute('UPDATE eaa_mapregs SET end=?,next_tf=?,next_tf_raw=?,contract_status=?,sub_id=?,link=?,data=?,src=?,fp=?,updated=? WHERE id=?',
                           (g['end'], g['next_tf'], g['next_tf_raw'], g['contract_status'], sub, link, json.dumps(data, ensure_ascii=False),
                            json.dumps(g['src'], ensure_ascii=False), g['fp'], t, rid))

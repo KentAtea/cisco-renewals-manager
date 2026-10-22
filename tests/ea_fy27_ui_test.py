@@ -81,6 +81,11 @@ with sync_playwright() as p:
     pg.locator('#eaaPreview [data-kind="kunde"] input[type=radio]').first.check(); pg.wait_for_timeout(300)
     check(reg.first.is_visible() and reg.first.locator('table.eaa-cmp').count() == 1 and 'Ny oplysning' in reg.first.inner_text(),
           'Efter "samme kunde" vises rækkespørgsmålet med begge rækkers oplysninger')
+    rowv = lambda lbl: pg.eval_on_selector(f'#eaaPreview [data-kind="registrering"] table.eaa-cmp',
+        f"t=>{{const r=[...t.querySelectorAll('tbody tr')].find(r=>r.cells[0].textContent==={json.dumps(lbl)});return r?[...r.cells].slice(1).map(c=>c.textContent):null}}")
+    check(rowv('Info/noter') == ['Ny oplysning', '–'] and rowv('Atea KAM') == ['–', 'Anna'] and rowv('Ansvarlig i filen') == ['Anna', 'Anna'],
+          f'Sammenligningen står efter feltnavn: hver værdi under sin egen overskrift, tomt hvor rækken ikke har feltet '
+          f'({rowv("Info/noter")}, {rowv("Atea KAM")}, {rowv("Ansvarlig i filen")})')
     check(pg.is_disabled('#eaaConfirm'), '... og skal besvares, før importen kan bekræftes')
     reg.first.locator('input[value="new"]').check(); pg.wait_for_timeout(200)
     for x in range(pg.locator('#eaaPreview [data-conf]:visible').count()):
