@@ -70,6 +70,60 @@ Fotogrenen `assets/ugens-postmand` (kollegers billeder) slettes først efter eje
 ## Parallelt
 - #15: undersøgelse af GitHub ↔ Copilot/Teams-godkendelser. Ingen kode.
 
+## Gentegningskladde før CCWR og tilbud (#59 – ejerens afklaring 22-10-2026)
+
+**Kun krav og dokumentation.** Ingen implementering, ny datamodel eller versionsplacering er godkendt. Ændrer ikke v1.30.0.
+Arbejdsgangen beskriver teamets måde at arbejde på. Den er ikke en beslutning om direkte integration eller automatisk
+overførsel til CCWR.
+
+**Ejerens beslutninger:**
+1. **Udvælgelse:** kunder findes via enheder, der udløber i en valgt periode (fx 1–3 måneder). På kunden kan perioden
+   udvides (fx hele året), og flere enheder vælges.
+2. **Gentegningskladde:** de valgte linjer samles i en kladde. Samme kladde må have forskellige start- og udløbsdatoer.
+   Kladden afgrænses ikke automatisk efter måned, kvartal eller præcis udløbsdato. Oversigten viser, at linjen er under
+   behandling i en kladde, også før der er et tilbudsnummer. En intern kladde må ikke regnes som et sendt tilbud.
+3. **Fra kladde til tilbud:** vælg enheder → opret kladde → konfigurér og prissæt i Cisco CCWR (evt. fælles udløbsdato)
+   → importér Ciscos eksportfil og sammenhold med kladdens linjer (priser og konfiguration) → dan tilbuddet → den
+   eksisterende Navision-/Excel-eksport.
+4. **GU, kundekonti og debitor:** GU i Cisco er det samlede overblik. Tilbud og fakturering knyttes til Navision-debitornummer
+   og kundenavn. Samme GU kan have flere kladder og tilbud ved siden af hinanden. Opdeling er valgfri: alle linjer fra én
+   kundekonto under GU'en kan flyttes til en separat kladde med eget tilbud; resten bliver. Flytning må ikke utilsigtet
+   duplikere linjer. Linjerne kan også blive samlet. Debitornummer vælges pr. tilbud. GU, Cisco-kundekonto og
+   Navision-debitornummer er **ikke** nødvendigvis én-til-én. Om QS-filen har oplysningerne til koblingen, er ikke
+   verificeret (koordineres med #58; ingen opfundet mapping).
+5. **Afslutning og næste periode:** efter kundeaccept og booking i Cisco bevares den afsluttede fornyelse med kladde,
+   tilbud og historik. En ny udløbsdato flytter ikke afsluttet historik over på næste fornyelse. Ved næste udløb (fx efter
+   1 eller 3 år) startes en ny kladde.
+6. **Afgrænsning:** et særskilt sagsbegreb og en ny datamodel er ikke godkendt. Automatisk gruppering efter kunde og
+   periode er **ikke** valgt som grundlag for kladderne (se TODO "Gentegningskladde").
+
+**Det findes allerede (main, v1.29.0) og kan muligvis genbruges – skal undersøges før et løsningsforslag:**
+
+| Behov i #59 | Findes i dag | Mangler / skal afklares |
+|---|---|---|
+| Find enheder efter udløb | Fornyelsesoverblikket: filtre på udløb (30/60/90, fra–til), markering af linjer, kopiering af instans- og serienumre til CCWR (v1.27.0) | Udvid perioden for én kunde; gem markeringen som kladde |
+| Kladde | Renewal-tilbud har allerede status **Kladde**, versioner og feltet **Navision Gentegningskladde nummer** (påkrævet). En linje i et tilbud med status Kladde vises som "i tilbud", ikke som "sendt" | Et tilbud kræver i dag Ciscos fil og et gentegningskladde-nummer, før det kan gemmes. Kladden skal kunne findes før begge |
+| Import af Ciscos eksportfil | Tilbud dannes i dag direkte fra Ciscos fil | Sammenhold filen med kladdens linjer (nye, manglende, ændrede linjer) |
+| Navision-eksport | Eksisterende journal-/Excel-eksport (v1.24.1/v1.24.2) | Uændret |
+| GU og kundekonto | Linjerne har GU (`gu`, `gu_name`) og Cisco-kundekonto (`customer_id`) fra CCW-R | Flytning af én kundekontos linjer til ny kladde |
+| Debitornummer | Ét frit debitornummer pr. tilbud | Ingen liste over Navision-debitorer; kobling GU/konto → debitor ikke verificeret (#58) |
+| Afsluttet fornyelse | Én fornyelse ad gangen (v1.23.0, `period_history`), tilbuddets periode og booking (v1.28.0), aktivitetslog (v1.30.0, PR #57) | Kladden skal høre til samme periode og bevares, når en ny periode starter |
+
+**Mulige konflikter med eksisterende regler (skal afgøres, før der bygges):**
+- **Ordet "gentegningskladde":** betyder i dag Navisions nummer på tilbuddet. En kladde *før* tilbudsnummeret bør enten
+  være det samme tilbud (der får nummeret senere) eller have et andet navn, så de ikke forveksles.
+- **Fravalg ved gem (v1.28.0):** et gemt tilbud skriver "Kunden har fravalgt" på fravalgte linjer. En linje, der tages ud
+  af en kladde eller flyttes til en anden kladde, er ikke et fravalg fra kunden og må ikke skrive Fravalgt.
+- **Flere tilbud på samme linje (v1.28.0):** giver ⚠ og kræver bekræftelse ved booking. En flytning mellem kladder skal
+  ske i én handling, så linjen hverken optræder i begge eller i ingen. Reglen om flere tilbud/versioner ændres ikke generelt.
+- **"I gang":** i dag gør et gemt tilbud linjen I gang. Skal en kladde også give I gang, eller en egen markering
+  ("i kladde")? Kategorierne må kun defineres i `statuses.py`.
+- **Kundeaccept og booking i Cisco:** #59 nævner to trin. I dag er Booket-knappen ét trin. Hænger sammen med det åbne
+  spørgsmål "Booket = kundeaccept?" (TODO 40 på PR #57).
+- **Sagsbegrebet (TODO 39 på PR #57):** forslaget "koncern + udløbsperiode" er ikke valgt som grundlag for kladderne.
+  Etape 2–5 (opgaver, kontrolpunkter, risiko, Mine næste handlinger) skal tage højde for, at kladden – ikke en automatisk
+  sag – er arbejdsenheden. Dette skal indarbejdes i etape-tabellen, når PR #57 er lagt sammen.
+
 ## Bemærkninger
 - Ifølge #6 skal programmet bagefter prioritere fejlrettelser og færdiggørelse frem for nye funktioner.
 - Ufærdige funktioner presses ikke med til uge 44. Kræver omfanget det, melder Claude tidligt tilbage med et forslag til prioritering.
