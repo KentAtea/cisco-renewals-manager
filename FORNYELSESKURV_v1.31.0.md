@@ -169,7 +169,7 @@ kræves derfor ingen ny tabel og ingen datamigrering.
 |---|---|---|---|---|---|
 | **Afslut** (Åben → Afsluttet) | Redigeringsret. Årsag: "Færdig" eller "Andet" + fritekst. Ekstra bekræftelse, hvis en aktuel linje hverken er Booket eller Fravalgt | Bevares uændrede (ingen fjernmarkering) | Uændret – aldrig Fravalgt | Beregnes, som om denne kurv ikke bidrager: Servicetilstand Fravalgt → Booket/skreven status → tilbud → **anden åben kurv** → ellers Ikke behandlet. Bookede linjer forbliver Booket (og låste fra leverance 3) | `basket_closed` på kurven: årsag, før/efter-tilstand og optælling før og efter. Ingen linjehændelse, fordi linjens status ikke ændres |
 | **Annullér** (Åben → Annulleret) | Redigeringsret. Årsagen er altid "Oprettet ved en fejl" (+ valgfri note). Samme bekræftelse som ved afslut | Bevares uændrede | Uændret – aldrig Fravalgt | Som ved afslut | `basket_cancelled` på kurven: årsag, note og optælling |
-| **Genåbn** (Afsluttet/Annulleret → Åben) | Redigeringsret. Kort årsag påkrævet | Aktive igen med **oprindelig** lagt-i-dato og periode | Uændret | Som ved tilføj – men **kun** tilknytninger i linjens nuværende periode. Tidligere perioder bliver ikke aktive. Fra leverance 4: en udløbet behandlingsfrist forbliver udløbet (genåbning forlænger ikke) | `basket_reopened` på kurven: årsag og tidligere tilstand/årsag |
+| **Genåbn** (Afsluttet/Annulleret → Åben) | Redigeringsret. Kort årsag påkrævet | Kun tilknytninger, der **ikke** er fjernet eller flyttet, bliver aktive igen – med **oprindelig** lagt-i-dato og anker. **Fjernede/flyttede tilknytninger genoplives aldrig** | Uændret | Som ved tilføj – men **kun** tilknytninger i linjens nuværende periode. Tidligere perioder bliver ikke aktive. Fra leverance 4: en udløbet behandlingsfrist forbliver udløbet (genåbning forlænger ikke) | `basket_reopened` på kurven: årsag og tidligere tilstand/årsag |
 | Samme handling igen (fx Afslut på en afsluttet kurv, dobbeltklik) | – | Ingen ændring | Ingen ændring | Ingen ændring | **Ingen hændelse** – svaret siger "Kurven er allerede afsluttet" |
 | Afsluttet → Annulleret (eller omvendt) | – | – | – | – | Ikke direkte (forslag): genåbn først. Det holder overgangene enkle og sporbare |
 | Tilføj/fjern/flyt/ret i en afsluttet eller annulleret kurv | – | Afvises (409) – intet ændret | – | – | Ingen hændelse |
@@ -180,8 +180,16 @@ kræves derfor ingen ny tabel og ingen datamigrering.
   behandlet · 2 tidligere fornyelse (uændret historik)". "Uafsluttet" betyder ikke automatisk Ikke behandlet.
 - **Uafsluttede linjer** = aktuelle linjer, hvis kategori nu (med kurven) hverken er Booket eller Fravalgt. Er der nogen,
   skal brugeren sætte et flueben: "Jeg har set, at N linjer ikke er Booket eller Fravalgt."
-- Serveren beregner optællingen igen inde i transaktionen. Har noget ændret sig siden visningen, afvises handlingen
-  (409) med den nye optælling – intet er gemt.
+- **Manglende linjer** (findes ikke længere i Ciscos data/overblikket) vises på **en særskilt linje** i opsummeringen, fx
+  "2 linjer findes ikke længere i overblikket", og forsvinder aldrig fra optællingen. De tælles som uafsluttede, fordi
+  programmet ikke kender deres resultat, og de udløser derfor samme flueben-bekræftelse. Tidligere fornyelser vises også
+  for sig (uændret historik) og kræver ingen bekræftelse.
+- **Kontrol ved bekræftelse (opdager ændringer, også når totalerne er uændrede):** dialogen får et **kontrolnøgle** fra
+  serveren, beregnet af alle berørte data – kurvens aktive tilknytninger (id og fjernmarkering) og for hver linje: nøgle,
+  anker, Ciscos aktuelle dato, status på kunden, Servicetilstand, tilbudsbehandling, linjens øvrige aktive kurve og den
+  beregnede efter-kategori. Ved bekræftelse beregner serveren nøglen igen inde i skrivelåsen. Er den anderledes (fx er én
+  linje skiftet fra Booket til Ikke behandlet og en anden omvendt, eller en tilknytning er fjernet og en anden tilføjet),
+  afvises handlingen (409) med den nye opsummering – intet er gemt.
 
 **Visning efter afslutning (forslag):**
 - Listen har filtrene **Åbne / Afsluttede / Annullerede / Alle**. En afsluttet kurv viser linjernes **aktuelle** status
@@ -205,7 +213,9 @@ kræves derfor ingen ny tabel og ingen datamigrering.
   Booket, Fravalgt og Servicetilstand Fravalgt. Optælling og kategori skal stemme med statusforrangen.
 - Afslut, annullér og genåbn efter en ny Cisco-periode: historikken bevares, og den gamle periode bliver ikke aktiv.
 - Gentaget handling skriver ingen hændelse.
-- Forældet optælling afvises (409).
+- Forældet optælling afvises (409), også når totalerne er uændrede (to linjer bytter kategori; én tilknytning fjernet og en anden tilføjet).
+- Manglende linjer vises særskilt og kræver bekræftelse.
+- Genåbning genopliver aldrig fjernede eller flyttede tilknytninger.
 - Tilføj/flyt/fjern/ret i en lukket kurv afvises.
 - Manglende rettighed afvises på serveren, og en logfejl giver fuld rollback.
 - Skærmtest af knapper, årsag, bekræftelse og historik med opdigtede data.
@@ -219,8 +229,11 @@ kræves derfor ingen ny tabel og ingen datamigrering.
 
 ### 3.5 Nye udløbsperioder og tidligere resultat (én fornyelse ad gangen, v1.23.0)
 
-**Når linjen lægges i:**
-- Linjens periode gemmes på tilknytningen: Ciscos slutdato, eller PMC-arkets udløbsdato for "Kun i PMC".
+**Når linjen lægges i (ét anker pr. linje og fornyelse – gennemgang af PR #65):**
+- Tilknytningen får linjens **anker for den nuværende fornyelse**: har linjen allerede tilknytninger (i alle kurve, også
+  fjernede/flyttede og lukkede), der hører til den nuværende fornyelse, arves det tidligste af deres ankre. Ellers er ankeret
+  Ciscos aktuelle slutdato (eller PMC-arkets udløbsdato for "Kun i PMC"). En flytning eller en ny kurv flytter derfor aldrig
+  ankeret, og alle kurve vurderer samme fornyelse ens (bygget i PR #65, commit 031e589).
 
 **Hvis Cisco forlænger:**
 - Viser Cisco senere en slutdato **mere end 30 dage** senere (`periods.is_new`), hører tilknytningen til den **tidligere** fornyelse:
@@ -378,7 +391,7 @@ To nye tabeller. Intet i de eksisterende tabeller ændres eller slettes. Der lav
 **`tests/basket_test.py` (uden server):**
 - **Numre:** format og fortløbende numre. Et nummer bruges aldrig igen.
 - **Statusforrang:** I gang via kurv, men Servicetilstand Fravalgt, Booket og en skreven status vinder.
-- **Seks måneder:** dagen før og dagen efter fristen, også ved månedsskifte (31-08 → 28/29-02). Booket, Fravalgt og manuel status røres ikke. En anden aktiv kurv giver stadig I gang.
+- **Behandlingsfrist (leverance 4, tre kalendermåneder):** dagen før og dagen efter fristen, også ved månedsslut (30-11 → 28/29-02). Forlængelse: tre måneder oven i den nuværende frist, senere dato, tom årsag afvises. Booket, Fravalgt og manuel status røres ikke. En anden aktiv kurv giver stadig I gang.
 - **Flytning:**
   - A+B → C, hvor kun A er valgt som kilde (B bevares)
   - målet har allerede linjen, så den oprettes ikke dobbelt
