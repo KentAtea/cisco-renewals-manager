@@ -58,6 +58,8 @@ def setup(c):
               "at TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '')")
     if 'ref_event' not in {r[1] for r in c.execute('PRAGMA table_info(quote_line_sync)')}:
         c.execute('ALTER TABLE quote_line_sync ADD COLUMN ref_event INTEGER')   # gennemgang af PR #56
+    if 'ref_key' not in {r[1] for r in c.execute('PRAGMA table_info(quote_line_sync)')}:
+        c.execute('ALTER TABLE quote_line_sync ADD COLUMN ref_key TEXT')   # opfølgende gennemgang af PR #56
     try:   # hurtigt opslag af seneste statushændelse pr. linje (kun et indeks – ingen data ændres)
         c.execute('CREATE INDEX IF NOT EXISTS pmc_status_events_key ON pmc_status_events(line_key)')
     except sqlite3.OperationalError:
@@ -190,13 +192,29 @@ def _last_event(c, r):
 def _record(c, q, r, action, prev, new, had_override, actor):
     # ref_event = den statushændelse, tilbuddets egen ændring gav. Gennemgang af PR #56: en senere hændelse på linjen betyder,
     # at nogen har ændret status siden – også hvis teksten bagefter er den samme som tilbuddets.
-    c.execute('INSERT INTO quote_line_sync(kind,draft,quote_id,ident,period,action,prev_status,new_status,had_override,at,actor,ref_event) '
-              'VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', (q['kind'], q['draft'], q['id'], r['ident'], r['end_iso'] or '', action, prev or '', new,
-                                                   had_override, _now(), str(actor or '')[:120], _last_event(c, r)))
+    key = _event_key(c, r)
+    ev = c.execute('SELECT MAX(id) FROM pmc_status_events WHERE line_key=? AND new_status=?', (key, new)).fetchone()[0]
+    c.execute('INSERT INTO quote_line_sync(kind,draft,quote_id,ident,period,action,prev_status,new_status,had_override,at,actor,ref_event,ref_key) '
+              'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', (q['kind'], q['draft'], q['id'], r['ident'], r['end_iso'] or '', action, prev or '', new,
+                                                     had_override, _now(), str(actor or '')[:120], ev, key))
+
+
+def _still_ours(c, r, rec):
+    """Opfølgende gennemgang af PR #56: tilbagerulning kræver POSITIV dokumentation for, at linjens status stadig er
+    tilbuddets egen ændring: samme lognøgle som dengang, og den seneste statushændelse under nøglen er netop tilbuddets
+    hændelse (samme id, samme status). Ændret nøgle (fx nyt kundenavn i PMC-arket), manglende hændelse eller en senere
+    hændelse = ingen sikker forbindelse -> intet rulles tilbage; status, forrang og historik bevares."""
+    ref_event, ref_key = rec[5], rec[6]
+    if not ref_event or not ref_key or _event_key(c, r) != ref_key:
+        return False
+    ev = c.execute('SELECT line_key,new_status FROM pmc_status_events WHERE id=?', (ref_event,)).fetchone()
+    if not ev or ev[0] != ref_key or ev[1] != rec[2]:
+        return False
+    return _last_event(c, r) == ref_event
 
 
 def _active_decline(c, q, r):
-    return c.execute("SELECT id,prev_status,new_status,had_override,period,ref_event FROM quote_line_sync WHERE kind=? AND draft=? AND ident=? AND action='declined' "
+    return c.execute("SELECT id,prev_status,new_status,had_override,period,ref_event,ref_key FROM quote_line_sync WHERE kind=? AND draft=? AND ident=? AND action='declined' "
                      "AND undone_at='' ORDER BY id DESC LIMIT 1", (q['kind'], q['draft'], r['ident'])).fetchone()
 
 
@@ -238,7 +256,7 @@ def _match(c, q, item, summary):
 
 def _empty():
     return {'lines': 0, 'selected': 0, 'excluded': 0, 'declined_now': 0, 'reverted': 0, 'already_declined': 0, 'navision': 0,
-            'unmatched': [], 'ambiguous': [], 'old_period': [], 'conflicts': [], 'overlaps': [], 'no_access': 0}
+            'unmatched': [], 'ambiguous': [], 'old_period': [], 'conflicts': [], 'overlaps': [], 'no_access': 0, 'kept': 0}
 
 
 def sync_saved(db, quote_id, actor=''):
@@ -301,8 +319,10 @@ def sync_saved(db, quote_id, actor=''):
             # ændret status siden (ingen nyere statushændelse – samme tekst er ikke nok).
             if rec and rec[4] and r['end_iso'] and pmc.periods.is_new(rec[4], r['end_iso']):
                 c.execute('UPDATE quote_line_sync SET undone_at=?,undone_by=? WHERE id=?', (stamp, '(ny periode hos Cisco)', rec[0]))
-            elif rec and (st != rec[2] or rec[5] is None or _last_event(c, r) > rec[5]):
-                c.execute('UPDATE quote_line_sync SET undone_at=?,undone_by=? WHERE id=?', (stamp, '(status ændret manuelt)', rec[0]))
+            elif rec and (st != rec[2] or not _still_ours(c, r, rec)):
+                why = '(status ændret manuelt)' if st != rec[2] or (rec[6] == _event_key(c, r) and _last_event(c, r) != rec[5]) else '(ingen sikker forbindelse – status bevaret)'
+                c.execute('UPDATE quote_line_sync SET undone_at=?,undone_by=? WHERE id=?', (stamp, why, rec[0]))
+                s['kept'] += 1
             elif rec:
                 if not can:
                     s['no_access'] += 1

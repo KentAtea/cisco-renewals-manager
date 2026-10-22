@@ -114,8 +114,10 @@ deler ingen logik. Installeres som almindelig opdatering. Ingen data slettes.
 **Genvalg, flere tilbud og perioder**
 - Vælges en fravalgt linje til igen og gemmes, rulles netop tilbuddets eget fravalg tilbage: en linje i PMC-arket følger
   igen det **aktuelle** PMC-ark (samme regel som "Følg PMC-arket igen"; kommentar og anden forrang bevares), andre linjer
-  får deres status fra før fravalget. Har nogen ændret status siden – også hvis teksten bagefter er den samme – eller har
-  Cisco forlænget linjen, rulles intet tilbage (programmet ser det i statusloggen).
+  får deres status fra før fravalget. Der rulles kun tilbage, når statusloggen positivt viser, at linjens status stadig er
+  tilbuddets egen ændring. Har nogen ændret status siden (også hvis teksten bagefter er den samme), har Cisco forlænget
+  linjen, eller har PMC-linjen fået en ny nøgle (fx nyt kundenavn i arket), bevares status, forrang og historik. Beskeden
+  efter gem viser, hvor mange genvalgte linjer der har beholdt deres status.
 - Tilbud kobles til den overbliks-linje, de sikkert peger på. Samme enhed genkendes på tværs af tilbud, også når ét
   tilbud har instansnummeret og et andet kun serienummeret. Peger et nummer på flere hovedlinjer, er koblingen usikker:
   den giver hverken I gang, ansvarlig eller status, og den vises som usikker.

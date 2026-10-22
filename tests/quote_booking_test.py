@@ -205,7 +205,7 @@ with sqlite3.connect(db) as c:
     users.set_access(c, '', ids['Anna'], ['renewal'], True); users.set_access(c, 'Anna', ids['Bo'], ['renewal'], False)
 # n -> (instans, serie). 12 og 13 deler serienummer (to hovedlinjer, forskellige instanser).
 DEV = {11: ('771111', 'FOCR0011'), 12: ('771112', 'FOCRDUP1'), 13: ('771113', 'FOCRDUP1'), 14: ('771114', 'FOCR0014'),
-       15: ('771115', 'FOCR0015'), 16: ('771116', 'FOCR0016')}
+       15: ('771115', 'FOCR0015'), 16: ('771116', 'FOCR0016'), 17: ('771117', 'FOCR0017'), 18: ('771118', 'FOCR0018')}
 END3 = {n: T + datetime.timedelta(days=70 + n) for n in DEV}
 def ccwr3(ends):
     b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
@@ -216,10 +216,10 @@ def ccwr3(ends):
     wb.close()
     p = ccwr_lines.preview(db, b.getvalue(), 'svc.xlsx'); ccwr_lines.confirm(db, p['token'], 'svc.xlsx', '', 'service')
 ccwr3(END3)
-def pmc3(st14=''):
-    return [{'row_number': n, 'customer': 'TESTKUNDE SIGMA A/S', 'product': 'C9300-48P', 'serial': DEV[n][1], 'instance': DEV[n][0], 'service': 'SNT',
+def pmc3(st14='', cust17='TESTKUNDE SIGMA A/S'):
+    return [{'row_number': n, 'customer': cust17 if n in (17, 18) else 'TESTKUNDE SIGMA A/S', 'product': 'C9300-48P', 'serial': DEV[n][1], 'instance': DEV[n][0], 'service': 'SNT',
              'expiry': END3[n].strftime('%d-%m-%Y'), 'owner': '', 'customer_status': st14 if n == 14 else '', 'comment': 'Note fra arket' if n == 14 else '',
-             'opportunity': '100', 'selection': 'Tilvalgt', 'offer': ''} for n in (14,)]
+             'opportunity': '100', 'selection': 'Tilvalgt', 'offer': ''} for n in (14, 17, 18)]
 pmc.save_import(db, 'pmc.xlsx', pmc3('Afventer kunden'), {}, {})
 renewal.rebuild(db, force=True)
 def dl(n, excluded=False, inst=True):
@@ -271,6 +271,33 @@ check(R['771114']['customer_status'] == 'Afventer salg' and sp['reverted'] == 1,
 check(R['771114']['comment'] == 'Egen note', 'Programmets forrang for kommentaren bevares')
 renewal.rebuild(db, force=True)
 check(rows3()['771114']['customer_status'] == 'Afventer salg', '... også efter fuld ombygning')
+
+print('   Opfølgning (ChatGPT) – ændret PMC-nøgle (nyt kundenavn i arket) efter manuelle ændringer:')
+q17, _ = save('KL-R7', [dl(17, True)], 'Bo')
+q18, _ = save('KL-R8', [dl(18, True)], 'Bo')
+setst(17, 'Afventer kunden'); setst(17, 'Kunden har fravalgt')
+with sqlite3.connect(db) as c:
+    ev_before = c.execute('SELECT COUNT(*) FROM pmc_status_events').fetchone()[0]
+pmc.save_import(db, 'pmc3.xlsx', pmc3('Afventer salg', 'TESTKUNDE SIGMA HOLDING A/S'), {}, {}); renewal.rebuild(db, force=True)
+check(rows3()['771117']['customer_status'] == 'Kunden har fravalgt', 'Nyt kundenavn i arket: forrangen følger linjen (samme instans)')
+renewal.update(db, {'rids': [rows3()['771117']['rid']], 'field': 'comment', 'value': 'Kunden vil tænke over det', 'build': renewal.current_build(db)})
+_, s17 = save('KL-R7', [dl(17)], 'Bo', qid=q17)
+R = rows3()
+check(R['771117']['customer_status'] == 'Kunden har fravalgt' and s17['reverted'] == 0 and s17['kept'] == 1,
+      'Manuel status og forrang bevares, når lognøglen er ændret (ingen sikker forbindelse) – og det meldes')
+check(R['771117']['comment'] == 'Kunden vil tænke over det', 'Kommentaren er uændret')
+with sqlite3.connect(db) as c:
+    ov17 = c.execute("SELECT value FROM field_overrides WHERE field='customer_status' AND line_key LIKE '%|771117'").fetchone()
+    ev_after = c.execute('SELECT COUNT(*) FROM pmc_status_events').fetchone()[0]
+check(ov17 and ov17[0] == 'Kunden har fravalgt' and ev_after >= ev_before, 'Forrangen og statushistorikken bevares')
+_, s18 = save('KL-R8', [dl(18)], 'Bo', qid=q18)
+check(rows3()['771118']['customer_status'] == 'Kunden har fravalgt' and s18['reverted'] == 0,
+      'Uden sikker forbindelse til tilbuddets egen ændring (ny lognøgle) rulles heller ikke et uberørt fravalg tilbage – det sikre valg')
+_, sd2 = save('KL-R5', [dl(14, True)], 'Bo', qid=qp)
+check(sd2['declined_now'] == 1 and rows3()['771114']['customer_status'] == 'Kunden har fravalgt', 'Fravalgt igen i samme tilbud')
+_, sn2 = save('KL-R5', [dl(14)], 'Bo', qid=qp)
+check(rows3()['771114']['customer_status'] == 'Afventer salg' and sn2['reverted'] == 1 and rows3()['771114']['comment'] == 'Egen note',
+      'Normalt genvalg uden manuel ændring virker fortsat (følger arket, kommentaren bevares)')
 
 print('   Tilbagerulning kun i samme periode:')
 qn, _ = save('KL-R6', [dl(16, True)], 'Bo')
