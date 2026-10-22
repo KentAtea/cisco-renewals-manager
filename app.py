@@ -61,6 +61,34 @@ def db_checkpoint(db, tries=10):
  return False
 ROOT=Path(__file__).parent
 DB=ROOT/'renewals.db'
+# v1.29.0 (#52): samme kode på Windows og Mac. Kun start af hjælpeprocesser og navnet på PDF-installationen afhænger af styresystemet.
+IS_MAC=sys.platform=='darwin'
+PDF_INSTALLER='INSTALL_PDF_MAC.command' if IS_MAC else 'INSTALL_PDF.bat'
+# v1.29.0 (gennemgang af PR #53): ZIP-opdatering og gendannelse er endnu ikke afprøvet på en fysisk Mac. På Mac er opdatering
+# derfor ikke understøttet til almindelig brug: den kræver en særskilt bekræftelse af, at det er en test med testdata.
+# Windows er uændret. Fjernes, når opdatering, genstart, databevarelse og gendannelse er afprøvet på en rigtig Mac.
+MAC_UPDATE_TEST_HEADER='X-CRM-Mac-Update-Test'
+MAC_UPDATE_UNTESTED_MSG=('Opdatering på Mac er endnu ikke afprøvet på en rigtig Mac og er ikke understøttet til almindelig brug. '
+                         'Intet er ændret. Brug kun opdateringen som test med testdata, og bekræft det i dialogen.')
+def mac_update_allowed(headers,is_mac=None):
+ """True, hvis en opdatering må gå videre: altid på Windows/Linux; på Mac kun med den særskilte testbekræftelse."""
+ if not (IS_MAC if is_mac is None else is_mac):return True
+ return str(headers.get(MAC_UPDATE_TEST_HEADER) or '').strip().lower()=='ja'
+MAC_LAUNCHERS=('START_MAC.command','INSTALL_PDF_MAC.command')
+def spawn_detached(args,cwd):
+ """Start en proces, der lever videre, når programmet lukker (opdateringen). Windows: uændret (ny procesgruppe).
+ Mac/Linux: egen session, så processen ikke stoppes, når Terminal-vinduet med programmet lukker."""
+ if os.name=='nt':return subprocess.Popen(args,cwd=str(cwd),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0))
+ return subprocess.Popen(args,cwd=str(cwd),start_new_session=True)
+def ensure_mac_launchers():
+ """Startfilerne til Mac skal kunne dobbeltklikkes (eksekverbare). Gøres ved hver start, så en udpakning eller opdatering,
+ der har mistet rettigheden, retter sig selv. Gør intet på Windows."""
+ if os.name=='nt':return
+ for name in MAC_LAUNCHERS:
+  f=ROOT/name
+  try:
+   if f.exists() and not os.access(f,os.X_OK):f.chmod(f.stat().st_mode|0o755)
+  except OSError as exc:logging.warning('Kunne ikke gøre %s eksekverbar: %s',name,exc)
 # v1.14.0: Atea-designfiler. Kun disse faste filer kan hentes – ingen fri adgang til mappen.
 ASSETS={
  '/assets/atea-tokens.css':'text/css; charset=utf-8',
@@ -759,7 +787,7 @@ def make_pdf(quote):
   from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
   from reportlab.lib.enums import TA_RIGHT,TA_CENTER
   from reportlab.lib.pagesizes import A4
- except ImportError:raise ValueError('PDF kræver reportlab. Kør INSTALL_PDF.bat én gang.')
+ except ImportError:raise ValueError(f'PDF kræver reportlab. Kør {PDF_INSTALLER} én gang.')
  from xml.sax.saxutils import escape
  import atea_style as A
  # v1.14.1: Atea-farver – overskrifter grey-800, brødtekst grey-600, flader grey-50/25, grøn som accent (slogan, linje, total).
@@ -983,7 +1011,8 @@ class Handler(BaseHTTPRequestHandler):
    try:st=json.loads((ROOT/'update_status.json').read_text(encoding='utf-8'))
    except (OSError,ValueError):st={}
    keep=('time','from','to','state','message','backup','failed_files')
-   self.respond(200,{'status':{k:st.get(k) for k in keep if k in st},'version':VERSION,'help_file':(ROOT/'OPDATERING_FEJLEDE_LÆS_MIG.txt').exists()});return
+   self.respond(200,{'status':{k:st.get(k) for k in keep if k in st},'version':VERSION,'help_file':(ROOT/'OPDATERING_FEJLEDE_LÆS_MIG.txt').exists(),
+                     'mac_update_untested':IS_MAC});return
   elif p=='/api/joke':   # v1.25.1: dagens joke (lokal samling, dansk dato)
    self.respond(200,{'joke':jokes.today()});return
   elif p.startswith('/api/eaa/'):   # v1.26.0 (#32): EA-test – kræver "se" på EA-kunder og muligheder
@@ -1115,7 +1144,7 @@ class Handler(BaseHTTPRequestHandler):
    except Exception as exc:
     log_failure(p,exc)
     # v1.24.2: tippet om PDF-installation vises kun ved PDF-eksport
-    self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+str(exc),'hint':'Kør INSTALL_PDF.bat ved manglende reportlab, og genstart programmet.' if kind=='pdf' else ''})
+    self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+str(exc),'hint':f'Kør {PDF_INSTALLER} ved manglende reportlab, og genstart programmet.' if kind=='pdf' else ''})
     return
    self.alog('export','quote',f"{(row['kind'] if 'kind' in row.keys() else '') or 'renewal'}:{row['draft']}",ref=f"{row['draft']} v{row['version']}",customer=row['name'] or '',
              details={'eksport':{'pdf':'Kundetilbud (PDF)','customer':'Kundetilbud (Excel)','journal':'Navision-journal'}[kind],'quote_id':int(qid)})   # v1.30.0
@@ -1263,6 +1292,7 @@ class Handler(BaseHTTPRequestHandler):
     return
    if p=='/api/update':
     if self.client_address[0] not in ('127.0.0.1','::1'):raise ValueError('Opdatering kun tilladt lokalt')
+    if not mac_update_allowed(self.headers):raise ValueError(MAC_UPDATE_UNTESTED_MSG)   # v1.29.0: før noget læses eller ændres
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<=25_000_000:raise ValueError('Ugyldig ZIP (maks. 25 MB)')
     payload=self.rfile.read(length)
@@ -1273,7 +1303,7 @@ class Handler(BaseHTTPRequestHandler):
     if not db_checkpoint(DB):raise ValueError('Opdateringen er stoppet: databasen er optaget (fx en import eller søgning). Intet er ændret. Vent et øjeblik og prøv igen.')
     staged=stage_update(payload,ROOT,version)
     self.respond(200,{'ok':True,'version':version,'message':'Pakken er kontrolleret. Programmet genstarter og opdaterer.'})
-    threading.Thread(target=lambda: (time.sleep(1.0),subprocess.Popen([sys.executable,str(staged),str(ROOT),str(version),VERSION],cwd=str(ROOT),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
+    threading.Thread(target=lambda: (time.sleep(1.0),spawn_detached([sys.executable,str(staged),str(ROOT),str(version),VERSION],ROOT),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
     return
    if p=='/api/customers/save':
     length=int(self.headers.get('Content-Length','0'))
@@ -1584,6 +1614,7 @@ class Handler(BaseHTTPRequestHandler):
    self.respond(400,{'error':str(e)})
 
 if __name__=='__main__':
+ ensure_mac_launchers()
  init()
  try:backup_database()
  except Exception as exc:log_failure('backup',exc)
