@@ -97,7 +97,7 @@ def _lines(db, key):
                 hit = (('instans' if k[0] == 'I' else 'serie'), pmc[k])
                 break
         r['pmc'] = hit
-        r['qs_kam'] = qs.kam_lookup(qkam, r['instance'], r['serial'])   # #66: KAM fra QS (sikkert match)
+        r['qs_kam'] = qs.kam_lookup(qkam, r['instance'], r['serial'], r['product'])   # #66: KAM fra QS (sikkert match)
         r['rn_owner'] = next((rn_owner[k] for k in (('I', (r['instance'] or '').strip().upper()), ('S', (r['serial'] or '').strip().upper()))
                               if k[1] and k in rn_owner), ('', ''))
         r['nav'] = navstate.lookup(nav[0], nav[1], r['instance'], r['serial'])

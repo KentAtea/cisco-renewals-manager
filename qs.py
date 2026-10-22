@@ -324,8 +324,15 @@ def classify(rec, idx):
     if len({x['ident'] for x in cand}) > 1 or len(cand) > 1:
         return 'ambiguous', '', f'{len(cand)} Cisco-linjer har samme nummer'
     x = cand[0]
-    if i and s and x['s'] and x['s'] != s:
-        return 'ids_conflict', x['ident'], 'Instansnummeret passer, men serienummeret er et andet end hos Cisco'
+    if i and s:
+        # Gennemgang af PR #69: instans og serie (+ produkt) skal pege på den SAMME Cisco-linje. Begge signaler
+        # kontrolleres mod hinanden – også når Cisco-linjen med instansnummeret ikke selv har et serienummer.
+        if x['s'] and x['s'] != s:
+            return 'ids_conflict', '', 'Instansnummeret passer, men serienummeret er et andet end hos Cisco'
+        other = [y for y in idx.sp.get((s, p), []) if y['ident'] != x['ident']]
+        if not x['s'] and other:
+            return 'ids_conflict', '', ('Instansnummeret peger på én Cisco-linje, men serienummer + produkt på en anden. '
+                                        'Ingen automatisk kobling.')
     qe, ce = rec.get('end_iso') or '', x['end']
     if not qe or not ce:
         return 'period_unknown', x['ident'], ('QS-filen har ingen slutdato' if not qe else 'Cisco har ingen slutdato') + \
@@ -741,22 +748,20 @@ def line_info(db, ident):
 
 
 def kam_map(c):
-    """#66: KAM fra QS for sikkert matchede Cisco-linjer: {('I', INSTANS) | ('S', SERIE): KAM}. Tom QS-celle -> ingen nøgle
-    (PMC-arkets KAM bruges som hidtil). Bruges af KAM-pakken og EA Finder; tilbud og kurve ændres ikke."""
+    """#66: KAM fra QS for sikkert matchede Cisco-linjer: {Cisco-linjens ident: KAM}. Bundet til den matchede linje
+    (renewal_rows.qs_id) – et delt serienummer kan ikke føre KAM videre til en anden linje (gennemgang af PR #69).
+    Tom QS-celle -> ingen nøgle (PMC-arkets KAM bruges som hidtil). Bruges af KAM-pakken og EA Finder."""
     out = {}
     try:
-        for inst, ser, kam in c.execute("SELECT r.instance,r.serial,q.kam FROM renewal_rows r JOIN qs_lines q ON q.id=r.qs_id "
-                                        "WHERE r.src='cisco' AND TRIM(COALESCE(q.kam,''))<>''"):
-            for k in (('I', (inst or '').strip().upper()), ('S', (ser or '').strip().upper())):
-                if k[1]:
-                    out.setdefault(k, kam.strip())
+        for ident, kam in c.execute("SELECT r.ident,q.kam FROM renewal_rows r JOIN qs_lines q ON q.id=r.qs_id "
+                                    "WHERE r.src='cisco' AND TRIM(COALESCE(q.kam,''))<>'' AND COALESCE(r.ident,'')<>''"):
+            out.setdefault(ident, kam.strip())
     except sqlite3.OperationalError:
         pass
     return out
 
 
-def kam_lookup(kmap, instance, serial):
-    for k in (('I', (instance or '').strip().upper()), ('S', (serial or '').strip().upper())):
-        if k[1] and k in kmap:
-            return kmap[k]
-    return ''
+def kam_lookup(kmap, instance, serial, product):
+    """KAM fra QS for netop denne Cisco-linje (samme ident som i Fornyelsesoverblikket) – ingen fallback på serienummer."""
+    ident = history.ident(instance, serial, product)
+    return kmap.get(ident, '') if ident else ''

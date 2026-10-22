@@ -100,7 +100,6 @@ def _load(db):
                             pmc[k] = (r['owner'] or '', r['kam'] or '', r['customer_status'] or '', r['selection'] or '')
         except sqlite3.OperationalError:
             pass
-        qkam = qs.kam_map(c)   # #66
         nav = navstate.load(c)
         try:
             states = {r['customer']: dict(r) for r in c.execute('SELECT * FROM ea_opportunities')}
@@ -133,8 +132,17 @@ def _blank_arch():
             'subscriptions': set(), 'ea_subs': set(), 'ea_end': '', 'products': {}}
 
 
+def _qs_kam(db):
+    try:
+        with sqlite3.connect(db) as c:
+            return qs.kam_map(c)
+    except sqlite3.Error:
+        return {}
+
+
 def analyse(db):
     lines, subs, pmc, states, emps, nav = _load(db)
+    qkam = _qs_kam(db)   # #66: KAM fra QS for sikkert matchede linjer
     groups = {}
     for r in lines:
         key, name = _group_key(r)
@@ -195,7 +203,7 @@ def analyse(db):
             ld = _days(r.get('last_date_of_support_iso'))
             if ld is not None and ld < 0:
                 a['ldos_passed'] += 1
-            qk = qs.kam_lookup(qkam, r.get('instance'), r.get('serial'))   # #66: KAM fra QS (sikkert match) vinder
+            qk = qs.kam_lookup(qkam, r.get('instance'), r.get('serial'), r.get('product'))   # #66: KAM fra QS (sikkert match) vinder
             for k in (('I', (r.get('instance') or '').strip().upper()), ('S', (r.get('serial') or '').strip().upper())):
                 if k[1] and k in pmc:
                     owner, kam, cst, sel = pmc[k]

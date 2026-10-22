@@ -146,7 +146,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Mac-version, pakke og opdatering på Mac/Linux (v1.29.0) | `python tests/mac_compat_test.py` (finder selv python3.9/3.10, hvis de findes) · med server: `python tests/export_test.py` (Excel og PDF) |
 | Aktivitetslog (v1.30.0) | `python tests/activity_test.py` · `python tests/activity_quote_test.py` (tilbud, booking, genvalg) · med server (tom database): `python tests/activity_ui_test.py` |
 | Fornyelseskurve (v1.31.0) | `python tests/basket_test.py` · `python tests/basket_close_test.py` (afslut/annullér/genåbn) · med server (tom database): `python tests/basket_ui_test.py` · `python tests/basket_close_ui_test.py` |
-| QS-import (#66, forslag v1.32.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
+| QS-import (#66, forslag v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.

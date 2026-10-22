@@ -1,6 +1,6 @@
 # QS-import (#66) – feltmapping og adfærd
 
-Status: under gennemgang (PR). **Versionsplacering er et forslag (v1.32.0)** og er ikke godkendt.
+Status: under gennemgang (PR #69). **Versionsplacering er et forslag (v1.33.0 – efter bookinglåsen #63/PR #68 som v1.32.0)** og er ikke godkendt.
 Dette er ikke den fulde PMC-overdragelse (#58, fase 2/3).
 
 ## 1. Filgrundlag (verificeret)
@@ -81,6 +81,7 @@ og bedste række.
 | Tilstand | Hvornår | Virkning |
 |---|---|---|
 | Sikkert matchet | Instansnummeret findes præcis én gang hos Cisco (eller serie + produkt, hvis instans mangler), og QS' slutdato ligger højst 30 dage fra Ciscos | Ansvarlig og KAM fra QS. Tilbudsnr. som reference |
+| Kræver afklaring: modstridende numre (instans ↔ serie) | Instansnummeret peger på én Cisco-linje, men QS' serienummer er et andet end Cisco-linjens – eller Cisco-linjen har intet serienummer, og serie + produkt peger på en anden linje. Et serienummer, der ikke findes hos Cisco, er ingen modstrid | Ingen |
 | Kun i QS – ikke afstemt | Nummeret findes ikke i Ciscos seneste data | Ingen. Tæller ikke i mål, prognoser eller booking. Gemmes til senere match |
 | Kræver afklaring: flere mulige | Flere Cisco-linjer, eller flere QS-linjer på samme Cisco-linje | Ingen |
 | Kræver afklaring: modstridende numre | Instansnummeret er ukendt, men serienummeret findes med et andet instansnummer – eller instans passer og serie ikke | Ingen. Ingen automatisk kobling |
@@ -116,7 +117,7 @@ Hvad programmet ved om en gammel/ny-relation i CCW-R:
 | Felt | Regel |
 |---|---|
 | **Serviceansvarlig** | QS sætter den sikkert matchede Cisco-linjes ansvarlig (kilde "QS"), også over PMC-arket. Det gælder uanset om PMC-arket eller QS-filen indlæses først. Tom QS-celle ændrer intet. Udledt ansvarlig (konto/koncern/kundekartotek) og tilbudsansvarlig ("sidste udvej") gælder fortsat for linjer uden ansvarlig. Tilbud og kurve beholder deres egne ansvarlige og ændres aldrig – overdragelse sker manuelt |
-| **KAM** | QS' KAM bruges i KAM-pakken og EA Finder for sikkert matchede linjer. Tom celle ændrer intet (PMC-arkets KAM bruges). Tilbud og kurve ændres ikke |
+| **KAM** | QS' KAM bruges i KAM-pakken og EA Finder for sikkert matchede linjer – bundet til den matchede Cisco-linjes identitet (`qs.kam_map`: ident → KAM). Et delt serienummer fører aldrig KAM videre til en anden instans. Tom celle ændrer intet (PMC-arkets KAM bruges). Tilbud og kurve ændres ikke |
 | **Tilbudsnr.** | Gemmes kun som QS-reference på QS-linjen. Ændringer logges (tidligere numre kan spores). Bruges aldrig af `statuses.classify` – giver ikke "Tilbud sendt", I gang, booking eller bookinglås. PMC-arkets tilbudsnr. og tilbudskoblingerne er uændrede |
 | **Servicetilstand** | PMC-arket gælder i testfasen (`navstate` læser fortsat kun PMC). Begge har en værdi, og de er forskellige: **uenighed**, vist med begge værdier og begge importdatoer. QS siger Fravalgt, og PMC-arket har ingen værdi: **kræver afklaring**, og QS-værdien bruges ikke. Tom QS-celle ophæver aldrig Fravalgt |
 | **Status / kommentar** | QS-filen har dem ikke. QS skriver aldrig status, kommentar, `pmc_edits`, `field_overrides` eller `renewal_edits` |

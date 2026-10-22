@@ -192,7 +192,7 @@ check(M1['total'] == M0['total'] and M1['value'] == M0['value'] and {k: v for k,
 check(M1['cards']['owner_konto'] == M0['cards']['owner_konto'] - 1, 'Eneste ændring: linje 12 har nu ansvarlig fra QS i stedet for "Samme Cisco-konto"')
 check(not search(q='999999901')['rows'], 'Linjen "Kun i QS" er ikke i Fornyelsesoverblikket')
 with sqlite3.connect(db) as c: km = qs.kam_map(c)
-check(km.get(('I', INST(1))) == 'Dorthe' and ('I', INST(2)) not in km, 'KAM fra QS for linje 1; tom QS-KAM på linje 2 giver ingen QS-værdi (PMC bruges)')
+check(km.get('I:' + INST(1)) == 'Dorthe' and 'I:' + INST(2) not in km, 'KAM fra QS for linje 1; tom QS-KAM på linje 2 giver ingen QS-værdi (PMC bruges)')
 li = qs.line_info(db, R1[INST(1)]['ident'])['qs']
 check(li and li['offer'] == 'T-1001' and li['owner'] == 'Anna' and li['imported'], 'Linjedetaljen viser QS-tilbudsnr., ansvarlig og importdato')
 check(qs.line_info(db, R1[INST(3)]['ident'])['qs'] is None, 'Usikker linje (anden periode) viser ingen QS-oplysninger på Cisco-linjen')
@@ -287,5 +287,67 @@ check(R5[INST(1)]['owner'] == 'Dorthe' and R5[INST(1)]['owner_src'] == 'QS' and 
       'Ny periode: ny QS-ansvarlig; begge perioders QS-linjer er gemt')
 check(R5[INST(7)]['owner_src'] != 'QS' and ncount("SELECT COUNT(*) FROM qs_lines WHERE instance='999999901'") == 1,
       'Licens med nyt instansnummer: gammel Cisco-linje uændret, den nye vises fortsat som Kun i QS (én linje, ingen dublet)')
+
+print('10) Gennemgang af PR #69 – modstridende numre og KAM bundet til den matchede linje:')
+import kam as kam_mod, ea_engine
+# Ren enhedstest af reglerne
+IX = qs.Index([{'ident': 'I:1', 'instance': '1', 'serial': '', 'product': 'PROD-A', 'end_iso': '2027-01-01'},
+               {'ident': 'I:2', 'instance': '2', 'serial': 'SER-B', 'product': 'PROD-B', 'end_iso': '2027-01-01'},
+               {'ident': 'I:3', 'instance': '3', 'serial': 'SHARED', 'product': 'PROD-C', 'end_iso': '2027-01-01'},
+               {'ident': 'I:4', 'instance': '4', 'serial': 'SHARED', 'product': 'PROD-C', 'end_iso': '2027-01-01'},
+               {'ident': 'I:5', 'instance': '5', 'serial': 'SER-E', 'product': 'PROD-E', 'end_iso': '2027-01-01'},
+               {'ident': 'I:5', 'instance': '5', 'serial': 'SER-F', 'product': 'PROD-F', 'end_iso': '2027-01-01'}])
+def cl(**kw): return qs.classify(dict({'end_iso': '2027-01-01', 'errors': [], 'serial': '', 'product': ''}, **kw), IX)[0]
+check(cl(instance='1', serial='SER-B', product='PROD-B') == 'ids_conflict', 'Instans → A (uden serienummer), serie+produkt → B: konflikt, ingen berigelse')
+check(qs.classify({'instance': '1', 'serial': 'SER-B', 'product': 'PROD-B', 'end_iso': '2027-01-01', 'errors': []}, IX)[1] == '', 'Konflikten peger ikke på nogen Cisco-linje')
+check(cl(instance='1', serial='SER-NY', product='PROD-A') == 'matched', 'Instans → A uden serienummer; ukendt serienummer er ingen modstrid')
+check(cl(instance='3', serial='SHARED', product='PROD-C') == 'matched', 'Serienummer, der deles af to instanser, men passer på instansens linje: matchet')
+check(cl(instance='2', serial='SER-X', product='PROD-B') == 'ids_conflict', 'Instans → B, men et andet serienummer end Ciscos: konflikt')
+check(cl(instance='5', serial='SER-E', product='PROD-E') == 'ambiguous', 'Tvetydig instans omgås ikke via serie+produkt (ingen fallback)')
+check(qs.kam_lookup({'I:3': 'Dorthe'}, '4', 'SHARED', 'PROD-C') == '' and qs.kam_lookup({'I:3': 'Dorthe'}, '3', 'SHARED', 'PROD-C') == 'Dorthe',
+      'kam_lookup: delt serienummer giver ikke KAM til den anden instans')
+
+# Hele vejen: ny database med to instanser med samme serienummer og kun ét sikkert QS-match
+db2 = os.path.abspath('tdb/qs_test2.db')
+for x in (db2, db2 + '-wal', db2 + '-shm', db2 + '-journal'):
+    if os.path.exists(x): os.remove(x)
+app.DB = Path(db2); app.init(); db = db2
+E2 = T + datetime.timedelta(days=90)
+L2 = [('880001', 'SHARED9', 'C9300-48P', 'K1'), ('880002', 'SHARED9', 'C9300-48P', 'K2'), ('880003', '', 'PROD-A', 'K3'), ('880004', 'SER-B9', 'PROD-B', 'K4'),
+      ('880005', 'SER-E9', 'PROD-E', 'K5'), ('880005', 'SER-F9', 'PROD-F', 'K6'), ('880006', '', 'PROD-G', 'K7'), ('880007', 'SER-H9', 'PROD-H', 'K8')]
+b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
+ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
+for i, (ins, ser, prod, k) in enumerate(L2):
+    row = {'Product /Offer Name': prod, 'Subscription ID/Contract Number': k, 'Status': 'ACTIVE', 'End Date': dmy(E2), 'PAK/Serial Number': ser,
+           'Instance Number': ins, 'Service SKU': 'CON-SNT-X', 'Service Level/Offer Type': 'SNT', 'End Customer ID': '77001',
+           'End Customer Name': 'TESTKUNDE SIGMA A/S', 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
+    ws.write_row(5 + i, 0, [row.get(h, '') for h in HDR])
+wb.close()
+p_ = ccwr_lines.preview(db, b.getvalue(), 'svc2.xlsx'); ccwr_lines.confirm(db, p_['token'], 'svc2.xlsx', '', 'service')
+pmc.save_import(db, 'pmc2.xlsx', [{'row_number': 2, 'customer': 'TESTKUNDE SIGMA A/S', 'product': 'C9300-48P', 'serial': 'SHARED9', 'instance': '880002',
+                                   'service': 'SNT', 'expiry': E2.strftime('%d-%m-%Y'), 'owner': 'Bo', 'kam': 'Carl', 'customer_status': '', 'comment': '',
+                                   'opportunity': '100', 'selection': 'Tilvalgt', 'offer': ''}], {}, {})
+renewal.rebuild(db, force=True)
+Q2 = [qrow(inst='880001', ser='SHARED9', prod='C9300-48P', end=xdate(E2), owner='Anna', kam='Dorthe'),   # sikkert match
+      qrow(inst='880003', ser='SER-B9', prod='PROD-B', end=xdate(E2), owner='Anna', kam='Dorthe'),       # instans → C, serie+produkt → D
+      qrow(inst='880005', ser='SER-E9', prod='PROD-E', end=xdate(E2), owner='Anna', kam='Dorthe'),       # tvetydig instans
+      qrow(inst='880007', ser='SER-X9', prod='PROD-H', end=xdate(E2), owner='Anna', kam='Dorthe')]       # anden serie end Cisco
+pv7 = qs.preview(db, qs_file(Q2), 'QS sigma.xlsx', 'Anna')
+c7 = pv7['counts']
+check(c7['matched'] == 1 and c7['ids_conflict'] == 2 and c7['ambiguous'] == 1, f"1 matchet, 2 modstridende, 1 tvetydig: {c7['matched']}/{c7['ids_conflict']}/{c7['ambiguous']}")
+qs.confirm(db, pv7['token'], 'Anna'); renewal.rebuild(db)
+RR = {}
+for r_ in renewal.search(db, {'q': 'TESTKUNDE SIGMA'})['rows']: RR.setdefault(r_['instance'], []).append(r_)
+check(RR['880001'][0]['owner_src'] == 'QS' and RR['880001'][0]['owner'] == 'Anna', 'Linjen med sikkert match får QS-ansvarlig')
+check(all(r_['owner_src'] != 'QS' for k_ in ('880002', '880003', '880004', '880005', '880007') for r_ in RR[k_]),
+      'Ingen anden linje får QS-ansvarlig (delt serienummer, modstrid, tvetydig instans)')
+with sqlite3.connect(db) as c: km2 = qs.kam_map(c)
+check(km2 == {'I:880001': 'Dorthe'}, f'QS-KAM er kun bundet til den matchede linje: {km2}')
+KL = {r_['instance']: r_ for r_ in kam_mod._lines(db, 'EC:77001')}
+check(KL['880001']['qs_kam'] == 'Dorthe' and KL['880002']['qs_kam'] == '' and KL['880003']['qs_kam'] == '' and KL['880004']['qs_kam'] == '',
+      'KAM-pakken: QS-KAM kun på den matchede instans – ikke på instansen med samme serienummer')
+check(KL['880002']['pmc'] and KL['880002']['pmc'][1].get('kam') == 'Carl', 'KAM-pakken: den anden instans beholder PMC-arkets KAM')
+G = next(g for g in ea_engine.analyse(db) if 'SIGMA' in g['customer'])
+check('Dorthe' in G['kam'] and 'Carl' in G['kam'], f"EA Finder: QS-KAM tæller én linje, PMC-KAM den anden (ingen spredning via serienummer): {G['kam']}")
 print('\n' + ('ALLE QS-TESTS OK' if not fails else f'{len(fails)} FEJL'))
 sys.exit(1 if fails else 0)
