@@ -17,7 +17,7 @@ som `*_vendor.zip` i mappen.
 Kun én version kan køre ad gangen (port 8765). Starter en ny version ikke, så luk alle Python-processer først.
 PDF-eksport kræver `INSTALL_PDF.bat` én gang.
 
-**Mac (fra v1.28.0):** samme program, database og opdaterings-ZIP. Kræver Python 3.10+ fra python.org (universal2 –
+**Mac (fra v1.29.0):** samme program, database og opdaterings-ZIP. Kræver Python 3.10+ fra python.org (universal2 –
 Apple Silicon og Intel). Dobbeltklik på `START_MAC.command`; PDF kræver `INSTALL_PDF_MAC.command` én gang. Se
 [MAC_INSTALLATION.md](MAC_INSTALLATION.md) for installation, godkendelse i macOS første gang og testvejledning.
 
@@ -78,7 +78,62 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.29.0 – Mac-version: samme program på Windows og Mac (22-10-2026, afventer gennemgang)
+# v1.30.0 – Fælles aktivitetslog: hvem gjorde hvad, hvornår (22-10-2026, afventer gennemgang)
+**Første etape af ejerens roadmap for fornyelsesarbejdsgangen (punkt 10) og issue #28.** Loggen er grundlaget for de
+næste etaper: opgaver og ejerskab, kontrolpunkter, risiko og "Mine næste handlinger". Ingen eksisterende regler ændres.
+Bygger oven på v1.29.0 (Mac-version) og installeres som almindelig opdatering fra v1.28.0 eller v1.29.0.
+
+**Det registreres nu – med person, tidspunkt, før og efter:**
+- Status og kommentar i Fornyelsesoverblikket og PMC-ark-visningen, "Følg PMC-arket igen" og afviste Cisco-signaler.
+  En massehandling giver én hændelse pr. linje med en fælles reference.
+- Subscriptions: status, note og ansvarlig (agent) samt overdragelser.
+- Tilbud: oprettet, opdateret (sammendrag: DG, valuta, total, antal til- og fravalgte linjer, ansvarlig, status), ny
+  version, status, ansvarlig, arkiv og papirkurv.
+- Importer (CCW-R, PMC-ark, subscription-ark, EA-fil – filnavn, antal og en kontrolsum af filen) og eksporter
+  (Fornyelsesoverblik, Kundeoverblik, KAM-pakke, EA-kandidater, kundetilbud, Navision-journal).
+- Kundekort, aliaser, kontaktpersoner (kun rolle – ikke navn eller e-mail), koncernstruktur, kvartalsmål, EA-vurderinger,
+  indstillinger, medarbejdere, teams og rettigheder.
+
+**Sådan virker det**
+- **Personen sættes af programmet** ud fra profilskifteren. Browseren kan ikke sende et andet navn. Profilen er stadig en
+  **testsimulering, ikke et login**, og står derfor som "Bo · testprofil".
+- **Ændringen og hændelsen gemmes samtidig** for linjer, PMC-linjer, subscriptions, tilbud og rettigheder: enten gemmes
+  begge, eller ingen af dem. Øvrige hændelser (import, eksport, kunder, mål, indstillinger) skrives lige efter, at
+  ændringen er gemt.
+- **Loggen kan kun tilføjes til.** Databasen afviser ændring og sletning, og hver hændelse forsegles med den forriges
+  kontrolsum. "Kontrollér loggen" viser, om noget er ændret uden om programmet.
+- **🕘 Historik** på hver linje i Fornyelsesoverblikket, hver subscription og hvert tilbud (alle versioner). Den kan ses af
+  alle, der må se linjen, subscriptionen eller tilbuddet.
+- **Indstillinger → Aktivitetslog** (kun administrator): hele loggen med søgning på kunde, nummer, person, hændelse og
+  datoer.
+
+**Ældre data:** Ændringer fra før v1.30.0 er ikke registreret med person. Statusskift fra de gamle tabeller vises som
+"Ikke registreret (før v1.30.0)", og lukkede perioder vises som automatiske hændelser. Der opdigtes ingen personer eller
+tidspunkter. Opdateringen ændrer ingen eksisterende data. Den tilføjer kun de to nye tabeller.
+
+**Besluttet af ejeren 22-10-2026 (#28):** Kun administratoren ser hele loggen. Intet slettes, indtil Atea
+fastsætter en opbevaringstid.
+
+**Rettet efter gennemgang (ChatGPT, 22-10-2026):**
+- Før/efter gemmes med hele teksten (kommentarer op til 3.000 tegn). Lange tekster kan foldes ud i historikken. Store
+  detaljer gemmes altid som gyldige data med en markering, hvis de er forkortet.
+- "Kontrollér loggen" læser fra ét øjeblik i databasen, så en samtidig gemning ikke giver falsk alarm.
+- Opdatering af et tilbud logger alle ændrede felter – også prisbeskyttelse, debitornummer, kunde, kurs og sprog – og
+  kun dem.
+- Overdragelse af subscriptions logges som én hændelse pr. subscription (før, efter, periode, fælles reference) i samme
+  transaktion som overdragelsen.
+
+**Tilbud → Fornyelsesoverblik (v1.28.0) logges også:** opdateret med v1.28.0. Status og kommentar logges ét sted – i den
+fælles skrivevej, som både fluebenet, masseændring og Renewal-tilbud bruger. Fravalg fra et tilbud ("Fravalgt i tilbuddet"),
+booking ("Tilbud booket") og genvalg ("Valgt til igen i tilbuddet") står på linjerne med tilbuddets reference (fx
+"KL-1001 v2"). Et genvalg logges som én hændelse, også når det både gendanner status og følger PMC-arket igen.
+Booking og genåbning står også på tilbuddet ("Tilbud booket", "Tilbud genåbnet"). Personen er den, der gemmer, booker
+eller genåbner – ikke tilbuddets ansvarlige. Tilbuddets egen historik fra v1.28.0 bevares.
+
+**Ikke med endnu:** opgaver, kontrolpunkter, risiko og forsidens handlinger (næste etaper, se ROADMAP). Profilen er
+stadig ikke et login (#31).
+
+# v1.29.0 – Mac-version: samme program på Windows og Mac (22-10-2026)
 Issue #52. Ét fælles program og én fælles ZIP til Windows og Mac. Ingen ændringer i forretningslogikken eller databasen.
 Bygger oven på v1.28.0 og installeres som almindelig opdatering fra v1.28.0. Versionsplan godkendt af ejeren 22-10-2026.
 De udleverede Mac-testpakker "v1.28.0" og "v1.28.1" (bygget fra `3728e7e`) var kun testpakker – ikke udgivelsen v1.28.0.

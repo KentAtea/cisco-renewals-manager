@@ -144,6 +144,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | EA-import af Account Mapping FY27 (v1.26.3) | `python tests/ea_fy27_import_test.py` · med server (tom database): `python tests/ea_fy27_ui_test.py` |
 | Renewal-tilbud → Fornyelsesoverblik, Booket og Genåbn (v1.28.0) | `python tests/quote_booking_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` |
 | Mac-version, pakke og opdatering på Mac/Linux (v1.29.0) | `python tests/mac_compat_test.py` (finder selv python3.9/3.10, hvis de findes) · med server: `python tests/export_test.py` (Excel og PDF) |
+| Aktivitetslog (v1.30.0) | `python tests/activity_test.py` · `python tests/activity_quote_test.py` (tilbud, booking, genvalg) · med server (tom database): `python tests/activity_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -175,6 +176,12 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
 - **EA-test (v1.26.0):** EA-kunder, muligheder, opgaver og EA-aftaler ligger i egne `eaa_`-tabeller (`ea_accounts.py`) med
   datasæt `real`/`demo`. EA-import (`ea_import.py`) skriver aldrig i fælles Cisco-/Renewal-tabeller og afvikler aldrig
   formler eller makroer. Uafklarede EA-beregningsregler bygges ikke, før EA-teamet har svaret.
+- **Aktivitetslog (v1.30.0):** én fælles log (`activity.py`, tabellerne `activity_log` og `activity_seal`), som kun kan
+  tilføjes til. Nye handlinger, der ændrer data, skal skrive en hændelse fra det faste hændelseskatalog (`activity.CATALOG`).
+  Skriv den helst i samme transaktion som ændringen. Aktøren sættes kun af serveren (`activity.set_context`), aldrig fra
+  browserens data. Der må ikke laves nye, parallelle historiktabeller. Ældre tabeller (fx `period_history`) bevares og
+  læses ind i historikken. Kundedata minimeres: nøgler og ændrede værdier – ikke hele rækker, filer eller kontaktpersoners
+  navn og e-mail.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.
