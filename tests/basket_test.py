@@ -337,5 +337,40 @@ with sqlite3.connect(db) as c:
     check(not users.can(c, 'Carl', 'renewal', 'edit') and users.can(c, 'Anna', 'renewal', 'edit'), 'En profil uden redigeringsret kan ikke ændre kurve')
 check(activity.ENTITY_FUNC['basket'] == 'renewal', 'Historikken på en kurv følger se-retten til Fornyelsesoverblikket')
 
+print('19) Gennemgang af PR #65: kurven læser aktuelle Cisco-data direkte efter import (uden anden visning imellem):')
+NEW2 = dict(NEW); NEW2[9] = END[9] + datetime.timedelta(days=400); del NEW2[12]
+ccwr(NEW2)   # ingen search/rebuild herefter – kurven skal selv sikre aktuelle data
+d1 = baskets.detail(db, bid('FK-00001'))
+l9 = next(x for x in d1['lines'] if x['instance'] == INST(9))
+check(l9['state'] == 'history' and l9.get('current_end') == NEW2[9].isoformat(),
+      f"Kurvsiden viser straks den nye Cisco-periode som tidligere fornyelse ({l9['state']}, {l9.get('current_end')})")
+d4 = baskets.detail(db, bid('FK-00004'))
+l12 = next(x for x in d4['lines'] if x['instance'] == INST(12))
+check(l12['state'] == 'missing', 'En linje, der er forsvundet fra Ciscos data, vises som "Findes ikke længere i overblikket"')
+L = {b['number']: b for b in baskets.listing(db, {'state': 'open'})['baskets']}
+check(L['FK-00004']['counts']['missing'] == 1, 'Kurvelisten tæller den forsvundne linje for sig')
+
+print('20) Gennemgang af PR #65: for mange valgte linjer afvises helt – ingen lydløs afkortning:')
+with sqlite3.connect(db) as c:
+    c.execute("INSERT INTO baskets(number,name,created_at) VALUES('FK-00099','Stor syntetisk kurv',?)", (datetime.datetime.now().isoformat(),))
+    big = c.execute("SELECT id FROM baskets WHERE number='FK-00099'").fetchone()[0]
+    c.executemany("INSERT INTO basket_lines(basket_id,ident,period,instance,added_at) VALUES(?,?,?,?,?)",
+                  [(big, f'I:SYN{i:05d}', T.isoformat(), f'SYN{i:05d}', datetime.datetime.now().isoformat()) for i in range(2001)])
+    ids = [r[0] for r in c.execute('SELECT id FROM basket_lines WHERE basket_id=?', (big,))]
+n_act, n_log = ncount("SELECT COUNT(*) FROM basket_lines WHERE basket_id=? AND removed_at=''", big), nlog()
+for label, fn in (('Fjern', lambda: baskets.remove(db, {'basket_id': big, 'member_ids': ids, 'confirm': True}, 'Anna')),
+                  ('Flyt (bekræft)', lambda: baskets.move(db, {'source': 'basket', 'basket_id': big, 'member_ids': ids, 'target': {'new': {'name': 'x'}}, 'confirm': True}, 'Anna')),
+                  ('Flyt (plan)', lambda: baskets.move(db, {'source': 'basket', 'basket_id': big, 'member_ids': ids, 'target': {'new': {'name': 'x'}}, 'confirm': False}, 'Anna')),
+                  ('Overblik', lambda: baskets.move(db, {'source': 'overview', 'rids': list(range(1, 2002)), 'build': build(), 'target': {'new': {'name': 'x'}}, 'confirm': False}, 'Anna'))):
+    try:
+        fn(); msg = ''
+    except ValueError as e:
+        msg = str(e)
+    check('2.001 linjer' in msg and 'Højst 2.000' in msg and 'Intet er ændret' in msg, f'{label}: 2.001 valgte afvises med en forståelig besked ({msg[:70]!r})')
+check(ncount("SELECT COUNT(*) FROM basket_lines WHERE basket_id=? AND removed_at=''", big) == n_act and nlog() == n_log and
+      ncount("SELECT COUNT(*) FROM baskets WHERE name='x'") == 0, 'Ingen ændringer og ingen hændelser ved afvisning')
+r = baskets.remove(db, {'basket_id': big, 'member_ids': ids[:2000], 'confirm': True}, 'Anna')
+check(r['removed_now'] == 2000 and ncount("SELECT COUNT(*) FROM basket_lines WHERE basket_id=? AND removed_at=''", big) == 1, 'Præcis 2.000 valgte kan fjernes')
+
 print('\nRESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

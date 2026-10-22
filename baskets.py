@@ -14,7 +14,7 @@ Regler (ejerens beslutninger 22-10-2026, se FORNYELSESKURV_v1.31.0.md):
 * Intet slettes. Tilknytninger markeres som fjernet (tid, person, årsag). Kurve og tilknytninger kan ikke slettes.
 * Alle ændringer og hændelser i aktivitetsloggen skrives i SAMME transaktion. Fejler noget, rulles det hele tilbage.
 
-Ikke med i denne leverance: behandlingsfrist (seks kalendermåneder), forlængelse, notifikationer, bookinglås,
+Ikke med i denne leverance: behandlingsfrist (tre kalendermåneder, #64), forlængelse, notifikationer, bookinglås,
 afslutning/annullering/genåbning og Cisco-quoteimport (kommer i senere leverancer)."""
 import datetime
 import sqlite3
@@ -183,7 +183,7 @@ def _overview_lines(c, rids, build):
     if not rids:
         raise ValueError('Ingen linjer valgt')
     if len(rids) > MAX_LINES:
-        raise ValueError(f'Højst {MAX_LINES:,} linjer pr. handling'.replace(',', '.'))
+        raise ValueError(f'Du har valgt {len(rids):,} linjer. Højst {MAX_LINES:,} linjer pr. handling – del handlingen op. Intet er ændret.'.replace(',', '.'))
     rows = []
     for k in range(0, len(rids), 500):
         part = rids[k:k + 500]
@@ -202,6 +202,16 @@ def _overview_lines(c, rids, build):
         seen.add(r['ident'])
         lines.append(_line_from_row(r))
     return lines, skipped
+
+
+def _member_ids(data):
+    """Valgte tilknytninger fra en kurv. Gennemgang af PR #65: for mange valgte afvises HELT (ingen lydløs afkortning)."""
+    ids = list(dict.fromkeys(int(x) for x in (data.get('member_ids') or [])))
+    if not ids:
+        raise ValueError('Ingen linjer valgt')
+    if len(ids) > MAX_LINES:
+        raise ValueError(f'Du har valgt {len(ids):,} linjer. Højst {MAX_LINES:,} linjer pr. handling – del handlingen op. Intet er ændret.'.replace(',', '.'))
+    return ids
 
 
 def _line_from_row(r):
@@ -237,9 +247,7 @@ def move(db, data, actor=''):
         stamp = _now()
         if source == 'basket':
             src = _basket(c, data.get('basket_id'))
-            ids = [int(x) for x in (data.get('member_ids') or [])][:MAX_LINES]
-            if not ids:
-                raise ValueError('Ingen linjer valgt')
+            ids = _member_ids(data)
             lines, skipped = [], []
             for mid in dict.fromkeys(ids):
                 m = c.execute("SELECT * FROM basket_lines WHERE id=? AND basket_id=?", (mid, src['id'])).fetchone()
@@ -364,9 +372,7 @@ def remove(db, data, actor=''):
     ok = False
     try:
         b = _basket(c, data.get('basket_id'))
-        ids = list(dict.fromkeys(int(x) for x in (data.get('member_ids') or [])))[:MAX_LINES]
-        if not ids:
-            raise ValueError('Ingen linjer valgt')
+        ids = _member_ids(data)
         rows = []
         for mid in ids:
             m = c.execute('SELECT * FROM basket_lines WHERE id=? AND basket_id=?', (mid, b['id'])).fetchone()
@@ -416,6 +422,9 @@ def update(db, data, actor=''):
 def _classifier(db):
     import pmc
     import renewal
+    # Gennemgang af PR #65: byg overblikket, hvis en kilde er ændret (fx ny Cisco-import), FØR kurven læses – ellers kan
+    # periodevurderingen bygge på forældede Cisco-data.
+    renewal.rebuild(db)
     links = pmc.quote_links(db)
     return links, renewal
 

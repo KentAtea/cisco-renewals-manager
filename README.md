@@ -102,8 +102,8 @@ v1.31.0 (se nedenfor) kommer i senere leverancer. Ingen udleveringspakke endnu.
 - **Aktivitetslog og rettigheder:** alle ændringer logges på kurven og på linjen i samme transaktion som ændringen.
   Fejler loggen, rulles alt tilbage. At ændre kræver redigeringsret til Fornyelsesoverblikket; at se kræver se-ret.
 
-**Kommer i senere leverancer (ikke med her):** behandlingsfrist på seks kalendermåneder, forlængelse og
-notifikationscenter; bookinglås, manuel Booket med obligatorisk årsag og Booket-handlingen ved alle linjer fravalgt;
+**Kommer i senere leverancer (ikke med her):** behandlingsfrist på tre kalendermåneder (ejerens seneste beslutning,
+erstatter seks), forlængelse og notifikationscenter (#64); bookinglås, manuel Booket med obligatorisk årsag og Booket-handlingen ved alle linjer fravalgt;
 afslutning, annullering og genåbning; Cisco-quoteimport og tilbud fra kurven (del 2, foreslået v1.32.0).
 
 **Ved opdateringen:** to nye tabeller (`baskets`, `basket_lines`). Intet eksisterende ændres eller slettes, og ingen
