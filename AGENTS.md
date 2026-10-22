@@ -146,6 +146,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Mac-version, pakke og opdatering på Mac/Linux (v1.29.0) | `python tests/mac_compat_test.py` (finder selv python3.9/3.10, hvis de findes) · med server: `python tests/export_test.py` (Excel og PDF) |
 | Aktivitetslog (v1.30.0) | `python tests/activity_test.py` · `python tests/activity_quote_test.py` (tilbud, booking, genvalg) · med server (tom database): `python tests/activity_ui_test.py` |
 | Fornyelseskurve (v1.31.0) | `python tests/basket_test.py` · `python tests/basket_close_test.py` (afslut/annullér/genåbn) · med server (tom database): `python tests/basket_ui_test.py` · `python tests/basket_close_ui_test.py` |
+| QS-import (#66, forslag v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -195,6 +196,11 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   en status eller et fravalg. Efter-optællingen beregnes med `renewal.classify_row`, som om kurven ikke bidrager, og
   bekræftelsen kontrolleres med en kontrolnøgle inde i skrivelåsen. Lukkede kurve kan ikke ændres.
   Ændringer og hændelser i aktivitetsloggen skrives i samme transaktion.
+- **QS-import (#66):** defineres i `qs.py` (tabellerne `qs_imports`, `qs_lines`, `qs_field_log`, `qs_stage`). QS-filen
+  lægges i PMC-feltet og genkendes på faner og overskrifter (`qs.detect`). Den rører aldrig PMC-snapshottet, status,
+  kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme
+  fornyelse – aldrig kundenavn. QS må sætte serviceansvarlig (`qs.overlay` i `renewal.build`) og KAM (`qs.kam_map`);
+  QS-tilbudsnr. er kun en reference; Servicetilstand: PMC-arket gælder i testfasen. Feltmapping: `QS_IMPORT.md`.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.
