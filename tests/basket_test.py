@@ -23,7 +23,7 @@ HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_c
                        if r and 'Product /Offer Name' in r) if h]
 def dmy(d): return d.strftime('%d-%b-%Y')
 def svc(n, end, acct='992', name='TESTKUNDE TAU A/S', mm='Major'):
-    return {'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': '7%07d' % n, 'Status': 'ACTIVE', 'End Date': dmy(end),
+    return {'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': '7%07d' % n, 'Status': 'ACTIVE', 'End Date': dmy(end) if end else '',
             'PAK/Serial Number': 'FOCT%04d' % n, 'Instance Number': INST(n), 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT',
             'End Customer ID': acct, 'End Customer Name': name, 'Item Type': 'CHASSIS', 'Major/Minor': mm, 'Quantity': '1'}
 END = {n: T + datetime.timedelta(days=60 + n) for n in range(1, 13)}
@@ -398,6 +398,72 @@ check(r['added_now'] == 1 and sorted(anchor_in(rb, 7)) == sorted([D.isoformat(),
 check([b['number'] for b in rows()[INST(7)]['baskets']] == [rb], 'Kun den nye tilknytning giver I gang')
 r = move([7], {'basket_id': bid(rb)})
 check(r['added_now'] == 0 and r['already'] == 1, 'Gentagelse i den nye fornyelse opretter ingen dublet')
+
+print('22) Gennemgang af PR #65: ukendt Cisco-dato må ikke blande to fornyelser sammen:')
+P1, P2 = '2026-12-25', '2027-12-25'
+def mk(name, members):
+    """Syntetisk kurv med tilknytninger [(ident, periode, instans)] – til forløb, der ikke kan skabes via overblikket."""
+    with sqlite3.connect(db) as c:
+        num = baskets._next_number(c)
+        c.execute('INSERT INTO baskets(number,name,created_at) VALUES(?,?,?)', (num, name, datetime.datetime.now().isoformat()))
+        b = c.execute('SELECT id FROM baskets WHERE number=?', (num,)).fetchone()[0]
+        for ident, per, inst in members:
+            c.execute('INSERT INTO basket_lines(basket_id,ident,period,instance,added_at) VALUES(?,?,?,?,?)', (b, ident, per, inst, '2026-01-01T00:00:00'))
+    return num
+def periods_in(number, inst):
+    with sqlite3.connect(db) as c:
+        return sorted(r[0] for r in c.execute("SELECT l.period FROM basket_lines l JOIN baskets b ON b.id=l.basket_id WHERE b.number=? AND l.instance=? AND l.removed_at=''", (number, inst)))
+def mid(number, inst, per):
+    with sqlite3.connect(db) as c:
+        return c.execute("SELECT l.id FROM basket_lines l JOIN baskets b ON b.id=l.basket_id WHERE b.number=? AND l.instance=? AND l.period=? AND l.removed_at=''", (number, inst, per)).fetchone()[0]
+for case, n in (('manglende Cisco-række', 13), ('tom slutdato', 14)):
+    if n == 14:
+        I3 = dict(I2); I3[14] = None; ccwr(I3)   # linje 14 findes hos Cisco, men uden slutdato
+        R = rows()
+        check(INST(14) in R and R[INST(14)]['end_iso'] == '', 'Linje 14 står i overblikket uden slutdato')
+    else:
+        check(INST(13) not in rows(), 'Linje 13 findes ikke i overblikket')
+    ident = 'I:' + INST(n)
+    OLD = mk(f'Gammel ({case})', [(ident, P1, INST(n))])
+    SRC = mk(f'Kilde ({case})', [(ident, P2, INST(n))])
+    T1 = mk(f'Tom ({case})', [])
+    T2 = mk(f'Kun ældre ({case})', [(ident, P1, INST(n))])
+    r = baskets.move(db, {'source': 'basket', 'basket_id': bid(SRC), 'member_ids': [mid(SRC, INST(n), P2)], 'target': {'basket_id': bid(T1)}, 'confirm': True}, 'Anna')
+    check(r['added_now'] == 1 and periods_in(T1, INST(n)) == [P2], f'{case}: den nyere periode flyttet til en tom kurv beholder sit anker {P2} (ikke {P1})')
+    n_log = nlog()
+    r = baskets.move(db, {'source': 'basket', 'basket_id': bid(T1), 'member_ids': [mid(T1, INST(n), P2)], 'target': {'basket_id': bid(T2)}, 'confirm': True}, 'Anna')
+    check(r['added_now'] == 1 and r['already'] == 0 and periods_in(T2, INST(n)) == [P1, P2],
+          f'{case}: flyttet til en kurv med kun den ældre periode – lægges ved siden af (ikke forvekslet med {P1})')
+    check(periods_in(OLD, INST(n)) == [P1] and periods_in(SRC, INST(n)) == [] and periods_in(T1, INST(n)) == [], f'{case}: historikken bevares (den ældre tilknytning er urørt)')
+    gone_id = ncount("SELECT MAX(l.id) FROM basket_lines l JOIN baskets b ON b.id=l.basket_id WHERE b.number=? AND l.removed_at<>''", T1)
+    n_log = nlog()
+    try:
+        r = baskets.move(db, {'source': 'basket', 'basket_id': bid(T1), 'member_ids': [gone_id], 'target': {'basket_id': bid(T2)}, 'confirm': True}, 'Anna')
+        repeat_ok = r['added_now'] == 0 and r['removed_now'] == 0
+    except ValueError:
+        repeat_ok = True   # "Ingen af de valgte linjer kan lægges i en kurv" – intet ændret
+    check(repeat_ok and nlog() == n_log and periods_in(T2, INST(n)) == [P1, P2], f'{case}: gentaget kald ændrer intet og skriver ingen hændelser')
+    if n == 14:
+        r = move([14], {'new': {'name': 'Fra overblikket uden dato'}})
+        check(periods_in(r['target'], INST(14)) == [''], 'Tom slutdato fra overblikket: intet anker arves fra en anden fornyelse (ukendt periode)')
+        shown = [b['id'] for b in rows()[INST(14)]['baskets']]
+        check(bid(T2) in shown and bid(OLD) not in shown, 'Uden Cisco-dato vurderes linjen mod den nyeste kendte fornyelse – den ældre kurv giver ikke I gang')
+        d2 = baskets.detail(db, bid(T2))
+        st = {x['period']: x['state'] for x in d2['lines'] if x['instance'] == INST(14)}
+        check(st == {P1: 'history', P2: 'current'}, f'Kurvsiden uden Cisco-dato: den ældre periode er historik ({st})')
+    # Genimport: linjen kommer med en kendt dato i den NYE fornyelse
+    I4 = dict(I2); I4[n] = datetime.date.fromisoformat(P2) + datetime.timedelta(days=10)
+    if n == 13:
+        I4.pop(14, None)
+    else:
+        I4[13] = datetime.date.fromisoformat(P2) + datetime.timedelta(days=10)
+    ccwr(I4)
+    d2 = baskets.detail(db, bid(T2))
+    st = {x['period']: x['state'] for x in d2['lines'] if x['instance'] == INST(n)}
+    check(st == {P1: 'history', P2: 'current'}, f'{case}: efter genimport er {P1} tidligere fornyelse og {P2} aktuel ({st})')
+    R = rows()
+    check(INST(n) in R and R[INST(n)]['status_cat_key'] == 'in_progress' and bid(T2) in [b['id'] for b in R[INST(n)]['baskets']] and
+          bid(OLD) not in [b['id'] for b in R[INST(n)]['baskets']], f'{case}: overblikket er I gang via den nye fornyelse – ikke via den gamle')
 
 print('\nRESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

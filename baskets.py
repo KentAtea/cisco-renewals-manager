@@ -101,6 +101,17 @@ def active_map(c):
     return out
 
 
+def _newest(members):
+    ps = [m['period'] for m in members if m.get('period')]
+    return max(ps) if ps else ''
+
+
+def ref_period(ident, cur, bmap):
+    """Den periode, en linjes tilknytninger vurderes imod: Ciscos aktuelle dato – eller, hvis den ikke kendes, det nyeste
+    anker blandt linjens aktive tilknytninger i åbne kurve (så to fornyelser aldrig blandes sammen)."""
+    return cur or _newest((bmap or {}).get('ident', {}).get(ident, []))
+
+
 def members_for(row, bmap, row_period):
     """Tilknytninger, der gælder linjens NUVÆRENDE periode (én pr. kurv). En tilknytning fra en tidligere periode
     (Cisco har forlænget linjen mere end 30 dage) giver ikke behandling i den nye periode."""
@@ -115,8 +126,9 @@ def members_for(row, bmap, row_period):
         if not found and row.get('import_id') is not None and row.get('id') is not None:
             found = bmap['P'].get(str(row['id']), [])
     out = {}
+    ref = row_period or _newest(found)   # gennemgang af PR #65: ukendt Cisco-dato -> den nyeste kendte fornyelse er den aktuelle
     for m in found:
-        if row_period and m['period'] and periods.is_new(m['period'], row_period):
+        if ref and m['period'] and periods.is_new(m['period'], ref):
             continue   # tidligere fornyelse
         out.setdefault(m['id'], m)
     return sorted(out.values(), key=lambda m: m['number'])
@@ -166,20 +178,30 @@ def _members(c, bid, ident):
     return [dict(r) for r in c.execute("SELECT * FROM basket_lines WHERE basket_id=? AND ident=? AND removed_at=''", (bid, ident))]
 
 
-def _current(members, cur):
-    """Tilknytninger, der hører til linjens NUVÆRENDE fornyelse: ankeret er ikke mere end 30 dage før Ciscos aktuelle dato
-    (samme regel som members_for og visningen)."""
-    return [m for m in members if not cur or not m['period'] or not periods.is_new(m['period'], cur)]
+def _current(members, cur, known=''):
+    """Tilknytninger, der hører til linjens NUVÆRENDE fornyelse.
+    * Ciscos dato kendt: ankeret er ikke mere end 30 dage før den (samme regel som members_for og visningen).
+    * Ciscos dato ukendt (linjen mangler i overblikket eller har ingen slutdato) – gennemgang af PR #65: sammenlign med den
+      KENDTE periode (den valgte tilknytnings anker) begge veje; ellers kun tilknytninger uden periode. Aldrig "alt er aktuelt"."""
+    if cur:
+        return [m for m in members if not m['period'] or not periods.is_new(m['period'], cur)]
+    if known:
+        return [m for m in members if m['period'] and same_period(m['period'], known)]
+    return [m for m in members if not m['period']]
 
 
-def _anchor(c, ident, cur):
+def _anchor(c, ident, cur, known=''):
     """Gennemgang af PR #65: ÉT periodeanker pr. linje og fornyelse. En ny tilknytning arver det tidligste anker blandt ALLE
     linjens tilknytninger (alle kurve – også fjernede/flyttede og lukkede), som stadig hører til den nuværende fornyelse.
     Findes ingen, er ankeret linjens aktuelle Cisco-dato. Så kan en flytning aldrig flytte ankeret, og alle kurve vurderer
     samme fornyelse ens (som v1.23.0, hvor en status også måles fra den dato, den blev sat)."""
+    if not cur:
+        # Gennemgang af PR #65: Ciscos aktuelle periode kan ikke fastslås – bevar den valgte tilknytnings kendte periode
+        # (eller ingen). Arv aldrig et anker uden periodekontrol (det kunne blande to fornyelser sammen).
+        return known or ''
     best = ''
     for (p,) in c.execute("SELECT DISTINCT period FROM basket_lines WHERE ident=? AND period<>''", (ident,)):
-        if cur and periods.is_new(p, cur):
+        if periods.is_new(p, cur):
             continue   # tidligere fornyelse
         if not best or p < best:
             best = p
@@ -278,6 +300,7 @@ def move(db, data, actor=''):
                     continue
                 line = _line_from_row(r) if r else {k: m[k] for k in ('ident', 'period', 'customer', 'customer_id', 'gu', 'product', 'serial', 'instance')} | {'gu_name': '', 'cur': ''}
                 line['_from_member'] = m['id']
+                line['_known'] = m['period']   # den valgte tilknytnings kendte periode (bruges, hvis Ciscos dato mangler)
                 lines.append(line)
             remove_from = [src['id']]
         else:
@@ -310,12 +333,14 @@ def move(db, data, actor=''):
         existing = {}
         work = []
         for ln in lines:
-            cur = ln['cur']
-            ln['period'] = _anchor(c, ln['ident'], cur)   # samme anker som linjens øvrige tilknytninger i denne fornyelse
-            in_target = _current(_members(c, tid, ln['ident']), cur) if tid else []
+            cur, known = ln['cur'], ln.get('_known', '')
+            ln['period'] = _anchor(c, ln['ident'], cur, known)   # samme anker som linjens øvrige tilknytninger i denne fornyelse
+            if not cur:
+                known = ln['period']
+            in_target = _current(_members(c, tid, ln['ident']), cur, known) if tid else []
             others = [dict(r) for r in c.execute("SELECT l.*,b.number,b.name AS bname FROM basket_lines l JOIN baskets b ON b.id=l.basket_id "
                                                   "WHERE l.ident=? AND l.removed_at='' AND b.state='open' AND l.basket_id<>?", (ln['ident'], tid or -1))]
-            others = _current(others, cur)
+            others = _current(others, cur, known)
             rm = [o for o in others if o['basket_id'] in sources] if source != 'basket' else [o for o in others if o['id'] == ln.get('_from_member')]
             keep = [o for o in others if o not in rm]
             for o in others:
@@ -486,10 +511,11 @@ def detail(db, bid):
             else:
                 cur = str(r.get('end_iso') or '')[:10]
                 item.update(current_end=cur, owner=r.get('owner') or '', customer=r.get('customer') or m['customer'])
-                if cur and m['period'] and periods.is_new(m['period'], cur):
+                ref = ref_period(m['ident'], cur, bmap)
+                if ref and m['period'] and periods.is_new(m['period'], ref):
                     hr = _history_result(c, m['ident'], m['period'])
                     item.update(state='history', history_status=hr['status'], history_source=hr['source'], history_known=hr['known'],
-                                note=f'Tidligere fornyelse · aktuelt hos Cisco: {cur}')
+                                note=f'Tidligere fornyelse · aktuelt hos Cisco: {cur}' if cur else 'Tidligere fornyelse · Ciscos aktuelle dato er ukendt')
                     counts['history'] += 1
                 else:
                     cat, derived, offer, treatment = renewal.classify_row(r, offers, links)
@@ -546,7 +572,8 @@ def listing(db, args=None):
                     counts['missing'] += 1
                     continue
                 cur = str(r.get('end_iso') or '')[:10]
-                if cur and m['period'] and periods.is_new(m['period'], cur):
+                ref = ref_period(m['ident'], cur, bmap)
+                if ref and m['period'] and periods.is_new(m['period'], ref):
                     counts['history'] += 1
                     continue
                 counts[renewal.classify_row(r, offers, links)[0]] += 1
