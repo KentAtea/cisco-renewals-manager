@@ -289,6 +289,28 @@ renewal.rebuild(db)
 set_status([15], 'Booket', reason='Ny fornyelse bekræftet (opdigtet)', actor='Bo')
 check(lock(15)['reason'] == 'Ny fornyelse bekræftet (opdigtet)' and lock(15)['by'] == 'Bo', 'Ny registrering i den nye fornyelse: dens egen årsag og person vises')
 
+print('14) Gennemgang af PR #68 (8a83412): manglende periodedato giver ikke en dokumenteret årsag:')
+check(locks._period_ok('', '') is False and locks._period_ok('', '2027-01-01') is False and locks._period_ok('2027-01-01', '') is False
+      and locks._period_ok('2027-01-01', '2027-01-10') is True, 'Periodekontrollen: én eller begge datoer mangler = ikke dokumenteret')
+activity.set_context('Anna', 'testprofil')
+for ident, ev_per, line_end, label in (('I:SYN-NODATE-1', '', '', 'begge datoer mangler'),
+                                        ('I:SYN-NODATE-2', '', '2027-01-01', 'kun hændelsens periode mangler'),
+                                        ('I:SYN-NODATE-3', '2027-01-01', '', 'kun linjens dato mangler')):
+    activity.log_db(db, 'line_status', 'line', ident, field='customer_status', old='', new='Booket', period=ev_per,
+                    reason='Årsag uden dokumenteret periode (opdigtet)')
+    r = {'ident': ident, 'customer_status': 'Booket', 'end_iso': line_end, 'pmc_id': None, 'instance': ident[2:]}
+    with sqlite3.connect(db) as c:
+        lk = locks.lock_for(c, r)
+        msg = locks.guard_status_change(c, r, '')
+    check(lk and lk['kind'] == 'manual' and lk['status'] == 'Booket' and lk['reason'] == locks.UNKNOWN_REASON and not lk['reason_known']
+          and lk['by'] == '' and 'Årsag uden' not in lk['label'] and msg,
+          f"{label}: Booket og låsen bevares, men årsagen står som ikke registreret ({lk and lk['label']})")
+r = {'ident': 'I:SYN-NODATE-4', 'customer_status': 'Booket', 'end_iso': '2027-01-05', 'pmc_id': None}
+activity.log_db(db, 'line_status', 'line', 'I:SYN-NODATE-4', field='customer_status', old='', new='Booket', period='2027-01-05', reason='Dokumenteret (opdigtet)')
+with sqlite3.connect(db) as c:
+    lk = locks.lock_for(c, r)
+check(lk['reason'] == 'Dokumenteret (opdigtet)' and lk['by'] == 'Anna', 'Kontrol: med begge datoer i samme periode vises årsag og person')
+
 with sqlite3.connect(db) as c:
     check(activity.verify(c)['ok'], 'Aktivitetsloggen er intakt')
 
