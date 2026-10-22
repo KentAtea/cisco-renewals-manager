@@ -395,5 +395,46 @@ pip3 = wb({'P': [['Kunde', 'Type', 'Portfolio'], ['TESTKUNDE ALFA A/S', 'Expand'
 ft, _ = imp.tables(imp.read_workbook(pip3))
 check([(t['type'], t['section'], len(t['rows'])) for t in ft] == [('opp', '', 1), ('opp', 'Pipeline · FY27', 1)], '"Pipeline" + "FY27" lige før en ny overskrift er stadig en sektionstitel')
 
+print('16) Tredje gennemgang: "samme kunde" er ikke et valg af ansvarlig:')
+fresh()
+ens2 = wb({'Farming': [['Kunde', 'Ansvarlig', 'Next Step'], ['TESTKUNDE ENS A/S', 'Anna', 'Ring']],
+           'Renewal prio': [['Kunde', 'Ansvarlig', 'Next Step'], ['TESTKUNDE ENS ApS', 'Bo', 'Mail']]})
+p = imp.preview(db, ens2, 'ens2.xlsx')
+d = p['doubts'][0]; same_opt = d['candidates'][0]['id']
+lc = {x['field']: x for x in p['conflicts'] if x.get('when')}
+check(set(lc) == {'owner', 'next_step'} and {o['value'] for o in lc['owner']['options']} == {'Anna', 'Bo'} and lc['owner']['when'] == {'doubt': d['id'], 'choice': same_opt},
+      'Forhåndsvisning: ansvarlig (Anna/Bo) og Next Step vises som konflikter, der gælder ved valget "samme kunde"')
+before = counts()
+check('mangler' in raises(lambda: imp.confirm(db, p['token'], {d['id']: same_opt})) and counts() == before, '"Samme kunde" uden valg af ansvarlig: intet gemmes')
+pick = lambda x, v: [o['value'] for o in x['options']].index(v)
+imp.confirm(db, p['token'], {d['id']: same_opt, lc['owner']['id']: pick(lc['owner'], 'Anna'), lc['next_step']['id']: pick(lc['next_step'], 'Ring')})
+r = q("SELECT owner,json_extract(mapping,'$.next_step.value') FROM eaa_customers")
+check(r == [('Anna', 'Ring')], f'Efter import: det valgte (Anna, Ring) står på kunden – den sidste række overskriver ikke ({r})')
+fresh()
+p = imp.preview(db, ens2, 'ens2.xlsx'); d = p['doubts'][0]; lc = {x['field']: x for x in p['conflicts'] if x.get('when')}
+imp.confirm(db, p['token'], {d['id']: d['candidates'][0]['id'], lc['owner']['id']: pick(lc['owner'], 'Bo'), lc['next_step']['id']: pick(lc['next_step'], 'Mail')})
+check(q("SELECT owner,json_extract(mapping,'$.next_step.value') FROM eaa_customers") == [('Bo', 'Mail')], 'Det modsatte valg (Bo, Mail) gemmes også korrekt')
+fresh()
+p = imp.preview(db, ens2, 'ens2.xlsx'); d = p['doubts'][0]
+imp.confirm(db, p['token'], {d['id']: 'new'})
+check(sorted(q("SELECT name,owner FROM eaa_customers")) == [('TESTKUNDE ENS A/S', 'Anna'), ('TESTKUNDE ENS ApS', 'Bo')], '"Ny kunde": ingen konfliktvalg nødvendige – hver kunde beholder sin ansvarlige')
+print('    Kobling til en eksisterende kunde:')
+fresh()
+k1 = wb({'Farming': [['Kunde', 'Ansvarlig', 'Next Step', 'Activity Status'], ['TESTKUNDE KAPPA A/S', 'Anna', 'Ring', 'Ny']]})
+k2 = wb({'Farming': [['Kunde', 'Ansvarlig', 'Next Step', 'Activity Status'], ['TESTKUNDE KAPPA A/S', 'Bo', 'Mail', 'Ny']]})
+p = imp.preview(db, k1, 'k1.xlsx'); imp.confirm(db, p['token'], {})
+kid = q("SELECT id FROM eaa_customers")[0][0]
+p = imp.preview(db, k2, 'k2.xlsx'); d = p['doubts'][0]; lc = {x['field']: x for x in p['conflicts'] if x.get('when')}
+check(set(lc) == {'owner', 'next_step'} and 'i programmet' in json.dumps(lc['owner']['options'], ensure_ascii=False),
+      'Eksisterende kunde: ansvarlig og ændrede oplysninger vises som konflikter (uændrede felter giver ingen konflikt)')
+imp.confirm(db, p['token'], {d['id']: kid, lc['owner']['id']: pick(lc['owner'], 'Anna'), lc['next_step']['id']: pick(lc['next_step'], 'Ring')})
+check(q("SELECT owner,json_extract(mapping,'$.next_step.value') FROM eaa_customers") == [('Anna', 'Ring')], 'Valget "behold programmets værdi" bevarer ansvarlig og oplysning')
+with sqlite3.connect(db) as c:
+    eaa.update_customer(c, {'id': kid, 'owner': 'Carl'}, 'Carl')        # manuel rettelse
+p = imp.preview(db, k2, 'k2.xlsx'); d = p['doubts'][0]; lc = {x['field']: x for x in p['conflicts'] if x.get('when')}
+check('owner' not in lc and 'next_step' in lc, 'Manuelt rettet ansvarlig giver ingen konflikt – den bevares')
+imp.confirm(db, p['token'], {d['id']: kid, lc['next_step']['id']: pick(lc['next_step'], 'Mail')})
+check(q("SELECT owner,json_extract(mapping,'$.next_step.value') FROM eaa_customers") == [('Carl', 'Mail')], 'Efter import: manuel ansvarlig (Carl) er bevaret; den valgte oplysning gemmes')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

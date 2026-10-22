@@ -115,6 +115,8 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
     - Kunder kobles kun automatisk på tværs af importer via en sikker reference (et Subscription ID, der allerede hører
       til kunden). Samme navn alene giver et tvivlstilfælde. Knappen "samme kunde for alle med præcis samme navn" gør
       valget hurtigt, når brugeren ved, at navnene dækker samme kunde.
+    - Vælger man "samme kunde", skal modstridende ansvarlig og kundeoplysninger vælges (vises under koblingsvalget).
+      Manuelt rettede felter bevares. Et koblingsvalg er aldrig i sig selv et valg af ansvarlig.
     - Inden for én fil er kun *præcis* samme navn samme kunde (antagelse, der afventer EA-teamets praksis). Lignende navne
       som "A/S" og "ApS" kræver et valg. Umbrella-linjer hører til den kunde, de kobles til, så "ny kunde" aldrig flytter
       en eksisterende kundes linjer.

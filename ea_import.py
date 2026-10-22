@@ -590,6 +590,49 @@ def build_plan(db, blob, filename, scope='real'):
         doubts.append({'id': f'cust:{n}', 'kind': 'kunde', 'label': f'Kunde "{x["name"]}" fra filen {why}', 'candidates': opts,
                        'new_label': 'Opret som ny kunde (et ens eller lignende navn er ikke bevis for, at det er samme kunde)'})
 
+    # ---- kobling er ikke et valg af ansvarlig (3. gennemgang af PR #43): vælger brugeren "samme kunde", skal modstridende
+    # ansvarlig og kundeoplysninger vælges. Konflikterne gælder kun, hvis netop det koblingsvalg træffes ("when").
+    # Manuelt rettede felter på en eksisterende kunde bevares og giver ingen konflikt.
+    for d in [d for d in doubts if d['kind'] == 'kunde']:
+        n = d['id'][5:]
+        x = custs[n]
+        for opt in d['candidates']:
+            oid = str(opt['id'])
+            when = {'doubt': d['id'], 'choice': oid}
+            if oid.startswith('file:'):
+                o = custs[oid[5:]]
+                other_owner = {k: [f"{s['sheet']} række {s['row']}" for s in v] for k, v in o['owners'].items()}
+                other_map = {k: {val: [f"{s['sheet']} række {s['row']}" for s in srcs] for val, srcs in vals.items()} for k, vals in o['mapping'].items()}
+                where = f'"{o["name"]}" i filen'
+            else:
+                e = by_id[int(oid)]
+                manual = set(json.loads(e['manual'] or '[]'))
+                other_owner = {e['owner']: ['i programmet']} if e['owner'] and 'owner' not in manual else {}
+                other_map = {k: {v['value']: ['i programmet']} for k, v in json.loads(e['mapping'] or '{}').items()
+                             if isinstance(v, dict) and v.get('value') and k not in manual}
+                where = f'{e["name"]} (#{e["id"]}) i programmet'
+            mine_owner = {k: [f"{s['sheet']} række {s['row']}" for s in v] for k, v in x['owners'].items()}
+            if 'owner' in (set() if oid.startswith('file:') else set(json.loads(by_id[int(oid)]['manual'] or '[]'))):
+                if mine_owner and by_id[int(oid)]['owner'] not in mine_owner:
+                    changes.append(f'Kunde {x["name"]}: vælges "samme kunde" som #{oid}, bevares den manuelt rettede ansvarlige '
+                                   f'"{by_id[int(oid)]["owner"]}" (filen siger {", ".join(mine_owner)}).')
+                mine_owner = {}
+            groups = [('owner', 'Ansvarlig', mine_owner, other_owner)]
+            for k, vals in x['mapping'].items():
+                if not k.startswith('_'):
+                    groups.append((k, k, {val: [f"{s['sheet']} række {s['row']}" for s in srcs] for val, srcs in vals.items()}, other_map.get(k, {})))
+            for field, label, mine, other in groups:
+                if not mine or not other:
+                    continue
+                merged = {}
+                for src_map in (mine, other):
+                    for val, srcs in src_map.items():
+                        merged.setdefault(val, []).extend(srcs)
+                if len(merged) > 1:
+                    conflicts.append({'id': f'link:{n}:{oid}:{field}', 'entity': 'kunde', 'key': x['name'], 'field': field, 'when': when,
+                                      'label': f'Kunde {x["name"]} – {label} (kun hvis du vælger "samme kunde" som {where})',
+                                      'options': [{'value': val, 'sources': srcs} for val, srcs in merged.items()]})
+
     # ---- muligheder (review af PR #43): hver række er sin egen mulighed. Fingeraftrykket dækker ALLE værdier i rækken
     # (også status, ansvarlig og ukendte kolonner), så kun helt ens rækker matches automatisk. Ved tvivl vælger brugeren.
     def fingerprint(o):
@@ -684,7 +727,8 @@ def build_plan(db, blob, filename, scope='real'):
     for t in found:
         if t['type'] in ('', 'loose') and t['rows']:
             columns.append({'sheet': t['sheet'], 'section': t['section'], 'type': 'ukendt' if t['type'] == '' else 'løse rækker',
-                            'header': (', '.join(t['unknown'][:8]) if t['type'] == '' else f'{len(t["rows"])} række(r) fra række {t["rows"][0]["rownum"]}'),
+                            'header': ((', '.join([LABELS.get(v, v) for v in t['map'].values()] + t['unknown']))[:200] if t['type'] == ''
+                                       else f'{len(t["rows"])} række(r) fra række {t["rows"][0]["rownum"]}'),
                             'issue': 'table'})
     for t in found:
         if t['type'] in ('', 'salg', 'loose'):
@@ -758,7 +802,8 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
     plan, choices = entry['plan'], dict(choices or {})
     if not plan['ready']:
         raise ValueError('Filen har fejl, der skal rettes før import. Intet er gemt.')
-    missing = [x['label'] for x in plan['conflicts'] if x['id'] not in choices] + [x['label'] for x in plan['doubts'] if x['id'] not in choices]
+    active = lambda x: not x.get('when') or str(choices.get(x['when']['doubt'])) == x['when']['choice']
+    missing = [x['label'] for x in plan['conflicts'] if active(x) and x['id'] not in choices] + [x['label'] for x in plan['doubts'] if x['id'] not in choices]
     if missing:
         raise ValueError(f'Vælg en værdi for alle konflikter og tvivlstilfælde ({len(missing)} mangler). Intet er gemt.')
     if plan.get('needs_ack') and choices.get('ack:columns') is not True:
@@ -767,14 +812,18 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
         ok = {str(cnd['id']) for cnd in x['candidates']} | {'new'}
         if str(choices[x['id']]) not in ok:
             raise ValueError(f'Ugyldigt valg for {x["label"]}. Intet er gemt.')
-    cc = {}
+    cc, link = {}, {}
     for x in plan['conflicts']:
+        if not active(x):
+            continue
         try:
             i = int(choices[x['id']])
             assert 0 <= i < len(x['options'])
         except (ValueError, TypeError, AssertionError):
             raise ValueError(f'Ugyldigt valg for {x["label"]}')
         cc[x['id']] = i
+        if x.get('when'):
+            link[x['id']] = x['options'][i]['value']
     D, scope, t = plan['_data'], plan['scope'], plan['imported']
     steps = [0]
 
@@ -808,12 +857,21 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
                     if cid not in cp.get('candidates', []) or not c.execute('SELECT 1 FROM eaa_customers WHERE id=? AND scope=?', (cid, scope)).fetchone():
                         raise ValueError(f'Ugyldigt valg for kunde {x["name"]}')
                     action = 'update'
+            ch = str(choices.get(f'cust:{n}', ''))
+            lk = lambda field: link.get(f'link:{n}:{ch}:{field}')     # valgt værdi ved kobling (None = ingen konflikt)
             owner = ''
             if x['owners']:
                 owner = _pick(x['owners'], cc.get(f'cust:{n}:owner'))
-            mapping_new = {}
+            if lk('owner') is not None:
+                owner = lk('owner')                             # brugerens valg ved koblingen vinder (manuel rettelse bevares dog)
+            mapping_new, chosen_elsewhere = {}, {}
             for k, vals in x['mapping'].items():
                 val = _pick(vals, cc.get(f'map:{n}:{k}'))
+                if lk(k) is not None and lk(k) not in vals:
+                    chosen_elsewhere[k] = lk(k)                 # brugeren valgte den anden posts værdi
+                    continue
+                if lk(k) is not None:
+                    val = lk(k)
                 s0 = vals[val][0]
                 mapping_new[k] = {'value': val, 'src': f"{s0['file']} · {s0['sheet']} række {s0['row']}", 'imported': t}
             src = x['sources'][0]
@@ -826,7 +884,13 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
                 row = c.execute('SELECT owner,mapping,manual FROM eaa_customers WHERE id=?', (cid,)).fetchone()
                 manual = set(json.loads(row[2] or '[]'))
                 mp = json.loads(row[1] or '{}')
-                mp.update(mapping_new)          # importerede oplysninger opdateres; manuelle felter (ansvarlig, status, fokus …) røres ikke
+                for k, v in mapping_new.items():
+                    if k.startswith('_') and k in mp and ch:
+                        continue                        # ekstra kolonner fra en koblet række overskriver ikke den andens
+                    mp[k] = v                           # importerede oplysninger opdateres; manuelle felter (ansvarlig, status, fokus …) røres ikke
+                for k, v in chosen_elsewhere.items():
+                    if (mp.get(k) or {}).get('value') != v:      # fx søskendeposten fik en anden værdi ved sit eget valg
+                        mp[k] = {'value': v, 'src': 'valgt ved kobling af kunder', 'imported': t}
                 new_owner = row[0] if ('owner' in manual or not owner) else owner
                 if 'owner' in manual and owner and owner != row[0]:
                     res['kept_manual'] += 1

@@ -183,6 +183,26 @@ with sync_playwright() as p:
           and call('GET', '/api/eaa/cards?scope=real&me=', profile=ADMIN)[1]['cards'] == real_before, 'Ryd demodata: kun demo slettes')
     settings_data(); pg.set_input_files('#eaaFile', FB); pg.wait_for_timeout(1500); pg.screenshot(path='tdb/ea_test_import.png', full_page=True)
     pg.click('#eaaCancel')
+    print('6b) "Samme kunde" kræver valg af ansvarlig (3. gennemgang af PR #43):')
+    FE = os.path.abspath('tdb/ens_test.xlsx')
+    import io as _io; sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip')); import xlsxwriter
+    _b = _io.BytesIO(); _w = xlsxwriter.Workbook(_b, {'in_memory': True})
+    for sh, rows in (('Farming', [['Kunde', 'Ansvarlig', 'Next Step'], ['TESTKUNDE OMIKRON A/S', 'Anna', 'Ring']]), ('Renewal prio', [['Kunde', 'Ansvarlig', 'Next Step'], ['TESTKUNDE OMIKRON ApS', 'Bo', 'Ring']])):
+        _ws = _w.add_worksheet(sh)
+        for i, r in enumerate(rows):
+            for j, v in enumerate(r): _ws.write(i, j, v)
+    _w.close(); open(FE, 'wb').write(_b.getvalue())
+    settings_data(); pg.set_input_files('#eaaFile', FE); pg.wait_for_timeout(1500)
+    check(pg.locator('#eaaPreview .eaa-when:visible').count() == 0, 'Ansvarlig-konflikten er skjult, indtil "samme kunde" vælges')
+    pg.locator('#eaaPreview [data-kind="kunde"] input[value^="file:"]').check(); pg.wait_for_timeout(200)
+    check(pg.locator('#eaaPreview .eaa-when:visible').count() == 1 and pg.is_disabled('#eaaConfirm') and 'Anna' in pg.inner_text('.eaa-when'),
+          'Efter "samme kunde": ansvarlig (Anna/Bo) skal vælges, før der kan importeres')
+    pg.locator('#eaaPreview .eaa-when label', has_text='Anna').locator('input').check(); pg.wait_for_timeout(200)
+    check(not pg.is_disabled('#eaaConfirm'), 'Når ansvarlig er valgt, kan importen bekræftes')
+    pg.click('#eaaConfirm'); pg.wait_for_timeout(1500)
+    with sqlite3.connect('renewals.db') as c:
+        om = c.execute("SELECT owner FROM eaa_customers WHERE name LIKE 'TESTKUNDE OMIKRON%' AND scope='real'").fetchall()
+    check(om == [('Anna',)], f'Efter import: én kunde med den valgte ansvarlige Anna ({om})')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     b.close()
 
