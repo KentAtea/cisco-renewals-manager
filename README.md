@@ -74,7 +74,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.28.0 – Renewal-tilbud → Fornyelsesoverblik: I gang, Fravalgt, Booket og Genåbn (22-10-2026, foreslået)
+# v1.28.0 – Renewal-tilbud → Fornyelsesoverblik: I gang, Fravalgt, Booket og Genåbn (22-10-2026, afventer sammenlægning)
 **Issue #50.** Bygger på v1.27.0 (#42: ens kategorisering) og v1.24.1 (#20: fravalgte linjer i Navision-udtrækket).
 Versionsplan godkendt af ejeren 22-10-2026: v1.28.0 (denne) → v1.29.0 (Mac, PR #53) → v1.30.0 (aktivitetslog, PR #57).
 De tidligere udleverede Mac-testpakker "v1.28.0" og "v1.28.1" var kun testpakker og er ikke denne udgivelse.

@@ -7,7 +7,7 @@ Versionsplanen. Claude foreslår, og ejeren godkender. Opgaverne står i GitHub 
 
 Begge skal være på plads, før der bygges.
 
-Status: 22-10-2026 (opdateret efter v1.26.3). Næste: v1.27.0 (PR #44) er opdateret med v1.26.3 og afventer gennemgang.
+Status: 22-10-2026. v1.27.0 (PR #44) er lagt sammen i `main`. Næste: v1.28.0 (PR #56) er under gennemgang, derefter v1.29.0 (Mac, PR #53) og v1.30.0 (aktivitetslog, PR #57).
 
 ## Næste versioner
 
@@ -29,10 +29,12 @@ Status: 22-10-2026 (opdateret efter v1.26.3). Næste: v1.27.0 (PR #44) er opdate
 | v1.28.0 | Renewal-tilbud → Fornyelsesoverblik: I gang ved gem, Fravalgt, ansvarlig fra tilbud (kun som sidste udvej), Booket (to knapper, samme handling), grøn visning, ⚠ ved flere tilbud, Genåbn | #50 / PR #56 | Besluttet (ejerens beslutninger i #50 og 22-10-2026) | Versionsplan godkendt af ejeren 22-10-2026. Under gennemgang. |
 | v1.29.0 | Mac-version: samme program og ZIP på Windows og Mac | #52 / PR #53 | Besluttet | Versionsplan godkendt af ejeren 22-10-2026. Startet og brugt på fysisk Mac (testpakke, 22-10-2026); opdatering, PDF, Safari og Intel ikke bekræftet. De udleverede "v1.28.0"/"v1.28.1" var testpakker. |
 | v1.30.0 | Fælles aktivitetslog (#28) | PR #57 | Besluttet | Versionsplan godkendt af ejeren 22-10-2026. Opdateres med `main` efter v1.28.0 og logger via de fælles skrivefunktioner. |
-| v1.27.0 | Fornyelsesoverblik: PMC-funktioner (dashboard, filtre, markering/kopiering, filtreret eksport), faste kolonneoverskrifter, Tilbudsnr. og Servicetilstand (E), ens kategorisering overalt | #42 / PR #44 | Besluttet (ejerens bestilling 22-10-2026) | Versionsnummer godkendt af ejeren 22-10-2026. Egen opdatering. Under gennemgang. |
+| v1.27.0 | Fornyelsesoverblik: PMC-funktioner (dashboard, filtre, markering/kopiering, filtreret eksport), faste kolonneoverskrifter, Tilbudsnr. og Servicetilstand (E), ens kategorisering overalt | #42 / PR #44 | Besluttet (ejerens bestilling 22-10-2026) | Versionsnummer godkendt af ejeren 22-10-2026. Egen opdatering. Lagt sammen i `main` 22-10-2026 (PR #44). |
 
 **Leveringsrækkefølge (ejerens beslutning 22-10-2026):** separate opdateringer, som gennemgås og godkendes hver for sig:
-v1.26.0 (EA-test, PR #43 – leveret) → v1.26.2 (opdateringsrettelse + profilskifter, PR #49 – første installation manuel) → v1.27.0 (Fornyelsesoverblik, PR #44). Hver ZIP bygges fra
+v1.26.0 (EA-test, PR #43 – leveret) → v1.26.2 (opdateringsrettelse + profilskifter, PR #49 – første installation manuel) → v1.27.0 (Fornyelsesoverblik, PR #44 – lagt sammen)
+→ v1.28.0 (Renewal-tilbud → Fornyelsesoverblik, PR #56) → v1.29.0 (Mac, PR #53) → v1.30.0 (aktivitetslog, PR #57) – rækkefølgen 1.28.0 → 1.29.0 → 1.30.0
+er godkendt af ejeren 22-10-2026. Mac-testpakkerne "v1.28.0"/"v1.28.1" var kun testpakker. Hver ZIP bygges fra
 `main`, når den pågældende PR er lagt sammen. Godkendelse af rækkefølgen er ikke godkendelse af sammenlægning.
 
 ## Senere (EA) – kun afklaring, ingen udvikling før ejerens beslutning
