@@ -92,7 +92,7 @@ def overview(db, args, allow=None):
         mapping, names = _employees(c)
         canon = lambda v: mapping.get(str(v or '').strip().casefold(), str(v or '').strip())
         imp = c.execute('SELECT id,filename,imported FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
-        rows = [dict(r) for r in c.execute('SELECT customer,product,expiry,owner,customer_status,opportunity,selection,instance,serial,service FROM pmc_rows WHERE import_id=?', (imp['id'],))] if imp else []
+        rows = [dict(r) for r in c.execute('SELECT customer,product,expiry,owner,customer_status,opportunity,selection,instance,serial,service,offer FROM pmc_rows WHERE import_id=?', (imp['id'],))] if imp else []
         owners = sorted({canon(r['owner']) for r in rows if str(r['owner'] or '').strip()} | set(names), key=str.casefold)
         try:
             quotes = [dict(r) for r in c.execute("SELECT id,name,draft,version,owner,status,created,archived,deleted,COALESCE(kind,'renewal') AS kind FROM quotes ORDER BY id DESC LIMIT 3000")]
@@ -104,6 +104,11 @@ def overview(db, args, allow=None):
         renewal.setup(db)
         use_new = renewal.active(c)
 
+    _lc = {}
+    def _links():   # gemte tilbud -> tilbudsbehandling (hentes én gang)
+        if 'l' not in _lc:
+            _lc['l'] = pmc.quote_links(db)
+        return _lc['l']
     # ---- PMC lines (all owners – the competition needs everybody; the page itself shows me / team) ----
     all_lines = []
     ea_hidden = 0
@@ -121,8 +126,8 @@ def overview(db, args, allow=None):
             d = None
         st = (r['customer_status'] or '').strip()
         # v1.11.9: deselected in Navision (Servicetilstand = Fravalgt) counts as declined, never as outstanding.
-        state = statuses.state(st, navstate.is_optout(r['selection']))
-        cat = statuses.category(st, navstate.is_optout(r['selection']))
+        cat, derived = statuses.classify(st, statuses.is_optout(r['selection']), r.get('offer'), pmc.link_for_row(r, _links())['treatment'])   # v1.27.0 (#42)
+        state = 'booked' if cat == statuses.BOOKED_CAT else 'lost' if cat == statuses.DECLINED else 'open'
         all_lines.append({'customer': r['customer'] or '(ukendt kunde)', 'owner': owner, 'date': d, 'state': state, 'status': st, 'cat': cat, 'value': _money(r['opportunity'])})
     source = 'PMC-ark'
     if use_new:

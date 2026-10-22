@@ -12,6 +12,7 @@ programme rules must always be confirmed with Cisco.
 """
 import sqlite3, datetime, re, io, json, os, threading
 import navstate
+import statuses
 
 ARCHS = ('networking', 'security', 'collaboration', 'datacenter')
 ARCH_LABEL = {'networking': 'Networking', 'security': 'Security', 'collaboration': 'Collaboration',
@@ -92,10 +93,10 @@ def _load(db):
         try:
             latest = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
             if latest:
-                for r in c.execute('SELECT instance,serial,owner,kam,customer_status FROM pmc_rows WHERE import_id=?', (latest,)):
+                for r in c.execute('SELECT instance,serial,owner,kam,customer_status,selection FROM pmc_rows WHERE import_id=?', (latest,)):
                     for k in (('I', (r['instance'] or '').strip().upper()), ('S', (r['serial'] or '').strip().upper())):
                         if k[1]:
-                            pmc[k] = (r['owner'] or '', r['kam'] or '', r['customer_status'] or '')
+                            pmc[k] = (r['owner'] or '', r['kam'] or '', r['customer_status'] or '', r['selection'] or '')
         except sqlite3.OperationalError:
             pass
         nav = navstate.load(c)
@@ -194,9 +195,9 @@ def analyse(db):
                 a['ldos_passed'] += 1
             for k in (('I', (r.get('instance') or '').strip().upper()), ('S', (r.get('serial') or '').strip().upper())):
                 if k[1] and k in pmc:
-                    owner, kam, cst = pmc[k]
+                    owner, kam, cst, sel = pmc[k]
                     g['pmc_matched'] += 1
-                    if cst in ('Booket', 'Booket til EOS'):
+                    if statuses.is_booked(cst, statuses.is_optout(sel)):   # v1.27.0 (#42): fælles regel
                         g['pmc_booked'] += 1
                     if owner:
                         o = emps.get(owner.strip().casefold(), owner)

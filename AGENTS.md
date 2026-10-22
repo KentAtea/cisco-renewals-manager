@@ -136,6 +136,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Statuskategorier (v1.24.0) | `python tests/status_category_test.py` · med server: `python tests/status_category_ui_test.py` |
 | Navision-udtræk (v1.24.1/v1.24.2) | `python tests/journal_optout_test.py` · med server: `python tests/journal_error_ui_test.py` |
 | Teams og rettigheder (v1.25.0) | `python tests/users_test.py` · `python tests/home_subs_access_test.py` · med server (tom database): `python tests/access_test.py` · `python tests/teams_ui_test.py` · `python tests/home_access_test.py` |
+| Fornyelsesoverblik og ens kategorisering (v1.27.0) | `python tests/renewal_v127_test.py` · med server (efter `http_test.py`): `python tests/renewal_v127_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
@@ -163,6 +164,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   ikke PMC-reglerne for status og kommentar.
 - **Statuskategorier (v1.24.0):** Ikke behandlet / I gang / Booket / Fravalgt defineres kun i `statuses.py`. Ingen egne
   statuslister i andre moduler eller i brugerfladen. Booket (status) ≠ bookingomsætning; Fravalgt ≠ tabt omsætning.
+  **v1.27.0:** kategorien findes med `statuses.classify()`: Servicetilstand (E) = Fravalgt vinder altid (også over
+  Booket); tom status + tilbudsnr. giver afledt "Tilbud sendt" (I gang) uden at overskrive kildestatus.
 - **Teams og rettigheder (v1.25.0):** defineres kun i `users.py` (funktioner, se/rette, teamenes forvalg). Nye
   handlinger, der ændrer data, skal have en rettighedskontrol på serveren (`ADMIN_POST`/`FUNC_POST` eller `need()` i
   `app.py`). Profilen fra profilskifteren er en testsimulering – ikke et login.
