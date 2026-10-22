@@ -67,10 +67,11 @@ def quote_booking(c, r):
 
 
 def _period_ok(ev_period, cur):
-    """Hændelsen hører til linjens NUVÆRENDE fornyelse. Kan det ikke fastslås (en af datoerne mangler), regnes den ikke med."""
+    """Hændelsen hører dokumenteret til linjens NUVÆRENDE fornyelse. Mangler en af datoerne (eller begge), kan det ikke
+    fastslås, og hændelsen regnes ikke med – årsagen står så som ikke registreret (gennemgang af PR #68, 8a83412)."""
     ev_period = str(ev_period or '')[:10]
     if not ev_period or not cur:
-        return not ev_period and not cur
+        return False
     return _same(ev_period, cur)
 
 
