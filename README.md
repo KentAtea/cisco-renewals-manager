@@ -74,7 +74,8 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.25.2 – Profilskifteren kan altid nås, Ugens postmand kun for Renewal (21-10-2026)
+# v1.26.1 – Profilskifteren kan altid nås, Ugens postmand kun for Renewal (22-10-2026)
+Leveres efter EA-testen v1.26.0 (ejerens beslutning 22-10-2026; tidligere foreslået som v1.25.2).
 **Issue #39 (fejl fra v1.25.0, fundet af ejeren under afprøvning) og ejerens beslutning om #26.**
 
 - Valgte man en testprofil uden adgang til Min side, forsvandt både Min side og profilskifteren, og man kunne ikke komme
@@ -85,6 +86,63 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 - **Ugens postmand vises kun på Renewal's Min side** – ikke på EA's Min side (ejerens beslutning 21-10-2026). Brugere i
   begge teams ser feltet, når de har valgt team Renewal. Dagens joke vises fortsat på begge.
 - Test: `tests/teams_ui_test.py` vælger en profil uden adgang til noget og skifter tilbage via båndet og via Min profil.
+
+# v1.26.0 – EA-test: kundeoverblik, muligheder, opfølgning og Excel-import (22-10-2026)
+**Issue #32 – afgrænset test godkendt af ejeren 21-10-2026.** Faglige svar fra EA-teamet afventes; testen kan ændres, når de kommer.
+
+- **Nyt menupunkt "EA-kunder (test)"** under CISCO EA TEAM:
+  - **Forside:** "Mine" eller "Hele teamet" med fem tal – kunder, True Forward inden 90 dage, aftaleudløb inden 18 mdr.
+    (foreløbigt testvindue), forfaldne opgaver og muligheder uden ansvarlig. Hvert tal viser tælleenhed, kilde og
+    opdateringsdato, og et klik viser præcis posterne bag tallet. Manglende datoer og statusser vises som "ukendt", ikke som nul.
+    En kunde med medansvarlige tælles én gang i teamets tal.
+  - **Kundeliste** med søgning og filtre (ansvarlig, fokus, status) og næste handling.
+  - **Kundevisning:** ansvarlig og medansvarlige, fokus og status, noter, daterede aktiviteter og opgaver med frist, flere
+    muligheder pr. kunde, aftaler fra EA-filer (med kilder og konflikter), importerede oplysninger, Umbrella og fælles
+    Cisco-/Renewal-data (kontakter, subscriptions, service-/licenslinjer med LDOS, tilbud) **kun til visning** og kun efter
+    se-rettigheder.
+  - **Opret kunde:** vælg et eksisterende kundekort eller opret en potentiel EA-kunde uden Cisco-aftale/debitornummer. Kunden
+    får et fast internt nummer. Lignende navne vises som mulige dubletter, men intet lægges sammen automatisk.
+- **Rettigheder:** ny funktion "EA-kunder og muligheder (EA-test)" under Brugeradministration. EA-teamet får "se og rette" i
+  forvalget; Renewal-teamet har ingen adgang som standard (kan gives med flueben). EA-profiler kan fortsat ikke ændre
+  fælles Cisco-/Renewal-data (status, fravalg, massestatus, ansvarlig, tilbud, kildedata) – serveren afviser det.
+- **Excel-import under Indstillinger → Data og import → "EA-data (test)"** (kun administrator) med træk-og-slip og filvælger:
+  - Begge formater: EA Account Mapping og Kunde attackliste FY27. Alle faner læses – også skjulte – og alle rækker, også
+    skjulte/filtrerede. Tabeller findes ud fra overskrifterne (ikke kolonnebogstaver), flere pr. fane.
+  - Forhåndsvisning før noget gemmes: faner, nye/opdaterede poster, ændringer (gammel → ny), konflikter og tvivlstilfælde,
+    der skal vælges, fejl, modstrid med Cisco/Renewal-data, mulige totalrækker og bemærkninger. "Annuller" gemmer intet.
+  - Én aftale pr. Subscription ID på tværs af faner med kilde (fil/fane/række). Genimport giver ingen dubletter. Manuelle
+    kunder, noter, opgaver og manuelt ændrede felter bevares; poster, der mangler i en ny fil, slettes ikke.
+  - Next TF som månedsnavn gemmes som original – ikke som dato. Days Until Renewal genberegnes ved visning, og "Udløb minus
+    18 måneder" kontrolleres mod slutdatoen. Skjult Salg-fane gemmes kun som kontrolkilde.
+  - Importen sker i én transaktion efter en sikkerhedskopi – en fejl giver ingen halv import.
+  - **Efter gennemgang:**
+    - EA-teamets faktiske overskrifter genkendes, fx Opportunity portfolio, Note / lead type, Cisco Segment, Attack Prio,
+      Nex TF Date, Upsell Oppotunities, LicensManager, Service ContactP, Covered Line End Date FY-FQ, Service Bill to
+      Partner Name og Sum af Item Quantity.
+    - Sektionstitler over flere celler (fx "Pipeline" + "FY27") genkendes, så pipelineområder læses som muligheder.
+    - Kolonner, der ikke genkendes, og manglende nøglefelter vises tydeligt. De gemmes som original tekst, og importen
+      kræver en udtrykkelig bekræftelse.
+    - Hver Umbrella-produktlinje bevares, også når to linjer har samme kunde, produkt, kvartal og partner.
+    - Hver række er sin egen mulighed. Kun helt ens rækker matches automatisk (alle felter, også status og ansvarlig).
+      Helt ens rækker i samme fil og ændrede muligheder ved genimport kræver et valg.
+    - Kunder kobles kun automatisk på tværs af importer via en sikker reference (et Subscription ID, der allerede hører
+      til kunden). Samme navn alene giver et tvivlstilfælde. Knappen "samme kunde for alle med præcis samme navn" gør
+      valget hurtigt, når brugeren ved, at navnene dækker samme kunde.
+    - Vælger man "samme kunde", skal modstridende ansvarlig og kundeoplysninger vælges (vises under koblingsvalget).
+      Manuelt rettede felter bevares. Et koblingsvalg er aldrig i sig selv et valg af ansvarlig.
+    - Inden for én fil er kun *præcis* samme navn samme kunde (antagelse, der afventer EA-teamets praksis). Lignende navne
+      som "A/S" og "ApS" kræver et valg. Umbrella-linjer hører til den kunde, de kobles til, så "ny kunde" aldrig flytter
+      en eksisterende kundes linjer.
+    - Tabeller, programmet ikke kender, og løse rækker uden for en tabel vises tydeligt, kræver bekræftelse og gemmes
+      kun til kontrol. En række inde i en tabel læses kun som sektionstitel, hvis en ny overskriftsrække følger lige efter.
+    - Kundesiden viser kun de tilbudstyper (Renewal/EA), profilen må se. Kontakter vises kun med se-adgang til
+      Kundekartotek.
+- **Ikke med (afventer EA-teamet):** EA-pris, DG/kredit, True Forward-priser, finansiering, intern konkurrence,
+  bookingomsætning, DB, kickback og win rate. Importerede økonomifelter gemmes rå med kilde og "betydning uafklaret".
+  Contract Status, afkrydsningsfelter, Digital Consent, Renewal Teaming og Umbrella-kampagneregler vises som i filen.
+- **Demodata:** administratoren kan indlæse et syntetisk demodatasæt (opdigtede kunder og personer) i et separat datasæt,
+  tydeligt mærket DEMODATA, og rydde det igen uden at røre rigtige data.
+- Tests: `tests/ea_accounts_test.py`, `tests/ea_accounts_ui_test.py`.
 
 # v1.25.1 – Venteindikator, bedre dagens joke, Ugens postmand og læsbare faner (21-10-2026)
 **Issue #7, #24, #26, #36 og #38** – samlet i én version efter ejerens beslutning 21-10-2026.
