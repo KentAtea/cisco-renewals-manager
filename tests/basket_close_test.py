@@ -106,15 +106,15 @@ e = conflict(lambda: close(A, reason='Færdig', key='forkert', ack_unfinished=Tr
 check(e and e.data.get('plan', {}).get('key') == p['key'] and basket(A)['state'] == 'open' and nlog() == n0, 'Forkert kontrolnøgle: afvist med den aktuelle optælling – intet ændret')
 
 print('3) Forældet optælling opdages, også når totalerne er uændrede:')
-renewal.update(db, {'rids': [rows()[INST(1)]['rid']], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': build()})
-renewal.update(db, {'rids': [rows()[INST(5)]['rid']], 'field': 'customer_status', 'value': '', 'build': build()})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [rows()[INST(1)]['rid']], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': build()})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [rows()[INST(5)]['rid']], 'field': 'customer_status', 'value': '', 'build': build()})
 p2 = plan(A)
 check(p2['before'] == p['before'] and p2['after'] == p['after'] and p2['key'] != p['key'], 'To linjer har byttet kategori (totaler uændrede) – kontrolnøglen er ny')
 n1 = nlog()
 e = conflict(lambda: close(A, reason='Færdig', key=p['key'], ack_unfinished=True))
 check(e and e.data.get('plan', {}).get('key') == p2['key'] and basket(A)['state'] == 'open' and nlog() == n1, 'Bekræftelse med den gamle nøgle: afvist (409) med den nye optælling – intet gemt')
-renewal.update(db, {'rids': [rows()[INST(1)]['rid']], 'field': 'customer_status', 'value': '', 'build': build()})
-renewal.update(db, {'rids': [rows()[INST(5)]['rid']], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': build()})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [rows()[INST(1)]['rid']], 'field': 'customer_status', 'value': '', 'build': build()})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [rows()[INST(5)]['rid']], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': build()})
 p3 = plan(A)
 move([7], {'basket_id': bid(A)})   # linje 7 (tom) lægges i ...
 with sqlite3.connect(db) as c:

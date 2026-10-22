@@ -97,19 +97,19 @@ renewal.rebuild(db, force=True)
 res = renewal.search(db, {'view': 'all'})
 rows = {x['instance']: x for x in res['rows']}
 check(rows['7001'].get('ov', {}).get('comment', {}).get('local') is True, 'Overblikket viser mærket for felter med programmets forrang')
-renewal.update(db, {'build': res['build'], 'rids': [rows['7003']['rid']], 'field': 'customer_status', 'value': 'Booket'})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': res['build'], 'rids': [rows['7003']['rid']], 'field': 'customer_status', 'value': 'Afventer salg'})   # #63: Booket låser nu linjen – testen handler om noget andet, så en åben status bruges
 imp([item(1, 'Afventer kunden', 'x', customer='TESTKUNDE ALFA ApS'), item(2, 'Udbud'), item(3, 'Tilbud sendt'), item(4), item(5), item(6)])
-check(row(3)['customer_status'] == 'Booket', 'Status sat i Fornyelsesoverblikket har også forrang ved nyt PMC-ark')
+check(row(3)['customer_status'] == 'Afventer salg', 'Status sat i Fornyelsesoverblikket har også forrang ved nyt PMC-ark')
 res = renewal.search(db, {'view': 'all'})
 rows = {x['instance']: x for x in res['rows']}
-check(rows['7003']['customer_status'] == 'Booket' and rows['7003']['ov']['customer_status']['differs'] is True, 'Overblikket viser "Excel: Tilbud sendt" ved linjen')
-out = renewal.update(db, {'build': res['build'], 'rids': [rows['7003']['rid'], rows['7001']['rid']], 'action': 'follow_pmc', 'field': ''})
+check(rows['7003']['customer_status'] == 'Afventer salg' and rows['7003']['ov']['customer_status']['differs'] is True, 'Overblikket viser "Excel: Tilbud sendt" ved linjen')
+out = renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': res['build'], 'rids': [rows['7003']['rid'], rows['7001']['rid']], 'action': 'follow_pmc', 'field': ''})
 res = renewal.search(db, {'view': 'all'})
 rows = {x['instance']: x for x in res['rows']}
 check(out['updated'] == 2 and rows['7003']['customer_status'] == 'Tilbud sendt' and 'ov' not in rows['7003'] and 'ov' not in rows['7001'],
       'Massehandling "Følg PMC-arket igen" i overblikket ophæver forrangen og viser arkets værdi')
 try:
-    renewal.update(db, {'rids': [rows['7003']['rid']], 'action': 'follow_pmc'}); check(False, 'Følg PMC kræver udgavenummer')
+    renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [rows['7003']['rid']], 'action': 'follow_pmc'}); check(False, 'Følg PMC kræver udgavenummer')
 except renewal.Stale:
     check(True, 'Følg PMC kræver også udgavenummer')
 

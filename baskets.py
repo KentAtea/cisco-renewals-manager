@@ -709,6 +709,11 @@ def detail(db, bid):
                         counts['uncertain'] += 1
                     others = [o for o in (renewal_members(r, bmap) or []) if o['id'] != b['id']]
                     item['other_baskets'] = [o['number'] for o in others]
+                    if (r.get('customer_status') or '') in statuses.BOOKED:   # #63: bookinglås (reference/årsag)
+                        import locks
+                        lk = locks.lock_for(c, r)
+                        if lk:
+                            item['lock'] = {'kind': lk['kind'], 'label': lk['label']}
             out_lines.append(item)
         removed = [{k: m[k] for k in ('id', 'ident', 'customer', 'product', 'serial', 'instance', 'period', 'added_at', 'added_by',
                                       'removed_at', 'removed_by', 'removed_reason')} for m in members if m['removed_at']]

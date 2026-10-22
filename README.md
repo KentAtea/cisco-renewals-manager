@@ -78,6 +78,49 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# Leverance 3 (#63) – første booking låser (22-10-2026, under gennemgang – versionsplacering foreslået: v1.32.0, ikke godkendt)
+**Issue #63, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #63.** `VERSION` er uændret
+(1.31.0), fordi intet nyt versionsnummer er godkendt. Ingen installationspakke.
+
+**Bookinglås**
+- **Første booking låser** linjen for dens aktuelle fornyelsesperiode. En anden booking af samme linje i et andet tilbud
+  afvises på serveren – også med overlap-bekræftelse. Beskeden peger på den oprindelige booking ("Booket i KL-… v1")
+  og forklarer, at linjen skal fjernes eller fravælges i det andet tilbud. Den oprindelige booking ændres ikke.
+- Samtidige bookingforsøg: kun ét lykkes (skrivelås). Samme tilbud kan bookes igen efter **Genåbn** (genåbning er ikke en
+  annulleret booking, og låsen består).
+- En **ny fornyelsesperiode** hos Cisco (mere end 30 dage, v1.23.0) frigiver låsen; den gamle periodes Booket står i
+  periodehistorikken.
+- Låsen vises med 🔒 i Fornyelsesoverblikket, på kurvsiden og som gråtonet linje i tilbudsredigeringen.
+
+**Manuel Booket**
+- Manuel Booket (rullelisten, massehandling, "Bekræft Booket" og PMC-arket) **kræver en årsag**. Den gemmes med person og
+  tidspunkt i aktivitetsloggen og vises som "Manuelt markeret Booket – årsag: …" – uden opfundet tilbudsreference.
+- **Eksisterende** Booket-markeringer (fra programmet eller PMC-arket) låser også. Mangler årsagen, står der "Tidligere
+  manuel Booket – årsag ikke registreret". Årsager og personer opfindes aldrig.
+- **Ophæv manuel Booket…** (ny knap i overblikket): redigeringsret og årsag er påkrævet. Kun en manuel markering kan
+  ophæves – aldrig en tilbudsbooking. Status beregnes igen ud fra øvrige kilder: har PMC-arket en anden (ikke-Booket)
+  status for perioden, følges arket; ellers bliver status tom, og tilbud, kurve og Servicetilstand afgør kategorien.
+
+**Ændret adfærd (ejerens nyeste beslutning har forrang over v1.28.0):** en låst linje kan ikke længere skifte væk fra
+Booket via rullelisten, massehandlingen eller "Følg PMC-arket igen". Før stod der i v1.28.0, at en booket linje rettes i
+overblikket. Nu bruges "Ophæv manuel Booket" for manuelle markeringer; en tilbudsbooking kan ikke frigives i denne
+leverance (uafklaret – bygges ikke). Skift mellem Booket-statusser (fx Booket → Booket til EOS) er tilladt.
+
+**Alle linjer fravalgt:** Booket-handlingen kan gennemføres, når alle tilbuddets linjer er aktivt fravalgt. Tilbuddet får
+slutstatus **Fravalgt** (ny tilbudsstatus), og kvitteringen siger tydeligt, at ingen linjer er booket. Linjerne forbliver
+Fravalgt; ingen bookinglås, ingen bookingpost og ingen bookingomsætning.
+
+**Data og migration:** ingen ny tabel og ingen datamigrering. Låsen udledes af eksisterende data: linjens Booket-status i
+den aktuelle periode, tilbuddets bookingpost (`quote_line_sync`) og aktivitetsloggen (årsag). Hændelser:
+`manual_booked_released` og `quote_all_declined`.
+
+**Kendte begrænsninger**
+- En markering, der kun står i PMC-arket (uden programmets forrang), følger arket: viser et nyt PMC-ark en anden status,
+  vinder arket som i dag (v1.22.0), og låsen forsvinder. Markeringer sat i programmet beholder deres forrang.
+- Frigivelse af en tilbudsbooking (fx en annulleret Cisco-ordre) er ikke bygget.
+
+**Test:** `tests/booking_lock_test.py` (uden server) og `tests/booking_lock_ui_test.py` (med server, tom database).
+
 # v1.31.0 – Fornyelseskurve, første kodeleverance (22-10-2026, under gennemgang – ikke udgivet)
 **Issue #59.** Versionsplaceringen og denne afgrænsede første leverance er godkendt af ejeren 22-10-2026. Resten af
 v1.31.0 (se nedenfor) kommer i senere leverancer. Ingen udleveringspakke endnu.

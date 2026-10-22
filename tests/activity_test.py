@@ -45,7 +45,7 @@ def line(n):
         c.row_factory = sqlite3.Row
         return dict(c.execute('SELECT * FROM renewal_rows WHERE instance=?', (str(990100 + n),)).fetchone())
 def upd(ns, **kw):
-    return renewal.update(db, {'rids': [line(n)['rid'] for n in ns], 'build': renewal.current_build(db), **kw})
+    return renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [line(n)['rid'] for n in ns], 'build': renewal.current_build(db), **kw})
 
 print('1) Hændelser fra Fornyelsesoverblikket bærer aktøren fra serveren:')
 cisco_svc({1: 40, 2: 50, 3: 60, 4: 70})
@@ -62,17 +62,17 @@ activity.set_context('Bo', 'testprofil')
 upd([1, 2, 3], field='comment', value='Ringet til kunden')
 e = events(action='line_comment')
 check(len(e) == 3 and all(x[6] == 'Bo' and x[8].startswith('Massehandling') for x in e), f'Massehandling: én hændelse pr. linje med fælles reference ({len(e)})')
-upd([4], field='customer_status', value='Booket')
+upd([4], field='customer_status', value='Afventer salg')   # #63: Booket låser nu linjen – testen handler om noget andet, så en åben status bruges
 e = events(entity_type='line', entity_key=line(4)['ident'])
-check(e and e[-1][4:6] == ('Afventer kunden', 'Booket'), f'PMC-linje rettet i overblikket: før = arkets værdi ({e[-1:]})')
+check(e and e[-1][4:6] == ('Afventer kunden', 'Afventer salg'), f'PMC-linje rettet i overblikket: før = arkets værdi ({e[-1:]})')
 upd([4], action='follow_pmc', field='customer_status')
 e = events(action='line_follow_pmc')
-check(len(e) == 1 and e[0][4:6] == ('Booket', 'Afventer kunden'), f'"Følg PMC-arket igen" logges med før/efter ({e})')
+check(len(e) == 1 and e[0][4:6] == ('Afventer salg', 'Afventer kunden'), f'"Følg PMC-arket igen" logges med før/efter ({e})')
 
 print('2) Ændringen og hændelsen hører sammen (alt eller intet):')
 n0 = len(events())
 try:
-    renewal.update(db, {'rids': [line(1)['rid']], 'build': 'forældet', 'field': 'customer_status', 'value': 'Booket'})
+    renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [line(1)['rid']], 'build': 'forældet', 'field': 'customer_status', 'value': 'Booket'})
 except renewal.Stale:
     pass
 check(len(events()) == n0 and line(1)['customer_status'] == 'Afventer kunden', 'Afvist gem (forældet liste): ingen ændring og ingen hændelse')

@@ -72,6 +72,14 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Fornyelseskurv – leverance 3 og 4 (#63, #64)
+
+| # | Emne | Status / afklaring |
+|---|---|---|
+| 44 | **#63 Bookinglås, manuel Booket med årsag, alle fravalgt.** | Bygget (særskilt PR, foreslået v1.32.0). Beslutning 22-10-2026 har forrang over v1.28.0: en låst linje kan ikke skifte væk fra Booket ad almindelig vej; manuel markering ophæves med "Ophæv manuel Booket" (årsag). Tilbudsbookinger kan ikke frigives (uafklaret – ikke bygget). |
+| 45 | **Frigivelse af en tilbudsbooking (fx annulleret Cisco-ordre).** | ⚠ Uafklaret. Bygges ikke, før ejeren har besluttet arbejdsgangen (rettighed, årsag, hvad der sker med tilbud og linjer). |
+| 46 | **#64 Frister og notifikationer.** | Startgodkendt. Bygges efter #63 i en særskilt PR (foreslået v1.33.0). |
+
 ## Fornyelsesarbejdsgang (ejerens roadmap 22-10-2026)
 
 Alle 10 funktioner er gemt i `ROADMAP.md`. Første fase (retning): 1, 2, 3, 6, 9 og 10. Senere: 4, 5, 7 og 8.

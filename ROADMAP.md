@@ -7,7 +7,7 @@ Versionsplanen. Claude foreslår, og ejeren godkender. Opgaverne står i GitHub 
 
 Begge skal være på plads, før der bygges.
 
-Status: 22-10-2026. v1.28.0 (PR #56), v1.29.0 (Mac, PR #53) og v1.30.0 (aktivitetslog, PR #57) er lagt sammen i `main`. v1.30.0 er pakket til udlevering (indeholder også v1.29.0). Fornyelseskurven (#59): ejeren har godkendt versionsplanen **v1.31.0 = leverance 1 + 2** (22-10-2026). Leverance 1 (PR #65) er lagt sammen; leverance 2 – afslut, annullér og genåbn (#62) – er under gennemgang i en særskilt PR. #63–#64 er ikke startet. Ingen pakke før ejerens godkendelse.
+Status: 22-10-2026. v1.28.0 (PR #56), v1.29.0 (Mac, PR #53) og v1.30.0 (aktivitetslog, PR #57) er lagt sammen i `main`. v1.30.0 er pakket til udlevering (indeholder også v1.29.0). Fornyelseskurven (#59): **v1.31.0 = leverance 1 + 2** er godkendt og lagt sammen (PR #65 og PR #67); ingen pakke endnu. Leverance 3 – bookinglås og manuel Booket (#63) – er under gennemgang i en særskilt PR; foreslået versionsplacering **v1.32.0** (ikke godkendt). Næste: #64 (frister og notifikationer, foreslået v1.33.0). Startgodkendelsen til #63 og #64 er givet af ejeren (PR #61, 22-10-2026). #59 forbliver åbent.
 
 ## Næste versioner
 

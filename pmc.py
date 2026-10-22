@@ -215,16 +215,28 @@ def save_import(db,filename,items,meta,stats=None):
 
 CUSTOMER_STATUSES=['Afventer kunden','Anden partner','AP’er fravalgt','Afventer salg','Booket','Booket til EOS','Cisco Case','Cisco Case Tabt','Cisco Case Vundet','Kunden har fravalgt','Kvalificeret','Linje annulleret','SFC/SEA','Sendt Til Riga','Take Over','Tilbud sendt','Tech refresh','Udbud','Ingen svar fra kunden']
 BOOKED=statuses.BOOKED   # v1.24.0: fælles statuskategorier (statuses.py)
-def update_line(db,line_id,field,value):
+def update_line(db,line_id,field,value,reason='',enforce=False):
+ """enforce=True (brugerens rute /api/pmc/edit, leverance 3 #63): manuel Booket kræver en ikke-tom årsag, og en låst
+ linje (bookinglås) kan ikke skifte væk fra Booket her."""
  if field not in ('customer_status','comment'):raise ValueError('Ugyldigt felt')
  if field=='customer_status' and value and value not in CUSTOMER_STATUSES:raise ValueError('Ukendt kundestatus')
  if len(value)>3000:raise ValueError('Teksten er for lang')
+ reason=str(reason or '').strip()
  with sqlite3.connect(db) as c:
   o=c.execute(f'SELECT COALESCE({field},\'\'),customer FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
+  if enforce and field=='customer_status' and o and (o[0] or '')!=value:
+   import locks
+   if value in statuses.BOOKED and not reason:raise ValueError('Skriv en årsag til den manuelle Booket-markering. Intet er gemt.')
+   try:
+    cur=c.cursor();cur.row_factory=sqlite3.Row
+    rr=cur.execute('SELECT * FROM renewal_rows WHERE pmc_id=? ORDER BY minor, rid LIMIT 1',(line_id,)).fetchone()
+   except sqlite3.OperationalError:rr=None
+   msg=locks.guard_status_change(c,dict(rr),value) if rr else ''
+   if msg:raise ValueError(msg+' Intet er gemt.')
   update_line_c(c,line_id,field,value)
   if o and (o[0] or '')!=value:   # v1.30.0: aktivitetslog i samme transaktion
    activity.log(c,'line_status' if field=='customer_status' else 'line_comment','pmc_line',_line_key(c,line_id),field=field,old=o[0] or '',new=value,
-                period=current_period(c,line_id) or '',customer=o[1] or '',details={'pmc_id':line_id})
+                period=current_period(c,line_id) or '',customer=o[1] or '',reason=reason if field=='customer_status' else '',details={'pmc_id':line_id})
 
 def current_period(c,line_id):
  """v1.23.0: linjens nuværende periode = Ciscos slutdato i overblikket, ellers arkets udløbsdato."""
