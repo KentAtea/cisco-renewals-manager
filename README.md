@@ -17,7 +17,7 @@ som `*_vendor.zip` i mappen.
 Kun én version kan køre ad gangen (port 8765). Starter en ny version ikke, så luk alle Python-processer først.
 PDF-eksport kræver `INSTALL_PDF.bat` én gang.
 
-**Mac (fra v1.28.0):** samme program, database og opdaterings-ZIP. Kræver Python 3.10+ fra python.org (universal2 –
+**Mac (fra v1.29.0):** samme program, database og opdaterings-ZIP. Kræver Python 3.10+ fra python.org (universal2 –
 Apple Silicon og Intel). Dobbeltklik på `START_MAC.command`; PDF kræver `INSTALL_PDF_MAC.command` én gang. Se
 [MAC_INSTALLATION.md](MAC_INSTALLATION.md) for installation, godkendelse i macOS første gang og testvejledning.
 
