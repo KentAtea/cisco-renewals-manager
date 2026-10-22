@@ -85,8 +85,8 @@ leverance 3 (#63, PR #68). `VERSION` er uændret (1.31.0), fordi intet nyt versi
 **Intern behandlingsfrist – tre kalendermåneder**
 - **Fornyelseskurv:** pr. linje fra lagt-i-datoen. Findes dagen ikke i måneden, bruges månedens sidste dag
   (30-11-2026 → 28-02-2027). Fristen gælder til og med fristdagen. Lagt-i-datoen ændres aldrig.
-- **Tilbud:** pr. tilbud (alle versioner) fra den dokumenterede oprettelsesdato (første versions dato – ellers
-  aktivitetsloggens "Tilbud oprettet"). Tilbudssiden og tilbudslisten viser entydigt, hvilken dato fristen regnes fra.
+- **Tilbud:** pr. tilbud (alle versioner) fra den dokumenterede oprettelsesdato (den tidligste af versionernes
+  datoer og aktivitetsloggens "Tilbud oprettet"/"Ny tilbudsversion"). Tilbudssiden og tilbudslisten viser entydigt, hvilken dato fristen regnes fra.
 - **Udløbet frist:** linjen holder op med at tælle som I gang via netop den kurv/det tilbud – ens i overblik, kurvside,
   dashboard, eksport og Min side (samme `statuses.classify`). Intet skrives som status. Booket, Fravalgt, skrevne
   statusser, tilbudsnr. i PMC-arket og andre aktive kurve/tilbud gælder som før. Linjer, tilbud og historik bevares.

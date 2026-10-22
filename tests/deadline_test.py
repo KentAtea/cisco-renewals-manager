@@ -145,8 +145,22 @@ activity.log_db(db, 'quote_created', 'quote', 'renewal:QL-1', ref='QL-1 v1')
 with sqlite3.connect(db) as c:
     c.execute("INSERT INTO quotes(kind,name,draft,dg,fx,version,created,lines,status) VALUES('renewal','TESTKUNDE LAMBDA A/S','QL-1','20','6.9',1,'',?,'Kladde')", (json.dumps([qline(18)]),))
     deadlines.ensure_quotes(c)
-    logged = c.execute("SELECT substr(ts,1,10) FROM activity_log WHERE entity_key='renewal:QL-1'").fetchone()[0]
+    logged = deadlines._local_date(c.execute("SELECT ts FROM activity_log WHERE entity_key='renewal:QL-1'").fetchone()[0])   # UTC -> lokal dato
 check(qd('QL-1')['start'] == logged and qd('QL-1')['start_source'] == 'oprettet', 'Oprettelsesdato fundet i aktivitetsloggen bruges (dokumenteret historik)')
+# Gennemgang af PR #71 (c70dd0a): v1 mangler dato, v2 har en SENERE dato – aktivitetsloggens oprindelige oprettelse vinder
+activity.log_db(db, 'quote_created', 'quote', 'renewal:QM-1', ref='QM-1 v1')
+LATER = (datetime.date.fromisoformat(logged) + datetime.timedelta(days=30)).isoformat()
+with sqlite3.connect(db) as c:
+    c.execute("INSERT INTO quotes(kind,name,draft,dg,fx,version,created,lines,status) VALUES('renewal','TESTKUNDE LAMBDA A/S','QM-1','20','6.9',1,'',?,'Kladde')", (json.dumps([qline(18)]),))
+    c.execute("INSERT INTO quotes(kind,name,draft,dg,fx,version,created,lines,status) VALUES('renewal','TESTKUNDE LAMBDA A/S','QM-1','20','6.9',2,?,?,'Kladde')",
+              (LATER + 'T10:00:00', json.dumps([qline(18)])))
+    deadlines.ensure_quotes(c)
+check(qd('QM-1')['start'] == logged and qd('QM-1')['created_known'] == logged and qd('QM-1')['deadline'] == deadlines.add_months(logged),
+      f"v1 uden dato + v2 med senere dato: den dokumenterede oprindelige oprettelse ({logged}) bruges – ikke v2's dato ({LATER})")
+with sqlite3.connect(db) as c:
+    check(deadlines._documented_created(c, 'renewal', 'QM-1') == logged, 'Kildevalget samler versioner og aktivitetslog og tager den tidligste dato')
+check(deadlines._local_date('2026-10-22T23:30:00Z') == datetime.datetime(2026, 10, 22, 23, 30, tzinfo=datetime.timezone.utc).astimezone().date().isoformat(),
+      'Loggens UTC-tidspunkt omregnes til lokal dato (samme tidszone som tilbuddenes oprettelsesdato)')
 
 deadlines.sync_db(db)
 with sqlite3.connect(db) as c: ntr = c.execute("SELECT COUNT(*) FROM notifications WHERE kind='quote_transition'").fetchone()[0]

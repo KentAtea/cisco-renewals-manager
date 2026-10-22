@@ -131,8 +131,10 @@ def _has(c, table):
 
 
 def _documented_created(c, kind, draft):
-    """Tidligste dokumenterede oprettelsesdato for tilbuddet: versionernes 'created' – ellers aktivitetsloggens
-    quote_created. '' = ukendt (der gættes aldrig)."""
+    """Tidligste dokumenterede oprettelsesdato for tilbuddet. Gennemgang af PR #71 (c70dd0a): ALLE kilder samles –
+    versionernes 'created' OG aktivitetsloggens "Tilbud oprettet"/"Ny tilbudsversion" – og den tidligste vælges. Så bruges
+    den oprindelige oprettelse, også når første version mangler dato, men en senere version har en. '' = ukendt (der
+    gættes aldrig)."""
     dates = []
     try:
         for (v,) in c.execute("SELECT created FROM quotes WHERE COALESCE(kind,'renewal')=? AND draft=?", (kind, draft)):
@@ -140,12 +142,25 @@ def _documented_created(c, kind, draft):
                 dates.append(str(v)[:10])
     except sqlite3.OperationalError:
         pass
-    if not dates and _has(c, 'activity_log'):
+    if _has(c, 'activity_log'):
         for (v,) in c.execute("SELECT ts FROM activity_log WHERE action IN ('quote_created','quote_new_version') AND entity_type='quote' "
                               "AND entity_key=?", (f'{kind}:{draft}',)):
-            if _d(v):
-                dates.append(str(v)[:10])
+            ld = _local_date(v)   # loggen gemmer UTC – tilbuddenes 'created' er lokal tid
+            if ld:
+                dates.append(ld)
     return min(dates) if dates else ''
+
+
+def _local_date(ts):
+    """Aktivitetsloggens tidspunkt (UTC, '...Z') som lokal dato – samme tidszone som tilbuddenes oprettelsesdato."""
+    s = str(ts or '').strip()
+    try:
+        t = datetime.datetime.fromisoformat(s.replace('Z', '+00:00'))
+    except ValueError:
+        return str(_d(s) or '')
+    if t.tzinfo is None:
+        return t.date().isoformat()
+    return t.astimezone().date().isoformat()
 
 
 def ensure_quotes(c):
