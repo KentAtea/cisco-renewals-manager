@@ -92,12 +92,28 @@ ALIASES = {
     'buying_program': ['buying program id'],
     'days_until_renewal': ['days until renewal'],
     'contacts': ['kontakter', 'contacts', 'kontaktpersoner'],
-    'smart_account': ['smart account'],
+    'smart_account': ['smart account', 'smart account name'],
     'renewal_manager': ['renewal manager'],
+    'renewal_manager_email': ['renewal manager email', 'renewal manager e mail'],
     'proposal_id': ['proposal id'],
-    'eg_anniversary': ['exceptional growth anniversary', 'tf eligible', 'exceptional growth anniversary/tf eligible'],
-    'renewal_teaming_deal': ['renewal teaming deal'],
-    'end_minus_18': ['udløb minus 18 måneder', 'end date 18 months', 'udløb 18 mdr', 'udløb minus 18 mdr'],
+    'eg_anniversary': ['exceptional growth anniversary', 'tf eligible', 'exceptional growth anniversary/tf eligible', 'exceptional growth tf eligible'],
+    'renewal_teaming_deal': ['renewal teaming deal', 'nyt deal id fra renewal teaming godkendt', 'renewal teaming deal id'],
+    'end_minus_18': ['udløb minus 18 måneder', 'end date 18 months', 'udløb 18 mdr', 'udløb minus 18 mdr', 'end date minus 18 måneder',
+                     'end date minus 18 months'],
+    # v1.26.3: overskrifter fra den rigtige "EA team - Account Mapping FY27"-fil (ejerens import 22-10-2026)
+    'customer_focus': ['kunde fokus', 'kundefokus', 'customer focus'],
+    'status_info': ['status info'],            # "Status :: info"
+    'status_info2': ['status info2'],          # "Status :: info2"
+    'atea_network_sa': ['atea netværk sa', 'atea netværks sa', 'atea network sa'],
+    'ea_status': ['ea status'],
+    'agreement_today': ['agreement today'],
+    'order_submitted': ['order submitted date'],
+    'service_contact_name': ['service to contact name'],
+    'service_contact_email': ['service to contact email'],
+    'service_contact_phone': ['service to contact phone'],
+    'contact_name': ['end customer contact name'],
+    'contact_email': ['end customer contact email'],
+    'contact_phone': ['end customer contact phone'],
     'product': ['produktbeskrivelse', 'product description', 'produkt beskrivelse', 'product'],
     'fy': ['fy/fq', 'fy', 'fq', 'udløb fy/fq', 'expiry fy/fq', 'fiscal quarter', 'covered line end date fy fq', 'covered line end date fy/fq',
            'covered line end date fyfq'],
@@ -109,13 +125,29 @@ _GENERIC = re.compile(r'^(kolonne|column|felt|field)\s*\d*$')
 LABELS = {'customer': 'Kunde', 'owner': 'Ansvarlig', 'sub_id': 'Subscription ID', 'end': 'Slutdato', 'start': 'Startdato', 'renewal': 'Renewal Date',
           'focus': 'Type/fokus', 'title': 'Mulighed', 'portfolio': 'Portfolio', 'product': 'Produktbeskrivelse', 'fy': 'FY/FQ', 'qty': 'Antal',
           'next_tf': 'Next True Forward', 'offer': 'Offer Name', 'status': 'Status', 'currency': 'Valuta', 'monthly': 'Monthly Charge',
-          'initial_term': 'Initial Term'}
+          'initial_term': 'Initial Term', 'attack_prio': 'Attack Prio', 'contract_status': 'Contract Status', 'activity_status': 'Activity Status',
+          'upsell': 'Upsell Opportunities', 'next_meeting': 'Næste QBR/møde', 'next_step': 'Næste skridt', 'notes': 'Info/noter', 'adoption': 'Adoption stage',
+          'license_manager': 'License Manager', 'service_contact': 'Servicekontakt', 'atea_kam': 'Atea KAM', 'network_specialist': 'Netværksspecialist',
+          'cisco_kam': 'Cisco KAM', 'renewal_teaming': 'Renewal Teaming', 'digital_consent': 'Digital Consent', 'contacts': 'Kontakter',
+          'customer_focus': 'Kunde fokus', 'status_info': 'Status :: info', 'status_info2': 'Status :: info2', 'atea_network_sa': 'Atea Netværk SA',
+          'ea_status': 'EA Status', 'agreement_today': 'Agreement today', 'smart_account': 'Smart Account Name',
+          'renewal_teaming_deal': 'Nyt deal ID fra Renewal Teaming', 'end_minus_18': 'Udløb minus 18 måneder', 'order_submitted': 'Order Submitted Date',
+          'service_contact_name': 'Service To Contact Name', 'service_contact_email': 'Service To Contact Email', 'service_contact_phone': 'Service To Contact Phone',
+          'contact_name': 'End Customer Contact Name', 'contact_email': 'End Customer Contact Email', 'contact_phone': 'End Customer Contact Phone',
+          'renewal_manager_email': 'Renewal Manager Email', 'eg_anniversary': 'Exceptional Growth TF Eligible', 'segment': 'Segment',
+          'lead_type': 'Lead type', 'sales_price': 'Salgspris', 'booked_value': 'Booket værdi'}
 AGREEMENT_FIELDS = ('customer', 'owner', 'offer', 'status', 'start', 'end', 'renewal', 'next_tf', 'initial_term', 'currency', 'monthly')
-MAPPING_FIELDS = ('attack_prio', 'contract_status', 'activity_status', 'upsell', 'next_meeting', 'next_step', 'notes', 'adoption', 'license_manager',
-                  'service_contact', 'atea_kam', 'network_specialist', 'cisco_kam', 'renewal_teaming', 'digital_consent', 'end', 'next_tf', 'contacts')
-# Felter, en tabel af typen skal have for at være brugbar. Mangler et af dem, eller findes ukendte kolonner, skal brugeren
+# Oplysninger om kunden (én værdi pr. kunde – forskellige værdier for samme kunde giver en konflikt, der skal vælges).
+MAPPING_FIELDS = ('attack_prio', 'activity_status', 'upsell', 'next_meeting', 'next_step', 'notes', 'adoption', 'license_manager',
+                  'service_contact', 'atea_kam', 'network_specialist', 'cisco_kam', 'renewal_teaming', 'digital_consent', 'contacts',
+                  'customer_focus', 'status_info', 'status_info2', 'atea_network_sa')
+# v1.26.3: oplysninger, der hører til én aftale – ikke til kunden. En kunde kan have flere aftaler med hver sin udløbsdato, så hver
+# række i Account Mapping gemmes som sin egen registrering med kilde (eaa_mapregs) i stedet for at tvinge et valg mellem datoerne.
+REG_FIELDS = ('end', 'next_tf', 'contract_status', 'smart_account', 'renewal_teaming_deal')
+# Felter, en tabel af typen skal have for at være brugbar. Mangler et af dem, eller findes ukendte kolonner med indhold, skal brugeren
 # udtrykkeligt bekræfte importen (review af PR #43: en delvist genkendt fil må ikke ligne en fuldt korrekt import).
-ESSENTIAL = {'agreement': (('sub_id',), ('customer',), ('end', 'renewal')), 'opp': (('customer',), ('focus', 'title', 'portfolio')),
+# v1.26.3: i pipelineområderne bruger EA-teamet "Attack Prio" som type/fokus.
+ESSENTIAL = {'agreement': (('sub_id',), ('customer',), ('end', 'renewal')), 'opp': (('customer',), ('focus', 'title', 'portfolio', 'attack_prio')),
              'mapping': (('customer',),), 'umbrella': (('customer',), ('product',), ('fy',), ('qty',))}
 _SECTION = re.compile(r'^(pipeline|active target accounts?|target accounts?|opportunit(y|ies)|muligheder)\b')
 MONTHS = {m: i for i, m in enumerate(['januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'december'], 1)}
@@ -266,7 +298,9 @@ def parse_date(v):
 
 # ---------------------------------------------------------------- tabeller
 def _header_map(vals):
-    m, unknown = {}, []
+    """(felter, ukendte, dubletter). En kendt overskrift, hvis felt allerede er brugt i rækken (fx både "Info" og "Kommentar"),
+    er ikke ukendt: værdien gemmes som original under overskriften (v1.26.3)."""
+    m, unknown, dups = {}, [], []
     for col, v in vals.items():
         if not isinstance(v, str):
             continue
@@ -276,9 +310,27 @@ def _header_map(vals):
         f = _LOOKUP.get(h)
         if f and f not in m.values():
             m[col] = f
+        elif f:
+            dups.append((col, v))
         else:
             unknown.append((col, v))
-    return m, unknown
+    return m, unknown, dups
+
+
+_PLACEHOLDER = {'-', '–', '—', '0', 'false', 'true', 'falsk', 'sand', 'nej', 'ja', 'n/a', 'na', '#n/a', '#i/t', 'tbd', '?'}
+
+
+def _blankish(v):
+    """Værdi uden selvstændigt indhold: afkrydsningsfelt (sand/falsk) eller pladsholder fra en skabelonrække."""
+    if v is None or isinstance(v, bool):
+        return True
+    if isinstance(v, float):
+        return v == 0
+    return str(v).strip().casefold() in _PLACEHOLDER or not str(v).strip()
+
+
+def _blank_row(vals):
+    return all(_blankish(v) for v in vals.values())
 
 
 def _classify(fields, sheet, section):
@@ -315,16 +367,25 @@ def tables(sheets):
         cur, section, last = None, '', 0
         maps = [_header_map(vals) for _, vals in rows]
         loose = []        # rækker med data, der ikke hører til en genkendt tabel – må aldrig forsvinde i stilhed
+        blank = 0         # v1.26.3: tomme skabelonrækker/afkrydsningsfelter uden indhold – ufarlige, tælles kun
         for i, (rn, vals) in enumerate(rows):
             gap, last = rn - last > 1, rn
-            hm, unknown = maps[i]
+            hm, unknown, dups = maps[i]
             if len(hm) >= 2:
                 typ = _classify(hm.values(), name, section)
                 have = set(hm.values())
                 missing = [' eller '.join(LABELS.get(x, x) for x in grp) for grp in ESSENTIAL.get(typ, ()) if not have & set(grp)]
-                cur = {'type': typ, 'sheet': name, 'hidden': sh['hidden'], 'section': section, 'header_row': rn, 'map': hm,
-                       'unknown': [u[1] for u in unknown], 'missing': missing, 'rows': []}
+                names = {c: text(v) for c, v in vals.items() if isinstance(v, str)}
+                cur = {'type': typ, 'sheet': name, 'hidden': sh['hidden'], 'section': section, 'header_row': rn, 'map': hm, 'names': names,
+                       'unknown': [u[1] for u in unknown], 'unknown_cols': {u[0]: u[1] for u in unknown}, 'dups': [d[1] for d in dups],
+                       'missing': missing, 'rows': [], 'filled': {}, 'blank': 0}
                 found.append(cur)
+                continue
+            if _blank_row(vals):
+                # Afkrydsningsfelter eller pladsholdere uden kunde eller anden tekst (fx skabelonens tomme rækker)
+                blank += 1
+                if cur is not None:
+                    cur['blank'] += 1
                 continue
             strs = [v for v in vals.values() if isinstance(v, str)]
             # Sektionstitel, fx "Active Target Accounts" eller "Pipeline" – også fordelt over flere celler ("Pipeline" + "FY27").
@@ -349,22 +410,29 @@ def tables(sheets):
             extra = {}
             for c, v in vals.items():
                 if c not in cur['map']:
-                    extra[f'kolonne {c}'] = text(v)
+                    extra[cur['names'].get(c) or f'kolonne {c}'] = text(v)     # under overskriften, så den kan genkendes
             if not any(text(v) for v in rec.values()):
                 if any(extra.values()):
                     loose.append({'rownum': rn, 'values': extra})
                 continue
+            for c, v in vals.items():
+                if not _blankish(v):
+                    cur['filled'].setdefault(c, []).append(rn)
             cur['rows'].append({'rownum': rn, 'values': rec, 'extra': extra})
         if loose:
             found.append({'type': 'loose', 'sheet': name, 'hidden': sh['hidden'], 'section': '', 'rows': loose, 'unknown': [], 'missing': []})
         for t in found:
             if t['sheet'] == name and t['type'] != 'salg':
                 sinfo['tables'].append({'type': t['type'] or 'ukendt', 'section': t['section'], 'rows': len(t['rows']), 'header_row': t.get('header_row'),
-                                        'unknown_columns': t['unknown'][:30], 'missing_fields': t.get('missing', [])})
+                                        'unknown_columns': t['unknown'][:30], 'missing_fields': t.get('missing', []) if t['rows'] else []})
+        sinfo['blank_rows'] = blank
         if not rows:
             sinfo['note'] = 'Tom fane (fx skabelon) – intet at importere.'
         elif not sinfo['tables']:
-            sinfo['note'] = 'Ingen genkendte tabeller (mindst to kendte overskrifter i en række).'
+            sinfo['note'] = 'Ingen genkendte tabeller (mindst to kendte overskrifter i en række).' if not blank else \
+                f'Kun {blank} tomme skabelonrækker/afkrydsningsfelter uden kunde – intet at importere.'
+        elif blank:
+            sinfo['note'] = f'{blank} tomme skabelonrækker/afkrydsningsfelter uden kunde er sprunget over (ufarligt).'
         info.append(sinfo)
     return found, info
 
@@ -386,7 +454,15 @@ def ckey(name):
 
 
 def _src(filename, t, row, imported):
-    return {'file': filename, 'sheet': t['sheet'], 'row': row['rownum'], 'section': t['section'], 'imported': imported}
+    return {'file': filename, 'sheet': t['sheet'], 'row': row['rownum'], 'section': t['section'], 'imported': imported, 'table': t.get('header_row')}
+
+
+def _src_text(src):
+    try:
+        x = json.loads(src) if isinstance(src, str) else (src or {})
+    except ValueError:
+        x = {}
+    return f"{x.get('file', '')} · {x.get('sheet', '')} række {x.get('row', '')}".strip(' ·') or 'importeret'
 
 
 def _total_row(rec):
@@ -410,7 +486,7 @@ def build_plan(db, blob, filename, scope='real'):
     # ---- indsamling pr. post
     custs = {}       # ckey -> {name, norm, owners:{owner:[src]}, mapping:{field:{value:[src]}}, sources}
     agrs = {}        # SUB -> {fields:{field:{value:[src]}}, raw:{}, prov:[...]}
-    opps, umb, salg, unsupported = [], [], [], []
+    opps, umb, salg, unsupported, regs = [], [], [], [], []
     agr_custs = {}   # SUB -> {kunde-nøgle} i denne fil (sikker reference ved genimport)
 
     def cust(name, owner, src):
@@ -461,7 +537,7 @@ def build_plan(db, blob, filename, scope='real'):
                     if k in AGREEMENT_FIELDS:
                         if text(x):
                             a['fields'].setdefault(k, {}).setdefault(text(x), []).append(src)
-                    elif k == 'end_minus_18':
+                    elif k in ('end_minus_18', 'order_submitted'):
                         iso, st = parse_date(x)
                         a['raw'].setdefault(k, iso or text(x))
                     elif k != 'sub_id':
@@ -471,29 +547,49 @@ def build_plan(db, blob, filename, scope='real'):
                     agr_custs.setdefault(sid, set()).add(cust(v['customer'], v.get('owner'), src))
             elif t['type'] == 'opp':
                 if not text(v.get('customer')):
-                    warnings.append(f'{where}: mulighed uden kunde – springes over.')
+                    if not all(_blankish(x) for x in v.values()):
+                        warnings.append(f'{where}: mulighed uden kunde – springes over.')
                     continue
                 n = cust(v['customer'], None, src)
                 opps.append({'cust': n, 'values': {k: text(x) for k, x in v.items()}, 'extra': r['extra'], 'src': src, 'where': where})
             elif t['type'] == 'mapping':
                 if not text(v.get('customer')):
+                    if not all(_blankish(x) for x in v.values()):
+                        warnings.append(f'{where}: række med oplysninger, men uden kunde – springes over.')
                     continue
                 n = cust(v['customer'], v.get('owner'), src)
                 for k in MAPPING_FIELDS:
                     if k in v and text(v[k]):
-                        val = text(v[k])
-                        if k in ('end', 'next_tf'):
-                            iso, st = parse_date(v[k])
-                            if st == 'invalid':
-                                errors.append(f'{where}: ugyldig dato i {LABELS.get(k, k)} ({val})')
-                                continue
-                            if st == 'month':
-                                warnings.append(f'{where}: Next TF er et månedsnavn ({val}) – ikke en dato. Gemmes som original.')
-                            val = iso or val
-                        custs[n]['mapping'].setdefault(k, {}).setdefault(val, []).append(src)
+                        custs[n]['mapping'].setdefault(k, {}).setdefault(text(v[k]), []).append(src)
                 for kk, vv in r['extra'].items():
                     if vv:
                         custs[n]['mapping'].setdefault('_ekstra ' + kk, {}).setdefault(vv, []).append(src)
+                # v1.26.3: udløb, Next TF og Contract Status hører til én aftale – hver række er sin egen registrering
+                if True:   # hver række gemmes (også uden datoer), så værdier, der varierer pr. række, aldrig går tabt
+                    reg = {'cust': n, 'src': src, 'where': where, 'owner': text(v.get('owner')), 'sub_id': text(v.get('sub_id')).upper(),
+                           'end': '', 'next_tf': '', 'next_tf_raw': '', 'contract_status': text(v.get('contract_status')),
+                           'data': {**{k: text(x) for k, x in v.items() if k not in ('customer', 'owner') and text(x)},
+                                    **{kk: vv for kk, vv in r['extra'].items() if vv}}}   # også ekstra kolonner, fx "Kommentar" (review af PR #51)
+                    bad = False
+                    for k in ('end', 'next_tf'):
+                        if not text(v.get(k)):
+                            continue
+                        iso, st = parse_date(v[k])
+                        if st == 'invalid':
+                            errors.append(f'{where}: ugyldig dato i {LABELS.get(k, k)} ({text(v[k])})')
+                            bad = True
+                        elif st == 'ok':
+                            reg[k] = reg['data'][k] = iso
+                        elif k == 'next_tf':
+                            reg['next_tf_raw'] = text(v[k])
+                            if st == 'month':
+                                warnings.append(f'{where}: Next TF er et månedsnavn ({text(v[k])}) – ikke en dato. Gemmes som original.')
+                        else:
+                            reg['data']['end_raw'] = text(v[k])
+                            warnings.append(f'{where}: {LABELS.get(k, k)} er ikke en dato ({text(v[k])}) – gemmes som original.')
+                    if not bad:
+                        reg['fp'] = reg_fp(reg)
+                        regs.append(reg)
             elif t['type'] == 'umbrella':
                 rec = {k: text(x) for k, x in v.items()}
                 if _total_row(rec):
@@ -508,6 +604,32 @@ def build_plan(db, blob, filename, scope='real'):
                 umb.append({'base': base, 'customer_raw': name, 'cust': cust(name, None, src) if name else '', 'product': rec.get('product', ''), 'fy_raw': rec.get('fy', ''),
                             'partner': rec.get('partner', ''), 'qty_raw': rec.get('qty', ''), 'src': src,
                             'raw': {**{k: x for k, x in rec.items() if k not in ('customer', 'product', 'fy', 'partner', 'qty') and x}, **{k: x for k, x in r['extra'].items() if x}}})
+
+    # ---- v1.26.3 (review af PR #51): en række uden aftaleoplysninger (udløb, Next TF, Contract Status …) gemmes kun som egen
+    # registrering, når kunden har flere rækker i samme tabel – ellers står alle dens oplysninger allerede på kunden, og en ekstra
+    # registrering ville kun give dobbelte poster og unødvendige spørgsmål ved genimport.
+    per_table = {}
+    for g in regs:
+        per_table[(g['cust'], g['src']['sheet'], g['src'].get('table'))] = per_table.get((g['cust'], g['src']['sheet'], g['src'].get('table')), 0) + 1
+    regs[:] = [g for g in regs if any(g['data'].get(k) for k in REG_FIELDS) or g['sub_id']
+               or per_table[(g['cust'], g['src']['sheet'], g['src'].get('table'))] > 1]
+
+    # ---- v1.26.3: flere rækker for samme kunde i SAMME tabel er flere aftaler (fx to udløbsdatoer). Felter, der varierer mellem
+    # disse rækker, hører til den enkelte række: de gemmes på rækkens registrering og giver ingen konflikt på kunden.
+    # Forskellige værdier fra forskellige faner/tabeller er stadig en konflikt, der skal vælges.
+    good_to_know = []
+    for n, x in custs.items():
+        per_row = []
+        for k in list(x['mapping']):
+            vals = x['mapping'][k]
+            tables_ = {(s_['sheet'], s_.get('table')) for srcs in vals.values() for s_ in srcs}
+            if len(vals) > 1 and len(tables_) == 1:
+                per_row.append(k[len('_ekstra '):] if k.startswith('_ekstra ') else k)   # også ekstra kolonner (review af PR #51)
+                del x['mapping'][k]
+        if per_row:
+            x['per_row'] = per_row
+            good_to_know.append(f'Kunde {x["name"]}: {", ".join(LABELS.get(k, k) for k in per_row)} er forskellig fra række til række i samme tabel '
+                                '– gemmes på hver række (aftale) for sig, ikke som én værdi på kunden.')
 
     # ---- kontrol af aftaler
     conflicts, doubts, changes = [], [], []
@@ -531,7 +653,7 @@ def build_plan(db, blob, filename, scope='real'):
                               'options': [{'value': o, 'sources': [f"{s['sheet']} række {s['row']}" for s in srcs]} for o, srcs in x['owners'].items()]})
         for k, vals in x['mapping'].items():
             if len(vals) > 1 and not k.startswith('_'):
-                conflicts.append({'id': f'map:{n}:{k}', 'entity': 'kunde', 'key': x['name'], 'field': k, 'label': f'Kunde {x["name"]} – {k}',
+                conflicts.append({'id': f'map:{n}:{k}', 'entity': 'kunde', 'key': x['name'], 'field': k, 'label': f'Kunde {x["name"]} – {LABELS.get(k, k)}',
                                   'options': [{'value': val, 'sources': [f"{s['sheet']} række {s['row']}" for s in srcs]} for val, srcs in vals.items()]})
 
     # ---- sammenhold med eksisterende data
@@ -540,8 +662,9 @@ def build_plan(db, blob, filename, scope='real'):
         c.row_factory = sqlite3.Row
         ex_c = [dict(r) for r in c.execute('SELECT id,name,norm,source,owner,mapping,manual FROM eaa_customers WHERE scope=?', (scope,))]
         ex_a = {str(r['sub_id']).upper(): dict(r) for r in c.execute('SELECT * FROM eaa_agreements WHERE scope=?', (scope,))}
-        ex_o = [dict(r) for r in c.execute('SELECT id,customer_id,title,focus_raw,fingerprint,source,status,manual FROM eaa_opps WHERE scope=?', (scope,))]
+        ex_o = [dict(r) for r in c.execute('SELECT id,customer_id,title,focus_raw,fingerprint,source,status,manual,portfolio,owner,notes,src FROM eaa_opps WHERE scope=?', (scope,))]
         ex_u = {r['ukey'] for r in c.execute('SELECT ukey FROM eaa_umbrella WHERE scope=?', (scope,))}
+        ex_regs = [dict(r) for r in c.execute('SELECT id,customer_id,end,next_tf,next_tf_raw,contract_status,fp,data,src FROM eaa_mapregs WHERE scope=? ORDER BY id', (scope,))]
         cisco = {}
         try:
             for r in c.execute('SELECT sub_id,status,renewal,end,cisco_status FROM sub_rows'):
@@ -620,7 +743,7 @@ def build_plan(db, blob, filename, scope='real'):
             groups = [('owner', 'Ansvarlig', mine_owner, other_owner)]
             for k, vals in x['mapping'].items():
                 if not k.startswith('_'):
-                    groups.append((k, k, {val: [f"{s['sheet']} række {s['row']}" for s in srcs] for val, srcs in vals.items()}, other_map.get(k, {})))
+                    groups.append((k, LABELS.get(k, k), {val: [f"{s['sheet']} række {s['row']}" for s in srcs] for val, srcs in vals.items()}, other_map.get(k, {})))
             for field, label, mine, other in groups:
                 if not mine or not other:
                     continue
@@ -641,21 +764,38 @@ def build_plan(db, blob, filename, scope='real'):
         return o['cust'] + '|' + json.dumps([vals, extra], ensure_ascii=False, sort_keys=True)
     opp_plan = []
     first_fp = {}
+
+    def opp_focus(v):
+        # v1.26.3: pipelineområderne har "Attack Prio" i stedet for Type/fokus
+        return v.get('focus') or v.get('attack_prio') or ''
+
+    def opp_card(v, where, cust_name):
+        """Det brugeren skal se for at vurdere, om to muligheder er ens (v1.26.3)."""
+        return [['Kunde', cust_name], ['Fokus', opp_focus(v) or v.get('customer_focus', '') or '–'],
+                ['Produktområde', v.get('portfolio') or v.get('product') or '–'], ['Ansvarlig', v.get('owner') or '–'],
+                ['Status', v.get('status') or v.get('ea_status') or '–'], ['Note', (v.get('notes') or v.get('status_info') or v.get('next_step') or '–')[:120]],
+                ['Kilde', where]]
+    ex_names = {e['id']: e['name'] for e in ex_c}
     for o in opps:
         v = o['values']
-        title = v.get('title') or ' · '.join(x for x in (v.get('focus'), v.get('portfolio'), v.get('lead_type')) if x) or 'Mulighed'
+        title = v.get('title') or ' · '.join(x for x in (opp_focus(v), v.get('portfolio'), v.get('lead_type')) if x) or \
+            (v.get('notes') or v.get('status_info') or v.get('next_step') or '')[:60] or 'Mulighed uden titel'
         fp = fingerprint(o)
         entry = {**o, 'title': title, 'fingerprint': fp}
         i = len(opp_plan)
         cp = cust_plan[o['cust']]
         cids = [cp['id']] if cp.get('id') else cp.get('candidates', [])
+        mine = {'label': f'Rækken i filen ({o["where"]})', 'fields': opp_card(v, o['where'], custs[o['cust']]['name'])}
         if fp in first_fp:
             # helt ens række i samme fil: kan være en dublet eller to registreringer – brugeren vælger
             j = first_fp[fp]
             entry.update(action='doubt', dup_of=j)
-            doubts.append({'id': f'opp:{i}', 'kind': 'mulighed', 'label': f'Mulighed "{title}" ({o["where"]}) er helt ens med {opp_plan[j]["where"]}',
-                           'candidates': [{'id': 'same', 'label': f'{opp_plan[j]["where"]} – gem kun én gang'}],
-                           'new_label': 'Gem som to selvstændige muligheder'})
+            other = opp_plan[j]
+            doubts.append({'id': f'opp:{i}', 'kind': 'mulighed',
+                           'label': f'Mulighed "{title}" for {custs[o["cust"]]["name"]} ({o["where"]}) har præcis de samme værdier som {other["where"]}',
+                           'compare': [mine, {'label': f'Rækken i filen ({other["where"]})', 'fields': opp_card(other['values'], other['where'], custs[other['cust']]['name'])}],
+                           'candidates': [{'id': 'same', 'label': f'{other["where"]} – det er en dublet, gem kun én gang'}],
+                           'new_label': 'Det er to forskellige muligheder – gem begge'})
             opp_plan.append(entry)
             continue
         first_fp[fp] = i
@@ -665,9 +805,16 @@ def build_plan(db, blob, filename, scope='real'):
             entry.update(action='update', id=exact[0]['id'])
         elif cands:
             entry.update(action='doubt', candidates=[e['id'] for e in cands])
-            doubts.append({'id': f'opp:{i}', 'kind': 'mulighed', 'label': f'Mulighed "{title}" ({o["where"]}) – kunden har allerede muligheder. Er det en af dem?',
+            shown = exact or cands
+            doubts.append({'id': f'opp:{i}', 'kind': 'mulighed', 'label': f'Mulighed "{title}" for {custs[o["cust"]]["name"]} ({o["where"]}) – kunden har allerede muligheder. Er det en af dem?',
+                           'compare': [mine] + [{'label': f'#{e["id"]} i programmet ({"manuel" if e["source"] == "manual" else "importeret"})',
+                                                 'fields': [['Kunde', ex_names.get(e['customer_id'], '')], ['Fokus', e['focus_raw'] or '–'],
+                                                            ['Produktområde', e.get('portfolio') or '–'], ['Ansvarlig', e.get('owner') or '–'],
+                                                            ['Status', e['status']], ['Note', (e.get('notes') or '–')[:120]],
+                                                            ['Kilde', _src_text(e['src']) if e['source'] != 'manual' else 'oprettet manuelt']]}
+                                                for e in shown[:5]],
                            'candidates': [{'id': e['id'], 'label': f'{e["title"]} (#{e["id"]}, {e["status"]}, fokus {e["focus_raw"] or "–"}, '
-                                           f'{"manuel" if e["source"] == "manual" else "importeret"})'} for e in (exact or cands)],
+                                           f'{"manuel" if e["source"] == "manual" else "importeret"})'} for e in shown],
                            'new_label': 'Opret som ny mulighed'})
         else:
             entry.update(action='new')
@@ -722,34 +869,160 @@ def build_plan(db, blob, filename, scope='real'):
             continue
         k = umbrella_key(cp.get('id') if cp['action'] == 'update' else None, u, seen)
         umb_counts['update' if k in ex_u else 'new'] += 1
-    # Ukendte kolonner og manglende nøglefelter skal ses og bekræftes – de gemmes kun som original tekst.
+    # ---- v1.26.3: registreringer fra Account Mapping (én pr. række).
+    # Identitet (review af PR #51): en række genkendes kun på sit indhold (fingeraftryk af alle rækkens værdier) – aldrig alene på
+    # placering eller løbenummer. Helt ens indhold = samme registrering. Findes kunden allerede med en registrering med samme
+    # udløb/Next TF/Contract Status, men andet indhold, vælger brugeren (samme registrering eller ny). Ellers oprettes en ny.
+    # Koblingen til en aftale beregnes først ved importen – efter kunde- og konfliktvalgene. Her vises kun et foreløbigt bud.
+    reg_counts = {'new': 0, 'update': 0, 'doubt': 0, 'linked': 0, 'unlinked': 0}
+    used_r = set()
+    for i, g in enumerate(regs):
+        cp = cust_plan[g['cust']]
+        if g['sub_id']:
+            g['prelim'] = 'subscription'
+        elif g['end']:
+            subs = {a['orig'] for sid, a in agrs.items() if g['cust'] in agr_custs.get(sid, ()) and g['end'] in a['fields'].get('end', {})}
+            if cp.get('id'):
+                subs |= {e['sub_id'] for e in ex_a.values() if e['customer_id'] == cp['id'] and e['end'] == g['end'] and e['sub_id'].upper() not in agrs}
+            g['prelim'] = 'slutdato' if len(subs) == 1 else 'uafklaret'
+        else:
+            g['prelim'] = 'uafklaret' if any(g['data'].get(k) for k in REG_FIELDS) else 'ingen'
+        if g['prelim'] != 'ingen':
+            reg_counts['linked' if g['prelim'] != 'uafklaret' else 'unlinked'] += 1
+        card = lambda d, src: [[LABELS.get(k, MAPL_DA.get(k, k)), v] for k, v in sorted(d.items()) if v and not k.startswith('_')] + [['Kilde', src]]
+
+        def reg_doubt(did, base, when=None):
+            x = {'id': did, 'kind': 'registrering',
+                 'label': f'Række fra kundeoversigten for {custs[g["cust"]]["name"]} ({g["where"]}) har samme udløb som en registrering i programmet, '
+                          'men andet indhold. Er det den samme?' + (' (gælder kun, hvis du vælger "samme kunde")' if when else ''),
+                 'compare': [{'label': f'Rækken i filen ({g["where"]})', 'fields': card({**g['data'], 'ansvarlig_i_filen': g['owner']}, f"{filename} · {g['where']}")}] +
+                            [{'label': f'#{r["id"]} i programmet', 'fields': card(json.loads(r['data'] or '{}'), _src_text(r['src']))} for r in base[:5]],
+                 'candidates': [{'id': r['id'], 'label': f'#{r["id"]} ({_src_text(r["src"])}) – opdatér den med rækkens oplysninger (de gamle gemmes som tidligere værdier)'}
+                                for r in base],
+                 'new_label': 'Det er en anden aftale/række – gem som ny registrering (intet overskrives)'}
+            if when:
+                x['when'] = when
+            doubts.append(x)
+
+        def matches(cid):
+            mine = [r for r in ex_regs if r['customer_id'] == cid and r['id'] not in used_r]
+            exact = [r for r in mine if r['fp'] == g['fp']]
+            base = [r for r in mine if (r['end'], r['next_tf'] or r['next_tf_raw'], r['contract_status']) ==
+                    (g['end'], g['next_tf'] or g['next_tf_raw'], g['contract_status'])]
+            return exact, base
+        if cp['action'] != 'update':
+            g['action'] = 'new' if cp['action'] == 'new' else 'after_customer'   # ved tvivl om kunden: afgøres efter kundevalget
+            reg_counts['doubt' if cp['action'] == 'doubt' else 'new'] += 1
+            for cand in cp.get('candidates', []):
+                # Vælger brugeren "samme kunde", og har den kunde en registrering med samme udløb, men andet indhold, skal der også
+                # vælges for rækken (review af PR #51). Spørgsmålet vises kun under det kundevalg, det hører til.
+                exact, base = matches(cand)
+                if not exact and base:
+                    reg_doubt(f'reg:{i}:{cand}', base, {'doubt': f'cust:{g["cust"]}', 'choice': str(cand)})
+            continue
+        mine = [r for r in ex_regs if r['customer_id'] == cp['id'] and r['id'] not in used_r]
+        exact = [r for r in mine if r['fp'] == g['fp']]
+        if exact:
+            g['action'], g['id'] = 'update', exact[0]['id']
+            used_r.add(exact[0]['id'])
+            reg_counts['update'] += 1
+            continue
+        base = [r for r in mine if (r['end'], r['next_tf'] or r['next_tf_raw'], r['contract_status']) == (g['end'], g['next_tf'] or g['next_tf_raw'], g['contract_status'])]
+        if base:
+            g['action'], g['candidates'] = 'doubt', [r['id'] for r in base]
+            reg_counts['doubt'] += 1
+            reg_doubt(f'reg:{i}', base)
+            continue
+        g['action'] = 'new'
+        reg_counts['new'] += 1
+    multi = {}
+    for g in regs:
+        if g['prelim'] == 'ingen':
+            continue
+        multi.setdefault(g['cust'], set()).add(g['end'] or g['next_tf_raw'] or g['contract_status'])
+    for n, ends in multi.items():
+        if len(ends) > 1:
+            good_to_know.append(f'Kunde {custs[n]["name"]}: {len(ends)} forskellige udløb/aftaler i kundeoversigten – gemmes hver for sig med kilde '
+                           '(intet valg mellem datoerne). Koblingen til Subscription ID vises på hver registrering.')
+    # Ukendte kolonner og manglende nøglefelter. v1.26.3: kun det, der påvirker importen, skal bekræftes ('vigtig'):
+    # * en ukendt kolonne med indhold i mindst én række (værdien gemmes kun som original tekst),
+    # * et manglende nøglefelt i en tabel med rækker,
+    # * rækker uden for en genkendt tabel med rigtig tekst.
+    # Ukendte/manglende kolonner i tomme tabeller (fx "Template overview") er ufarlige bemærkninger ('info').
+    TYPE_DA = {'agreement': 'aftaler', 'opp': 'muligheder', 'mapping': 'kundeoplysninger', 'umbrella': 'Umbrella'}
     columns = []
     for t in found:
         if t['type'] in ('', 'loose') and t['rows']:
+            n = len(t['rows'])
             columns.append({'sheet': t['sheet'], 'section': t['section'], 'type': 'ukendt' if t['type'] == '' else 'løse rækker',
                             'header': ((', '.join([LABELS.get(v, v) for v in t['map'].values()] + t['unknown']))[:200] if t['type'] == ''
-                                       else f'{len(t["rows"])} række(r) fra række {t["rows"][0]["rownum"]}'),
-                            'issue': 'table'})
+                                       else f'{n} række(r) fra række {t["rows"][0]["rownum"]}'),
+                            'issue': 'table', 'level': 'vigtig',
+                            'explain': f'{n} række(r) med tekst står uden for en tabel, programmet kan læse (række '
+                                       f'{", ".join(str(r["rownum"]) for r in t["rows"][:5])}{" …" if n > 5 else ""}). De bliver ikke til kunder, aftaler '
+                                       'eller muligheder – de gemmes kun som original til kontrol.'})
     for t in found:
         if t['type'] in ('', 'salg', 'loose'):
             continue
-        for u in t['unknown']:
-            columns.append({'sheet': t['sheet'], 'section': t['section'], 'type': t['type'], 'header': u, 'issue': 'unknown'})
+        where = TYPE_DA.get(t['type'], t['type'])
+        for col, u in t.get('unknown_cols', {}).items():
+            rows_with = t.get('filled', {}).get(col, [])
+            if rows_with:
+                columns.append({'sheet': t['sheet'], 'section': t['section'], 'type': t['type'], 'header': u, 'issue': 'unknown', 'level': 'vigtig',
+                                'explain': f'Kolonnen har indhold i {len(rows_with)} række(r) (fx række {rows_with[0]}). Programmet kender den ikke: '
+                                           f'værdien gemmes kun som original tekst på {where} og bruges ikke i overblik, filtre eller beregninger.'})
+            else:
+                columns.append({'sheet': t['sheet'], 'section': t['section'], 'type': t['type'], 'header': u, 'issue': 'unknown', 'level': 'info',
+                                'explain': 'Kolonnen er tom i filen – der går intet tabt.'})
         for m in t.get('missing', []):
-            columns.append({'sheet': t['sheet'], 'section': t['section'], 'type': t['type'], 'header': m, 'issue': 'missing'})
+            columns.append({'sheet': t['sheet'], 'section': t['section'], 'type': t['type'], 'header': m, 'issue': 'missing',
+                            'level': 'vigtig' if t['rows'] else 'info',
+                            'explain': (f'Tabellen har {len(t["rows"])} række(r), men ingen kolonne med {m}. Rækkerne importeres uden det felt.'
+                                        if t['rows'] else 'Tabellen har ingen rækker (fx en skabelon) – der går intet tabt.')})
+    columns.sort(key=lambda x: x['level'] != 'vigtig')
+    for d in doubts:     # sammenligningen stilles op efter feltnavn – ikke efter placering (review af PR #51)
+        if d.get('compare'):
+            d['compare'] = align_compare(d['compare'])
+    blank_rows = sum(s.get('blank_rows', 0) for s in info)
     plan = {
         'scope': scope, 'filename': filename, 'imported': imported, 'format': fmt, 'format_label': fmt_label, 'sheets': info,
         'counts': {'customers': cnt([p['action'] for p in cust_plan.values()]), 'agreements': cnt(list(agr_plan.values())),
                    'opps': cnt([e['action'] for e in opp_plan if e['action'] != 'skip']),
-                   'umbrella': umb_counts,
+                   'umbrella': umb_counts, 'mapregs': reg_counts,
                    'salg_rows': len(salg)},
         'conflicts': conflicts, 'doubts': doubts, 'errors': errors[:200], 'warnings': warnings[:300], 'totals': totals[:50],
         'source_conflicts': source_conflicts[:200], 'changes': changes[:300], 'ready': not errors,
-        'columns': columns[:300], 'needs_ack': bool(columns),
+        'columns': columns[:300], 'needs_ack': any(x['level'] == 'vigtig' for x in columns),
+        'good_to_know': good_to_know[:200], 'blank_rows': blank_rows,
         '_data': {'custs': custs, 'cust_plan': cust_plan, 'agrs': agrs, 'agr_plan': agr_plan, 'opps': opp_plan, 'umb': umb, 'salg': salg,
-                  'unsupported': unsupported},
+                  'unsupported': unsupported, 'regs': regs},
     }
     return plan
+
+
+def align_compare(cards):
+    """Stil kortene op med de samme overskrifter i samme rækkefølge: foreningen af alle felter (i den rækkefølge, de først
+    optræder), "Kilde" til sidst og tomt, hvor et kort ikke har feltet. Så står hver værdi altid under sin egen overskrift."""
+    order = []
+    for cd in cards:
+        for lbl, _ in cd['fields']:
+            if lbl not in order and lbl != 'Kilde':
+                order.append(lbl)
+    order.append('Kilde')
+    out = []
+    for cd in cards:
+        m = {lbl: v for lbl, v in cd['fields']}
+        out.append({**cd, 'fields': [[lbl, m.get(lbl, '')] for lbl in order]})
+    return out
+
+
+def reg_fp(g):
+    """Fingeraftryk af en række fra Account Mapping: alle rækkens værdier (også ekstra kolonner og ansvarlig) – ikke placeringen."""
+    return json.dumps([g['owner'], g['sub_id'], sorted((k, v) for k, v in g['data'].items() if v and not k.startswith('_') and k != 'mulige_aftaler')],
+                      ensure_ascii=False)
+
+
+MAPL_DA = {'ansvarlig_i_filen': 'Ansvarlig i filen', 'end_raw': 'Slutdato (original)'}
 
 
 def umbrella_key(cid, u, seen):
@@ -803,12 +1076,15 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
     if not plan['ready']:
         raise ValueError('Filen har fejl, der skal rettes før import. Intet er gemt.')
     active = lambda x: not x.get('when') or str(choices.get(x['when']['doubt'])) == x['when']['choice']
-    missing = [x['label'] for x in plan['conflicts'] if active(x) and x['id'] not in choices] + [x['label'] for x in plan['doubts'] if x['id'] not in choices]
+    missing = [x['label'] for x in plan['conflicts'] if active(x) and x['id'] not in choices] + \
+              [x['label'] for x in plan['doubts'] if active(x) and x['id'] not in choices]
     if missing:
         raise ValueError(f'Vælg en værdi for alle konflikter og tvivlstilfælde ({len(missing)} mangler). Intet er gemt.')
     if plan.get('needs_ack') and choices.get('ack:columns') is not True:
         raise ValueError('Bekræft, at du har set kolonnerne, der ikke genkendes eller mangler. Intet er gemt.')
     for x in plan['doubts']:   # kun de tilbudte valg er gyldige
+        if not active(x):
+            continue
         ok = {str(cnd['id']) for cnd in x['candidates']} | {'new'}
         if str(choices[x['id']]) not in ok:
             raise ValueError(f'Ugyldigt valg for {x["label"]}. Intet er gemt.')
@@ -866,6 +1142,11 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
                 owner = lk('owner')                             # brugerens valg ved koblingen vinder (manuel rettelse bevares dog)
             mapping_new, chosen_elsewhere = {}, {}
             for k, vals in x['mapping'].items():
+                if k.startswith('_') and len(vals) > 1:
+                    # ekstra kolonne med forskellige værdier på forskellige faner: ingen vælges i stilhed – alle bevares med kilde
+                    mapping_new[k] = {'value': ' | '.join(vals), 'imported': t,
+                                      'src': ' | '.join(f"{vals[v][0]['sheet']} række {vals[v][0]['row']}" for v in vals)}
+                    continue
                 val = _pick(vals, cc.get(f'map:{n}:{k}'))
                 if lk(k) is not None and lk(k) not in vals:
                     chosen_elsewhere[k] = lk(k)                 # brugeren valgte den anden posts værdi
@@ -954,7 +1235,7 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
             raw = {k: x for k, x in v.items() if k not in core and x}     # alle øvrige genkendte felter (segment, salgspris, KAM …)
             raw.update({kk: vv for kk, vv in e['extra'].items() if vv})
             raw['_note'] = 'Økonomifelter er gemt som i filen. Betydning og beregning afventer afklaring med EA-teamet.'
-            focus_raw, status_raw = v.get('focus', ''), v.get('status', '')
+            focus_raw, status_raw = v.get('focus') or v.get('attack_prio') or '', v.get('status', '')   # v1.26.3: Attack Prio = fokus i pipeline
             focus = next((f for f in eaa.FOCUS if _h(f) == _h(focus_raw)), '')
             status = next((s for s in eaa.OPP_STATUSES if _h(s) == _h(status_raw)), eaa.STATUS_UNKNOWN)   # tom/ukendt status = Ikke afklaret
             fields = {'title': e['title'], 'focus': focus, 'focus_raw': focus_raw, 'status': status, 'status_raw': status_raw, 'owner': v.get('owner', ''),
@@ -973,6 +1254,78 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
                 c.execute(f'UPDATE eaa_opps SET {sets + "," if sets else ""}raw=?,fingerprint=?,src=?,updated=? WHERE id=?',
                           (*keep.values(), json.dumps(raw), e['fingerprint'], json.dumps(e['src']), t, oid))
                 res['opps_updated'] += 1
+        used_r = set()
+        for i, g in enumerate(D.get('regs', [])):   # v1.26.3: én registrering pr. række i Account Mapping – intet overskrives i stilhed
+            step()
+            cid = ids[g['cust']]
+            data = {**g['data'], 'ansvarlig_i_filen': g['owner']} if g['owner'] else dict(g['data'])
+            data.pop('mulige_aftaler', None)
+            # Koblingen beregnes her – efter kunde- og konfliktvalgene og med aftalerne, som de netop er gemt (review af PR #51)
+            if g['sub_id']:
+                link, sub = 'subscription', g['sub_id']
+                ex_sub = c.execute('SELECT sub_id FROM eaa_agreements WHERE scope=? AND UPPER(sub_id)=?', (scope, g['sub_id'])).fetchone()
+                sub = ex_sub[0] if ex_sub else sub
+            elif g['end']:
+                subs = [r[0] for r in c.execute('SELECT sub_id FROM eaa_agreements WHERE scope=? AND customer_id=? AND end=? ORDER BY sub_id', (scope, cid, g['end']))]
+                link, sub = ('slutdato', subs[0]) if len(subs) == 1 else ('uafklaret', '')
+                if len(subs) > 1:
+                    data['mulige_aftaler'] = ', '.join(subs)
+            else:
+                link, sub = ('uafklaret' if any(g['data'].get(k) for k in REG_FIELDS) else 'ingen'), ''
+            if link != 'ingen':
+                res['mapregs_linked' if link != 'uafklaret' else 'mapregs_unlinked'] = res.get('mapregs_linked' if link != 'uafklaret' else 'mapregs_unlinked', 0) + 1
+            rid, prev = None, None
+            action = g.get('action', 'new')
+            if action == 'update':
+                rid = g['id']
+            elif action == 'doubt':
+                ch = str(choices[f'reg:{i}'])
+                if ch != 'new':
+                    rid = int(ch)
+                    if rid not in g['candidates']:
+                        raise ValueError(f'Ugyldigt valg for rækken {g["where"]}. Intet er gemt.')
+                    prev = c.execute('SELECT data,src FROM eaa_mapregs WHERE id=?', (rid,)).fetchone()
+            elif action == 'after_customer':
+                # kunden var i tvivl: helt ens indhold genbruges; ellers brugerens valg for rækken under det valgte kundevalg;
+                # ellers ny registrering – intet overskrives i stilhed
+                hit = c.execute('SELECT id FROM eaa_mapregs WHERE scope=? AND customer_id=? AND fp=? ORDER BY id', (scope, cid, g['fp'])).fetchall()
+                rid = next((h[0] for h in hit if h[0] not in used_r), None)
+                ch = choices.get(f'reg:{i}:{cid}')
+                if rid is None and ch is not None and str(ch) != 'new':
+                    cand = next((x for x in plan['doubts'] if x['id'] == f'reg:{i}:{cid}'), None)
+                    if not cand or str(ch) not in {str(y['id']) for y in cand['candidates']}:
+                        raise ValueError(f'Ugyldigt valg for rækken {g["where"]}. Intet er gemt.')
+                    rid = int(ch)
+                    prev = c.execute('SELECT data,src FROM eaa_mapregs WHERE id=?', (rid,)).fetchone()
+            if rid is not None:
+                if rid in used_r:
+                    raise ValueError(f'To rækker i filen er koblet til samme registrering (#{rid}). Vælg "gem som ny" for en af dem. Intet er gemt.')
+                row = c.execute('SELECT customer_id FROM eaa_mapregs WHERE id=? AND scope=?', (rid, scope)).fetchone()
+                if not row or row[0] != cid:
+                    raise ValueError(f'Rækken {g["where"]}: den valgte registrering hører til en anden kunde. Intet er gemt.')
+                used_r.add(rid)
+                # Historikken følger med ved hver opdatering – også ved uændret genimport (review af PR #51). Vælges "samme
+                # registrering" med nyt indhold, lægges de hidtidige oplysninger forrest i historikken. Intet fjernes.
+                cur = c.execute('SELECT data,src FROM eaa_mapregs WHERE id=?', (rid,)).fetchone()
+                old = json.loads(cur[0] or '{}')
+                hist = old.get('_tidligere') or []
+                if isinstance(hist, dict):
+                    hist = [hist]
+                if prev:
+                    hist = [{'data': {k: v for k, v in old.items() if k != '_tidligere'}, 'src': json.loads(cur[1] or '{}'), 'erstattet': t}] + hist
+                if hist:
+                    data['_tidligere'] = hist
+                c.execute('UPDATE eaa_mapregs SET end=?,next_tf=?,next_tf_raw=?,contract_status=?,sub_id=?,link=?,data=?,src=?,fp=?,updated=? WHERE id=?',
+                          (g['end'], g['next_tf'], g['next_tf_raw'], g['contract_status'], sub, link, json.dumps(data, ensure_ascii=False),
+                           json.dumps(g['src'], ensure_ascii=False), g['fp'], t, rid))
+                res['mapregs_updated'] = res.get('mapregs_updated', 0) + 1
+            else:
+                c.execute('INSERT INTO eaa_mapregs(scope,rkey,customer_id,end,next_tf,next_tf_raw,contract_status,sub_id,link,data,src,updated,fp) '
+                          'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                          (scope, uuid.uuid4().hex, cid, g['end'], g['next_tf'], g['next_tf_raw'], g['contract_status'], sub, link,
+                           json.dumps(data, ensure_ascii=False), json.dumps(g['src'], ensure_ascii=False), t, g['fp']))
+                res['mapregs_new'] = res.get('mapregs_new', 0) + 1
+            res['mapregs'] = res.get('mapregs', 0) + 1
         seen = {}
         for u in D['umb']:
             step()

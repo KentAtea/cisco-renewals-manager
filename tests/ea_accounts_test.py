@@ -229,11 +229,13 @@ umbf = wb({'Umbrella Attack': [
     ['TESTKUNDE PI A/S', 'Umbrella Support', 'FY27-Q4', 'Partner Test ApS', 5],
     ['Total', None, None, None, 270]]})
 pM = imp.preview(db, mapf, 'mapping_test.xlsx')
-check([x['header'] for x in pM['columns']] == ['Type/fokus eller Mulighed eller Portfolio'], 'Pipelineområde uden fokus-kolonne: det manglende felt vises og skal bekræftes')
+check([x['header'] for x in pM['columns']] == ['Type/fokus eller Mulighed eller Portfolio eller Attack Prio'] and pM['needs_ack'],
+      'Pipelineområde uden fokus-kolonne (og uden Attack Prio): det manglende felt vises og skal bekræftes')
 imp.confirm(db, pM['token'], ACK)
 rho = q("SELECT mapping FROM eaa_customers WHERE name='TESTKUNDE RHO A/S'")[0][0]
 mv = {k: v['value'] for k, v in json.loads(rho).items()}
-check(mv.get('attack_prio') == 'A' and mv.get('next_tf') == '2027-03-15' and mv.get('upsell') == 'Mere Security' and mv.get('license_manager') == 'lm@example.com'
+reg_tf = q("SELECT next_tf FROM eaa_mapregs WHERE customer_id=(SELECT id FROM eaa_customers WHERE name='TESTKUNDE RHO A/S')")   # v1.26.3: pr. aftale
+check(mv.get('attack_prio') == 'A' and reg_tf == [('2027-03-15',)] and 'next_tf' not in mv and mv.get('upsell') == 'Mere Security' and mv.get('license_manager') == 'lm@example.com'
       and mv.get('service_contact') == 'svc@example.com', f'Feltværdierne gemmes i de rigtige felter ({mv})')
 check(q("SELECT COUNT(*) FROM eaa_opps")[0][0] == 1 and q("SELECT title FROM eaa_opps")[0][0] != '' and 'next_step' not in mv,
       'Rækken fra pipelineområdet bliver en mulighed – ikke kundeoplysninger')
@@ -262,7 +264,7 @@ before = counts()
 check('Bekræft' in raises(lambda: imp.confirm(db, pX['token'], {x['id']: 'new' for x in pX['doubts']})) and counts() == before,
       'En delvist genkendt fil kan ikke importeres uden udtrykkelig bekræftelse – intet gemt')
 imp.confirm(db, pX['token'], {x['id']: 'new' for x in pX['doubts']} | ACK)
-check(q("SELECT json_extract(raw,'$.\"kolonne 3\"') FROM eaa_umbrella ORDER BY id DESC LIMIT 1")[0][0] == 'x', 'Ukendte kolonner gemmes som original tekst (intet tabes)')
+check(q("SELECT json_extract(raw,'$.\"Ny ukendt kolonne\"') FROM eaa_umbrella ORDER BY id DESC LIMIT 1")[0][0] == 'x', 'Ukendte kolonner gemmes som original tekst (intet tabes)')
 
 print('12) Fund 2: forskellige muligheder slås ikke sammen:')
 fresh()

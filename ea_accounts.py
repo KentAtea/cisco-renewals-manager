@@ -70,11 +70,21 @@ def setup(c):
         raw TEXT NOT NULL DEFAULT '{}', src TEXT NOT NULL DEFAULT '{}', updated TEXT, UNIQUE(scope, ukey))''')
     if 'raw' not in {r[1] for r in c.execute('PRAGMA table_info(eaa_umbrella)')}:
         c.execute("ALTER TABLE eaa_umbrella ADD COLUMN raw TEXT NOT NULL DEFAULT '{}'")
+    # v1.26.3: én registrering pr. række i Account Mapping (udløb, Next TF, Contract Status). En kunde kan have flere aftaler med
+    # hver sin udløbsdato – de skal ikke slås sammen til én værdi på kunden. link: 'subscription' (Subscription ID i rækken),
+    # 'slutdato' (præcis én aftale for kunden med samme slutdato), 'uafklaret' eller 'ingen' (rækken har kun kundeoplysninger).
+    # data: alle rækkens værdier, så felter der varierer mellem rækkerne for samme kunde (fx Info pr. aftale) ikke går tabt.
+    c.execute('''CREATE TABLE IF NOT EXISTS eaa_mapregs (id INTEGER PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'real', rkey TEXT NOT NULL,
+        customer_id INTEGER, end TEXT NOT NULL DEFAULT '', next_tf TEXT NOT NULL DEFAULT '', next_tf_raw TEXT NOT NULL DEFAULT '',
+        contract_status TEXT NOT NULL DEFAULT '', sub_id TEXT NOT NULL DEFAULT '', link TEXT NOT NULL DEFAULT 'uafklaret',
+        data TEXT NOT NULL DEFAULT '{}', src TEXT NOT NULL DEFAULT '{}', updated TEXT, fp TEXT NOT NULL DEFAULT '', UNIQUE(scope, rkey))''')
+    if 'fp' not in {r[1] for r in c.execute('PRAGMA table_info(eaa_mapregs)')}:
+        c.execute("ALTER TABLE eaa_mapregs ADD COLUMN fp TEXT NOT NULL DEFAULT ''")
     c.execute('''CREATE TABLE IF NOT EXISTS eaa_raw (id INTEGER PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'real', kind TEXT NOT NULL,
         import_id INTEGER NOT NULL, sheet TEXT NOT NULL, rownum INTEGER NOT NULL, data TEXT NOT NULL)''')
     c.execute('''CREATE TABLE IF NOT EXISTS eaa_imports (id INTEGER PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'real', filename TEXT NOT NULL,
         imported TEXT NOT NULL, by_profile TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}')''')
-    for t in ('eaa_customers', 'eaa_activities', 'eaa_opps', 'eaa_agreements', 'eaa_umbrella', 'eaa_raw'):
+    for t in ('eaa_customers', 'eaa_activities', 'eaa_opps', 'eaa_agreements', 'eaa_umbrella', 'eaa_raw', 'eaa_mapregs'):
         c.execute(f'CREATE INDEX IF NOT EXISTS {t}_scope ON {t}(scope)')
 
 
@@ -267,6 +277,8 @@ def detail(db, cid, scope='real', can_subs=False, can_renewal=False, quote_kinds
         agrs = [dict(x) | {'raw': _j(x['raw'], {}), 'prov': _j(x['prov'], []), 'conflicts': _j(x['conflicts'], [])}
                 for x in c.execute('SELECT * FROM eaa_agreements WHERE customer_id=? AND scope=? ORDER BY sub_id', (cust['id'], scope))]
         umb = [dict(x) | {'src': _j(x['src'], {}), 'raw': _j(x['raw'], {})} for x in c.execute('SELECT * FROM eaa_umbrella WHERE customer_id=? AND scope=? ORDER BY product', (cust['id'], scope))]
+        regs = [dict(x) | {'src': _j(x['src'], {}), 'data': _j(x['data'], {})} for x in c.execute(
+            "SELECT * FROM eaa_mapregs WHERE customer_id=? AND scope=? ORDER BY COALESCE(NULLIF(end,''),'9999'), id", (cust['id'], scope))]
         shared = {'card': cust['card'], 'contacts': None, 'subscriptions': None, 'lines': None, 'quotes': None}
         name = cust['card']
         if name:
@@ -296,7 +308,7 @@ def detail(db, cid, scope='real', can_subs=False, can_renewal=False, quote_kinds
                 except sqlite3.OperationalError:
                     shared['quotes'] = []
             shared['quote_kinds'] = list(quote_kinds)
-    return {'customer': cust, 'activities': acts, 'opps': opps, 'agreements': agrs, 'umbrella': umb, 'shared': shared,
+    return {'customer': cust, 'activities': acts, 'opps': opps, 'agreements': agrs, 'umbrella': umb, 'mapregs': regs, 'shared': shared,
             'opp_statuses': list(OPP_STATUSES), 'statuses': list(CUSTOMER_STATUSES), 'focus_options': list(FOCUS)}
 
 
@@ -455,7 +467,7 @@ def save_opp(c, d, actor=''):
 def demo_clear(c):
     """Rydder kun demodatasættet – rigtige importer og manuelle registreringer røres ikke."""
     n = 0
-    for t in ('eaa_activities', 'eaa_opps', 'eaa_agreements', 'eaa_umbrella', 'eaa_raw', 'eaa_imports', 'eaa_customers'):
+    for t in ('eaa_activities', 'eaa_opps', 'eaa_agreements', 'eaa_umbrella', 'eaa_mapregs', 'eaa_raw', 'eaa_imports', 'eaa_customers'):
         n += c.execute(f"DELETE FROM {t} WHERE scope='demo'").rowcount
     return {'deleted': n}
 
