@@ -27,7 +27,7 @@ wrong = {s: statuses.LABELS[statuses.category(s)] for s in EXPECT if statuses.LA
 check(not wrong and len(EXPECT) == 20, f'Alle 20 statusser i den rigtige kategori ({wrong or "ingen fejl"})')
 check(set(pmc.CUSTOMER_STATUSES) == set(EXPECT) - {''}, 'Programmets statusliste er præcis de 19 godkendte statusser')
 check(statuses.LABELS[statuses.category('', nav_optout=True)] == 'Fravalgt', 'Navisions "Fravalgt" tæller i kategorien Fravalgt')
-check(statuses.category('Booket', nav_optout=True) == 'booked', 'Booket går forud for Navisions fravalg (som hidtil)')
+check(statuses.category('Booket', nav_optout=True) == 'declined', 'Servicetilstand Fravalgt går forud – også for Booket (ejerens præcisering i #42, v1.27.0; før gik Booket forud)')
 check(statuses.category('Noget fritekst fra et gammelt ark') == 'in_progress', 'Ukendt, udfyldt status tæller som I gang (som før: åben)')
 
 print('2) Én definition overalt:')
@@ -87,7 +87,7 @@ check('Statuskategori' in hdr, 'Eksporten af overblikket har kolonnen Statuskate
 
 print('4) Fravalgt i Navision:')
 with sqlite3.connect(db) as c:
-    c.execute("UPDATE renewal_rows SET rule='optout' WHERE instance='770101'")
+    c.execute("UPDATE renewal_rows SET rule='optout',nav='Fravalgt' WHERE instance='770101'")   # som i virkelige data: rule følger Servicetilstand
 x = next(x for x in renewal.work_lines(db) if x['instance'] == '770101')
 check(x['cat'] == 'declined' and x['source'] == 'Navision', f"Navisions fravalg: kategori Fravalgt, kilde Navision ({x['cat']}, {x['source']!r})")
 

@@ -895,12 +895,13 @@ class Handler(BaseHTTPRequestHandler):
    try:self.respond(200,pmc_assistant.ask(DB,args.get('question',''),args.get('owner','')) )
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
-  elif p in ('/api/renewal','/api/renewal/values','/api/renewal/export'):
+  elif p in ('/api/renewal','/api/renewal/values','/api/renewal/export','/api/renewal/numbers'):
    from urllib.parse import parse_qs,quote
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
    try:
     if p=='/api/renewal':self.respond(200,renewal.search(DB,args));return
     if p=='/api/renewal/values':self.respond(200,renewal.column_values(DB,args));return
+    if p=='/api/renewal/numbers':self.respond(200,renewal.numbers_for(DB,args,args.get('kind','instance')));return   # v1.27.0 (#42)
     payload=renewal.export_xlsx(DB,args)
    except ValueError as e:self.respond(400,{'error':str(e)});return
    name='Fornyelsesoverblik_'+datetime.date.today().isoformat()+'.xlsx'

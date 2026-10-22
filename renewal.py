@@ -182,6 +182,28 @@ def work_where(today=None):
             f"OR (rule='optout' AND end_iso BETWEEN '{lo}' AND '{hi}'))")
 
 
+# ---- v1.27.0 (issue #42): fælles kategori med Servicetilstand (E), Tilbudsnr. og tilbudsbehandling ----
+def _offers(c, pmc_ids):
+    """pmc_id -> PMC-kolonnen "Tilbuds nr." (bevares og vises – også på fravalgte linjer)."""
+    ids = sorted({int(i) for i in pmc_ids if i is not None})
+    out = {}
+    for k in range(0, len(ids), 900):
+        part = ids[k:k + 900]
+        try:
+            out.update({r[0]: (r[1] or '').strip() for r in c.execute(f'SELECT id,offer FROM pmc_rows WHERE id IN ({",".join("?" * len(part))})', part)})
+        except sqlite3.OperationalError:
+            break
+    return out
+
+
+def classify_row(r, offers, links):
+    """(kategori, afledt status, tilbudsnr., tilbudsbehandling) for én linje i overblikket – samme regel overalt."""
+    offer = offers.get(r.get('pmc_id'), '') if r.get('pmc_id') is not None else ''
+    treatment = pmc.link_for_row({'instance': r.get('instance'), 'serial': r.get('serial')}, links)['treatment'] if links is not None else ''
+    cat, derived = statuses.classify(r.get('customer_status'), statuses.is_optout(r.get('nav')), offer, treatment)
+    return cat, derived, offer, treatment
+
+
 def work_lines(db, today=None):
     """[{customer, owner, date, state, status, value, kind, gu, customer_id, instance, serial, product, ea}] for the modules."""
     rebuild(db)
@@ -189,18 +211,21 @@ def work_lines(db, today=None):
     out = []
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
-        for r in c.execute('SELECT customer,gu_name,gu,customer_id,owner,end_iso,rule,customer_status,value,category,instance,serial,product,'
-                           f'description,service_level,nav,contract FROM renewal_rows WHERE {work_where(today)}'):
+        rows = c.execute('SELECT customer,gu_name,gu,customer_id,owner,end_iso,rule,customer_status,value,category,instance,serial,product,'
+                         f'description,service_level,nav,contract,pmc_id FROM renewal_rows WHERE {work_where(today)}').fetchall()
+        offers, links = _offers(c, [r['pmc_id'] for r in rows]), pmc.quote_links(db)
+        for r in rows:
             st = (r['customer_status'] or '').strip()
-            cat = statuses.category(st, r['rule'] == 'optout')
-            state = statuses.state(st, r['rule'] == 'optout')
+            cat, derived, offer, _t = classify_row(dict(r), offers, links)   # v1.27.0 (#42): samme regel overalt
+            state = 'booked' if cat == statuses.BOOKED_CAT else 'lost' if cat == statuses.DECLINED else 'open'
             try:
                 d = datetime.date.fromisoformat(r['end_iso']) if r['end_iso'] else None
             except ValueError:
                 d = None
             out.append({'customer': r['customer'] or '(ukendt kunde)', 'gu_name': r['gu_name'] or '', 'gu': r['gu'] or '', 'customer_id': r['customer_id'] or '',
                         'owner': r['owner'] or '', 'date': d, 'state': state, 'status': st, 'cat': cat,
-                        'source': 'Navision' if r['rule'] == 'optout' and cat == statuses.DECLINED and st not in LOST else '',
+                        'source': 'Navision' if statuses.is_optout(r['nav']) and cat == statuses.DECLINED and st not in LOST else '',
+                        'quote_no': offer, 'derived': derived,
                         # beslutning 4: licenser har intet beløb – de tælles som antal
                         'value': float(r['value'] or 0) if r['category'] == 'service' else 0.0,
                         'kind': 'license' if r['category'] == 'license' else 'service', 'instance': r['instance'] or '', 'serial': r['serial'] or '',
@@ -213,8 +238,10 @@ def work_lines(db, today=None):
             m = h['meta']
             if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
                 continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke
+            hcat = statuses.category(h['status'], statuses.is_optout(m.get('nav')))   # v1.27.0 (#42): tidligere perioder følger samme regel
+            hstate = 'booked' if hcat == statuses.BOOKED_CAT else 'lost' if hcat == statuses.DECLINED else 'open'
             out.append({'customer': h['customer'], 'gu_name': m.get('gu_name', ''), 'gu': m.get('gu', ''), 'customer_id': m.get('customer_id', ''),
-                        'owner': h['owner'], 'date': h['date'], 'state': h['state'], 'status': h['status'], 'cat': statuses.category(h['status']),
+                        'owner': h['owner'], 'date': h['date'], 'state': hstate, 'status': h['status'], 'cat': hcat,
                         'value': h['value'] if h['category'] == 'service' else 0.0, 'kind': h['category'], 'instance': m.get('instance', ''),
                         'serial': m.get('serial', ''), 'product': m.get('product', ''), 'description': m.get('description', ''),
                         'service': m.get('service_level', ''), 'nav': m.get('nav', ''), 'contract': m.get('contract', ''), 'period': 'tidligere'})
@@ -721,7 +748,7 @@ VIEWS = {  # quick filters from the cards (beslutning: click a number -> the lis
 }
 
 
-def _where(args, skip=None, exact=False):
+def _where(args, skip=None, exact=False, dash=False):
     view = str(args.get('view', 'counts'))
     where = [VIEWS.get(view, VIEWS['counts'])]
     params = []
@@ -748,6 +775,35 @@ def _where(args, skip=None, exact=False):
             params.append(qn)
         if view == 'counts':  # search finds hidden lines too (EA, fravalgt, historik …)
             where[0] = '1'
+    if q and not exact:  # v1.27.0 (#42): søg også på tilbudsnr. fra PMC-arket
+        where[-1] = where[-1][:-1] + " OR pmc_id IN (SELECT id FROM pmc_rows WHERE instr(lower(COALESCE(offer,'')),?)>0))"
+        params.append(q.lower())
+    ea = str(args.get('ea', ''))   # v1.27.0 (#42): EA-filter som i PMC-arket (standard: skjul linjer under EA)
+    if where[0] == VIEWS['counts']:
+        # Standardvisningen. EA-linjer har counts=0, så "kun EA" må ikke også kræve counts=1 (gennemgang af PR #44).
+        parts = ['counts=1']
+        if ea == 'show':
+            parts.append("rule='ea'")
+        if dash:
+            # v1.27.0 (#42): dashboardet bruger samme grundlag som Min uge: også linjer fravalgt i Navision (±12 mdr.),
+            # så Booket % og antal stemmer på tværs af visninger – også når EA-linjer vises. Listen viser dem fortsat
+            # under "Fravalgt i Navision".
+            t = datetime.date.today()
+            lo, hi = recon.add_months(t, -12).isoformat(), recon.add_months(t, 12).isoformat()
+            parts.append(f"(rule='optout' AND src='cisco' AND minor=0 AND end_iso BETWEEN '{lo}' AND '{hi}')")
+        if ea == 'only':
+            parts = ["rule='ea'"]
+        where[0] = '(' + ' OR '.join(parts) + ')'
+    elif ea == 'only':
+        where.append("rule='ea'")
+    try:
+        days = int(args.get('expiry', '') or 0)   # v1.27.0 (#42): udløb inden 30/90/365 dage
+    except ValueError:
+        days = 0
+    if days in (30, 90, 365):
+        t = datetime.date.today()
+        where.append("end_iso<>'' AND end_iso BETWEEN ? AND ?")
+        params.extend([t.isoformat(), (t + datetime.timedelta(days=days)).isoformat()])
     owner = str(args.get('owner', '')).strip()
     if owner:
         where.append('owner=?')
@@ -833,8 +889,19 @@ def _multi(c, keys, dupes, clause, params):
             'rounded': sci, 'hidden': hidden, 'rids': rids}
 
 
-def search(db, args):
+def _list_clause(c, args):
+    """Den fælles søgeregel for liste, Excel-eksport og "Kopiér alle filtrerede" (gennemgang af PR #44): ét helt nummer
+    giver præcist opslag, hvis det har hits – ellers delsøgning. Returnerer (clause, params, præcist_opslag_brugt)."""
     clause, params = _where(args)
+    raw = str(args.get('q', '')).strip()
+    if not numbers(raw[:40000]) and _looks_like_number(raw):
+        ec, ep = _where(args, exact=True)
+        if c.execute(f'SELECT 1 FROM renewal_rows WHERE {ec} LIMIT 1', ep).fetchone():
+            return ec, ep, True
+    return clause, params, False
+
+
+def search(db, args):
     raw = str(args.get('q', '')).strip()
     nums = numbers(raw[:40000])
     single = not nums and _looks_like_number(raw)
@@ -847,12 +914,12 @@ def search(db, args):
     if sort in CF_EXPR:
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_iso, customer'
     with _connect(db) as c:
-        if single:  # ét nummer: brug det hurtige præcise opslag, hvis det giver hits
-            ec, ep = _where(args, exact=True)
-            if c.execute(f'SELECT 1 FROM renewal_rows WHERE {ec} LIMIT 1', ep).fetchone():
-                clause, params = ec, ep
+        clause, params, _ = _list_clause(c, args)   # ét nummer: præcist opslag, hvis det giver hits
         total, value, value_est = c.execute(f'SELECT COUNT(*),COALESCE(SUM(value),0),COALESCE(SUM(value_est_amt),0) FROM renewal_rows WHERE {clause}', params).fetchone()
         rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
+        links = pmc.quote_links(db)
+        dclause, dparams = _where(args, dash=True) if not single else (clause, params)
+        dash = _dashboard(c, dclause, dparams, links)
         cards = _cached(c, db, 'cards', lambda: _cards(c))
         owners = _cached(c, db, 'owners', lambda: [r[0] for r in c.execute("SELECT owner FROM renewal_rows WHERE owner<>'' GROUP BY owner ORDER BY owner COLLATE NOCASE")])
         multi = _multi(c, nums[0], nums[1], clause, params) if nums else None
@@ -871,11 +938,52 @@ def search(db, args):
                 r['ov'] = info[r['pmc_id']]
             if prev.get(r.get('ident')):
                 r['prev'] = prev[r['ident']]
+    with sqlite3.connect(db) as c3:
+        offers = _offers(c3, [r.get('pmc_id') for r in rows])
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r.pop('stext', None)
+        cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.27.0 (#42)
+        r.update(status_cat=statuses.LABELS[cat], status_cat_key=cat, derived_status=derived, quote_no=offer,
+                 treatment=pmc.TREATMENT_LABELS.get(treatment, ''), nav_label=r.get('nav') or '')
     return {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
-            'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi}
+            'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi, 'dashboard': dash}
+
+
+def _dashboard(c, clause, params, links):
+    """v1.27.0 (#42): teamets fornyelsesdashboard for de aktuelle filtre – samme regel og grundlag som PMC-arket:
+    antal linjer og kendt listepris (PMC); booket procent = bookede linjer / alle linjer i filteret (antal, ikke beløb).
+    Fravalgt tæller hverken som udestående eller booket. Anslåede beløb lægges ikke sammen med de kendte."""
+    rows = [dict(r) for r in c.execute(f'SELECT customer_status,nav,pmc_id,instance,serial,value,rule FROM renewal_rows WHERE {clause}', params)]
+    offers = _offers(c, [r['pmc_id'] for r in rows])
+    d = {k: {'count': 0, 'value': 0.0} for k in statuses.ORDER}
+    for r in rows:
+        cat = classify_row(r, offers, links)[0]
+        d[cat]['count'] += 1
+        d[cat]['value'] += r['value'] or 0
+    lines = len(rows)
+    booked = d[statuses.BOOKED_CAT]
+    hidden = sum(1 for r in rows if r.get('rule') == 'optout')
+    out = {'lines': lines, 'optout_hidden': hidden, 'total_value': round(sum(x['value'] for x in d.values())),
+           'booked': booked['count'], 'booked_value': round(booked['value']),
+           'outstanding': d[statuses.NONE]['count'] + d[statuses.IN_PROGRESS]['count'],
+           'outstanding_value': round(d[statuses.NONE]['value'] + d[statuses.IN_PROGRESS]['value']),
+           'booked_percent': round(100 * booked['count'] / lines, 1) if lines else 0,
+           'categories': {statuses.LABELS[k]: {'count': v['count'], 'value': round(v['value'])} for k, v in d.items()}}
+    return out
+
+
+def numbers_for(db, args, kind='instance'):
+    """v1.27.0 (#42): alle filtrerede instans- eller serienumre (til "Kopiér alle filtrerede instansnumre")."""
+    col = 'instance' if kind == 'instance' else 'serial'
+    rids = [int(x) for x in str(args.get('rids', '')).split(',') if x.strip().isdigit()][:200000]
+    if rids:   # markerede linjer (også på andre sider) – uafhængigt af filtrene
+        clause, params = 'rid IN (SELECT value FROM json_each(?))', [json.dumps(rids)]
+    with _connect(db) as c:
+        if not rids:   # alle filtrerede linjer – samme søgeregel som listen og eksporten
+            clause, params, _ = _list_clause(c, args)
+        vals = [r[0] for r in c.execute(f"SELECT {col} FROM renewal_rows WHERE {clause} AND COALESCE({col},'')<>'' ORDER BY end_iso, customer LIMIT 200000", params)]
+    return {'kind': col, 'values': list(dict.fromkeys(vals)), 'total': len(vals)}
 
 
 def _cards(c):
@@ -1016,20 +1124,19 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
                ('Kontrakt', 'contract'), ('Cisco-status', 'cisco_status'), ('Slutdato', 'end_iso'), ('Last Date of Support', 'ldos_iso'),
                ('Service level', 'service_level'), ('Regel', 'rule_label'), ('I PMC', 'in_pmc_label'), ('Ansvarlig', 'owner'),
                ('Ansvarlig fundet via', 'owner_src'), ('Listepris (PMC)', 'value'), ('Listepris anslået', 'value_est_amt'), ('Anslået – bemærkning', 'est_note'), ('Status på kunden', 'customer_status'), ('Statuskategori', 'status_cat'), ('Kommentar', 'comment'),
-               ('Servicetilstand', 'nav'), ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
+               ('Servicetilstand (E)', 'nav'), ('Tilbudsnr. (PMC)', 'quote_no'), ('Afledt status', 'derived_status'), ('Tilbudsbehandling', 'treatment'),
+               ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
                ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig')]
 
 
 def export_xlsx(db, args):
     import io
     import atea_style as A
-    clause, params = _where(args)
     with _connect(db) as c:
-        if _looks_like_number(str(args.get('q', '')).strip()):  # samme præcise opslag som i listen
-            ec, ep = _where(args, exact=True)
-            if c.execute(f'SELECT 1 FROM renewal_rows WHERE {ec} LIMIT 1', ep).fetchone():
-                clause, params = ec, ep
+        clause, params, _ = _list_clause(c, args)   # samme søgeregel som listen
         rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY end_iso=\'\', end_iso, customer LIMIT 200000', params)]
+        offers = _offers(c, [r.get('pmc_id') for r in rows])
+    links = pmc.quote_links(db)
     out = io.BytesIO()
     wb = A.workbook(out)
     ws = wb.add_worksheet('Fornyelsesoverblik')
@@ -1041,7 +1148,8 @@ def export_xlsx(db, args):
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r['in_pmc_label'] = 'Kun i PMC' if r['src'] == 'pmc' else ('Ja' if r['in_pmc'] else 'Nej')
         r['dear_label'] = {2: 'Denne enhed', 1: 'Ja', 3: 'Mulig – valuta for PMC-priser ikke bekræftet'}.get(r.get('dear_optout'), '')
-        r['status_cat'] = statuses.LABELS[statuses.category(r.get('customer_status'), r.get('rule') == 'optout')]  # v1.24.0
+        cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.27.0 (#42): samme regel som overalt
+        r.update(status_cat=statuses.LABELS[cat], derived_status=derived, quote_no=offer, treatment=pmc.TREATMENT_LABELS.get(treatment, ''))
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)
             if k in ('value', 'value_est_amt') and v is not None:
@@ -1050,7 +1158,7 @@ def export_xlsx(db, args):
                 ws.write_string(i, j, str(v))
     ws.freeze_panes(1, 0)
     ws.autofilter(0, 0, max(1, len(rows)), len(EXPORT_COLS) - 1)
-    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 40, 12, 18, 34, 14, 30]):
+    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30]):
         ws.set_column(j, j, w)
     wb.close()
     return out.getvalue()
