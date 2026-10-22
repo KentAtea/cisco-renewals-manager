@@ -99,8 +99,19 @@ Rettelse til EA-testen efter ejerens import af den rigtige fil. Forhåndsvisning
   - Der skal ikke længere vælges én dato.
   - Felter, der varierer mellem rækker for samme kunde i samme tabel (fx Info pr. aftale), gemmes på den enkelte række og giver ingen konflikt.
   - Forskellige værdier fra forskellige faner, fx ansvarlig, er stadig en konflikt.
-  - Koblingen til en aftale sker kun via Subscription ID eller præcis én aftale for samme kunde med samme slutdato. Ellers står den
-    som "Kobling uafklaret" (med de mulige aftaler, hvis der er flere).
+  - Ekstra kolonner, fx "Kommentar" ved siden af "Info", gemmes på hver række. Har kunden forskellige værdier på forskellige faner,
+    vælges ingen i stilhed: alle værdier bevares med kilde.
+  - En række uden aftaleoplysninger gemmes kun som egen registrering, når kunden har flere rækker i samme tabel. Ellers står
+    oplysningerne på kunden som hidtil.
+  - **Genimport:** en række genkendes kun på sit indhold, aldrig alene på placeringen i filen.
+    - Helt ens indhold er samme registrering.
+    - Har kunden en registrering med samme udløb, men andet indhold, vælger brugeren "samme" eller "ny" med begge rækkers
+      oplysninger side om side. De gamle oplysninger gemmes som tidligere værdier.
+    - Er kunden selv i tvivl, vises spørgsmålet under valget "samme kunde".
+    - Intet overskrives i stilhed.
+  - **Koblingen til en aftale beregnes først ved importen**, efter kunde- og konfliktvalgene. Forhåndsvisningen viser kun et foreløbigt bud.
+    - Koblingen sker via Subscription ID eller præcis én aftale for samme kunde med samme slutdato.
+    - Ellers står den som "Kobling uafklaret" (med de mulige aftaler, hvis der er flere).
   - Kundevisningen viser rækkerne under "Rækker fra Account Mapping".
 - **Forståelige dubletvalg:**
   - En mulig dublet viser begge rækker side om side: kunde, fokus, produktområde, ansvarlig, status, note og kilde. Forskelle er markeret.

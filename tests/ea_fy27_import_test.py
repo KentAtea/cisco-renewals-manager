@@ -153,5 +153,110 @@ with sqlite3.connect(db) as c:
 check(q("SELECT COUNT(*) FROM eaa_mapregs WHERE scope='demo'")[0][0] == 0 and q("SELECT COUNT(*) FROM eaa_mapregs WHERE scope='real'")[0][0] > 0,
       'Rydning af demodata fjerner kun demo-registreringer')
 
+print('6) Review af PR #51 – Kommentar pr. række, identitet ved genimport og kobling efter valgene:')
+MH = ['Account Owner', 'End Customer', 'End Date', 'Next TF', 'Contract Status', 'Info', 'Kommentar']
+def mapfile(rows, extra_sheets=None):
+    return wb({'Account Mapping - Anna': [['• ACTIVE TARGET ACCOUNTS'], MH] + rows, **(extra_sheets or {})})
+fresh()
+k1 = mapfile([['Anna', 'TESTKUNDE KOMMENTAR A/S', '01-03-2028', 'marts', 'Active', 'Info 1', 'Kommentar 1'],
+              ['Anna', 'TESTKUNDE KOMMENTAR A/S', '01-09-2029', 'september', 'Active', 'Info 2', 'Kommentar 2']],
+             {'Account Mapping - Bo': [['• ACTIVE TARGET ACCOUNTS'], MH, ['Bo', 'TESTKUNDE KOMMENTAR A/S', None, None, None, None, 'Kommentar fra Bo']]})
+pk = imp.preview(db, k1, 'k1.xlsx'); imp.confirm(db, pk['token'], choose(pk))
+kom = sorted(x[0] for x in q("SELECT json_extract(data,'$.Kommentar') FROM eaa_mapregs WHERE json_extract(data,'$.Kommentar') IS NOT NULL"))
+check(kom == ['Kommentar 1', 'Kommentar 2'], f'"Kommentar" bevares på hver af de to aftalerækker ({kom})')
+cm = json.loads(q("SELECT mapping FROM eaa_customers WHERE name='TESTKUNDE KOMMENTAR A/S'")[0][0])
+ek = cm.get('_ekstra Kommentar') or {}
+check(all(x in ek.get('value', '') for x in ('Kommentar 1', 'Kommentar 2', 'Kommentar fra Bo')) and 'Account Mapping - Bo række 3' in ek.get('src', ''),
+      f'På kunden vælges ingen Kommentar i stilhed – alle værdier bevares med kilde ({ek})')
+
+fresh()
+R1 = ['Anna', 'TESTKUNDE ID A/S', '01-06-2028', 'juni', 'Active', 'Første aftale', 'K1']
+R2 = ['Anna', 'TESTKUNDE ID A/S', '01-06-2028', 'juni', 'Active', 'Anden aftale', 'K2']
+p1 = imp.preview(db, mapfile([R1, R2]), 'id1.xlsx'); imp.confirm(db, p1['token'], choose(p1))
+before = sorted(q("SELECT id,json_extract(data,'$.notes') FROM eaa_mapregs"))
+p2 = imp.preview(db, mapfile([R2]), 'id2.xlsx')
+check(not [d for d in p2['doubts'] if d['kind'] == 'registrering'],
+      'Genimport af kun den anden række genkender den på indholdet – ikke på placering/løbenummer')
+imp.confirm(db, p2['token'], choose(p2, cust='same'))
+after = sorted(q("SELECT id,json_extract(data,'$.notes') FROM eaa_mapregs"))
+check(after == before, f'Den første registrering overskrives ikke, og der opstår ingen kopi ({before} → {after})')
+R1b = ['Anna', 'TESTKUNDE ID A/S', '01-06-2028', 'juni', 'Active', 'Første aftale – opdateret', 'K1']
+p3 = imp.preview(db, mapfile([R1b]), 'id3.xlsx')
+dr = [d for d in p3['doubts'] if d['kind'] == 'registrering']
+check(len(dr) == 1 and len(dr[0]['candidates']) == 2 and len(dr[0]['compare']) == 3 and dr[0].get('when', {}).get('doubt', '').startswith('cust:'),
+      'Ændret indhold med samme udløb: brugeren vælger mellem de eksisterende registreringer og ny – med begge rækkers oplysninger '
+      '(under valget "samme kunde")')
+n_before = q("SELECT COUNT(*) FROM eaa_mapregs")[0][0]
+ch_missing = {k: v for k, v in choose(p3, cust='same').items() if k != dr[0]['id']}
+try:
+    imp.confirm(db, p3['token'], ch_missing); err = ''
+except ValueError as e:
+    err = str(e)
+check('Vælg en værdi' in err and q("SELECT COUNT(*) FROM eaa_mapregs")[0][0] == n_before,
+      'Vælges "samme kunde", skal rækken også afgøres – ellers gemmes intet')
+ch3 = choose(p3, cust='same'); ch3[dr[0]['id']] = 'new'
+imp.confirm(db, p3['token'], ch3)
+check(q("SELECT COUNT(*) FROM eaa_mapregs")[0][0] == 3 and sorted(q("SELECT id,json_extract(data,'$.notes') FROM eaa_mapregs"))[:2] == before,
+      'Vælges "ny", bevares de eksisterende registreringer uændrede')
+p4 = imp.preview(db, mapfile([R1b]), 'id4.xlsx')
+check(not [d for d in p4['doubts'] if d['kind'] == 'registrering'], 'Samme ændrede række igen genkendes nu på indholdet (ingen ny tvivl)')
+imp.cancel(p4['token'])
+R1c = ['Anna', 'TESTKUNDE ID A/S', '01-06-2028', 'juni', 'Active', 'Første aftale – rettet igen', 'K1']
+p5 = imp.preview(db, mapfile([R1c]), 'id5.xlsx')
+d5 = [d for d in p5['doubts'] if d['kind'] == 'registrering'][0]
+target = before[0][0]
+ch5 = choose(p5, cust='same'); ch5[d5['id']] = target
+imp.confirm(db, p5['token'], ch5)
+t5 = json.loads(q("SELECT data FROM eaa_mapregs WHERE id=?", target)[0][0])
+check(t5['notes'] == 'Første aftale – rettet igen' and t5['_tidligere']['data']['notes'] == 'Første aftale', 'Vælges "samme", gemmes de gamle oplysninger som tidligere værdier')
+
+fresh()
+AD = ['Subscription ID', 'Kundenavn', 'End Date']
+conf = mapfile([['Anna', 'TESTKUNDE DATO A/S', '01-04-2028', None, 'Active', None, None]],
+               {'Attackliste DATA': [AD, ['Sub940001', 'TESTKUNDE DATO A/S', '01-04-2028']], 'Farming': [AD, ['Sub940001', 'TESTKUNDE DATO A/S', '01-10-2028']]})
+pc = imp.preview(db, conf, 'konflikt.xlsx')
+ce = next(x for x in pc['conflicts'] if x['id'].endswith(':end'))
+other = next(i for i, o in enumerate(ce['options']) if o['value'] == '2028-10-01')
+chc = choose(pc); chc[ce['id']] = other
+imp.confirm(db, pc['token'], chc)
+check(q("SELECT link,sub_id FROM eaa_mapregs") == [('uafklaret', '')],
+      'Vælges en anden slutdato i aftalekonflikten, står rækken ikke koblet via "samme slutdato"')
+fresh()
+pc = imp.preview(db, conf, 'konflikt.xlsx')
+ce = next(x for x in pc['conflicts'] if x['id'].endswith(':end'))
+chc = choose(pc); chc[ce['id']] = next(i for i, o in enumerate(ce['options']) if o['value'] == '2028-04-01')
+imp.confirm(db, pc['token'], chc)
+check(q("SELECT link,sub_id FROM eaa_mapregs") == [('slutdato', 'Sub940001')], 'Vælges den samme slutdato, kobles rækken til aftalen')
+
+fresh()
+base = wb({'Attackliste DATA': [AD, ['Sub950001', 'TESTKUNDE KAPPA A/S', '01-05-2028']]})
+pb = imp.preview(db, base, 'base.xlsx'); imp.confirm(db, pb['token'], choose(pb))
+only = mapfile([['Anna', 'TESTKUNDE KAPPA A/S', '01-05-2028', None, 'Active', None, None]])
+ps = imp.preview(db, only, 'kun_mapping.xlsx')
+check(any(d['kind'] == 'kunde' for d in ps['doubts']), 'Kunden uden sikker reference giver et koblingsvalg')
+imp.confirm(db, ps['token'], choose(ps, cust='same'))
+check(q("SELECT link,sub_id FROM eaa_mapregs") == [('slutdato', 'Sub950001')],
+      'Vælges "samme kunde" som en eksisterende kunde med præcis én aftale på datoen, kobles rækken til den aftale')
+fresh()
+pb = imp.preview(db, base, 'base.xlsx'); imp.confirm(db, pb['token'], choose(pb))
+ps = imp.preview(db, only, 'kun_mapping.xlsx'); imp.confirm(db, ps['token'], choose(ps, cust='new'))
+check(q("SELECT link,sub_id FROM eaa_mapregs") == [('uafklaret', '')], 'Vælges "ny kunde", står koblingen som uafklaret')
+
+fresh()   # samme forløb, når kunden er koblet sikkert via Subscription ID (intet kundevalg)
+S = {'Attackliste DATA': [AD, ['Sub960001', 'TESTKUNDE LAMBDA A/S', '01-06-2028']]}
+L1 = ['Anna', 'TESTKUNDE LAMBDA A/S', '01-07-2028', 'juli', 'Active', 'Lambda 1', None]
+L2 = ['Anna', 'TESTKUNDE LAMBDA A/S', '01-07-2028', 'juli', 'Active', 'Lambda 2', None]
+pl = imp.preview(db, mapfile([L1, L2], S), 'l1.xlsx'); imp.confirm(db, pl['token'], choose(pl))
+b0 = sorted(q("SELECT id,json_extract(data,'$.notes') FROM eaa_mapregs"))
+pl2 = imp.preview(db, mapfile([L2], S), 'l2.xlsx')
+check(pl2['counts']['mapregs']['update'] == 1 and not [d for d in pl2['doubts'] if d['kind'] == 'registrering'],
+      'Via Subscription ID: kun den anden række genkendes på indholdet')
+imp.confirm(db, pl2['token'], choose(pl2))
+check(sorted(q("SELECT id,json_extract(data,'$.notes') FROM eaa_mapregs")) == b0, 'Via Subscription ID: den første registrering er intakt')
+pl3 = imp.preview(db, mapfile([['Anna', 'TESTKUNDE LAMBDA A/S', '01-07-2028', 'juli', 'Active', 'Lambda 1 ændret', None]], S), 'l3.xlsx')
+d3 = [d for d in pl3['doubts'] if d['kind'] == 'registrering']
+check(len(d3) == 1 and not d3[0].get('when') and len(d3[0]['candidates']) == 2, 'Via Subscription ID: ændret række med samme udløb kræver et valg')
+imp.cancel(pl3['token'])
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

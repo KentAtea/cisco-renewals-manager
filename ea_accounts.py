@@ -77,7 +77,9 @@ def setup(c):
     c.execute('''CREATE TABLE IF NOT EXISTS eaa_mapregs (id INTEGER PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'real', rkey TEXT NOT NULL,
         customer_id INTEGER, end TEXT NOT NULL DEFAULT '', next_tf TEXT NOT NULL DEFAULT '', next_tf_raw TEXT NOT NULL DEFAULT '',
         contract_status TEXT NOT NULL DEFAULT '', sub_id TEXT NOT NULL DEFAULT '', link TEXT NOT NULL DEFAULT 'uafklaret',
-        data TEXT NOT NULL DEFAULT '{}', src TEXT NOT NULL DEFAULT '{}', updated TEXT, UNIQUE(scope, rkey))''')
+        data TEXT NOT NULL DEFAULT '{}', src TEXT NOT NULL DEFAULT '{}', updated TEXT, fp TEXT NOT NULL DEFAULT '', UNIQUE(scope, rkey))''')
+    if 'fp' not in {r[1] for r in c.execute('PRAGMA table_info(eaa_mapregs)')}:
+        c.execute("ALTER TABLE eaa_mapregs ADD COLUMN fp TEXT NOT NULL DEFAULT ''")
     c.execute('''CREATE TABLE IF NOT EXISTS eaa_raw (id INTEGER PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'real', kind TEXT NOT NULL,
         import_id INTEGER NOT NULL, sheet TEXT NOT NULL, rownum INTEGER NOT NULL, data TEXT NOT NULL)''')
     c.execute('''CREATE TABLE IF NOT EXISTS eaa_imports (id INTEGER PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'real', filename TEXT NOT NULL,

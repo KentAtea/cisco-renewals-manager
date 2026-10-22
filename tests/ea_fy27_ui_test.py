@@ -63,6 +63,31 @@ with sync_playwright() as p:
     check('Rækker fra Account Mapping (2)' in dl and 'Sub910001' in dl and 'Kobling uafklaret' in dl,
           'Begge udløb vises: det ene koblet til Sub910001, det andet med uafklaret kobling')
     pg.screenshot(path='tdb/ea_fy27_customer.png', full_page=True)
+    pg.click('#eaaCustDlg [data-close]')
+
+    print('3) Rækkespørgsmål under kundevalget (review af PR #51):')
+    import io, datetime, xlsxwriter
+    end = dktime.today() + datetime.timedelta(days=400)
+    bio = io.BytesIO(); w = xlsxwriter.Workbook(bio, {'in_memory': True}); ws = w.add_worksheet('Account Mapping - Anna')
+    for i, r in enumerate([['• ACTIVE TARGET ACCOUNTS'], ['Account Owner', 'End Customer', 'End Date', 'Next TF', 'Contract Status', 'Info'],
+                           ['Anna', 'TESTKUNDE OMEGA A/S', end.strftime('%d-%m-%Y'), ea_demo.MONTHS_DA[end.month - 1], 'Active', 'Ny oplysning']]):
+        ws.write_row(i, 0, r)
+    w.close()
+    F2 = os.path.abspath('tdb/EA_mapping_aendret_TEST.xlsx'); open(F2, 'wb').write(bio.getvalue())
+    pg.click('a.nav-item[href="#settingsPanel"]'); pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_timeout(400)
+    pg.set_input_files('#eaaFile', F2); pg.wait_for_timeout(1800)
+    reg = pg.locator('#eaaPreview [data-kind="registrering"]')
+    check(reg.count() == 1 and not reg.first.is_visible(), 'Rækkespørgsmålet er skjult, så længe kundevalget ikke er "samme kunde"')
+    pg.locator('#eaaPreview [data-kind="kunde"] input[type=radio]').first.check(); pg.wait_for_timeout(300)
+    check(reg.first.is_visible() and reg.first.locator('table.eaa-cmp').count() == 1 and 'Ny oplysning' in reg.first.inner_text(),
+          'Efter "samme kunde" vises rækkespørgsmålet med begge rækkers oplysninger')
+    check(pg.is_disabled('#eaaConfirm'), '... og skal besvares, før importen kan bekræftes')
+    reg.first.locator('input[value="new"]').check(); pg.wait_for_timeout(200)
+    for x in range(pg.locator('#eaaPreview [data-conf]:visible').count()):
+        el = pg.locator('#eaaPreview [data-conf]:visible').nth(x)
+        if el.locator('input:checked').count() == 0: el.locator('input[type=radio]').first.check(); pg.wait_for_timeout(100)
+    check(not pg.is_disabled('#eaaConfirm'), 'Når rækken er afgjort, kan importen bekræftes')
+    pg.click('#eaaCancel'); pg.wait_for_timeout(400)
     check(not errs, f'Ingen JS-fejl ({errs})')
     b.close()
 
