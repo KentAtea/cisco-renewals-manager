@@ -6,11 +6,11 @@ Gælder for alle AI-agenter, der arbejder i dette repository (Claude Code, Codex
 ## Projektet kort
 
 Cisco Renewals Manager er et lokalt værktøj til Atea Danmarks Cisco Renewal-team. Det kører på brugerens egen
-pc (Windows, og fra v1.28.0 også Mac) på `http://127.0.0.1:8765` og gemmer alle data lokalt i `renewals.db`.
+pc (Windows, og fra v1.29.0 også Mac) på `http://127.0.0.1:8765` og gemmer alle data lokalt i `renewals.db`.
 
 - **Teknik:** Python 3.10+ med kun standardbiblioteket (`http.server`, `sqlite3`). Ekstra biblioteker ligger som
   `xlsxwriter_vendor.zip` og `truststore_vendor.zip`. Ét frontend-dokument: `index.html` (inline JS/CSS).
-- **Start:** `START_WINDOWS.bat` (Windows), `START_MAC.command` (Mac, fra v1.28.0) eller `python app.py`. Én fælles kodebase og
+- **Start:** `START_WINDOWS.bat` (Windows), `START_MAC.command` (Mac, fra v1.29.0) eller `python app.py`. Én fælles kodebase og
   én fælles ZIP til begge styresystemer. Windows-specifikke kald skal være betinget af styresystemet (`os.name`/`sys.platform`).
 - **Version:** `VERSION='x.y.z'` i `app.py`. Hver ny version får en note øverst i versionshistorikken i `README.md`.
 - **Levering:** Brugerne opdaterer via en ZIP (Indstillinger → Opdatér programmet), bygget med

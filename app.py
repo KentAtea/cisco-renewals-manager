@@ -63,6 +63,16 @@ DB=ROOT/'renewals.db'
 # v1.29.0 (#52): samme kode på Windows og Mac. Kun start af hjælpeprocesser og navnet på PDF-installationen afhænger af styresystemet.
 IS_MAC=sys.platform=='darwin'
 PDF_INSTALLER='INSTALL_PDF_MAC.command' if IS_MAC else 'INSTALL_PDF.bat'
+# v1.29.0 (gennemgang af PR #53): ZIP-opdatering og gendannelse er endnu ikke afprøvet på en fysisk Mac. På Mac er opdatering
+# derfor ikke understøttet til almindelig brug: den kræver en særskilt bekræftelse af, at det er en test med testdata.
+# Windows er uændret. Fjernes, når opdatering, genstart, databevarelse og gendannelse er afprøvet på en rigtig Mac.
+MAC_UPDATE_TEST_HEADER='X-CRM-Mac-Update-Test'
+MAC_UPDATE_UNTESTED_MSG=('Opdatering på Mac er endnu ikke afprøvet på en rigtig Mac og er ikke understøttet til almindelig brug. '
+                         'Intet er ændret. Brug kun opdateringen som test med testdata, og bekræft det i dialogen.')
+def mac_update_allowed(headers,is_mac=None):
+ """True, hvis en opdatering må gå videre: altid på Windows/Linux; på Mac kun med den særskilte testbekræftelse."""
+ if not (IS_MAC if is_mac is None else is_mac):return True
+ return str(headers.get(MAC_UPDATE_TEST_HEADER) or '').strip().lower()=='ja'
 MAC_LAUNCHERS=('START_MAC.command','INSTALL_PDF_MAC.command')
 def spawn_detached(args,cwd):
  """Start en proces, der lever videre, når programmet lukker (opdateringen). Windows: uændret (ny procesgruppe).
@@ -961,7 +971,8 @@ class Handler(BaseHTTPRequestHandler):
    try:st=json.loads((ROOT/'update_status.json').read_text(encoding='utf-8'))
    except (OSError,ValueError):st={}
    keep=('time','from','to','state','message','backup','failed_files')
-   self.respond(200,{'status':{k:st.get(k) for k in keep if k in st},'version':VERSION,'help_file':(ROOT/'OPDATERING_FEJLEDE_LÆS_MIG.txt').exists()});return
+   self.respond(200,{'status':{k:st.get(k) for k in keep if k in st},'version':VERSION,'help_file':(ROOT/'OPDATERING_FEJLEDE_LÆS_MIG.txt').exists(),
+                     'mac_update_untested':IS_MAC});return
   elif p=='/api/joke':   # v1.25.1: dagens joke (lokal samling, dansk dato)
    self.respond(200,{'joke':jokes.today()});return
   elif p.startswith('/api/eaa/'):   # v1.26.0 (#32): EA-test – kræver "se" på EA-kunder og muligheder
@@ -1194,6 +1205,7 @@ class Handler(BaseHTTPRequestHandler):
     return
    if p=='/api/update':
     if self.client_address[0] not in ('127.0.0.1','::1'):raise ValueError('Opdatering kun tilladt lokalt')
+    if not mac_update_allowed(self.headers):raise ValueError(MAC_UPDATE_UNTESTED_MSG)   # v1.29.0: før noget læses eller ændres
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<=25_000_000:raise ValueError('Ugyldig ZIP (maks. 25 MB)')
     payload=self.rfile.read(length)

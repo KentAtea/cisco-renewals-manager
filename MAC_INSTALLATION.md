@@ -50,18 +50,27 @@ Alt andet virker uden dette trin. For at kunne lave PDF-tilbud skal PDF-modulet 
 
 Din Python-installation ændres ikke. Mappen `.venv` røres ikke af opdateringer.
 
-## 5. Opdatering
+## 5. Opdatering – endnu ikke understøttet til almindelig brug på Mac
 
-Som på Windows: **Indstillinger → System og opdatering → Opdatér programmet**, og vælg den nye ZIP-fil. Det er den
-samme ZIP-fil som til Windows.
+> **Vigtigt:** Opdatering og gendannelse er **endnu ikke afprøvet på en rigtig Mac**. Indtil det er sket, er opdatering
+> på Mac **ikke understøttet til almindelig brug** og må **kun bruges som test med testdata** – ikke med rigtige data.
+> Programmet viser det samme under Indstillinger → System og opdatering og kræver en ekstra bekræftelse på Mac.
 
-Programmet gør selv følgende:
+**Til almindelig brug på Mac:** installér en ny version som en ny installation (trin 2–3) i en ny mappe, og flyt kun
+testdata over. Slet ikke den gamle mappe, før den nye virker.
+
+**Testvej (kun med testdata):**
+1. Brug en programmappe med en tom database eller de udleverede testdata.
+2. **Indstillinger → System og opdatering → Opdatér programmet**, og vælg den nye ZIP-fil (samme ZIP som til Windows).
+3. Bekræft begge spørgsmål. Det andet spørgsmål bekræfter, at det er en test med testdata.
+
+Programmet gør da følgende (afprøvet på Linux, ikke på Mac):
 - tager en sikkerhedskopi af databasen i mappen `backups`,
 - kopierer de gamle programfiler til `<programmappe>_backup_<tidspunkt>` ved siden af programmappen,
 - udskifter programfilerne og starter igen i et nyt Terminal-vindue.
 
 Databasen (`renewals.db`), `backups` og `.venv` røres ikke. Fejler opdateringen, lægges de gamle filer tilbage, og
-programmet skriver en vejledning i `OPDATERING_FEJLEDE_LÆS_MIG.txt`.
+programmet skriver en vejledning i `OPDATERING_FEJLEDE_LÆS_MIG.txt`. Skriv resultatet i testvejledningen (punkt 15–17).
 
 ## Godt at vide
 
@@ -104,7 +113,7 @@ punkt, og tag et skærmbillede ved fejl. Det må kun vise testdata.
 
 **C. Sikkerhedskopi og opdatering** (kun med testdata)
 15. [ ] Indstillinger → System og opdatering: "Tag backup nu" laver en fil i mappen `backups`.
-16. [ ] Opdatering med en nyere test-ZIP (udleveres) gennemføres. Programmet starter igen i et nyt Terminal-vindue med det
+16. [ ] Opdatering med en nyere test-ZIP (udleveres) via testvejen i afsnit 5 gennemføres. Programmet starter igen i et nyt Terminal-vindue med det
        nye versionsnummer, og testdataene er der stadig.
 17. [ ] `START_MAC.command` kan stadig dobbeltklikkes efter opdateringen.
 

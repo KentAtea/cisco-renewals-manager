@@ -83,6 +83,10 @@ Issue #52. Ét fælles program og én fælles ZIP til Windows og Mac. Ingen ænd
 Bygger oven på v1.28.0 og installeres som almindelig opdatering fra v1.28.0. Versionsplan godkendt af ejeren 22-10-2026.
 De udleverede Mac-testpakker "v1.28.0" og "v1.28.1" (bygget fra `3728e7e`) var kun testpakker – ikke udgivelsen v1.28.0.
 **Test på fysisk Mac (22-10-2026):** programmet er installeret, startet og brugt på en kollegas Mac (testpakke v1.28.0). ZIP-opdatering, backup, PDF, Safari og Intel-Mac er ikke særskilt bekræftet.
+**Opdatering på Mac er derfor endnu ikke understøttet til almindelig brug** (gennemgang af PR #53): vejledningen og
+Indstillinger → System og opdatering siger det tydeligt, og på Mac kræver serveren en særskilt bekræftelse af, at det er en
+test med testdata. Uden den afvises opdateringen, før noget er ændret. Windows er uændret. Markeringen fjernes, når
+opdatering, genstart, databevarelse og gendannelse er afprøvet på en rigtig Mac.
 
 - **Start på Mac:**
   - `START_MAC.command` (dobbeltklik) finder Python 3.10+: først programmets eget miljø (`.venv`), derefter python.org/Homebrew.

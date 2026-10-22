@@ -230,6 +230,51 @@ update_runner._platform = real_platform_fn
 check(mac_msg.startswith('macOS nægtede adgang') and 'iCloud Drive' in mac_msg and 'Windows' not in mac_msg, f'Mac: beskeden ved en låst fil nævner macOS og iCloud Drive ({mac_msg[:60]} …)')
 check(win_msg.startswith('Windows nægtede adgang') and 'OneDrive' in win_msg, 'Windows: beskeden ved en låst fil er uændret')
 
+print('8) Gennemgang af PR #53: opdatering på Mac er markeret som "kun test" (ikke understøttet til almindelig brug):')
+import app as _app
+check(_app.mac_update_allowed({}, is_mac=False) and _app.mac_update_allowed({}, is_mac=True) is False
+      and _app.mac_update_allowed({_app.MAC_UPDATE_TEST_HEADER: 'ja'}, is_mac=True), 'Reglen: Windows/Linux uændret; Mac kun med testbekræftelsen')
+# En rigtig server i "Mac-tilstand" (egen tom database i en midlertidig mappe – rører ikke programmappen)
+import threading
+from http.server import ThreadingHTTPServer
+mroot = WORK / 'macsrv'; mroot.mkdir()
+_app.IS_MAC, _app.DB = True, mroot / 'renewals.db'
+_app.init()
+try:
+    srv = ThreadingHTTPServer(('127.0.0.1', 8765), _app.Handler)
+except OSError:
+    srv = None
+    check(False, 'Port 8765 er optaget – stop andre servere og kør testen igen')
+if srv:
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    opn = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    def call(path, data=None, headers=None):
+        req = urllib.request.Request('http://127.0.0.1:8765' + path, data=data, method='POST' if data is not None else 'GET',
+                                     headers={'X-CRM-Token': _app.API_TOKEN, **(headers or {})})
+        try:
+            with opn.open(req, timeout=20) as r: return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b'{}')
+    st, d = call('/api/update/status')
+    check(st == 200 and d.get('mac_update_untested') is True, 'Indstillinger får besked om at vise Mac-markeringen')
+    before = sorted(x.name for x in mroot.parent.iterdir())
+    st, d = call('/api/update', b'PK-ikke-en-rigtig-pakke')
+    check(st == 400 and 'ikke afprøvet på en rigtig Mac' in d.get('error', '') and 'Intet er ændret' in d.get('error', ''),
+          'Mac uden testbekræftelse: opdateringen afvises med tydelig besked')
+    check(sorted(x.name for x in mroot.parent.iterdir()) == before and not (mroot / 'backups').exists(), '... og intet er ændret (ingen backup, ingen nye mapper)')
+    st, d = call('/api/update', b'PK-ikke-en-rigtig-pakke', {_app.MAC_UPDATE_TEST_HEADER: 'ja'})
+    check(st == 400 and 'ikke afprøvet' not in d.get('error', ''), 'Mac med testbekræftelse: går videre til den almindelige pakkekontrol (testvejen er bevaret)')
+    _app.IS_MAC = False
+    st, d = call('/api/update/status')
+    st2, d2 = call('/api/update', b'PK-ikke-en-rigtig-pakke')
+    check(d.get('mac_update_untested') is False and 'ikke afprøvet' not in d2.get('error', ''), 'Windows/Linux: ingen markering og ingen ekstra bekræftelse (uændret)')
+    srv.shutdown(); srv.server_close()
+html = open('index.html', encoding='utf-8').read()
+check('id="updateMacNote"' in html and "'X-CRM-Mac-Update-Test':'ja'" in html and 'IKKE UNDERSTØTTET TIL ALMINDELIG BRUG' in html,
+      'Brugerfladen har markeringen, den ekstra bekræftelse og sender testbekræftelsen kun efter den')
+guide = open('MAC_INSTALLATION.md', encoding='utf-8').read()
+check('endnu ikke understøttet til almindelig brug' in guide and 'kun bruges som test med testdata' in guide and 'Testvej' in guide,
+      'MAC_INSTALLATION.md siger tydeligt, at opdatering på Mac kun er til test, og beskriver testvejen')
+
 shutil.rmtree(WORK, ignore_errors=True)
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)
