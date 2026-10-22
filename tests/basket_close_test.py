@@ -206,7 +206,7 @@ check(nlog(action='basket_cancelled', entity_key=C) == 1, 'Annullering logget')
 e = conflict(lambda: close(C, ack_unfinished=True, reason='Færdig'))
 check(e and 'Genåbn den først' in str(e), 'Annulleret → afsluttet direkte afvises')
 L = lambda st: sorted(x['number'] for x in baskets.listing(db, {'state': st})['baskets'])
-check(C in L('cancelled') and C not in L('open') and A in L('open') and C in L('') and A in L(''), 'Kurvelisten: Åbne / Annullerede / Alle viser de rigtige kurve')
+check(C in L('cancelled') and C not in L('open') and A in L('open') and C in L('all') and A in L('all'), 'Kurvelisten: Åbne / Annullerede / Alle (state=all) viser de rigtige kurve')
 
 print('8) Ny Cisco-periode – historikken bevares, og den gamle periode bliver ikke aktiv:')
 D = move([9, 14], {'new': {'name': 'Kappa – periode'}})['target']

@@ -722,7 +722,9 @@ def renewal_members(r, bmap):
 def listing(db, args=None):
     """Kurveliste med optælling pr. kategori (samme regel som overblikket)."""
     args = args or {}
-    # '' eller 'all' = alle kurve (leverance 2: før blev en tom værdi til 'open', så "Alle kurve" kun viste åbne)
+    # 'all' = alle kurve (brugerfladen sender 'all'). Gennemgang af PR #67: en tom værdi ('state=') fjernes af serverens
+    # parse_qs og blev derfor til standarden 'open' – brugerfladen sender nu den eksplicitte værdi 'all'. Mangler state, er
+    # standarden fortsat åbne kurve.
     state = str(args['state'] if 'state' in args and args['state'] is not None else 'open')
     q = str(args.get('q') or '').strip().casefold()[:120]
     owner = str(args.get('owner') or '').strip()
