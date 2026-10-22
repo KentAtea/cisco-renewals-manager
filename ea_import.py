@@ -313,9 +313,11 @@ def tables(sheets):
             info.append(sinfo)
             continue
         cur, section, last = None, '', 0
-        for rn, vals in rows:
+        maps = [_header_map(vals) for _, vals in rows]
+        loose = []        # rækker med data, der ikke hører til en genkendt tabel – må aldrig forsvinde i stilhed
+        for i, (rn, vals) in enumerate(rows):
             gap, last = rn - last > 1, rn
-            hm, unknown = _header_map(vals)
+            hm, unknown = maps[i]
             if len(hm) >= 2:
                 typ = _classify(hm.values(), name, section)
                 have = set(hm.values())
@@ -325,15 +327,23 @@ def tables(sheets):
                 found.append(cur)
                 continue
             strs = [v for v in vals.values() if isinstance(v, str)]
-            # Sektionstitel, fx "Active Target Accounts" eller "Pipeline". Titlen kan stå i flere celler (fx "Pipeline" og "FY27"),
-            # så en kort tekstrække med et kendt sektionsord er altid en titel; ellers kun én celle efter en tom række.
+            # Sektionstitel, fx "Active Target Accounts" eller "Pipeline" – også fordelt over flere celler ("Pipeline" + "FY27").
+            # Inde i en allerede genkendt tabel er en række kun en titel, hvis næste række er en ny overskriftsrække; ellers er
+            # den en almindelig datarække (fx portfolio "Pipeline Security"). Review af PR #43.
             keyword = any(_SECTION.match(_h(x)) for x in strs)
-            if strs and len(strs) == len(vals) and all(len(x) < 80 for x in strs) and (
-                    (keyword and len(vals) <= 3) or (len(vals) == 1 and (cur is None or gap))):
+            short = strs and len(strs) == len(vals) and all(len(x) < 80 for x in strs) and ((keyword and len(vals) <= 3) or len(vals) == 1)
+            next_is_header = i + 1 < len(rows) and len(maps[i + 1][0]) >= 2
+            if short and (cur is None or next_is_header):
                 section = ' · '.join(strs)
                 cur = None
                 continue
+            if short and gap:
+                # Ligner en titel efter en tom række, men der følger ingen ny tabel: hverken titel eller sikker datarække.
+                # Vises som en løs række, der skal bekræftes (bliver ikke til en kunde med navnet "Pipeline").
+                loose.append({'rownum': rn, 'values': {f'kolonne {c}': text(v) for c, v in vals.items()}})
+                continue
             if cur is None:
+                loose.append({'rownum': rn, 'values': {f'kolonne {c}': text(v) for c, v in vals.items()}})
                 continue
             rec = {cur['map'][c]: v for c, v in vals.items() if c in cur['map']}
             extra = {}
@@ -341,8 +351,12 @@ def tables(sheets):
                 if c not in cur['map']:
                     extra[f'kolonne {c}'] = text(v)
             if not any(text(v) for v in rec.values()):
+                if any(extra.values()):
+                    loose.append({'rownum': rn, 'values': extra})
                 continue
             cur['rows'].append({'rownum': rn, 'values': rec, 'extra': extra})
+        if loose:
+            found.append({'type': 'loose', 'sheet': name, 'hidden': sh['hidden'], 'section': '', 'rows': loose, 'unknown': [], 'missing': []})
         for t in found:
             if t['sheet'] == name and t['type'] != 'salg':
                 sinfo['tables'].append({'type': t['type'] or 'ukendt', 'section': t['section'], 'rows': len(t['rows']), 'header_row': t.get('header_row'),
@@ -365,6 +379,12 @@ def detect_format(sheets):
 
 
 # ---------------------------------------------------------------- plan (forhåndsvisning)
+def ckey(name):
+    """Kundens nøgle i én fil: præcis samme navn (uden forskel på store/små bogstaver og mellemrum). Virksomhedsform og
+    tegn fjernes IKKE – "A/S" og "ApS" er forskellige navne. eaa.norm() bruges kun til at foreslå mulige dubletter."""
+    return ' '.join(text(name).casefold().split())
+
+
 def _src(filename, t, row, imported):
     return {'file': filename, 'sheet': t['sheet'], 'row': row['rownum'], 'section': t['section'], 'imported': imported}
 
@@ -388,15 +408,14 @@ def build_plan(db, blob, filename, scope='real'):
     today = dktime.today()
 
     # ---- indsamling pr. post
-    custs = {}       # norm -> {name, owner_vals:{owner:[src]}, mapping:{field:{value:[src]}}, focus}
+    custs = {}       # ckey -> {name, norm, owners:{owner:[src]}, mapping:{field:{value:[src]}}, sources}
     agrs = {}        # SUB -> {fields:{field:{value:[src]}}, raw:{}, prov:[...]}
-    opps, umb, salg = [], {}, []
-    agr_custs = {}   # SUB -> {kunde-norm} i denne fil (sikker reference ved genimport)
-    umb_seen = {}
+    opps, umb, salg, unsupported = [], [], [], []
+    agr_custs = {}   # SUB -> {kunde-nøgle} i denne fil (sikker reference ved genimport)
 
     def cust(name, owner, src):
-        n = eaa.norm(name)
-        x = custs.setdefault(n, {'name': text(name), 'owners': {}, 'mapping': {}, 'sources': []})
+        n = ckey(name)
+        x = custs.setdefault(n, {'name': text(name), 'norm': eaa.norm(name), 'owners': {}, 'mapping': {}, 'sources': []})
         if owner:
             x['owners'].setdefault(text(owner), []).append(src)
         x['sources'].append(src)
@@ -405,6 +424,15 @@ def build_plan(db, blob, filename, scope='real'):
     for t in found:
         if t['type'] == 'salg':
             salg.extend({'sheet': t['sheet'], 'rownum': r['rownum'], 'data': r['values']} for r in t['rows'])
+            continue
+        if t['type'] in ('', 'loose'):
+            # Ikke-understøttet tabel eller rækker uden for en genkendt tabel: gemmes kun som original og skal bekræftes
+            for r in t['rows']:
+                unsupported.append({'sheet': t['sheet'], 'rownum': r['rownum'], 'data': {**{k: text(x) for k, x in r['values'].items()}, **r.get('extra', {})}})
+            if t['rows']:
+                what = 'en tabel af en type, programmet ikke kan importere' if t['type'] == '' else 'rækker uden for en genkendt tabel'
+                warnings.append(f'{t["sheet"]}: {len(t["rows"])} række(r) i {what} (fra række {t["rows"][0]["rownum"]}). '
+                                'De bliver ikke til kunder, aftaler eller muligheder – gemmes kun som original til kontrol.')
             continue
         for r in t['rows']:
             v, src = r['values'], _src(filename, t, r, imported)
@@ -474,14 +502,12 @@ def build_plan(db, blob, filename, scope='real'):
                 name = rec.get('customer', '')
                 # Hver produktlinje bevares (review af PR #43): ens linjer tælles med et løbenummer i filen, så genimport af samme
                 # fil stadig opdaterer de samme poster i stedet for at slå forskellige linjer sammen.
-                base = '|'.join([eaa.norm(name), rec.get('product', ''), rec.get('fy', ''), rec.get('partner', '')])
-                umb_seen[base] = umb_seen.get(base, 0) + 1
-                key = base + f'|#{umb_seen[base]}'
-                if name:
-                    cust(name, None, src)
-                umb[key] = {'customer_raw': name, 'cust': eaa.norm(name) if name else '', 'product': rec.get('product', ''), 'fy_raw': rec.get('fy', ''),
+                # Nøglen dannes først ved bekræftelse ud fra den kunde, linjen faktisk kobles til (review af PR #43): så kan
+                # "ny kunde" aldrig flytte en eksisterende kundes Umbrella-linje.
+                base = '|'.join([rec.get('product', ''), rec.get('fy', ''), rec.get('partner', '')])
+                umb.append({'base': base, 'customer_raw': name, 'cust': cust(name, None, src) if name else '', 'product': rec.get('product', ''), 'fy_raw': rec.get('fy', ''),
                             'partner': rec.get('partner', ''), 'qty_raw': rec.get('qty', ''), 'src': src,
-                            'raw': {**{k: x for k, x in rec.items() if k not in ('customer', 'product', 'fy', 'partner', 'qty') and x}, **{k: x for k, x in r['extra'].items() if x}}}
+                            'raw': {**{k: x for k, x in rec.items() if k not in ('customer', 'product', 'fy', 'partner', 'qty') and x}, **{k: x for k, x in r['extra'].items() if x}}})
 
     # ---- kontrol af aftaler
     conflicts, doubts, changes = [], [], []
@@ -522,31 +548,47 @@ def build_plan(db, blob, filename, scope='real'):
                 cisco[str(r['sub_id']).upper()] = dict(r)
         except sqlite3.OperationalError:
             pass
-    # ---- kunder (review af PR #43 / #32): samme navn er ikke bevis for samme kunde på tværs af importer.
-    # Automatisk kobling kun via en sikker reference: et Subscription ID i filen, som allerede hører til én kunde.
-    # Ellers giver en eksisterende kunde med samme navn et tvivlstilfælde, hvor brugeren vælger.
+    # ---- kunder (review af PR #43 / #32): navnet er ikke en sikker kundeidentitet.
+    # * Automatisk kobling til en eksisterende kunde kun via en sikker reference: et Subscription ID i filen, som allerede
+    #   hører til én kunde.
+    # * Ellers giver en eksisterende kunde med samme eller lignende navn (eaa.norm, fx "A/S" og "ApS") et tvivlstilfælde.
+    # * Inden for én fil er præcis samme navn samme kunde (antagelse – afventer EA-teamets praksis). Lignende, men ikke ens
+    #   navne i samme fil (fx "TESTKUNDE ENS A/S" og "TESTKUNDE ENS ApS") kræver et valg. Subscription ID'er afgør ikke det.
     by_id = {e['id']: e for e in ex_c}
-    cust_plan = {}
+    cust_plan, first_in_file = {}, {}
     for n, x in custs.items():
         refs = sorted({ex_a[sid]['customer_id'] for sid, ns in agr_custs.items() if n in ns and sid in ex_a
                        and ex_a[sid]['customer_id'] in by_id})
-        same = [e for e in ex_c if e['norm'] == n]
         if len(refs) == 1:
             e = by_id[refs[0]]
             subs = sorted(ex_a[sid]['sub_id'] for sid, ns in agr_custs.items() if n in ns and sid in ex_a and ex_a[sid]['customer_id'] == e['id'])
             cust_plan[n] = {'action': 'update', 'id': e['id'], 'via': ', '.join(subs)}
-            if e['norm'] != n:
+            if ckey(e['name']) != n:
                 changes.append(f'Kunde "{x["name"]}" i filen kobles til "{e["name"]}" via Subscription ID {", ".join(subs)} (navnene er forskellige).')
-        elif refs or same:
-            cands = [by_id[i] for i in refs] or same
-            cust_plan[n] = {'action': 'doubt', 'candidates': [e['id'] for e in cands]}
-            why = 'har Subscription ID\'er, der hører til flere kunder' if len(refs) > 1 else 'har samme navn som en eksisterende kunde'
-            doubts.append({'id': f'cust:{n}', 'kind': 'kunde', 'label': f'Kunde "{x["name"]}" fra filen {why}',
-                           'candidates': [{'id': e['id'], 'label': f'{e["name"]} (#{e["id"]}, {"manuelt oprettet" if e["source"] == "manual" else "fra en tidligere import"})',
-                                           'same_name': e['norm'] == n} for e in cands],
-                           'new_label': 'Opret som ny kunde (samme navn er ikke bevis for, at det er samme kunde)'})
-        else:
+            first_in_file.setdefault(x['norm'], n)
+            continue
+        cands = [by_id[i] for i in refs] or [e for e in ex_c if x['norm'] and e['norm'] == x['norm']]
+        sibling = first_in_file.get(x['norm']) if x['norm'] else None     # lignende navn tidligere i samme fil
+        first_in_file.setdefault(x['norm'], n)
+        if not cands and not sibling:
             cust_plan[n] = {'action': 'new'}
+            continue
+        opts = []
+        if sibling:
+            opts.append({'id': f'file:{sibling}', 'label': f'"{custs[sibling]["name"]}" fra samme fil ({custs[sibling]["sources"][0]["sheet"]})', 'same_name': False})
+        opts += [{'id': e['id'], 'label': f'{e["name"]} (#{e["id"]}, {"manuelt oprettet" if e["source"] == "manual" else "fra en tidligere import"})',
+                  'same_name': ckey(e['name']) == n} for e in cands]
+        cust_plan[n] = {'action': 'doubt', 'candidates': [e['id'] for e in cands], 'sibling': sibling}
+        if len(refs) > 1:
+            why = 'har Subscription ID\'er, der hører til flere kunder'
+        elif sibling and not cands:
+            why = 'ligner en anden kunde i samme fil'
+        elif any(o['same_name'] for o in opts):
+            why = 'har samme navn som en eksisterende kunde'
+        else:
+            why = 'ligner en eksisterende kunde'
+        doubts.append({'id': f'cust:{n}', 'kind': 'kunde', 'label': f'Kunde "{x["name"]}" fra filen {why}', 'candidates': opts,
+                       'new_label': 'Opret som ny kunde (et ens eller lignende navn er ikke bevis for, at det er samme kunde)'})
 
     # ---- muligheder (review af PR #43): hver række er sin egen mulighed. Fingeraftrykket dækker ALLE værdier i rækken
     # (også status, ansvarlig og ukendte kolonner), så kun helt ens rækker matches automatisk. Ved tvivl vælger brugeren.
@@ -628,10 +670,24 @@ def build_plan(db, blob, filename, scope='real'):
 
     def cnt(actions):
         return {'new': sum(a == 'new' for a in actions), 'update': sum(a == 'update' for a in actions), 'doubt': sum(a == 'doubt' for a in actions)}
+    umb_counts = {'new': 0, 'update': 0, 'doubt': 0}
+    seen = {}
+    for u in umb:
+        cp = cust_plan.get(u['cust'], {'action': 'new'}) if u['cust'] else {'action': 'none'}
+        if cp['action'] == 'doubt':
+            umb_counts['doubt'] += 1
+            continue
+        k = umbrella_key(cp.get('id') if cp['action'] == 'update' else None, u, seen)
+        umb_counts['update' if k in ex_u else 'new'] += 1
     # Ukendte kolonner og manglende nøglefelter skal ses og bekræftes – de gemmes kun som original tekst.
     columns = []
     for t in found:
-        if t['type'] in ('', 'salg'):
+        if t['type'] in ('', 'loose') and t['rows']:
+            columns.append({'sheet': t['sheet'], 'section': t['section'], 'type': 'ukendt' if t['type'] == '' else 'løse rækker',
+                            'header': (', '.join(t['unknown'][:8]) if t['type'] == '' else f'{len(t["rows"])} række(r) fra række {t["rows"][0]["rownum"]}'),
+                            'issue': 'table'})
+    for t in found:
+        if t['type'] in ('', 'salg', 'loose'):
             continue
         for u in t['unknown']:
             columns.append({'sheet': t['sheet'], 'section': t['section'], 'type': t['type'], 'header': u, 'issue': 'unknown'})
@@ -641,14 +697,22 @@ def build_plan(db, blob, filename, scope='real'):
         'scope': scope, 'filename': filename, 'imported': imported, 'format': fmt, 'format_label': fmt_label, 'sheets': info,
         'counts': {'customers': cnt([p['action'] for p in cust_plan.values()]), 'agreements': cnt(list(agr_plan.values())),
                    'opps': cnt([e['action'] for e in opp_plan if e['action'] != 'skip']),
-                   'umbrella': {'new': sum(k not in ex_u for k in umb), 'update': sum(k in ex_u for k in umb), 'doubt': 0},
+                   'umbrella': umb_counts,
                    'salg_rows': len(salg)},
         'conflicts': conflicts, 'doubts': doubts, 'errors': errors[:200], 'warnings': warnings[:300], 'totals': totals[:50],
         'source_conflicts': source_conflicts[:200], 'changes': changes[:300], 'ready': not errors,
         'columns': columns[:300], 'needs_ack': bool(columns),
-        '_data': {'custs': custs, 'cust_plan': cust_plan, 'agrs': agrs, 'agr_plan': agr_plan, 'opps': opp_plan, 'umb': umb, 'salg': salg},
+        '_data': {'custs': custs, 'cust_plan': cust_plan, 'agrs': agrs, 'agr_plan': agr_plan, 'opps': opp_plan, 'umb': umb, 'salg': salg,
+                  'unsupported': unsupported},
     }
     return plan
+
+
+def umbrella_key(cid, u, seen):
+    """Nøgle for en Umbrella-linje: den kunde, linjen kobles til (id – aldrig navnet), produkt, kvartal, partner og løbenummer."""
+    base = f'{cid if cid else "ny:" + u["cust"]}|{u["base"]}'
+    seen[base] = seen.get(base, 0) + 1
+    return f'{base}|#{seen[base]}'
 
 
 def public(plan, token):
@@ -735,6 +799,10 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
                 ch = choices[f'cust:{n}']
                 if str(ch) == 'new':
                     action = 'new'
+                elif str(ch).startswith('file:'):
+                    if str(ch)[5:] != cp.get('sibling') or str(ch)[5:] not in ids:
+                        raise ValueError(f'Ugyldigt valg for kunde {x["name"]}')
+                    cid, action = ids[str(ch)[5:]], 'update'      # samme kunde som det lignende navn tidligere i filen
                 else:
                     cid = int(ch)
                     if cid not in cp.get('candidates', []) or not c.execute('SELECT 1 FROM eaa_customers WHERE id=? AND scope=?', (cid, scope)).fetchone():
@@ -752,7 +820,7 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
             if action == 'new':
                 cid = c.execute("INSERT INTO eaa_customers(scope,name,norm,potential,owner,mapping,source,src,created,updated,created_by) "
                                 "VALUES(?,?,?,0,?,?,'import',?,?,?,?)",
-                                (scope, x['name'], n, owner, json.dumps(mapping_new), json.dumps(src), t, t, actor)).lastrowid
+                                (scope, x['name'], x['norm'], owner, json.dumps(mapping_new), json.dumps(src), t, t, actor)).lastrowid
                 res['customers_new'] += 1
             else:
                 row = c.execute('SELECT owner,mapping,manual FROM eaa_customers WHERE id=?', (cid,)).fetchone()
@@ -768,7 +836,7 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
         for sid, a in D['agrs'].items():
             step()
             f = {k: _pick(vals, cc.get(f'agr:{sid}:{k}')) for k, vals in a['fields'].items()}
-            cid = ids.get(eaa.norm(f.get('customer', ''))) if f.get('customer') else None
+            cid = ids.get(ckey(f.get('customer', ''))) if f.get('customer') else None
             raw = {**a['raw'], **{k: v for k, v in f.items() if k not in ('customer', 'owner', 'offer', 'status', 'start', 'end', 'renewal', 'next_tf')}}
             conf = [{'field': k, 'values': list(vals), 'chosen': _pick(vals, cc.get(f'agr:{sid}:{k}'))} for k, vals in a['fields'].items() if len(vals) > 1]
             ex = c.execute('SELECT id,prov FROM eaa_agreements WHERE scope=? AND UPPER(sub_id)=?', (scope, sid)).fetchone()
@@ -841,14 +909,20 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
                 c.execute(f'UPDATE eaa_opps SET {sets + "," if sets else ""}raw=?,fingerprint=?,src=?,updated=? WHERE id=?',
                           (*keep.values(), json.dumps(raw), e['fingerprint'], json.dumps(e['src']), t, oid))
                 res['opps_updated'] += 1
-        for key, u in D['umb'].items():
+        seen = {}
+        for u in D['umb']:
             step()
             cid = ids.get(u['cust']) if u['cust'] else None
+            key = umbrella_key(cid, u, seen)       # kundens id indgår i nøglen: en linje skifter aldrig kunde ved upsert
             c.execute('INSERT INTO eaa_umbrella(scope,ukey,customer_id,customer_raw,product,fy_raw,partner,qty_raw,raw,src,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?) '
-                      'ON CONFLICT(scope,ukey) DO UPDATE SET customer_id=excluded.customer_id,qty_raw=excluded.qty_raw,raw=excluded.raw,src=excluded.src,updated=excluded.updated',
+                      'ON CONFLICT(scope,ukey) DO UPDATE SET qty_raw=excluded.qty_raw,raw=excluded.raw,src=excluded.src,updated=excluded.updated',
                       (scope, key, cid, u['customer_raw'], u['product'], u['fy_raw'], u['partner'], u['qty_raw'], json.dumps(u.get('raw', {}), ensure_ascii=False),
                        json.dumps(u['src']), t))
             res['umbrella'] += 1
+        for r in D.get('unsupported', []):
+            c.execute('INSERT INTO eaa_raw(scope,kind,import_id,sheet,rownum,data) VALUES(?,?,?,?,?,?)',
+                      (scope, 'ikke_importeret', imp_id, r['sheet'], r['rownum'], json.dumps(r['data'], ensure_ascii=False)))
+            res['unsupported_rows'] = res.get('unsupported_rows', 0) + 1
         for r in D['salg']:
             c.execute('INSERT INTO eaa_raw(scope,kind,import_id,sheet,rownum,data) VALUES(?,?,?,?,?,?)',
                       (scope, 'salg', imp_id, r['sheet'], r['rownum'], json.dumps(r['data'], ensure_ascii=False)))
