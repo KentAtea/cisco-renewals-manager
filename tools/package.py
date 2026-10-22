@@ -17,7 +17,7 @@ for d,dirs,names in os.walk(src):
         files.append(rel)
 files.sort()
 def data(f):
-    # v1.28.0 (#52): Mac-startfiler skal have Unix-linjeskift (ellers kan de ikke køres), også hvis pakken bygges på Windows
+    # v1.29.0 (#52): Mac-startfiler skal have Unix-linjeskift (ellers kan de ikke køres), også hvis pakken bygges på Windows
     b=open(os.path.join(src,f),'rb').read()
     return b.replace(b'\r\n',b'\n') if f.endswith('.command') else b
 man={'version':ver,'files':{f:hashlib.sha256(data(f)).hexdigest() for f in files}}

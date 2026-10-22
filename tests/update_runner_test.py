@@ -8,7 +8,7 @@ import update_runner as ur, updater
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
 ur.RETRY_DELAYS = (0, 0, 0)   # hurtige gentagelser i testen
-ur._platform = lambda: 'windows'   # v1.28.0: testen gælder Windows-fejlen "Adgang nægtet" – Mac-teksterne testes i mac_compat_test.py
+ur._platform = lambda: 'windows'   # v1.29.0: testen gælder Windows-fejlen "Adgang nægtet" – Mac-teksterne testes i mac_compat_test.py
 REAL_COPY = shutil.copy2
 REAL_RMTREE = shutil.rmtree
 clean = lambda p: REAL_RMTREE(p, ignore_errors=True)

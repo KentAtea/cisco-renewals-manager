@@ -72,6 +72,22 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Beslutninger i v1.28.0 – #50 (22-10-2026)
+
+- Gemt Renewal-tilbud: tilvalgte linjer er I gang (afledt – ingen status skrives); fravalgte får "Kunden har fravalgt".
+- Booket: én serverhandling bag knappen i oversigten og knappen i tilbuddet. Kun sikkert koblede, tilvalgte linjer bliver
+  Booket for den aktuelle periode. Overlap med andre tilbud kræver aktiv bekræftelse. Tilbuddet får status Godkendt.
+- Genåbn: alle med redigeringsadgang til Renewal tilbud. Linjerne beholder Booket; ændring sker i Fornyelsesoverblikket.
+- Ansvarlig (ejerens beslutning 22-10-2026): tilbuddets ansvarlige kun som sidste udvej efter PMC, samme Cisco-konto,
+  samme koncern og kundekartotek. Eksisterende ansvarlige bevares. Tomme ansvarlige må udfyldes fra eksisterende, sikkert
+  koblede tilbud ved opdateringen.
+- Tilbuddets periode = linjens slutdato hos Cisco, da tilbuddet blev gemt. Kun nyeste version uden for papirkurven tæller.
+- Ingen automatisk engangsoverførsel af eksisterende tilbuds fravalg eller booking (ejerens beslutning 22-10-2026).
+  Fravalg kræver gem; booking kræver aktiv handling.
+- Booking sætter tilbudsstatus til Godkendt (ejerens beslutning 22-10-2026).
+- Versionsplan (ejerens beslutning 22-10-2026): v1.28.0 = #50/PR #56, v1.29.0 = Mac/PR #53, v1.30.0 = aktivitetslog/PR #57.
+  Mac-testpakkerne "v1.28.0"/"v1.28.1" var testpakker, ikke udgivelser.
+
 ## P2 – derefter
 
 | # | Opgave | Status / afklaring |

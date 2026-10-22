@@ -1,4 +1,4 @@
-"""v1.28.0 (#52): Mac-kompatibilitet – uden server og uden Mac. Kører på Linux/Mac (POSIX), springer Mac-startfilerne over på Windows.
+"""v1.29.0 (#52): Mac-kompatibilitet – uden server og uden Mac. Kører på Linux/Mac (POSIX), springer Mac-startfilerne over på Windows.
 Dækker: pakken (eksekverbare .command-filer med Unix-linjeskift), opdateringen (rettigheder bevares, database og .venv røres
 ikke), genstart på Mac via START_MAC.command, uændret Windows-start, og startfilens valg af Python (3.10+).
 Kun opdigtede data. Kør fra repo-roden: python tests/mac_compat_test.py [sti-til-python3.9] [sti-til-python3.10]"""

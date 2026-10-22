@@ -1,4 +1,4 @@
-"""v1.28.0 (#52): Excel- og PDF-eksport af et tilbud – samme kontrol på Windows og Mac. Kræver kørende server (python app.py)
+"""v1.29.0 (#52): Excel- og PDF-eksport af et tilbud – samme kontrol på Windows og Mac. Kræver kørende server (python app.py)
 i en mappe uden rigtig renewals.db. Kun opdigtede data. PDF kræver reportlab (INSTALL_PDF.bat / INSTALL_PDF_MAC.command);
 uden reportlab kontrolleres, at fejlbeskeden nævner den rigtige installationsfil for styresystemet.
 Kør fra repo-roden: python tests/export_test.py"""

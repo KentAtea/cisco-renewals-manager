@@ -26,7 +26,7 @@ import traceback
 from pathlib import Path
 
 PROTECTED = {'renewals.db', 'renewals.db-wal', 'renewals.db-shm'}
-KEEP_DIRS = {'backups', '.venv'}   # .venv: Mac-brugerens lokale Python-miljø til PDF (v1.28.0) – aldrig en del af pakken
+KEEP_DIRS = {'backups', '.venv'}   # .venv: Mac-brugerens lokale Python-miljø til PDF (v1.29.0) – aldrig en del af pakken
 STATUS_FILE = 'update_status.json'
 HELP_FILE = 'OPDATERING_FEJLEDE_LÆS_MIG.txt'
 RETRY_DELAYS = (0.3, 0.7, 1.5, 3.0, 5.0)        # ca. 10 sekunder i alt
@@ -69,7 +69,7 @@ def _retry(fn, path, action):
 
 def _copy(src, dst):
     """Skriv én fil (opretter mapper efter behov). Forsøges igen ved midlertidig lås. copy2 bevarer filrettighederne, så en
-    eksekverbar Mac-startfil forbliver eksekverbar; en .command-fil gøres eksekverbar under alle omstændigheder (v1.28.0)."""
+    eksekverbar Mac-startfil forbliver eksekverbar; en .command-fil gøres eksekverbar under alle omstændigheder (v1.29.0)."""
     def go():
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
@@ -105,13 +105,13 @@ def _files(new_root):
 
 
 def _platform():
-    """'windows', 'mac' eller 'andet' (v1.28.0, #52) – teksterne til brugeren følger styresystemet."""
+    """'windows', 'mac' eller 'andet' (v1.29.0, #52) – teksterne til brugeren følger styresystemet."""
     if os.name == 'nt':
         return 'windows'
     return 'mac' if sys.platform == 'darwin' else 'andet'
 
 
-# Brugerrettede tekster pr. styresystem (v1.28.0, #52 – review af PR #53)
+# Brugerrettede tekster pr. styresystem (v1.29.0, #52 – review af PR #53)
 TEXTS = {
     'windows': {'system': 'Windows', 'sync': 'OneDrive',
                 'close': 'Luk programmet (det sorte vindue), og sæt OneDrive på pause (OneDrive-ikonet -> Indstillinger -> Sæt synkronisering på pause).',
@@ -172,7 +172,7 @@ def _write_backup_note(backup):
 
 
 def _write_help(app, backup, failed, folder):
-    """Nødvejledning, når gendannelsen ikke blev færdig. Teksten følger styresystemet (v1.28.0, #52): Windows uændret,
+    """Nødvejledning, når gendannelsen ikke blev færdig. Teksten følger styresystemet (v1.29.0, #52): Windows uændret,
     Mac med Terminal-vindue, Finder og START_MAC.command."""
     t = TEXTS[_platform()]
     lines = [
@@ -302,7 +302,7 @@ def _finish(app, folder, status, start):
 
 
 def _start_app(app):
-    """Start programmet igen efter opdateringen. Windows: uændret. Mac (v1.28.0, #52): via START_MAC.command i et nyt
+    """Start programmet igen efter opdateringen. Windows: uændret. Mac (v1.29.0, #52): via START_MAC.command i et nyt
     Terminal-vindue, så brugeren kan se og lukke programmet som normalt. Andre (fx Linux i tests): i egen session."""
     app = Path(app)
     if os.name == 'nt':

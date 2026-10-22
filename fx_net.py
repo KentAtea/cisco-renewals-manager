@@ -117,7 +117,7 @@ def _short(text, n=220):
 def _ssl_context():
     try:
         import truststore
-        label = 'macOS-certifikater (truststore)' if sys.platform == 'darwin' else 'Windows-certifikater (truststore)'   # v1.28.0 (#52)
+        label = 'macOS-certifikater (truststore)' if sys.platform == 'darwin' else 'Windows-certifikater (truststore)'   # v1.29.0 (#52)
         return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT), label
     except Exception:
         return ssl.create_default_context(), 'Python-certifikater'
