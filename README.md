@@ -74,8 +74,20 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.26.2 – Sikrere ZIP-opdatering: "Adgang nægtet" (OneDrive) håndteres forståeligt (22-10-2026, foreslået)
-**Issue #48 – fejl fundet af ejeren.** Opdateringen til v1.26.0 fejlede med "PermissionError: [WinError 5] Adgang nægtet" på
+# v1.26.2 – Sikrere ZIP-opdatering og profilskifteren kan altid nås (22-10-2026)
+Samlet efter ejerens beslutning 22-10-2026: opdateringsrettelsen (#48) og profilrettelsen (#39, tidligere foreslået
+som v1.25.2/v1.26.1). Leveres efter EA-testen v1.26.0. Fornyelsesoverblikket kommer separat som v1.27.0.
+
+**Første installation af v1.26.2 er MANUEL** – den gamle opdateringskode (den, der fejlede med "Adgang nægtet")
+bruges ikke. Rettelsen af opdateringen virker fra den næste opdatering *efter* v1.26.2.
+1. Luk programmet (det sorte vindue). Sæt OneDrive på pause, hvis programmappen ligger i OneDrive.
+2. Pak ZIP'en ud i en ny mappe (gerne uden for OneDrive, fx `C:\CiscoRenewals`).
+3. Kopiér `renewals.db` (og `renewals.db-wal`/`-shm`, hvis de findes) samt mappen `backups` fra den NUVÆRENDE
+   programmappe – aldrig fra en sikkerhedskopi – ind i den nye mappe. Kopiér, flyt ikke.
+4. Start `START_WINDOWS.bat` i den nye mappe, og kontrollér, at der står v1.26.2, og at dine data er der.
+5. Lad den gamle mappe og alle sikkerhedskopier stå, indtil alt virker.
+
+**Opdateringen (issue #48)** – Opdateringen til v1.26.0 fejlede med "PermissionError: [WinError 5] Adgang nægtet" på
 `assets\fonts`, fordi opdateringen slettede hele mapper. Det kan Windows afvise, når OneDrive, antivirus eller Stifinder
 holder en fil åben. Gendannelsen fejlede på samme måde og gav op ved første fejl.
 
@@ -83,17 +95,29 @@ holder en fil åben. Gendannelsen fejlede på samme måde og gav op ved første 
 - **Gentagne forsøg:** en kortvarig lås forsøges igen i ca. 10 sekunder, og en skrivebeskyttet fil gøres skrivbar først.
 - **Forhåndskontrol:** alle filer, der skal udskiftes, kontrolleres, før noget ændres. Er en fil låst, stoppes opdateringen
   med en forståelig besked, og intet er ændret.
-- **Sikkerhedskopi først:** de gamle programfiler kopieres til `<programmappe>_backup_<tid>`, før noget udskiftes. Fejler
+- **Sikkerhedskopi først:** de gamle programfiler (kun dem) kopieres til `<programmappe>_backup_<tid>`, før noget udskiftes. Fejler
   kopien, stoppes opdateringen uden ændringer.
 - **Gendannelse:** fejler installationen, lægges de gamle filer tilbage. Gendannelsen giver aldrig op ved første fejl. Den
   forsøger alle filer, starter programmet igen og skriver, hvilke filer der evt. ikke kunne lægges tilbage. Den skriver
   også en vejledning, `OPDATERING_FEJLEDE_LÆS_MIG.txt`, i programmappen.
 - **Resultatet vises i programmet:** en besked øverst ved start (med "OK, forstået") og under Indstillinger → System og
   opdatering. Databasen (`renewals.db`, -wal, -shm) og mappen `backups/` røres aldrig.
-- **Vigtigt:** rettelsen virker fra den næste opdatering *efter* denne version, fordi opdateringen altid køres af den
-  version, der allerede er installeret. Denne version installeres derfor manuelt eller med OneDrive på pause.
+- **Programbackuppen indeholder kun programfiler** – aldrig `renewals.db`, -wal, -shm eller `backups/`. Databasens
+  sikkerhedskopi laver programmet selv i `backups/` før opdateringen. Vejledningen advarer mod nogensinde at kopiere en
+  database fra en sikkerhedskopi ind i programmappen, så nyere registreringer ikke kan gå tabt.
 - Tests: `tests/update_runner_test.py` (fremprovokeret adgangsfejl under installation og gendannelse) og med server
   `tests/update_ui_test.py`.
+
+**Profilskifteren (issue #39, fejl fra v1.25.0) og Ugens postmand (ejerens beslutning om #26)**
+
+- Valgte man en testprofil uden adgang til Min side, forsvandt både Min side og profilskifteren, og man kunne ikke komme
+  tilbage til administratorprofilen.
+- **Rettet:** Profilskifteren står nu altid i det gule TESTSIMULERING-bånd øverst ("Skift profil") og under
+  Indstillinger → Min profil – uanset hvad den valgte profil har adgang til. Skifteren på Min side virker som før.
+- Det er fortsat en testsimulering, ikke et login. Rigtigt login (Entra ID) kommer før fælles drift (#31).
+- **Ugens postmand vises kun på Renewal's Min side** – ikke på EA's Min side (ejerens beslutning 21-10-2026). Brugere i
+  begge teams ser feltet, når de har valgt team Renewal. Dagens joke vises fortsat på begge.
+- Test: `tests/teams_ui_test.py` vælger en profil uden adgang til noget og skifter tilbage via båndet og via Min profil.
 
 # v1.26.0 – EA-test: kundeoverblik, muligheder, opfølgning og Excel-import (22-10-2026)
 **Issue #32 – afgrænset test godkendt af ejeren 21-10-2026.** Faglige svar fra EA-teamet afventes; testen kan ændres, når de kommer.
