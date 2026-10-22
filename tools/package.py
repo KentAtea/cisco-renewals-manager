@@ -27,6 +27,9 @@ with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
     for f in files+['manifest.json']:
         info=zipfile.ZipInfo(root+'/'+f,date_time=time.localtime(os.path.getmtime(os.path.join(src,f)))[:6])
         info.compress_type=zipfile.ZIP_DEFLATED
+        # Rettighederne nedenfor er Unix-rettigheder. Uden "Unix" som oprindelsessystem (3) ignorerer Mac'ens udpakning dem –
+        # og Pythons zipfile sætter selv "MS-DOS" (0), når pakken bygges på Windows (review af PR #53).
+        info.create_system=3
         # Mac: .command-filer pakkes som eksekverbare (rwxr-xr-x), øvrige som almindelige filer. Windows ignorerer det.
         info.external_attr=((0o100755 if f.endswith('.command') else 0o100644)<<16)
         z.writestr(info,data(f) if f!='manifest.json' else open(os.path.join(src,f),'rb').read())

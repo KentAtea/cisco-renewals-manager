@@ -96,6 +96,9 @@ Issue #52. Ét fælles program og én fælles ZIP til Windows og Mac. Ingen ænd
   - På Mac startes opdateringen i egen session, så den ikke stoppes, når Terminal-vinduet lukker. Programmet genstartes
     bagefter via `START_MAC.command` i et nyt Terminal-vindue.
   - `.venv` er aldrig i pakken og røres ikke af opdateringen.
+  - Alle filer i pakken er markeret som Unix-filer, så Mac'ens udpakning læser rettighederne – også når pakken bygges på Windows.
+  - Nødvejledningen (`OPDATERING_FEJLEDE_LÆS_MIG.txt`) og beskeden ved en låst fil følger styresystemet: Windows uændret;
+    Mac nævner Terminal-vinduet, Finder, iCloud Drive og `START_MAC.command`.
 - **Windows er uændret:** samme start (`START_WINDOWS.bat`), samme opdatering (ny procesgruppe) og samme valutakursmetoder.
 - **Valutakurs på Mac:** Python med macOS' certifikater (truststore). Windows-metoderne curl.exe/PowerShell bruges kun på Windows.
 - Ny vejledning: `MAC_INSTALLATION.md` (installation, godkendelse i macOS første gang, opdatering og testvejledning).

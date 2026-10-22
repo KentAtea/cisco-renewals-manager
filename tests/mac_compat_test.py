@@ -156,6 +156,80 @@ if POSIX:
 else:
     print('  (springes over på Windows)')
 
+print('5) Pakke bygget på Windows (review af PR #53): rettighederne skal kunne læses på Mac:')
+wsrc = export_repo(WORK / 'winsrc', crlf_command=True)
+code = ("import sys, runpy, zipfile, shutil, hashlib, json, os, time; sys.platform = 'win32'; "      # zipfile sætter så selv oprindelsessystem 0 (MS-DOS) – som på Windows
+        f"sys.argv = ['package.py', {str(wsrc)!r}, '9.0.1']; runpy.run_path({str(REPO / 'tools/package.py')!r}, run_name='__main__')")
+r = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, cwd=WORK)
+wz = WORK / 'release' / 'Cisco_Renewals_Manager_v9.0.1.zip'
+check(r.returncode == 0 and wz.exists(), f'Pakken kan bygges som på Windows ({r.stderr[-200:]})')
+zi = zipfile.ZipFile(wz).infolist()
+check(all(i.create_system == 3 for i in zi), f'Alle filer er markeret som Unix-filer (oprindelsessystem 3), også når pakken bygges på Windows '
+      f'({sorted({i.create_system for i in zi})})')
+check(all((i.external_attr >> 16) == (0o100755 if i.filename.endswith('.command') else 0o100644) for i in zi), 'Rettighederne er sat på alle filer')
+unzip = shutil.which('unzip')
+if unzip and POSIX:
+    out = WORK / 'unz'; subprocess.run([unzip, '-q', str(wz), '-d', str(out)], check=True)
+    sm = out / 'Cisco_Renewals_Manager_v9.0.1' / 'START_MAC.command'
+    check(os.access(sm, os.X_OK) and b'\r\n' not in sm.read_bytes(), 'Udpakket med et Unix-udpakningsværktøj (unzip): startfilen er eksekverbar og har Unix-linjeskift')
+    # kontrol af selve testen: uden Unix-markering ignorerer udpakningen rettighederne (den oprindelige fejl)
+    bad = WORK / 'bad.zip'
+    with zipfile.ZipFile(bad, 'w') as zb:
+        i = zipfile.ZipInfo('START_MAC.command'); i.create_system = 0; i.external_attr = 0o100755 << 16
+        zb.writestr(i, '#!/bin/bash\n')
+    subprocess.run([unzip, '-q', str(bad), '-d', str(WORK / 'badout')], check=True)
+    check(not os.access(WORK / 'badout' / 'START_MAC.command', os.X_OK), 'Kontrol: med MS-DOS-markering (fejlen før rettelsen) mister startfilen rettigheden')
+else:
+    print('  (unzip findes ikke – udpakningstesten springes over)')
+
+print('6) Nødvejledningen ved ufærdig gendannelse – Mac og Windows, begge forløb (review af PR #53):')
+import errno
+REAL_COPY = shutil.copy2
+update_runner.RETRY_DELAYS = (0, 0, 0)
+def help_after(platform, kind):
+    """kind='install': adgangsfejl under installationen; 'uventet': uventet fejl. I begge tilfælde fejler gendannelsen af app.py."""
+    base = Path(tempfile.mkdtemp(prefix='crm_help_', dir=WORK))
+    app, folder = base / 'app', base / 'tmp'
+    for d, txt in ((app, 'gammel'), (folder / 'new', 'ny')):
+        d.mkdir(parents=True); (d / 'app.py').write_text(txt); (d / 'README.md').write_text(txt)
+    (app / 'renewals.db').write_bytes(b'DATA')
+    def fake(src, dst, *a, **k):
+        s_, d_ = str(src).replace(os.sep, '/'), str(dst).replace(os.sep, '/')
+        if d_.endswith('/app.py') and '/new/' in s_:
+            if kind == 'install':
+                raise PermissionError(errno.EACCES, 'Adgang nægtet')
+            raise RuntimeError('uventet testfejl')
+        if d_.endswith('/app.py') and '_backup_' in s_:
+            raise PermissionError(errno.EACCES, 'Adgang nægtet')
+        return REAL_COPY(src, dst, *a, **k)
+    update_runner._platform = lambda: platform
+    update_runner.shutil.copy2 = fake
+    try:
+        st = update_runner.run(folder, app, '9.0.1', '9.0.0', start=False, now=kind + platform)
+    finally:
+        update_runner.shutil.copy2 = REAL_COPY
+        update_runner._platform = real_platform_fn
+    raw = (app / update_runner.HELP_FILE).read_bytes() if (app / update_runner.HELP_FILE).exists() else b''
+    return st, raw.decode('utf-8'), raw, (app / 'renewals.db').read_bytes() == b'DATA'
+real_platform_fn = update_runner._platform
+for kind in ('install', 'uventet'):
+    st, txt, raw, data_ok = help_after('mac', kind)
+    check(st['state'] == 'rollback_incomplete' and 'START_MAC.command' in txt and 'Terminal-vinduet' in txt and 'Finder' in txt
+          and 'START_WINDOWS' not in txt and 'sorte vindue' not in txt and 'OneDrive' not in txt and b'\r\n' not in raw and data_ok,
+          f'Mac, {kind}: vejledningen nævner START_MAC.command, Terminal-vinduet og Finder – intet om Windows ({st["state"]})')
+    st, txt, raw, data_ok = help_after('windows', kind)
+    check(st['state'] == 'rollback_incomplete' and 'START_WINDOWS.bat' in txt and 'sorte vindue' in txt and 'OneDrive' in txt
+          and 'START_MAC' not in txt and b'\r\n' in raw and b'\r\r\n' not in raw and data_ok,
+          f'Windows, {kind}: vejledningen er som før (START_WINDOWS.bat, det sorte vindue, OneDrive, Windows-linjeskift)')
+e = update_runner.StepError(WORK / 'x' / 'app.py', 'skrive', PermissionError(errno.EACCES, 'låst'))
+update_runner._platform = lambda: 'mac'
+mac_msg = update_runner.friendly(e, WORK / 'x')
+update_runner._platform = lambda: 'windows'
+win_msg = update_runner.friendly(e, WORK / 'x')
+update_runner._platform = real_platform_fn
+check(mac_msg.startswith('macOS nægtede adgang') and 'iCloud Drive' in mac_msg and 'Windows' not in mac_msg, f'Mac: beskeden ved en låst fil nævner macOS og iCloud Drive ({mac_msg[:60]} …)')
+check(win_msg.startswith('Windows nægtede adgang') and 'OneDrive' in win_msg, 'Windows: beskeden ved en låst fil er uændret')
+
 shutil.rmtree(WORK, ignore_errors=True)
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)
