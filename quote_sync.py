@@ -1,4 +1,4 @@
-"""v1.29.0 (issue #50): Renewal-tilbud → Fornyelsesoverblik.
+"""v1.28.0 (issue #50): Renewal-tilbud → Fornyelsesoverblik.
 
 Ejerens beslutninger 22-10-2026 (issue #50). Kort fortalt:
 * Gemt tilbud: tilvalgte, sikkert koblede linjer er I gang (afledt af tilbudsbehandlingen fra #42 – der skrives INGEN
@@ -18,7 +18,7 @@ reglerne for programmets forrang over PMC-arket (v1.22.0) og én fornyelse ad ga
 dem ikke, og en ny periode hos Cisco flytter dem til historikken.
 
 Periode: Når et tilbud gemmes, huskes linjens slutdato hos Cisco (quote_periods). Har Cisco senere forlænget linjen
-(ny periode), hører tilbuddet til den tidligere periode og påvirker ikke den nye. Tilbud gemt før v1.29.0 har ingen
+(ny periode), hører tilbuddet til den tidligere periode og påvirker ikke den nye. Tilbud gemt før v1.28.0 har ingen
 gemt periode; de regnes som den aktuelle periode (som hidtil), indtil de gemmes eller bookes.
 
 Tilbudsversioner: kun hvert tilbuds (kladdenummers) nyeste version uden for papirkurven tæller. Arkiverede tilbud tæller

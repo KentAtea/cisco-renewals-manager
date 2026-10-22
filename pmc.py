@@ -311,9 +311,9 @@ def _qcol(cols,name,default="''"):
 
 def quote_links_c(c):
  """Index quote lines by Cisco instance, falling back to serial; never match by customer name alone.
- v1.29.0 (issue #50): hver post fortæller også, om linjen er fravalgt i tilbuddet ('excluded'), om versionen er tilbuddets
+ v1.28.0 (issue #50): hver post fortæller også, om linjen er fravalgt i tilbuddet ('excluded'), om versionen er tilbuddets
  nyeste ('latest'), om tilbuddet er booket, tilbuddets ansvarlige og den fornyelsesperiode, tilbuddet blev koblet til
- ('period' = linjens slutdato hos Cisco, da tilbuddet blev gemt; tom = ukendt, fx tilbud gemt før v1.29.0).
+ ('period' = linjens slutdato hos Cisco, da tilbuddet blev gemt; tom = ukendt, fx tilbud gemt før v1.28.0).
  Fravalgte linjer er med (tilbudsreferencen skal kunne ses på dem), men tæller ikke som tilbudsbehandling."""
  try:
   cols={r[1] for r in c.execute('PRAGMA table_info(quotes)')}
@@ -383,7 +383,7 @@ def rows_resolver(rows):
  return lambda pairs:{(k,_nk(n)):idx[(k,_nk(n))] for k,n in pairs if (k,_nk(n)) in idx}
 
 def annotate(links,resolve):
- """v1.29.0 (gennemgang af PR #56): hver tilbudspost får den overbliks-linje (ident), den sikkert peger på. Peger nummeret
+ """v1.28.0 (gennemgang af PR #56): hver tilbudspost får den overbliks-linje (ident), den sikkert peger på. Peger nummeret
  på flere hovedlinjer, er koblingen usikker ('unsafe'): den giver hverken tilbudsbehandling, ansvarlig eller status."""
  if resolve is None:return links
  found=resolve(list(links))
@@ -398,7 +398,7 @@ def quote_links(db):
  with sqlite3.connect(db) as c:return quote_links_c(c)
 
 def quote_key(line):
- """v1.29.0: 'I:<instans>' – eller 'S:<serie>', når tilbudslinjen ikke har et instansnummer (samme forsigtige regel som før)."""
+ """v1.28.0: 'I:<instans>' – eller 'S:<serie>', når tilbudslinjen ikke har et instansnummer (samme forsigtige regel som før)."""
  instance=history._norm(line.get('instance'))
  if instance:return 'I:'+instance
  serial=history._norm(line.get('serial'))
@@ -409,12 +409,12 @@ def row_period(row):
  return str(row.get('end_iso') or '')[:10] or _per(row.get('expiry'))
 
 def link_is_old(link,row_per):
- """v1.29.0: tilbuddet hører til en tidligere fornyelsesperiode (Cisco har forlænget linjen, siden tilbuddet blev koblet)."""
+ """v1.28.0: tilbuddet hører til en tidligere fornyelsesperiode (Cisco har forlænget linjen, siden tilbuddet blev koblet)."""
  return bool(link.get('period') and row_per and periods.is_new(link['period'],row_per))
 
 def matches_for_row(row,links):
  """Alle tilbudsposter for en linje: tilbudslinjer med samme instansnummer OG tilbudslinjer med samme serienummer, der
- ikke har et instansnummer (serie bruges kun fra dem). v1.29.0 (gennemgang af PR #56): begge slags samles, så samme enhed
+ ikke har et instansnummer (serie bruges kun fra dem). v1.28.0 (gennemgang af PR #56): begge slags samles, så samme enhed
  genkendes på tværs af tilbud. Usikre koblinger (nummeret findes på flere hovedlinjer) springes over. Én post pr. tilbud
  (tilvalgt vinder)."""
  instance=history._norm(row.get('instance'))
@@ -431,7 +431,7 @@ def matches_for_row(row,links):
 
 def link_for_row(row,links):
  # Prefer exact instance; fallback to serial only if the quote line has no instance.
- # v1.29.0 (issue #50): kun hvert tilbuds nyeste version, kun den aktuelle fornyelsesperiode – og fravalgte linjer giver
+ # v1.28.0 (issue #50): kun hvert tilbuds nyeste version, kun den aktuelle fornyelsesperiode – og fravalgte linjer giver
  # ikke tilbudsbehandling (de vises som tilbudsreference og bliver Fravalgt via status).
  per=row_period(row)
  matches=[m for m in matches_for_row(row,links) if m.get('latest',True) and not link_is_old(m,per)]

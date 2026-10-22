@@ -141,7 +141,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
 | EA-import af Account Mapping FY27 (v1.26.3) | `python tests/ea_fy27_import_test.py` · med server (tom database): `python tests/ea_fy27_ui_test.py` |
-| Renewal-tilbud → Fornyelsesoverblik, Booket og Genåbn (v1.29.0) | `python tests/quote_booking_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` |
+| Renewal-tilbud → Fornyelsesoverblik, Booket og Genåbn (v1.28.0) | `python tests/quote_booking_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.

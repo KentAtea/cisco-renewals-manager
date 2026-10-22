@@ -74,10 +74,11 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.29.0 – Renewal-tilbud → Fornyelsesoverblik: I gang, Fravalgt, Booket og Genåbn (22-10-2026, foreslået)
+# v1.28.0 – Renewal-tilbud → Fornyelsesoverblik: I gang, Fravalgt, Booket og Genåbn (22-10-2026, foreslået)
 **Issue #50.** Bygger på v1.27.0 (#42: ens kategorisering) og v1.24.1 (#20: fravalgte linjer i Navision-udtrækket).
-Versionsnummeret er et forslag: v1.28.0 er foreslået til Mac-versionen (PR #53). Rækkefølgen kan byttes – de to ændringer
-deler ingen logik. Installeres som almindelig opdatering. Ingen data slettes.
+Versionsplan godkendt af ejeren 22-10-2026: v1.28.0 (denne) → v1.29.0 (Mac, PR #53) → v1.30.0 (aktivitetslog, PR #57).
+De tidligere udleverede Mac-testpakker "v1.28.0" og "v1.28.1" var kun testpakker og er ikke denne udgivelse.
+Installeres som almindelig opdatering fra v1.27.0. Ingen data slettes.
 
 **Når et Renewal-tilbud gemmes**
 - **Tilvalgte linjer** er **I gang** i Fornyelsesoverblikket (som i #42). Der skrives ingen status – programmet sætter
@@ -86,8 +87,9 @@ deler ingen logik. Installeres som almindelig opdatering. Ingen data slettes.
   Navision-udtræk og ny PMC-import. Fravalgte linjer kommer stadig med i Navision-udtrækket med "Fravalgt" i kolonne Q.
 - **Tilbudsreferencen** vises på linjerne i Fornyelsesoverblikket (også de fravalgte) og åbner tilbuddet med et klik.
   ⚠ vises, når linjen er med i flere tilbud.
-- **Ansvarlig:** mangler linjen Service Ansvarlig i PMC-arket, bruges **tilbuddets ansvarlige** (ikke den, der gemmer).
-  Service Ansvarlig fra PMC-arket overskrives aldrig. Ligger tilbuddet i papirkurven, gælder den tidligere regel igen.
+- **Ansvarlig (ejerens beslutning 22-10-2026):** tilbuddets ansvarlige (ikke den, der gemmer) bruges **kun som sidste
+  udvej**: når hverken PMC-arket (Service Ansvarlig), samme Cisco-konto, samme koncern eller kundekartoteket giver en
+  ansvarlig. Eksisterende ansvarlige ændres aldrig. Ligger tilbuddet i papirkurven, er linjen uden ansvarlig igen.
 - Brugeren får en kort besked om, hvad der skete: antal Fravalgt/I gang, og linjer, der ikke kunne kobles sikkert,
   eller som er i konflikt.
 
@@ -135,8 +137,11 @@ redigeringsadgang til Renewal tilbud. Uden adgang til Fornyelsesoverblikket gemm
 ikke (det vises). EA-team-tilbud er uændrede.
 
 **Data:** nye tabeller `quote_periods`, `quote_line_sync` og `quote_events` (tilbudshistorik – kan kun tilføjes til) og
-nye kolonner på tilbud (booket/genåbnet af og hvornår). Overblikket bygges én gang om efter opdateringen. Eksisterende
-tilbud ændrer ingen status ved opdateringen; de overføres, næste gang de gemmes.
+nye kolonner på tilbud (booket/genåbnet af og hvornår). Overblikket bygges én gang om efter opdateringen.
+**Ved selve opdateringen** (ejerens beslutning 22-10-2026): linjer helt uden ansvarlig kan få ansvarlig fra et eksisterende,
+sikkert koblet tilbud; tilbudsreferencer vises; I gang regnes kun fra hvert tilbuds nyeste version. Der skrives **ingen
+status**: eksisterende tilbuds fravalg overføres først, når tilbuddet gemmes igen, og booking kræver, at nogen trykker
+Booket.
 
 Tests: `tests/quote_booking_test.py` · med server: `tests/quote_booking_ui_test.py`.
 

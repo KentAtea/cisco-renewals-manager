@@ -24,7 +24,7 @@ import finder, recon, history, renewal
 import quote_sync
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.29.0'
+VERSION='1.28.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -314,7 +314,7 @@ def init():
   c.execute("CREATE TRIGGER IF NOT EXISTS quote_fx_events_no_delete BEFORE DELETE ON quote_fx_events BEGIN SELECT RAISE(ABORT,'Kurshistorik kan ikke slettes'); END")
   for col,kind,default in [('fx_meta','TEXT',"'{}'"),('debtor_number','TEXT',"''"),('currency','TEXT',"'DKK'"),('currency_rate','TEXT',"''"),('language','TEXT',"'da'"),('owner','TEXT',"''"),('status','TEXT',"'Kladde'"),('archived','INTEGER','0'),('deleted','INTEGER','0'),('price_protection','TEXT',"''"),('kind','TEXT',"'renewal'")]:
    if col not in columns:c.execute(f'ALTER TABLE quotes ADD COLUMN {col} {kind} DEFAULT {default}')
-  quote_sync.setup(c)   # v1.29.0 (#50): booking, genåbning, tilbudshistorik og tilbuddets periode pr. linje
+  quote_sync.setup(c)   # v1.28.0 (#50): booking, genåbning, tilbudshistorik og tilbuddets periode pr. linje
 
 def employee_list():
  with sqlite3.connect(DB) as c:
@@ -1057,7 +1057,7 @@ class Handler(BaseHTTPRequestHandler):
      "SELECT q.version,e.at,e.mode,e.fx,e.fx_date,e.source_rate,e.markup,e.source,e.reason,e.declared_by FROM quote_fx_events e JOIN quotes q ON q.id=e.quote_id "
      "WHERE q.draft=? AND COALESCE(q.kind,'renewal')=COALESCE(?,'renewal') ORDER BY e.id",(row['draft'],row['kind'] if 'kind' in row.keys() else 'renewal'))]
     except sqlite3.OperationalError:fx_hist=[]
-    info=quote_sync.overview_info(c).get(qid,{})   # v1.29.0 (#50): booking, overlap med andre tilbud og historik
+    info=quote_sync.overview_info(c).get(qid,{})   # v1.28.0 (#50): booking, overlap med andre tilbud og historik
     qhist=quote_sync.history(c,qid)
     latest_id=c.execute("SELECT id FROM quotes WHERE draft=? AND COALESCE(kind,'renewal')=COALESCE(?,'renewal') AND COALESCE(deleted,0)=0 ORDER BY version DESC LIMIT 1",(row['draft'],row['kind'] if 'kind' in row.keys() else 'renewal')).fetchone()
    self.respond(200,dict(row)|{'lines':json.loads(row['lines']),'owner_events':events,'fx_history':fx_hist,'overlaps':info.get('overlaps',[]),
@@ -1084,7 +1084,7 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/quotes':
    with sqlite3.connect(DB) as c:
     c.row_factory=sqlite3.Row; q=[dict(x) for x in c.execute('SELECT id,name,draft,dg,fx,fx_date,currency,currency_rate,language,version,created,source,owner,status,archived,deleted,COALESCE(kind,"renewal") AS kind,COALESCE(booked_at,"") AS booked_at,COALESCE(booked_by,"") AS booked_by,COALESCE(reopened_at,"") AS reopened_at,COALESCE(reopened_by,"") AS reopened_by FROM quotes ORDER BY id DESC LIMIT 500')]
-    info=quote_sync.overview_info(c)   # v1.29.0 (#50): ⚠ ved samme linjer i andre tilbud; kun nyeste version kan bookes
+    info=quote_sync.overview_info(c)   # v1.28.0 (#50): ⚠ ved samme linjer i andre tilbud; kun nyeste version kan bookes
     latest={}
     for x in c.execute("SELECT COALESCE(kind,'renewal'),draft,MAX(version) FROM quotes WHERE COALESCE(deleted,0)=0 GROUP BY 1,2"):latest[(x[0],x[1])]=x[2]
    for x in q:
@@ -1106,7 +1106,7 @@ class Handler(BaseHTTPRequestHandler):
             '/api/eaa/task':'ea_accounts','/api/eaa/opp':'ea_accounts'}
  def profile_name(self):return users.profile_name(self.headers)
  def quote_sync(self,qid):
-  """v1.29.0 (#50): tilbuddet ER gemt; fejler opdateringen af Fornyelsesoverblikket, siges det tydeligt (ingen falsk besked)."""
+  """v1.28.0 (#50): tilbuddet ER gemt; fejler opdateringen af Fornyelsesoverblikket, siges det tydeligt (ingen falsk besked)."""
   try:return quote_sync.sync_saved(DB,qid,self.profile_name())
   except Exception as exc:
    log_failure('quote_sync',exc)
@@ -1395,7 +1395,7 @@ class Handler(BaseHTTPRequestHandler):
       if old is None or old[3] or old[4]:raise ValueError('Tilbuddet findes ikke eller er arkiveret/slettet')
       if old[1]!=draft:raise ValueError('Kladdenummeret er ændret. Brug Gem som ny version for at undgå at overskrive forkert tilbud.')
       bk=c.execute("SELECT COALESCE(booked_at,''),COALESCE(booked_by,'') FROM quotes WHERE id=?",(existing_id,)).fetchone()
-      if bk[0] and not data.get('confirm_booked'):   # v1.29.0 (#50): et booket tilbud ændres kun efter aktiv bekræftelse
+      if bk[0] and not data.get('confirm_booked'):   # v1.28.0 (#50): et booket tilbud ændres kun efter aktiv bekræftelse
        raise quote_sync.Conflict(f"Tilbuddet er booket ({bk[0][:16].replace('T',' ')}{' af '+bk[1] if bk[1] else ''}). Bekræft, at du vil ændre det. "
                                  'Linjerne i Fornyelsesoverblikket beholder Booket.',booked=True)
       fx_meta=check_fx_meta(data,c.execute('SELECT fx,fx_date,fx_meta FROM quotes WHERE id=?',(existing_id,)).fetchone())
@@ -1403,12 +1403,12 @@ class Handler(BaseHTTPRequestHandler):
       log_fx_event(c,existing_id,data['fx'],fx_meta)
       c.execute('UPDATE quotes SET price_protection=?,debtor_number=?,name=?,dg=?,fx=?,fx_date=?,currency=?,currency_rate=?,language=?,source=?,lines=?,owner=?,status=? WHERE id=?',
        (pp,debtor,name,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '')),language,str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde')),existing_id))
-      c.commit()   # v1.29.0: gemt, før linjerne i Fornyelsesoverblikket opdateres (egen transaktion)
-      sync=self.quote_sync(existing_id)   # v1.29.0 (#50) – kun Renewal-tilbud
+      c.commit()   # v1.28.0: gemt, før linjerne i Fornyelsesoverblikket opdateres (egen transaktion)
+      sync=self.quote_sync(existing_id)   # v1.28.0 (#50) – kun Renewal-tilbud
       self.respond(200,{'version':old[2],'id':existing_id,'message':'Tilbud opdateret','sync':sync});return
      # "Gem som ny version" af et eksisterende tilbud: kontrollér mod seneste version; helt nyt tilbud: ingen undtagelser
      bk=quote_sync.draft_booked(c,qkind,draft)
-     if bk and not data.get('confirm_booked'):   # v1.29.0 (#50): ny version ophæver ikke bookingen, men kræver bekræftelse
+     if bk and not data.get('confirm_booked'):   # v1.28.0 (#50): ny version ophæver ikke bookingen, men kræver bekræftelse
       raise quote_sync.Conflict(f'Version {bk[1]} af tilbuddet er booket. Bekræft, at du vil gemme en ny version. Bookingen og linjernes Booket-status bevares.',booked=True)
      prior=c.execute("SELECT fx,fx_date,fx_meta FROM quotes WHERE draft=? AND COALESCE(kind,'renewal')=? AND COALESCE(deleted,0)=0 ORDER BY version DESC LIMIT 1",(draft,qkind)).fetchone() if mode=='new_version' else None
      fx_meta=check_fx_meta(data,prior)
@@ -1418,7 +1418,7 @@ class Handler(BaseHTTPRequestHandler):
      saved_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
      c.execute('UPDATE quotes SET fx_meta=? WHERE id=?',(fx_meta,saved_id))
      log_fx_event(c,saved_id,data['fx'],fx_meta)
-    sync=self.quote_sync(saved_id) if qkind=='renewal' else None   # v1.29.0 (#50)
+    sync=self.quote_sync(saved_id) if qkind=='renewal' else None   # v1.28.0 (#50)
     self.respond(200,{'version':version,'id':saved_id,'message':'Tilbudsversion gemt lokalt','sync':sync});return
    if p=='/api/quote-action':
     qid=int(data['id']);action=data['action']
@@ -1427,7 +1427,7 @@ class Handler(BaseHTTPRequestHandler):
      old=c.execute("SELECT owner,kind,COALESCE(booked_at,''),status FROM quotes WHERE id=?",(qid,)).fetchone()
      if old is None:raise ValueError('Tilbud ikke fundet')
      self.need('quotes_'+('ea' if (old[1] or '')=='ea' else 'renewal'))   # v1.25.0
-    # v1.29.0 (#50): Booket og Genåbn – samme serverhandling bag knappen i oversigten og knappen i tilbuddet
+    # v1.28.0 (#50): Booket og Genåbn – samme serverhandling bag knappen i oversigten og knappen i tilbuddet
     if action=='book':
      self.need('renewal')   # booking ændrer status i Fornyelsesoverblikket
      self.respond(200,quote_sync.book(DB,qid,self.profile_name(),bool(data.get('confirm')),bool(data.get('ack_overlap'))));return
@@ -1446,12 +1446,12 @@ class Handler(BaseHTTPRequestHandler):
      else:
       column='archived' if action in ('archive','restore') else 'deleted'
       c.execute(f'UPDATE quotes SET {column}=? WHERE id=?',(1 if action in ('archive','trash') else 0,qid))
-    renewal.quotes_changed(DB)   # v1.29.0: ansvarlig fra tilbud følger med (fx papirkurv/gendan)
+    renewal.quotes_changed(DB)   # v1.28.0: ansvarlig fra tilbud følger med (fx papirkurv/gendan)
     self.respond(200,{'ok':True});return
    self.respond(404,{'error':'Ikke fundet'})
   except users.Forbidden as e:
    self.respond(403,{'error':str(e),'forbidden':True})
-  except quote_sync.Conflict as e:   # v1.29.0 (#50): kræver bekræftelse eller allerede udført – intet er ændret
+  except quote_sync.Conflict as e:   # v1.28.0 (#50): kræver bekræftelse eller allerede udført – intet er ændret
    self.respond(409,{'error':str(e),**e.data})
   except Exception as e:
    log_failure(p,e)

@@ -1,4 +1,4 @@
-"""v1.29.0 (issue #50): Booket og Genåbn i brugerfladen – begge knapper, grøn visning, ⚠ ved overlap, bekræftelser,
+"""v1.28.0 (issue #50): Booket og Genåbn i brugerfladen – begge knapper, grøn visning, ⚠ ved overlap, bekræftelser,
 dobbeltklik, rettigheder og tilbud på linjerne i Fornyelsesoverblikket. Kræver kørende server (python app.py) i en mappe
 UDEN rigtig renewals.db (tom database). Kun opdigtede data (TESTKUNDE, Anna = administrator, Bo = Renewal, Carl = EA).
 Kør fra repo-roden: python tests/quote_booking_ui_test.py"""

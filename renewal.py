@@ -48,7 +48,7 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'customer_status TEXT', 'comment TEXT', 'signal TEXT', 'signal_key TEXT', 'line_key TEXT', 'quantity TEXT',
         'value_est INTEGER', 'inelig TEXT', 'dear_optout INTEGER', 'value_est_amt REAL', 'est_note TEXT',
         'serial_n TEXT', 'instance_n TEXT', 'stext TEXT',  # v1.21.3: normaliserede numre og samlet søgetekst til hurtige opslag
-        'owner_base TEXT', 'owner_base_src TEXT']  # v1.29.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
+        'owner_base TEXT', 'owner_base_src TEXT']  # v1.28.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
 CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', 'description': 'description', 'serial': 'serial',
@@ -86,7 +86,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v7|' + '|'.join(parts)  # v7 (v1.29.0): ansvarlig fra Renewal-tilbud (owner_base) -> bygges om én gang
+    return 'v7|' + '|'.join(parts)  # v7 (v1.28.0): ansvarlig fra Renewal-tilbud (owner_base) -> bygges om én gang
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -313,7 +313,7 @@ def _mark(c, kind, key):
 
 def _reapply(c, start):
     for kind, key in c.execute('SELECT DISTINCT kind,key FROM renewal_dirty WHERE seq>?', (start,)).fetchall():
-        if kind == 'owners':   # v1.29.0: et tilbud er gemt/booket/slettet under ombygningen
+        if kind == 'owners':   # v1.28.0: et tilbud er gemt/booket/slettet under ombygningen
             apply_quote_owners(c)
             continue
         if kind == 'pmc':
@@ -645,14 +645,14 @@ def _rebuild(db, force):
                 r['owner'], r['owner_src'] = by_gu[r['gu']].most_common(1)[0][0], 'Samme koncern'
             elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
                 r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
-        # v1.29.0 (issue #50, beslutning 8): mangler linjen Service Ansvarlig i PMC-arket, bruges Renewal-tilbuddets ansvarlige
-        # (tilbuddets egen ansvarlige – ikke den, der gemte). PMC-arkets ansvarlige overskrives aldrig. Ansvarlig fundet via
-        # konto/koncern/kundekartotek gemmes i owner_base, så den kommer tilbage, hvis tilbuddet slettes eller er fra en
-        # tidligere periode.
+        # v1.28.0 (issue #50, ejerens beslutning 22-10-2026): Renewal-tilbuddets ansvarlige (tilbuddets egen – ikke den, der
+        # gemte) bruges KUN som sidste udvej: når hverken PMC-arket, samme Cisco-konto, samme koncern eller kundekartoteket
+        # giver en ansvarlig. Eksisterende ansvarlige ændres aldrig. owner_base er ansvarlig uden tilbud, så linjen bliver
+        # tom igen, hvis tilbuddet slettes eller hører til en tidligere periode.
         qlinks = pmc.annotate(pmc.quote_links_c(c), pmc.rows_resolver(rows))   # sikker kobling ud fra den nye liste
         for r in rows:
             r['owner_base'], r['owner_base_src'] = r['owner'], r['owner_src']
-            if r['owner_src'] != 'PMC' and not r.get('minor'):
+            if not r['owner'] and not r.get('minor'):   # ejerens beslutning 22-10-2026: kun som sidste udvej
                 qo = quote_owner(r, qlinks)
                 if qo:
                     r['owner'], r['owner_src'] = canon(qo[0]), 'Tilbud ' + qo[1]
@@ -961,7 +961,7 @@ def search(db, args):
         cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.27.0 (#42)
         r.update(status_cat=statuses.LABELS[cat], status_cat_key=cat, derived_status=derived, quote_no=offer,
                  treatment=pmc.TREATMENT_LABELS.get(treatment, ''), nav_label=r.get('nav') or '')
-        lf = pmc.link_for_row(r, links)   # v1.29.0 (#50): tilbud i programmet – kan åbnes fra linjen; ⚠ ved flere tilbud
+        lf = pmc.link_for_row(r, links)   # v1.28.0 (#50): tilbud i programmet – kan åbnes fra linjen; ⚠ ved flere tilbud
         r['quotes'] = [{k: q.get(k) for k in ('id', 'draft', 'version', 'status', 'kind', 'booked', 'excluded', 'archived')} for q in lf['quote_links']]
         r['quote_conflict'] = lf['quote_conflict']
     return {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
@@ -1107,7 +1107,7 @@ def update(db, data):
 
 
 def write_c(c, r, field, value, stamp, done=None):
-    """Én linjes status eller kommentar – den ENE skrivevej for flueben/masseopdatering og (v1.29.0) Renewal-tilbud.
+    """Én linjes status eller kommentar – den ENE skrivevej for flueben/masseopdatering og (v1.28.0) Renewal-tilbud.
     Linjer i PMC-arket gemmes på PMC-linjen med programmets forrang (overlever ny PMC-import); andre linjer i
     renewal_edits. Værdien hører til linjens nuværende fornyelsesperiode (Ciscos slutdato, v1.23.0). Kaldes inde i en
     åben skrivetransaktion. Returnerer False, hvis linjen allerede er skrevet i samme handling (samme PMC-linje)."""
@@ -1167,7 +1167,7 @@ def quote_owner(r, qlinks):
 
 
 def apply_quote_owners(c, qlinks=None):
-    """v1.29.0: genberegn ansvarlig fra Renewal-tilbud uden fuld ombygning (efter gem, booking, papirkurv m.m.).
+    """v1.28.0: genberegn ansvarlig fra Renewal-tilbud uden fuld ombygning (efter gem, booking, papirkurv m.m.).
     Kun linjer, der kan være påvirket: linjer med ansvarlig fra et tilbud og linjer med et tilbudsnummer."""
     if qlinks is None:
         qlinks = pmc.quote_links_c(c)
@@ -1184,7 +1184,7 @@ def apply_quote_owners(c, qlinks=None):
     changed = []
     for r in rows:
         owner, src = r['owner_base'] or '', r['owner_base_src'] or ''
-        if src != 'PMC':
+        if not owner:   # kun som sidste udvej – PMC, konto, koncern og kundekartotek går forrest
             qo = quote_owner(r, qlinks)
             if qo:
                 owner, src = canon(qo[0]), 'Tilbud ' + qo[1]
@@ -1197,7 +1197,7 @@ def apply_quote_owners(c, qlinks=None):
 
 
 def quotes_changed(db):
-    """v1.29.0: kaldes efter alle ændringer af Renewal-tilbud (gem, booking, genåbning, status, papirkurv, arkiv)."""
+    """v1.28.0: kaldes efter alle ændringer af Renewal-tilbud (gem, booking, genåbning, status, papirkurv, arkiv)."""
     with sqlite3.connect(db, timeout=30) as c:
         if not c.execute("SELECT name FROM sqlite_master WHERE name='renewal_rows'").fetchone():
             return
@@ -1216,7 +1216,7 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
                ('Servicetilstand (E)', 'nav'), ('Tilbudsnr. (PMC)', 'quote_no'), ('Afledt status', 'derived_status'), ('Tilbudsbehandling', 'treatment'),
                ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
                ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig'),
-               ('Tilbud i programmet', 'quote_refs')]   # v1.29.0 (#50)
+               ('Tilbud i programmet', 'quote_refs')]   # v1.28.0 (#50)
 
 
 def export_xlsx(db, args):

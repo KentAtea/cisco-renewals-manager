@@ -1,4 +1,4 @@
-"""v1.29.0 (issue #50): Renewal-tilbud → Fornyelsesoverblik – I gang, Fravalgt, Booket, Genåbn, genvalg, flere tilbud,
+"""v1.28.0 (issue #50): Renewal-tilbud → Fornyelsesoverblik – I gang, Fravalgt, Booket, Genåbn, genvalg, flere tilbud,
 perioder, rettigheder og ny PMC-import. Uden server. Kun opdigtede data (TESTKUNDE, Anna/Bo/Carl).
 Kør fra repo-roden: python tests/quote_booking_test.py"""
 import os, sys, io, json, sqlite3, datetime
@@ -78,7 +78,8 @@ check(all(R[INST(n)]['derived_status'] == '' for n in (1, 3, 4)), 'Ingen afledt 
 check([q['draft'] for q in R[INST(2)]['quotes']] == ['KL-1001'] and R[INST(2)]['quotes'][0]['excluded'] and R[INST(1)]['quotes'][0]['id'] == qa,
       'Tilbudsreferencen ses på både tilvalgte og fravalgte linjer (og kan åbnes med tilbuddets id)')
 check(R[INST(1)]['owner'] == 'Bo' and R[INST(1)]['owner_src'] == 'PMC', 'Eksisterende Service Ansvarlig (PMC) bevares')
-check(R[INST(4)]['owner'] == 'Carl' and R[INST(4)]['owner_src'] == 'Tilbud KL-1001', 'Manglende Service Ansvarlig udfyldes fra tilbuddets ansvarlige (ikke den, der gemte)')
+check(R[INST(4)]['owner'] == 'Bo' and R[INST(4)]['owner_src'] == 'Samme Cisco-konto',
+      'Ansvarlig fundet via samme Cisco-konto bevares – tilbuddets ansvarlige bruges kun som sidste udvej (ejerens beslutning)')
 check(R[INST(6)]['status_cat_key'] == 'declined' and any('Navision' in x['reason'] for x in s['conflicts']), 'Navision-fravalgt + tilvalgt i tilbud: Fravalgt og vist som konflikt')
 check(s['unmatched'] == ['779999'] and s['declined_now'] == 1 and s['lines'] == 6, f"Manglende kobling vises – minor-linjer tæller ikke ({s['unmatched']}, {s['lines']} linjer)")
 with sqlite3.connect(db) as c:
@@ -205,7 +206,8 @@ with sqlite3.connect(db) as c:
     users.set_access(c, '', ids['Anna'], ['renewal'], True); users.set_access(c, 'Anna', ids['Bo'], ['renewal'], False)
 # n -> (instans, serie). 12 og 13 deler serienummer (to hovedlinjer, forskellige instanser).
 DEV = {11: ('771111', 'FOCR0011'), 12: ('771112', 'FOCRDUP1'), 13: ('771113', 'FOCRDUP1'), 14: ('771114', 'FOCR0014'),
-       15: ('771115', 'FOCR0015'), 16: ('771116', 'FOCR0016'), 17: ('771117', 'FOCR0017'), 18: ('771118', 'FOCR0018')}
+       15: ('771115', 'FOCR0015'), 16: ('771116', 'FOCR0016'), 17: ('771117', 'FOCR0017'), 18: ('771118', 'FOCR0018'),
+       19: ('771119', 'FOCR0019'), 20: ('771120', 'FOCR0020')}
 END3 = {n: T + datetime.timedelta(days=70 + n) for n in DEV}
 def ccwr3(ends):
     b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
@@ -226,6 +228,25 @@ def dl(n, excluded=False, inst=True):
     return {'product': 'C9300-48P', 'serial': DEV[n][1], 'instance': DEV[n][0] if inst else '', 'qty': '1', 'major_minor': 'Major', 'net_usd': '100', 'excluded': excluded}
 def rows3():
     return {r['instance']: r for r in renewal.search(db, {'q': 'TESTKUNDE SIGMA', 'minor': 'show'})['rows']}
+
+print('   Ansvarlig fra tilbud kun som sidste udvej (ejerens beslutning 22-10-2026):')
+with sqlite3.connect(db) as c:   # et tilbud gemt FØR opdateringen (ingen synkronisering) – som ved opdatering fra v1.27.0
+    c.execute("INSERT INTO quotes(kind,name,draft,version,created,lines,owner,status) VALUES('renewal','TESTKUNDE SIGMA A/S','KL-OLD2',1,'2026-10-01',?,'Carl','Kladde')",
+              (json.dumps([dl(20, True)]),))
+renewal.rebuild(db, force=True); R = rows3()
+check(R['771120']['owner'] == 'Carl' and R['771120']['owner_src'] == 'Tilbud KL-OLD2' and R['771120']['customer_status'] == '',
+      'Ved opdatering uden nyt gem: tom ansvarlig udfyldes fra et eksisterende, sikkert koblet tilbud – ingen status skrives')
+check(all(not R[DEV[n][0]]['owner'] for n in DEV if n != 20), 'Ingen andre linjer får ansvarlig fra tilbuddet')
+q19, _ = save('KL-R10', [dl(19)], 'Carl')
+check(rows3()['771119']['owner_src'] == 'Tilbud KL-R10', 'Tom ansvarlig udfyldes også ved gem')
+pmc.save_import(db, 'pmc-owner.xlsx', [dict(x, owner='Bo' if x['instance'] == '771119' else x['owner']) for x in pmc3('Afventer kunden')] +
+                [{'row_number': 9, 'customer': 'TESTKUNDE SIGMA A/S', 'product': 'C9300-48P', 'serial': DEV[19][1], 'instance': DEV[19][0], 'service': 'SNT',
+                  'expiry': END3[19].strftime('%d-%m-%Y'), 'owner': 'Bo', 'customer_status': '', 'comment': '', 'opportunity': '100', 'selection': 'Tilvalgt', 'offer': ''}], {}, {})
+renewal.rebuild(db, force=True); R = rows3()
+check(R['771119']['owner'] == 'Bo' and R['771119']['owner_src'] == 'PMC', 'Får linjen Service Ansvarlig i PMC-arket, går PMC forrest')
+check(R['771120']['owner'] == 'Bo' and R['771120']['owner_src'] == 'Samme Cisco-konto', 'Findes en ansvarlig via samme Cisco-konto, går den forrest for tilbuddets')
+pmc.save_import(db, 'pmc-reset.xlsx', pmc3('Afventer kunden'), {}, {}); renewal.rebuild(db, force=True)
+with sqlite3.connect(db) as c: c.execute("UPDATE quotes SET deleted=1 WHERE draft IN ('KL-OLD2','KL-R10')")
 
 print('   Fund 1 – samme enhed med instans i ét tilbud og kun serie i et andet:')
 qx, sx = save('KL-R1', [dl(11)], 'Bo')
