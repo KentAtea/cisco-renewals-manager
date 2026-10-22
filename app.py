@@ -1152,7 +1152,7 @@ class Handler(BaseHTTPRequestHandler):
    self.send_response(200);self.send_header('Content-Type','application/pdf' if kind=='pdf' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{filename}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p in ('/api/activity','/api/activity/log','/api/activity/verify'):
    # v1.30.0: aktivitetsloggen. Historik på én enhed følger enhedens se-rettighed; hele loggen og kontrollen kun administrator
-   # (indtil ejeren har besluttet, hvem der må se loggen – #28).
+   # (ejerens beslutning 22-10-2026, #28).
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
    try:

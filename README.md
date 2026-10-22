@@ -111,7 +111,7 @@ Bygger oven på v1.29.0 (Mac-version) og installeres som almindelig opdatering f
 "Ikke registreret (før v1.30.0)", og lukkede perioder vises som automatiske hændelser. Der opdigtes ingen personer eller
 tidspunkter. Opdateringen ændrer ingen eksisterende data. Den tilføjer kun de to nye tabeller.
 
-**Foreløbige valg, til ejerens beslutning (#28):** Kun administratoren ser hele loggen. Intet slettes, indtil Atea
+**Besluttet af ejeren 22-10-2026 (#28):** Kun administratoren ser hele loggen. Intet slettes, indtil Atea
 fastsætter en opbevaringstid.
 
 **Rettet efter gennemgang (ChatGPT, 22-10-2026):**
