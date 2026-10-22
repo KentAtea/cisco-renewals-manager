@@ -755,4 +755,9 @@ def sources(db):
             add('PMC / Renewal-ark', row[0] if row else '', f'{row[2]} linjer · {row[1]}' if row else 'Ikke importeret')
         except sqlite3.OperationalError:
             pass
+        try:   # #66: QS-filen vises for sig – den erstatter ikke PMC-arket
+            row = c.execute('SELECT imported,filename,row_count FROM qs_imports ORDER BY id DESC LIMIT 1').fetchone()
+            add('QS-fil (Cisco + Navision)', row[0] if row else '', f'{row[2]} linjer · {row[1]}' if row else 'Ikke importeret')
+        except sqlite3.OperationalError:
+            pass
     return {'sources': out, 'warning_days': 8}

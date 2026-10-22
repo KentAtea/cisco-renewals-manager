@@ -1,0 +1,762 @@
+"""QS-import (#66) – den QS-berigede Excel-fil (Cisco/FYRR-data suppleret med Navision-data).
+
+Kilde og afgrænsning (ejerens beslutninger 22-10-2026):
+* Filen lægges i det eksisterende PMC-felt og genkendes på indholdet (faner og overskrifter) – ikke på filnavnet.
+* QS har sit EGET lager (qs_imports, qs_lines, qs_field_log). En QS-import rører aldrig PMC-snapshottet (pmc_rows),
+  status, kommentarer, tilbud, kurve, bookinglåse, fravalg eller historik.
+* Forhåndsvisning før skrivning. Bekræftelsen kontrolleres med en kontrolnøgle inde i skrivelåsen, så en forældet
+  forhåndsvisning aldrig skriver. Alt skrives i én transaktion sammen med hændelsen i aktivitetsloggen.
+* En tom QS-celle sletter aldrig en gemt værdi. QS-linjer slettes aldrig (heller ikke, når de mangler i en ny fil).
+* Kildeprioritet: QS må opdatere en sikkert matchet linjes serviceansvarlige og KAM. Tilbudsnr. gemmes kun som
+  QS-reference (med historik) og giver aldrig status, I gang, booking eller bookinglås. Servicetilstand: PMC-arket
+  vinder i testfasen; uenighed vises som konflikt med begge værdier og importdatoer.
+* Match aldrig på kundenavn. Instansnummer (ellers serienummer + produkt) skal være entydigt, og QS-slutdatoen skal
+  høre til Ciscos nuværende fornyelse (højst NEW_PERIOD_DAYS fra hinanden). Alt andet vises som "Kun i QS – ikke
+  afstemt" eller "Kræver afklaring" og tæller ikke med i mål, prognoser eller bookingomsætning.
+"""
+import collections
+import datetime
+import hashlib
+import io
+import json
+import posixpath
+import re
+import sqlite3
+import uuid
+import xml.etree.ElementTree as ET
+import zipfile
+
+import activity
+import history
+import navstate
+import periods
+import pmc
+
+# Overskrifterne er verificeret 22-10-2026 mod overskriftsrækken (række 1) i en QS-fil fra ejeren. Filen indeholdt
+# kun overskrifter – ingen datarækker. Rækkefølgen er filens (A..AC). Navnene er de samme som i PMC-arkets fane Data;
+# PMC-arket har desuden teamets egne kolonner "Kommentar" og "Status på kunden", som QS-filen IKKE har.
+HEADERS = collections.OrderedDict([
+    ('source_table', 'TableName'),
+    ('site_global', '[D Install-Site Global Name]'),
+    ('site', 'D Install-Site Name'),
+    ('architecture', 'Architecture'),
+    ('selection', 'Servicetilstand'),
+    ('product', '[D Item Name]'),
+    ('serial', 'SerieNummer'),
+    ('instance', 'InstansId'),
+    ('service', 'D Service Level'),
+    ('eos_date', '[D End of Support Date]'),
+    ('begin_date', '[D Item Begin Date]'),
+    ('d_item_end', '[D Item End Date]'),
+    ('n_item_end', '[N Item End Date]'),
+    ('exp_month', 'Expiration Month'),
+    ('quantity', 'Quantity'),
+    ('adj_opportunity', '[Adjusted Opportunity]'),
+    ('include_calcs', '[Adjusted Include in Calcs]'),
+    ('renewal_status', '[Adjusted Renewal Status]'),
+    ('otrr_status', 'OTRR Renewed Status'),
+    ('otrr_adjusted', 'OTRR Adjusted Renewed'),
+    ('lookup_customer', 'Look-Up Customer Name'),
+    ('debitor_name', 'Debitor Navn'),
+    ('owner', 'Service Ansvarlig'),
+    ('kam', 'KAM'),
+    ('offer', 'Tilbuds nr.'),
+    ('qs_status', 'Status'),
+    ('description', 'Beskrivelse'),
+    ('contract_expiry', 'ContractExpirationDate'),
+    ('cancelled', 'Line Cancelled'),
+])
+FIELDS = list(HEADERS)
+# Kendetegn for en QS-fane: disse overskrifter skal alle findes i række 1 …
+REQUIRED = ('selection', 'product', 'serial', 'instance', 'd_item_end', 'owner', 'kam', 'offer')
+# … og ingen af PMC-arkets egne kolonner må findes (så er det et PMC-ark, som læses som i dag).
+PMC_ONLY = ('Kommentar', 'Status på kunden')
+DATE_FIELDS = ('eos_date', 'begin_date', 'd_item_end', 'n_item_end', 'contract_expiry')
+# Felter, hvor en ændring vises som en virkning i forhåndsvisningen
+EFFECT_FIELDS = ('owner', 'kam', 'offer', 'selection')
+LABELS = {'owner': 'Serviceansvarlig', 'kam': 'KAM', 'offer': 'QS-tilbudsnr.', 'selection': 'Servicetilstand',
+          'adj_opportunity': 'Adjusted Opportunity (USD)'}
+STATE_LABELS = {
+    'matched': 'Sikkert matchet',
+    'unmatched': 'Kun i QS – ikke afstemt',
+    'ambiguous': 'Kræver afklaring: flere mulige Cisco-linjer',
+    'ids_conflict': 'Kræver afklaring: modstridende instans-/serienummer',
+    'period_other': 'Kræver afklaring: anden fornyelsesperiode end Ciscos',
+    'period_unknown': 'Kræver afklaring: slutdato mangler',
+    'invalid': 'Fejl i linjen',
+}
+REVIEW_STATES = ('ambiguous', 'ids_conflict', 'period_other', 'period_unknown', 'invalid')
+MAX_BYTES = 35_000_000
+MAX_ROWS = 300_000
+STAGE_HOURS = 2
+EXAMPLES = 25
+COUNT_KEYS = ('rows', 'new', 'changed', 'unchanged', 'matched', 'unmatched', 'ambiguous', 'ids_conflict', 'period_other', 'period_unknown',
+              'invalid', 'duplicate_rows', 'duplicate_same', 'owner_changes', 'kam_changes', 'offer_changes', 'selection_conflicts',
+              'selection_qs_optout', 'not_in_file')
+
+NS = pmc.NS
+
+
+class Stale(ValueError):
+    """Data er ændret siden forhåndsvisningen – bekræftelsen afvises (intet skrives)."""
+
+
+STALE_MSG = ('Data er ændret, siden forhåndsvisningen blev lavet (fx en ny CCW-R-, PMC- eller QS-import). Intet er gemt. '
+             'Indlæs QS-filen igen for at få en ny forhåndsvisning.')
+
+
+def _norm(v):
+    return history._norm(v)
+
+
+def _hn(h):
+    return pmc.normalized(h)
+
+
+def setup(c_or_db):
+    if isinstance(c_or_db, sqlite3.Connection):
+        _setup(c_or_db)
+        return
+    with sqlite3.connect(c_or_db) as c:
+        _setup(c)
+
+
+def _setup(c):
+    activity.setup(c)
+    cols = ', '.join(f'{f} TEXT' for f in FIELDS)
+    c.execute('CREATE TABLE IF NOT EXISTS qs_imports (id INTEGER PRIMARY KEY, filename TEXT, sha256 TEXT, imported TEXT, actor TEXT, '
+              'sheet TEXT, row_count INTEGER, counts TEXT, columns TEXT)')
+    # Én række pr. QS-linje (instans/serie+produkt og fornyelse). Felterne er de seneste IKKE-tomme værdier fra QS.
+    c.execute(f'CREATE TABLE IF NOT EXISTS qs_lines (id INTEGER PRIMARY KEY, uid TEXT UNIQUE, ident TEXT, end_iso TEXT, {cols}, '
+              'row_number INTEGER, first_import INTEGER, last_import INTEGER, match_state TEXT, match_ident TEXT, match_note TEXT)')
+    c.execute('CREATE INDEX IF NOT EXISTS qs_lines_ident ON qs_lines(ident)')
+    # Feltændringer mellem importer – kan kun tilføjes til (fx tidligere QS-tilbudsnumre kan spores)
+    c.execute('CREATE TABLE IF NOT EXISTS qs_field_log (id INTEGER PRIMARY KEY, line_id INTEGER, import_id INTEGER, field TEXT, '
+              'old TEXT, new TEXT, changed TEXT)')
+    c.execute('CREATE INDEX IF NOT EXISTS qs_field_log_line ON qs_field_log(line_id)')
+    c.execute('CREATE TABLE IF NOT EXISTS qs_stage (token TEXT PRIMARY KEY, created TEXT, actor TEXT, filename TEXT, sha256 TEXT, '
+              'sheet TEXT, fp TEXT, payload TEXT)')
+    c.execute("CREATE TRIGGER IF NOT EXISTS qs_lines_no_delete BEFORE DELETE ON qs_lines BEGIN SELECT RAISE(ABORT,'QS-linjer kan ikke slettes'); END")
+    c.execute("CREATE TRIGGER IF NOT EXISTS qs_imports_no_delete BEFORE DELETE ON qs_imports BEGIN SELECT RAISE(ABORT,'QS-importer kan ikke slettes'); END")
+    c.execute("CREATE TRIGGER IF NOT EXISTS qs_field_log_no_delete BEFORE DELETE ON qs_field_log BEGIN SELECT RAISE(ABORT,'QS-historik kan ikke slettes'); END")
+    c.execute("CREATE TRIGGER IF NOT EXISTS qs_field_log_no_update BEFORE UPDATE ON qs_field_log BEGIN SELECT RAISE(ABORT,'QS-historik kan ikke ændres'); END")
+
+
+# ---------------------------------------------------------------- læsning af Excel-filen
+
+def _workbook(z):
+    names = z.namelist()
+    if len(names) > 500:
+        raise ValueError('For mange filer i Excel-arkivet')
+    ss = []
+    if 'xl/sharedStrings.xml' in names:
+        ss = [''.join(x.itertext()) for x in ET.fromstring(z.read('xl/sharedStrings.xml'))]
+    wb = ET.fromstring(z.read('xl/workbook.xml'))
+    rels = ET.fromstring(z.read('xl/_rels/workbook.xml.rels'))
+    targets = {r.get('Id'): r.get('Target') for r in rels}
+    sheets = []
+    for s in wb.findall('.//m:sheet', NS):
+        t = targets.get(s.get('{%s}id' % NS['r'])) or ''
+        path = t.lstrip('/') if t.startswith('/') else posixpath.normpath('xl/' + t)
+        sheets.append({'name': s.get('name') or '', 'state': s.get('state') or 'visible', 'path': path if path in names else ''})
+    return ss, sheets
+
+
+def _rows(z, path, ss):
+    """(rækkenummer, {kolonne: tekst}) for hver række i fanen – læses løbende (store filer)."""
+    with z.open(path) as fh:
+        for _, el in ET.iterparse(fh, events=('end',)):
+            if not el.tag.endswith('}row'):
+                continue
+            cells = {}
+            for cell in el.findall('m:c', NS):
+                m = re.match(r'[A-Z]+', cell.get('r', ''))
+                if m:
+                    cells[m.group()] = pmc.cell_value(cell, ss)
+            yield int(el.get('r', '0')), cells
+            el.clear()
+
+
+def _header(z, path, ss):
+    for rowno, cells in _rows(z, path, ss):
+        return cells if rowno == 1 else {}
+    return {}
+
+
+def _kind_of(headers):
+    hs = {_hn(v) for v in headers.values() if str(v or '').strip()}
+    if any(_hn(x) in hs for x in PMC_ONLY):
+        return 'pmc'
+    if all(_hn(HEADERS[k]) in hs for k in REQUIRED):
+        return 'qs'
+    return ''
+
+
+def detect(blob):
+    """Hvilken slags fil er det? {'kind': 'qs', 'sheet': navn} eller {'kind': 'pmc'}.
+    PMC = fanen Data med PMC-arkets egne kolonner (Kommentar / Status på kunden) – læses som i dag (pmc.import_pmc).
+    QS  = præcis én fane (også skjult) med QS-overskrifterne i række 1 og UDEN PMC-arkets egne kolonner.
+    Alt andet sendes uændret videre til PMC-importen, som giver sine egne fejlbeskeder."""
+    if len(blob) > MAX_BYTES:
+        raise ValueError('Filen er for stor (maks. 35 MB)')
+    try:
+        z = zipfile.ZipFile(io.BytesIO(blob))
+    except zipfile.BadZipFile:
+        raise ValueError('Filen kan ikke læses som en Excel-fil (.xlsx)')
+    with z:
+        ss, sheets = _workbook(z)
+        kinds = []
+        for s in sheets:
+            if s['path']:
+                kinds.append((s, _kind_of(_header(z, s['path'], ss))))
+    if any(k == 'pmc' and _hn(s['name']) == 'data' for s, k in kinds):
+        return {'kind': 'pmc'}
+    qs = [s for s, k in kinds if k == 'qs']
+    if len(qs) > 1:
+        raise ValueError('Filen har flere faner med QS-overskrifter (' + ', '.join(s['name'] for s in qs) +
+                         '). Gem en fil med kun én QS-fane. Intet er gemt.')
+    if qs:
+        return {'kind': 'qs', 'sheet': qs[0]['name']}
+    return {'kind': 'pmc'}
+
+
+def iso(value):
+    """Excel-dato (tal) eller tekst -> 'YYYY-MM-DD'; tom -> ''; ugyldig -> None."""
+    v = str(value or '').strip()
+    if not v:
+        return ''
+    x = pmc.iso_date(v)[:10]
+    return x if periods._d(x) else None
+
+
+def parse(blob, sheet=None):
+    """Læs QS-fanen. Returnerer (records, meta). Hver record har alle FIELDS (tekst som i filen), row_number,
+    end_iso og errors (liste med fejl i linjen, fx ugyldig dato)."""
+    if len(blob) > MAX_BYTES:
+        raise ValueError('QS-filen er for stor (maks. 35 MB)')
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        ss, sheets = _workbook(z)
+        cand = [s for s in sheets if s['path'] and (sheet is None or s['name'] == sheet)]
+        if not cand:
+            raise ValueError('QS-fanen blev ikke fundet i filen')
+        s = cand[0]
+        records, mapping, headers = [], {}, {}
+        for rowno, cells in _rows(z, s['path'], ss):
+            if rowno == 1:
+                headers = cells
+                by_h = {_hn(h): col for col, h in cells.items() if str(h or '').strip()}
+                for k, h in HEADERS.items():
+                    if _hn(h) in by_h:
+                        mapping[k] = by_h[_hn(h)]
+                missing = [HEADERS[k] for k in REQUIRED if k not in mapping]
+                if missing:
+                    raise ValueError('QS-fanen mangler forventede kolonner: ' + ', '.join(missing))
+                continue
+            if rowno < 1 or not cells:
+                continue
+            x = {k: str(cells.get(col, '') or '').strip() for k, col in mapping.items()}
+            for k in FIELDS:
+                x.setdefault(k, '')
+            if not any(x[k] for k in ('product', 'serial', 'instance')):
+                continue
+            x['row_number'] = rowno
+            errs = []
+            for f in DATE_FIELDS:
+                if iso(x[f]) is None:
+                    errs.append(f'Ugyldig dato i {HEADERS[f]}')
+            x['end_iso'] = iso(x['d_item_end']) or ''
+            if not (x['instance'] or x['serial']):
+                errs.append('Hverken InstansId eller SerieNummer')
+            x['errors'] = errs
+            records.append(x)
+            if len(records) > MAX_ROWS:
+                raise ValueError(f'QS-filen har flere end {MAX_ROWS:,} linjer'.replace(',', '.'))
+    if not records:
+        raise ValueError('QS-filen indeholder ingen datalinjer (kun overskrifter). Intet er gemt.')
+    known = {_hn(h) for h in HEADERS.values()}
+    extra = [h for h in headers.values() if str(h or '').strip() and _hn(h) not in known]
+    absent = [HEADERS[k] for k in FIELDS if k not in mapping]
+    return records, {'sheet': s['name'], 'sheet_state': s['state'], 'rows': len(records), 'columns': list(headers.values()),
+                     'extra_columns': extra, 'missing_columns': absent}
+
+
+# ---------------------------------------------------------------- match mod Ciscos data i Fornyelsesoverblikket
+
+def ident_of(rec):
+    return history.ident(rec.get('instance'), rec.get('serial'), rec.get('product'))
+
+
+class Index:
+    """Opslag over Ciscos linjer i Fornyelsesoverblikket (src='cisco'). rows: dicts med ident, instance, serial,
+    product, end_iso."""
+
+    def __init__(self, rows):
+        self.inst, self.sp, self.ser = collections.defaultdict(list), collections.defaultdict(list), collections.defaultdict(list)
+        for r in rows:
+            x = {'ident': r['ident'], 'i': _norm(r.get('instance')), 's': _norm(r.get('serial')),
+                 'p': _norm(r.get('product')), 'end': str(r.get('end_iso') or '')[:10]}
+            if x['i']:
+                self.inst[x['i']].append(x)
+            if x['s']:
+                self.sp[(x['s'], x['p'])].append(x)
+                self.ser[x['s']].append(x)
+
+
+def classify(rec, idx):
+    """(tilstand, Cisco-ident, forklaring) for én QS-linje. Gætter aldrig: alt usikkert er 'Kræver afklaring'."""
+    if rec.get('errors'):
+        return 'invalid', '', '; '.join(rec['errors'])
+    i, s, p = _norm(rec.get('instance')), _norm(rec.get('serial')), _norm(rec.get('product'))
+    if i:
+        cand = idx.inst.get(i, [])
+        if not cand:
+            other = [x for x in idx.ser.get(s, []) if x['i'] and x['i'] != i] if s else []
+            if other:
+                return 'ids_conflict', '', ('Serienummeret findes i Ciscos data med et andet instansnummer. '
+                                            'Forbindelsen er ikke dokumenteret – ingen automatisk kobling.')
+            return 'unmatched', '', 'Instansnummeret findes ikke i Ciscos seneste data'
+    elif s:
+        cand = idx.sp.get((s, p), [])
+        if not cand:
+            return 'unmatched', '', 'Serienummer + produkt findes ikke i Ciscos seneste data'
+    else:
+        return 'invalid', '', 'Hverken InstansId eller SerieNummer'
+    if len({x['ident'] for x in cand}) > 1 or len(cand) > 1:
+        return 'ambiguous', '', f'{len(cand)} Cisco-linjer har samme nummer'
+    x = cand[0]
+    if i and s and x['s'] and x['s'] != s:
+        return 'ids_conflict', x['ident'], 'Instansnummeret passer, men serienummeret er et andet end hos Cisco'
+    qe, ce = rec.get('end_iso') or '', x['end']
+    if not qe or not ce:
+        return 'period_unknown', x['ident'], ('QS-filen har ingen slutdato' if not qe else 'Cisco har ingen slutdato') + \
+            ' – fornyelsesperioden kan ikke kontrolleres'
+    if abs((periods._d(qe) - periods._d(ce)).days) > periods.NEW_PERIOD_DAYS:
+        return 'period_other', x['ident'], f'QS-slutdato {qe} hører ikke til Ciscos nuværende fornyelse ({ce})'
+    return 'matched', x['ident'], ''
+
+
+def _settle(items):
+    """items: [(rec, state, ident, note)]. To QS-linjer, der peger på samme Cisco-linje, gøres begge usikre."""
+    per = collections.Counter(ident for _, st, ident, _ in items if st == 'matched')
+    out = []
+    for rec, st, ident, note in items:
+        if st == 'matched' and per[ident] > 1:
+            st, note = 'ambiguous', f'{per[ident]} QS-linjer peger på den samme Cisco-linje'
+        out.append((rec, st, ident, note))
+    return out
+
+
+def _cisco_rows(c):
+    try:
+        return [dict(zip(('ident', 'instance', 'serial', 'product', 'end_iso', 'owner', 'owner_src', 'qs_id'), r)) for r in c.execute(
+            "SELECT ident,instance,serial,product,end_iso,owner,owner_src,qs_id FROM renewal_rows WHERE src='cisco'")]
+    except sqlite3.OperationalError:
+        try:
+            return [dict(zip(('ident', 'instance', 'serial', 'product', 'end_iso', 'owner', 'owner_src'), r), qs_id=None) for r in
+                    c.execute("SELECT ident,instance,serial,product,end_iso,owner,owner_src FROM renewal_rows WHERE src='cisco'")]
+        except sqlite3.OperationalError:
+            return []
+
+
+def overlay(c, rows, canon):
+    """Kaldes fra renewal.build, efter at PMC-arkets ansvarlige er sat og FØR ansvarlige udledes fra konto/koncern/
+    kundekartotek og tilbud. Sætter r['qs_id'] på sikkert matchede Cisco-linjer og – når QS har en ansvarlig –
+    r['owner'] = QS' serviceansvarlig (owner_src 'QS'). En tom QS-celle ændrer intet.
+    Matchningen regnes ud på ny mod de aktuelle Cisco-linjer (samme regler som forhåndsvisningen)."""
+    try:
+        lines = [dict(zip(('id', 'instance', 'serial', 'product', 'end_iso', 'owner', 'last_import', 'd_item_end', 'n_item_end',
+                           'eos_date', 'begin_date', 'contract_expiry'), r)) for r in c.execute(
+            'SELECT id,instance,serial,product,end_iso,owner,last_import,d_item_end,n_item_end,eos_date,begin_date,contract_expiry FROM qs_lines')]
+    except sqlite3.OperationalError:
+        return 0
+    if not lines:
+        return 0
+    cisco = [r for r in rows if r.get('src') == 'cisco']
+    idx = Index(cisco)
+    best = {}
+    for q in lines:
+        q['errors'] = [f'Ugyldig dato i {HEADERS[f]}' for f in DATE_FIELDS if iso(q.get(f)) is None]
+        st, ident, _ = classify(q, idx)
+        if st != 'matched':
+            continue
+        best.setdefault(ident, []).append(q)
+    pick = {}
+    for ident, qs in best.items():
+        top = max(q['last_import'] or 0 for q in qs)
+        newest = [q for q in qs if (q['last_import'] or 0) == top]
+        if len(newest) == 1:   # to linjer fra samme (nyeste) import på samme Cisco-linje -> ingen af dem
+            pick[ident] = newest[0]
+    n = 0
+    for r in cisco:
+        q = pick.get(r['ident'])
+        if not q:
+            continue
+        r['qs_id'] = q['id']
+        n += 1
+        if str(q['owner'] or '').strip():
+            r['owner'], r['owner_src'] = canon(q['owner']), 'QS'
+    return n
+
+
+# ---------------------------------------------------------------- forhåndsvisning og bekræftelse
+
+def _fp(c):
+    """Kontrolnøgle: ændres, når noget, forhåndsvisningen bygger på, ændres (QS, PMC, CCW-R, overblikket)."""
+    parts = []
+    for sql in ('SELECT MAX(id) FROM qs_imports', 'SELECT MAX(id) FROM qs_field_log', 'SELECT COUNT(*) FROM qs_lines',
+                'SELECT MAX(id) FROM pmc_imports', 'SELECT MAX(id) FROM ccwr_imports', "SELECT v FROM renewal_meta WHERE k='build'"):
+        try:
+            r = c.execute(sql).fetchone()
+            parts.append(str(r[0] if r else ''))
+        except sqlite3.OperationalError:
+            parts.append('-')
+    return '|'.join(parts)
+
+
+def _existing(c):
+    cols = ['id', 'uid', 'ident', 'end_iso', 'last_import'] + FIELDS
+    by_uid, by_ident = {}, collections.defaultdict(list)
+    for r in c.execute(f'SELECT {",".join(cols)} FROM qs_lines'):
+        d = dict(zip(cols, r))
+        by_uid[d['uid']] = d
+        if d['ident']:
+            by_ident[d['ident']].append(d)
+    return by_uid, by_ident
+
+
+def uid_of(rec):
+    ident = ident_of(rec)
+    return (ident + '#' + (rec.get('end_iso') or '')) if ident else ''
+
+
+def _find(rec, by_uid, by_ident):
+    """Gemt QS-linje for samme enhed og fornyelse: præcis nøgle, ellers samme enhed med en slutdato i samme periode
+    (Cisco retter datoen et par dage). Flere muligheder -> ingen (linjen gemmes som ny – intet overskrives)."""
+    u = uid_of(rec)
+    if u in by_uid:
+        return by_uid[u]
+    e = rec.get('end_iso') or ''
+    if not e:
+        return None
+    near = [d for d in by_ident.get(ident_of(rec), []) if d['end_iso'] and
+            abs((periods._d(d['end_iso']) - periods._d(e)).days) <= periods.NEW_PERIOD_DAYS]
+    return near[0] if len(near) == 1 else None
+
+
+def _pmc_info(c):
+    """Seneste PMC-ark: servicetilstand og KAM pr. instans/serie samt importdato (til konflikter og virkninger)."""
+    nav = navstate.load(c)
+    kam_i, kam_s, when = {}, {}, ''
+    try:
+        imp = c.execute('SELECT id,imported FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
+        if imp:
+            when = imp[1] or ''
+            for inst, ser, kam in c.execute('SELECT instance,serial,kam FROM pmc_rows WHERE import_id=?', (imp[0],)):
+                if str(kam or '').strip():
+                    if _norm(inst):
+                        kam_i.setdefault(_norm(inst), kam.strip())
+                    if _norm(ser):
+                        kam_s.setdefault(_norm(ser), kam.strip())
+    except sqlite3.OperationalError:
+        pass
+    return nav, kam_i, kam_s, when
+
+
+def _plan(c, records, canon):
+    """Beregn hele importen uden at skrive. Bruges både af forhåndsvisningen og (igen) ved bekræftelsen."""
+    by_uid, by_ident = _existing(c)
+    cisco = _cisco_rows(c)
+    idx = Index(cisco)
+    by_cid = {r['ident']: r for r in cisco}
+    nav, kam_i, kam_s, pmc_when = _pmc_info(c)
+    # Dubletter i filen: samme enhed og slutdato flere gange. Ens rækker tælles som én; forskellige gemmes ikke.
+    groups = collections.OrderedDict()
+    for rec in records:
+        groups.setdefault(uid_of(rec) or f"#row{rec['row_number']}", []).append(rec)
+    keep, dups = [], []
+    for u, recs in groups.items():
+        if len(recs) == 1:
+            keep.append(recs[0])
+            continue
+        vals = {json.dumps([r[f] for f in FIELDS]) for r in recs}
+        if len(vals) == 1:
+            keep.append(recs[0])
+            dups.append({'rows': [r['row_number'] for r in recs], 'same': True, 'instance': recs[0]['instance'],
+                         'serial': recs[0]['serial'], 'product': recs[0]['product'], 'end': recs[0]['end_iso']})
+        else:
+            dups.append({'rows': [r['row_number'] for r in recs], 'same': False, 'instance': recs[0]['instance'],
+                         'serial': recs[0]['serial'], 'product': recs[0]['product'], 'end': recs[0]['end_iso']})
+    items = _settle([(rec,) + classify(rec, idx) for rec in keep])
+    plan, ex = [], collections.defaultdict(list)
+    counts = collections.Counter({k: 0 for k in COUNT_KEYS})
+    seen = set()
+    for rec, st, cid, note in items:
+        old = _find(rec, by_uid, by_ident)
+        if old is not None and old['id'] in seen:   # to filrækker rammer samme gemte linje -> gem som ny, overskriv intet
+            old = None
+        if old is not None:
+            seen.add(old['id'])
+        changes = []
+        if old is not None:
+            for f in FIELDS:
+                nv = rec[f]
+                if nv and nv != (old[f] or ''):
+                    changes.append((f, old[f] or '', nv))
+        kind = 'new' if old is None else ('changed' if changes else 'unchanged')
+        counts[kind] += 1
+        counts[st] += 1
+        p = {'rec': rec, 'state': st, 'cid': cid if st == 'matched' else '', 'note': note, 'old_id': old['id'] if old else None,
+             'changes': changes, 'kind': kind}
+        plan.append(p)
+        base = {'row': rec['row_number'], 'instance': rec['instance'], 'serial': rec['serial'], 'product': rec['product'],
+                'end': rec['end_iso'], 'customer': rec['debitor_name'] or rec['lookup_customer'] or rec['site']}
+        if len(ex[kind]) < EXAMPLES:
+            ex[kind].append(dict(base, changes=[{'field': HEADERS[f], 'old': o, 'new': n} for f, o, n in changes[:6]]))
+        if st != 'matched' and len(ex[st]) < EXAMPLES:
+            ex[st].append(dict(base, note=note))
+        # Virkninger på sikkert matchede linjer
+        if st == 'matched':
+            cur = by_cid.get(cid) or {}
+            q_owner = canon(rec['owner']) if rec['owner'] else ''
+            if q_owner and q_owner != (cur.get('owner') or ''):
+                counts['owner_changes'] += 1
+                if len(ex['owner_changes']) < EXAMPLES:
+                    ex['owner_changes'].append(dict(base, old=cur.get('owner') or '', old_src=cur.get('owner_src') or '', new=q_owner))
+            i, s = _norm(rec['instance']), _norm(rec['serial'])
+            cur_kam = (old or {}).get('kam') or kam_i.get(i) or (kam_s.get(s) if s else '') or ''
+            if rec['kam'] and rec['kam'] != cur_kam:
+                counts['kam_changes'] += 1
+                if len(ex['kam_changes']) < EXAMPLES:
+                    ex['kam_changes'].append(dict(base, old=cur_kam, new=rec['kam']))
+            if rec['offer'] and rec['offer'] != ((old or {}).get('offer') or ''):
+                counts['offer_changes'] += 1
+                if len(ex['offer_changes']) < EXAMPLES:
+                    ex['offer_changes'].append(dict(base, old=(old or {}).get('offer') or '', new=rec['offer']))
+            pmc_sel = navstate.lookup(nav[0], nav[1], rec['instance'], rec['serial'])
+            kind_sel = selection_conflict(pmc_sel, rec['selection'])
+            if kind_sel:
+                k = 'selection_conflicts' if kind_sel == 'conflict' else 'selection_qs_optout'
+                counts[k] += 1
+                if len(ex[k]) < EXAMPLES:
+                    ex[k].append(dict(base, pmc=pmc_sel or '(ingen værdi i PMC-arket)', pmc_date=pmc_when, qs=navstate.label(rec['selection'])))
+    counts['rows'] = len(records)
+    counts['duplicate_rows'] = sum(len(d['rows']) for d in dups if not d['same'])
+    counts['duplicate_same'] = sum(len(d['rows']) - 1 for d in dups if d['same'])
+    plan_uids = {p['old_id'] for p in plan if p['old_id']}
+    counts['not_in_file'] = len([1 for d in by_uid.values() if d['id'] not in plan_uids])
+    return plan, dict(counts), dict(ex), [d for d in dups if not d['same']][:EXAMPLES]
+
+
+def selection_conflict(pmc_sel, qs_raw):
+    """Servicetilstand i testfasen (ejerens beslutning): PMC-arket gælder altid. Returnerer
+    'conflict'   – begge har en værdi, og de er forskellige (vises med begge værdier og importdatoer),
+    'qs_optout'  – QS siger Fravalgt, men PMC-arket har ingen værdi (bruges IKKE – kræver aktiv afklaring),
+    ''           – ellers (tom QS-celle ophæver aldrig Fravalgt og er aldrig en konflikt)."""
+    q = navstate.label(qs_raw)
+    if not q:
+        return ''
+    if pmc_sel:
+        return 'conflict' if q != pmc_sel and pmc_sel != navstate.MIXED else ''
+    return 'qs_optout' if q == navstate.FRAVALGT else ''
+
+
+def _drop_old_stage(c):
+    lim = (datetime.datetime.now() - datetime.timedelta(hours=STAGE_HOURS)).isoformat(timespec='seconds')
+    c.execute('DELETE FROM qs_stage WHERE created<?', (lim,))
+
+
+def preview(db, blob, filename, actor='', sheet=None, canon=None):
+    """Læs filen og vis, hvad en import vil gøre. Skriver kun i qs_stage (midlertidigt, slettes efter 2 timer)."""
+    import renewal
+    records, meta = parse(blob, sheet)
+    renewal.rebuild(db)   # sammenlign med Ciscos aktuelle data
+    sha = hashlib.sha256(blob).hexdigest()
+    with sqlite3.connect(db, timeout=30) as c:
+        setup(c)
+        canon = canon or renewal._employees(c)
+        plan, counts, ex, dups = _plan(c, records, canon)
+        token = uuid.uuid4().hex
+        _drop_old_stage(c)
+        c.execute('INSERT INTO qs_stage(token,created,actor,filename,sha256,sheet,fp,payload) VALUES(?,?,?,?,?,?,?,?)',
+                  (token, datetime.datetime.now().isoformat(timespec='seconds'), str(actor or '')[:120], str(filename or '')[:160], sha,
+                   meta['sheet'], _fp(c), json.dumps({'records': records, 'meta': meta, 'counts': counts}, ensure_ascii=False)))
+        last = c.execute('SELECT imported,filename FROM qs_imports ORDER BY id DESC LIMIT 1').fetchone()
+        same = c.execute('SELECT imported FROM qs_imports WHERE sha256=? ORDER BY id DESC LIMIT 1', (sha,)).fetchone()
+    return {'kind': 'qs', 'token': token, 'filename': filename, 'sheet': meta['sheet'], 'sheet_state': meta['sheet_state'],
+            'counts': counts, 'examples': ex, 'duplicates': dups, 'extra_columns': meta['extra_columns'],
+            'missing_columns': meta['missing_columns'], 'state_labels': STATE_LABELS,
+            'last_import': {'imported': last[0], 'filename': last[1]} if last else None,
+            'same_file_imported': same[0] if same else ''}
+
+
+def cancel(db, token):
+    with sqlite3.connect(db) as c:
+        setup(c)
+        c.execute('DELETE FROM qs_stage WHERE token=?', (str(token or ''),))
+    return {'ok': True}
+
+
+def confirm(db, token, actor='', canon=None, _fail_after=None):
+    """Gem importen fra en forhåndsvisning. Én transaktion: QS-linjer, feltændringer, importen og hændelsen i
+    aktivitetsloggen. Er noget ændret siden forhåndsvisningen, afvises bekræftelsen (Stale) – intet skrives.
+    _fail_after: kun til test (fejl midt i skrivningen -> alt rulles tilbage)."""
+    import renewal
+    token = str(token or '')
+    renewal.rebuild(db)   # en kilde, der er ændret siden forhåndsvisningen, slår igennem i kontrolnøglen
+    c = sqlite3.connect(db, timeout=30)
+    c.isolation_level = None
+    try:
+        setup(c)
+        c.execute('BEGIN IMMEDIATE')
+        st = c.execute('SELECT filename,sha256,sheet,fp,payload FROM qs_stage WHERE token=?', (token,)).fetchone()
+        if not st:
+            raise ValueError('Forhåndsvisningen findes ikke længere (den gemmes i 2 timer). Indlæs QS-filen igen. Intet er gemt.')
+        filename, sha, sheet, fp, payload = st
+        if fp != _fp(c):
+            raise Stale(STALE_MSG)
+        data = json.loads(payload)
+        records = data['records']
+        canon = canon or renewal._employees(c)
+        plan, counts, _, _ = _plan(c, records, canon)
+        now = datetime.datetime.now().isoformat(timespec='seconds')
+        iid = c.execute('INSERT INTO qs_imports(filename,sha256,imported,actor,sheet,row_count,counts,columns) VALUES(?,?,?,?,?,?,?,?)',
+                        (filename, sha, now, str(actor or '')[:120], sheet, len(records), json.dumps(counts, ensure_ascii=False),
+                         json.dumps(data['meta'].get('columns', []), ensure_ascii=False))).lastrowid
+        cols = FIELDS
+        n = 0
+        for p in plan:
+            rec = p['rec']
+            if p['old_id'] is None:
+                c.execute(f'INSERT INTO qs_lines(uid,ident,end_iso,{",".join(cols)},row_number,first_import,last_import,match_state,match_ident,match_note) '
+                          f'VALUES(?,?,?,{",".join("?" for _ in cols)},?,?,?,?,?,?)',
+                          [_unique_uid(c, uid_of(rec) or f'#{iid}:{rec["row_number"]}'), ident_of(rec), rec['end_iso']] +
+                          [rec[f] for f in cols] + [rec['row_number'], iid, iid, p['state'], p['cid'], p['note']])
+            else:
+                sets = [f'{f}=?' for f, _, _ in p['changes']]
+                vals = [nv for _, _, nv in p['changes']]
+                if rec['end_iso']:
+                    sets.append('end_iso=?')
+                    vals.append(rec['end_iso'])
+                    nu = uid_of(rec)
+                    if nu and not c.execute('SELECT 1 FROM qs_lines WHERE uid=? AND id<>?', (nu, p['old_id'])).fetchone():
+                        sets.append('uid=?')
+                        vals.append(nu)
+                sets += ['row_number=?', 'last_import=?', 'match_state=?', 'match_ident=?', 'match_note=?']
+                vals += [rec['row_number'], iid, p['state'], p['cid'], p['note']]
+                c.execute(f'UPDATE qs_lines SET {",".join(sets)} WHERE id=?', vals + [p['old_id']])
+                c.executemany('INSERT INTO qs_field_log(line_id,import_id,field,old,new,changed) VALUES(?,?,?,?,?,?)',
+                              [(p['old_id'], iid, f, o, nv, now) for f, o, nv in p['changes']])
+            n += 1
+            if _fail_after is not None and n >= _fail_after:
+                raise RuntimeError('Testfejl midt i QS-importen')
+        summary = {k: counts.get(k, 0) for k in COUNT_KEYS}
+        activity.log(c, 'import_qs', 'import', filename, source='import', ref=filename,
+                     details=dict(summary, sha256=sha, import_id=iid))
+        c.execute('DELETE FROM qs_stage WHERE token=?', (token,))
+        c.execute('COMMIT')
+    except BaseException:
+        try:
+            c.execute('ROLLBACK')
+        except sqlite3.OperationalError:
+            pass
+        raise
+    finally:
+        c.close()
+    return {'ok': True, 'import_id': iid, 'counts': summary, 'filename': filename}
+
+
+def _unique_uid(c, u):
+    if not c.execute('SELECT 1 FROM qs_lines WHERE uid=?', (u,)).fetchone():
+        return u
+    k = 2
+    while c.execute('SELECT 1 FROM qs_lines WHERE uid=?', (f'{u}~{k}',)).fetchone():
+        k += 1
+    return f'{u}~{k}'
+
+
+# ---------------------------------------------------------------- visning
+
+def overview(db, state='', q='', offset=0, limit=100):
+    """QS-data under Indstillinger → Dataimport. Tilstand regnes ud på ny mod de aktuelle Cisco-linjer."""
+    import renewal
+    renewal.rebuild(db)
+    with sqlite3.connect(db) as c:
+        setup(c)
+        imp = c.execute('SELECT id,filename,imported,actor,row_count FROM qs_imports ORDER BY id DESC LIMIT 1').fetchone()
+        if not imp:
+            return {'import': None, 'counts': {}, 'rows': [], 'total': 0, 'state_labels': STATE_LABELS}
+        cisco = _cisco_rows(c)
+        idx = Index(cisco)
+        cols = ['id', 'end_iso', 'last_import', 'match_note'] + FIELDS
+        lines = [dict(zip(cols, r)) for r in c.execute(f'SELECT {",".join(cols)} FROM qs_lines ORDER BY id')]
+        items = []
+        for d in lines:
+            d['errors'] = [f'Ugyldig dato i {HEADERS[f]}' for f in DATE_FIELDS if iso(d.get(f)) is None]
+            items.append((d,) + classify(d, idx))
+        items = _settle(items)
+        nav, _, _, pmc_when = _pmc_info(c)
+        counts = collections.Counter()
+        out = []
+        qn = str(q or '').strip().casefold()
+        for d, st, cid, note in items:
+            counts[st] += 1
+            sel_conf = ''
+            if st == 'matched':
+                sel_conf = selection_conflict(navstate.lookup(nav[0], nav[1], d['instance'], d['serial']), d['selection'])
+                if sel_conf:
+                    counts['selection_conflicts' if sel_conf == 'conflict' else 'selection_qs_optout'] += 1
+            want = (state == 'review' and st in REVIEW_STATES) or (state == 'selection' and sel_conf) or state in ('', st)
+            if not want:
+                continue
+            if qn and qn not in ' '.join(str(d[k] or '') for k in ('instance', 'serial', 'product', 'debitor_name', 'owner', 'kam', 'offer')).casefold():
+                continue
+            imp_when = c.execute('SELECT imported FROM qs_imports WHERE id=?', (d['last_import'],)).fetchone() if len(out) < offset + limit else None
+            out.append({'id': d['id'], 'state': st, 'state_label': STATE_LABELS.get(st, st), 'note': note, 'instance': d['instance'],
+                        'serial': d['serial'], 'product': d['product'], 'end': d['end_iso'], 'customer': d['debitor_name'] or d['lookup_customer'],
+                        'owner': d['owner'], 'kam': d['kam'], 'offer': d['offer'], 'selection': navstate.label(d['selection']),
+                        'pmc_selection': navstate.lookup(nav[0], nav[1], d['instance'], d['serial']) if st == 'matched' else '',
+                        'pmc_date': pmc_when, 'qs_date': imp_when[0] if imp_when else '', 'adj_opportunity': d['adj_opportunity'],
+                        'selection_conflict': sel_conf})   # '', 'conflict' eller 'qs_optout'
+        counts['review'] = sum(counts[s] for s in REVIEW_STATES)
+        counts['lines'] = len(lines)
+    return {'import': {'id': imp[0], 'filename': imp[1], 'imported': imp[2], 'actor': imp[3], 'rows': imp[4]},
+            'counts': dict(counts), 'rows': out[offset:offset + limit], 'total': len(out), 'state_labels': STATE_LABELS}
+
+
+def line_info(db, ident):
+    """QS-oplysninger for én linje i Fornyelsesoverblikket (kun når den er sikkert matchet), med tilbudsnr.-historik."""
+    with sqlite3.connect(db) as c:
+        setup(c)
+        r = c.execute('SELECT qs_id FROM renewal_rows WHERE ident=? AND qs_id IS NOT NULL LIMIT 1', (str(ident or ''),)).fetchone()
+        if not r:
+            return {'qs': None}
+        cols = ['id', 'end_iso', 'last_import', 'first_import'] + FIELDS
+        d = dict(zip(cols, c.execute(f'SELECT {",".join(cols)} FROM qs_lines WHERE id=?', (r[0],)).fetchone()))
+        when = {i: w for i, w in c.execute('SELECT id,imported FROM qs_imports WHERE id IN (?,?)', (d['first_import'], d['last_import']))}
+        hist = [{'field': LABELS.get(f, HEADERS.get(f, f)), 'old': o, 'new': n, 'changed': ch} for f, o, n, ch in c.execute(
+            "SELECT field,old,new,changed FROM qs_field_log WHERE line_id=? AND field IN ('offer','owner','kam','selection') ORDER BY id", (d['id'],))]
+    return {'qs': {'owner': d['owner'], 'kam': d['kam'], 'offer': d['offer'], 'selection': navstate.label(d['selection']),
+                   'adj_opportunity': d['adj_opportunity'], 'debitor_name': d['debitor_name'], 'end': d['end_iso'],
+                   'imported': when.get(d['last_import'], ''), 'first_imported': when.get(d['first_import'], ''), 'history': hist}}
+
+
+def kam_map(c):
+    """#66: KAM fra QS for sikkert matchede Cisco-linjer: {('I', INSTANS) | ('S', SERIE): KAM}. Tom QS-celle -> ingen nøgle
+    (PMC-arkets KAM bruges som hidtil). Bruges af KAM-pakken og EA Finder; tilbud og kurve ændres ikke."""
+    out = {}
+    try:
+        for inst, ser, kam in c.execute("SELECT r.instance,r.serial,q.kam FROM renewal_rows r JOIN qs_lines q ON q.id=r.qs_id "
+                                        "WHERE r.src='cisco' AND TRIM(COALESCE(q.kam,''))<>''"):
+            for k in (('I', (inst or '').strip().upper()), ('S', (ser or '').strip().upper())):
+                if k[1]:
+                    out.setdefault(k, kam.strip())
+    except sqlite3.OperationalError:
+        pass
+    return out
+
+
+def kam_lookup(kmap, instance, serial):
+    for k in (('I', (instance or '').strip().upper()), ('S', (serial or '').strip().upper())):
+        if k[1] and k in kmap:
+            return kmap[k]
+    return ''

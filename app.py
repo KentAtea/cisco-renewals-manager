@@ -9,6 +9,7 @@ import statuses
 import users, postman, jokes
 import ea_accounts, ea_import, ea_demo
 import pmc
+import qs
 import pmc_assistant
 import ea_finder
 import subscriptions
@@ -315,6 +316,7 @@ def init():
  activity.APP_VERSION=VERSION
  with sqlite3.connect(DB) as c:activity.setup(c)   # v1.30.0: fælles aktivitetslog (kan kun tilføjes til)
  pmc.setup(DB)
+ qs.setup(DB)   # #66: QS-import (eget lager)
  ea_finder.setup(DB)
  subscriptions.setup(DB)
  customers.setup(DB)
@@ -969,6 +971,15 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(200,baskets.detail(DB,int(args.get('id','0') or 0)));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p in ('/api/qs/overview','/api/qs/line'):   # #66: QS-data – se-ret til Fornyelsesoverblikket
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('renewal','view')
+    if p=='/api/qs/line':self.respond(200,qs.line_info(DB,args.get('ident','')));return
+    self.respond(200,qs.overview(DB,args.get('state',''),args.get('q',''),int(args.get('offset','0') or 0)));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p=='/api/renewal/threshold':
    with sqlite3.connect(DB) as c:
     renewal.setup(DB);self.respond(200,{'threshold':renewal.threshold(c),'currency':renewal.currency(c),'switch_date':renewal.switch_date(c),'active':renewal.active(c)});return
@@ -1202,7 +1213,7 @@ class Handler(BaseHTTPRequestHandler):
  # v1.25.0 (issue #6): rettigheder pr. funktion (flueben i Brugeradministration). TESTSIMULERING: profilen kommer fra
  # profilskifteren i browseren og giver ikke reel adgangsbeskyttelse. Før der findes en administrator, er alt åbent som hidtil.
  ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/subscriptions/import',
-             '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/renewal/threshold','/api/fx/markup',
+             '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
  FUNC_POST={'/api/renewal/edit':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
@@ -1402,11 +1413,26 @@ class Handler(BaseHTTPRequestHandler):
     from urllib.parse import unquote
     filename=unquote(self.headers.get('X-Filename','PMC.xlsx'))[:160]
     if not filename.lower().endswith('.xlsx'):raise ValueError('Vælg en .xlsx-fil')
-    raw=self.rfile.read(length);items,meta=pmc.import_pmc(raw)
+    raw=self.rfile.read(length)
+    # #66: samme felt til PMC-ark og QS-fil. Filtypen genkendes på faner og overskrifter (ikke filnavnet). En QS-fil
+    # giver kun en forhåndsvisning – intet gemmes, før den bekræftes (/api/qs/confirm). PMC-arket læses som hidtil.
+    kind=qs.detect(raw)
+    if kind['kind']=='qs':
+     self.respond(200,qs.preview(DB,raw,filename,self.profile_name(),kind['sheet']));return
+    items,meta=pmc.import_pmc(raw)
     st={}
     iid=pmc.save_import(DB,filename,items,meta,st)
     self.alog('import_pmc','import',filename,source='import',ref=filename,details={'sha256':hashlib.sha256(raw).hexdigest(),'rækker':len(items),'import_id':iid})
     self.respond(200,{'ok':True,'id':iid,'count':len(items),'mapping':meta['mapping'],'edits':st});return
+   if p in ('/api/qs/confirm','/api/qs/cancel'):   # #66
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=2000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    if p=='/api/qs/cancel':self.respond(200,qs.cancel(DB,data.get('token','')));return
+    if not backup_database(force=True):raise ValueError('Importen er stoppet: der kunne ikke laves en sikkerhedskopi af databasen. Intet er ændret.')
+    try:res=qs.confirm(DB,data.get('token',''),self.profile_name())
+    except qs.Stale as e:self.respond(409,{'error':str(e),'stale':True});return
+    self.respond(200,res);return
    if p in ('/api/koncern/save','/api/koncern/link','/api/koncern/move','/api/koncern/contact'):
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>20000:raise ValueError('Ugyldig forespørgsel')

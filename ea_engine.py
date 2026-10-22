@@ -12,6 +12,7 @@ programme rules must always be confirmed with Cisco.
 """
 import sqlite3, datetime, re, io, json, os, threading
 import navstate
+import qs
 import statuses
 
 ARCHS = ('networking', 'security', 'collaboration', 'datacenter')
@@ -99,6 +100,7 @@ def _load(db):
                             pmc[k] = (r['owner'] or '', r['kam'] or '', r['customer_status'] or '', r['selection'] or '')
         except sqlite3.OperationalError:
             pass
+        qkam = qs.kam_map(c)   # #66
         nav = navstate.load(c)
         try:
             states = {r['customer']: dict(r) for r in c.execute('SELECT * FROM ea_opportunities')}
@@ -193,6 +195,7 @@ def analyse(db):
             ld = _days(r.get('last_date_of_support_iso'))
             if ld is not None and ld < 0:
                 a['ldos_passed'] += 1
+            qk = qs.kam_lookup(qkam, r.get('instance'), r.get('serial'))   # #66: KAM fra QS (sikkert match) vinder
             for k in (('I', (r.get('instance') or '').strip().upper()), ('S', (r.get('serial') or '').strip().upper())):
                 if k[1] and k in pmc:
                     owner, kam, cst, sel = pmc[k]
@@ -202,9 +205,13 @@ def analyse(db):
                     if owner:
                         o = emps.get(owner.strip().casefold(), owner)
                         g['owners'][o] = g['owners'].get(o, 0) + 1
+                    kam = qk or kam
                     if kam:
                         g['kam'][kam] = g['kam'].get(kam, 0) + 1
                     break
+            else:
+                if qk:
+                    g['kam'][qk] = g['kam'].get(qk, 0) + 1
         elif cat == 'subscription':
             offer = ' '.join(str(x or '') for x in (r['product'], r['service_level'], r['description'])).upper()
             if EA_SUB_RX.search(offer) and (r.get('status') or '').upper() in ('ACTIVE', 'OVERDUE', 'SIGNED', ''):

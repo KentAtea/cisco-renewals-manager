@@ -1,0 +1,192 @@
+# QS-import (#66) – feltmapping og adfærd
+
+Status: under gennemgang (PR). **Versionsplacering er et forslag (v1.32.0)** og er ikke godkendt.
+Dette er ikke den fulde PMC-overdragelse (#58, fase 2/3).
+
+## 1. Filgrundlag (verificeret)
+
+QS-filen blev verificeret 22-10-2026 mod overskriftsrækken i en QS-fil fra ejeren. Filen indeholdt kun
+overskrifter og ingen datarækker, så der er ikke læst kundedata.
+
+- **Fane:** én synlig fane, `Sheet1`. Programmet afhænger ikke af navnet. Skjulte faner gennemsøges også.
+- **Overskrifter:** række 1, 29 kolonner (A–AC).
+- **Sammenligning med PMC-arket:** overskrifterne er de samme som i PMC-arkets fane `Data`. Kun teamets egne
+  kolonner **"Kommentar"** og **"Status på kunden"** mangler.
+- **Datoer:** ingen datarækker var med. Kolonnen `ContractExpirationDate` er formateret som dato (`dd/mm/yyyy`).
+  - Programmet læser Excel-datoer (tal) og tekstdatoer som `19-10-2026`, `19/10/2026` og `2026-10-19`, ligesom
+    PMC-importen.
+  - Ugyldige datoer markeres som fejl i linjen.
+- **Debitornummer:** findes ikke i filen. Det kræves ikke, og der bygges ingen debitorkobling (afventer #58).
+
+### Genkendelse
+
+PMC-arket og QS-filen bruger samme felt. Filnavnet bruges ikke til at genkende filtypen.
+
+| Filen har … | Læses som |
+|---|---|
+| fanen `Data` med "Kommentar" eller "Status på kunden" | **PMC-ark** – uændret som i dag |
+| præcis én fane med QS-kendetegnene i række 1 og uden PMC-kolonnerne | **QS-fil** – forhåndsvisning først |
+| flere faner med QS-kendetegnene | afvises med forklaring |
+| alt andet | sendes uændret til PMC-importen, som giver sine egne fejlbeskeder |
+
+QS-kendetegnene er overskrifterne Servicetilstand, [D Item Name], SerieNummer, InstansId, [D Item End Date], Service Ansvarlig, KAM og Tilbuds nr.
+
+**Ændret adfærd:** en fane `Data` uden "Kommentar" og "Status på kunden" blev før læst som PMC-ark. Nu læses den
+som QS-fil. Det forhindrer, at en QS-fil, der er gemt med fanenavnet Data, erstatter PMC-snapshottet.
+
+## 2. Feltmapping
+
+"Bruges" betyder, at feltet påvirker noget uden for QS-lageret. Alle felter gemmes som de står i filen.
+
+| Kolonne | Internt navn | Bruges | Bemærkning |
+|---|---|---|---|
+| TableName | source_table | nej | Betydningen er ikke verificeret |
+| [D Install-Site Global Name] | site_global | nej | Kun visning. Bruges aldrig til match |
+| D Install-Site Name | site | nej | Kun visning |
+| Architecture | architecture | nej | |
+| Servicetilstand | selection | **konflikt** | PMC-arket gælder i testfasen (afsnit 4) |
+| [D Item Name] | product | match | Sammen med serienummer, når instansnummer mangler |
+| SerieNummer | serial | match | |
+| InstansId | instance | match | Foretrukken nøgle |
+| D Service Level | service | nej | |
+| [D End of Support Date] | eos_date | nej | Datokontrol |
+| [D Item Begin Date] | begin_date | nej | Datokontrol |
+| [D Item End Date] | d_item_end | **periode** | Skal ligge højst 30 dage fra Ciscos slutdato |
+| [N Item End Date] | n_item_end | nej | Datokontrol |
+| Expiration Month | exp_month | nej | |
+| Quantity | quantity | nej | |
+| [Adjusted Opportunity] | adj_opportunity | nej | **USD** (ejerens afklaring: $ = USD). Vises som "Adj. Opportunity (USD)". Det er **ikke** listepris og indgår ikke i værdi, mål eller prognoser |
+| [Adjusted Include in Calcs] | include_calcs | nej | |
+| [Adjusted Renewal Status] | renewal_status | nej | |
+| OTRR Renewed Status | otrr_status | nej | |
+| OTRR Adjusted Renewed | otrr_adjusted | nej | |
+| Look-Up Customer Name | lookup_customer | nej | Kun visning |
+| Debitor Navn | debitor_name | nej | Kun visning. Bruges aldrig til match |
+| Service Ansvarlig | owner | **ja** | Serviceansvarlig på sikkert matchede linjer |
+| KAM | kam | **ja** | KAM-pakke og EA Finder på sikkert matchede linjer |
+| Tilbuds nr. | offer | reference | Særskilt QS-reference med historik. Oprindelsen (Navision) er ikke verificeret |
+| Status | qs_status | nej | Betydningen er ikke verificeret. Bruges **aldrig** som status |
+| Beskrivelse | description | nej | |
+| ContractExpirationDate | contract_expiry | nej | Datokontrol |
+| Line Cancelled | cancelled | nej | |
+
+QS-filen har ingen kolonne med listepris. Der er derfor intet at forveksle i QS-filen. Programmet bruger dog i dag
+PMC-arkets `[Adjusted Opportunity]` som "listepris" i værdi og anslået listepris (se afsnit 7).
+
+## 3. Matchning og perioder
+
+Kundenavn bruges aldrig. Programmet gætter ikke, og en usikker linje vises frem for at blive koblet til den første
+og bedste række.
+
+| Tilstand | Hvornår | Virkning |
+|---|---|---|
+| Sikkert matchet | Instansnummeret findes præcis én gang hos Cisco (eller serie + produkt, hvis instans mangler), og QS' slutdato ligger højst 30 dage fra Ciscos | Ansvarlig og KAM fra QS. Tilbudsnr. som reference |
+| Kun i QS – ikke afstemt | Nummeret findes ikke i Ciscos seneste data | Ingen. Tæller ikke i mål, prognoser eller booking. Gemmes til senere match |
+| Kræver afklaring: flere mulige | Flere Cisco-linjer, eller flere QS-linjer på samme Cisco-linje | Ingen |
+| Kræver afklaring: modstridende numre | Instansnummeret er ukendt, men serienummeret findes med et andet instansnummer – eller instans passer og serie ikke | Ingen. Ingen automatisk kobling |
+| Kræver afklaring: anden periode | Slutdatoerne ligger mere end 30 dage fra hinanden | Ingen |
+| Kræver afklaring: slutdato mangler | QS eller Cisco har ingen slutdato | Ingen |
+| Fejl i linjen | Ugyldig dato, eller hverken instans- eller serienummer | Ingen |
+
+- **Dubletter i filen** (samme enhed og slutdato):
+  - Ens rækker tælles som én.
+  - Rækker med forskellige værdier gemmes ikke og vises i forhåndsvisningen.
+- **Matchningen regnes ud på ny** mod Ciscos aktuelle data, hver gang overblikket bygges. En ny Cisco-fornyelse
+  gør derfor den gamle QS-linje "anden periode".
+- **En QS-fil til den nye fornyelse** bliver en ny QS-linje. Den gamle bevares.
+
+### Licenser med nyt instansnummer
+
+Et nyt instansnummer uden dokumenteret forbindelse vises som "Kun i QS" eller "modstridende numre".
+Gammel historik bevares, og status og kommentar overføres ikke.
+
+Hvad programmet ved om en gammel/ny-relation i CCW-R:
+
+- **I eksporten:** CCW-R-importen gemmer alle eksportens kolonner (rå række). Programmet læser i dag kolonnerne
+  "Renewed To …" og "Replacement Instance Number" (`history.renewed_to`), men kun til signalet "Kræver handling" og
+  til historikken.
+- **Ikke verificeret:**
+  - om kolonnerne findes i teamets aktuelle Custom Report
+  - om de udfyldes, når en licens gentegnes
+- **Brugerfladen:** hvad CCW-R viser i brugerfladen, er ikke undersøgt. Der findes intet eksempel.
+- **Automatisk sammenkobling:** bygges ikke, før relationen er verificeret med et eksempel.
+
+## 4. Kildeprioritet (ejerens beslutninger 22-10-2026)
+
+| Felt | Regel |
+|---|---|
+| **Serviceansvarlig** | QS sætter den sikkert matchede Cisco-linjes ansvarlig (kilde "QS"), også over PMC-arket. Det gælder uanset om PMC-arket eller QS-filen indlæses først. Tom QS-celle ændrer intet. Udledt ansvarlig (konto/koncern/kundekartotek) og tilbudsansvarlig ("sidste udvej") gælder fortsat for linjer uden ansvarlig. Tilbud og kurve beholder deres egne ansvarlige og ændres aldrig – overdragelse sker manuelt |
+| **KAM** | QS' KAM bruges i KAM-pakken og EA Finder for sikkert matchede linjer. Tom celle ændrer intet (PMC-arkets KAM bruges). Tilbud og kurve ændres ikke |
+| **Tilbudsnr.** | Gemmes kun som QS-reference på QS-linjen. Ændringer logges (tidligere numre kan spores). Bruges aldrig af `statuses.classify` – giver ikke "Tilbud sendt", I gang, booking eller bookinglås. PMC-arkets tilbudsnr. og tilbudskoblingerne er uændrede |
+| **Servicetilstand** | PMC-arket gælder i testfasen (`navstate` læser fortsat kun PMC). Begge har en værdi, og de er forskellige: **uenighed**, vist med begge værdier og begge importdatoer. QS siger Fravalgt, og PMC-arket har ingen værdi: **kræver afklaring**, og QS-værdien bruges ikke. Tom QS-celle ophæver aldrig Fravalgt |
+| **Status / kommentar** | QS-filen har dem ikke. QS skriver aldrig status, kommentar, `pmc_edits`, `field_overrides` eller `renewal_edits` |
+| **Kun i QS** | Kommer ikke i Fornyelsesoverblikket og tæller derfor ikke i antal, værdi, kort, mål, prognoser eller booking |
+
+### Arbejdsgang til aktiv afklaring af Servicetilstand (beskrevet – ikke bygget)
+
+Forslag til et senere trin:
+
+1. Under QS-data vælger man "Servicetilstand: uenighed med PMC / Fravalgt kun i QS".
+2. En bruger med ret til at rette i Fornyelsesoverblikket vælger for én linje:
+   - "Behold PMC-arkets værdi" (markeres som afklaret), eller
+   - "Brug QS-værdien" (kræver en årsag).
+3. Valget gemmes pr. linje og fornyelsesperiode og skrives i aktivitetsloggen med person, tid, begge værdier og årsag.
+4. Valget gælder kun den aktuelle fornyelse. En ny Cisco-periode kræver et nyt valg.
+5. Fravalg fra QS bruges aldrig automatisk.
+
+Indtil da er PMC-arket det eneste, der kan gøre en linje Fravalgt.
+
+## 5. Lager, forhåndsvisning, backup og rollback
+
+- **Tabeller** (`qs.py`):
+  - `qs_imports`: fil, SHA-256, tid, person, antal
+  - `qs_lines`: én linje pr. enhed og fornyelse, med seneste ikke-tomme værdier
+  - `qs_field_log`: feltændringer mellem importer
+  - `qs_stage`: midlertidig forhåndsvisning, slettes efter 2 timer
+- **Kan ikke slettes:** `qs_lines`, `qs_imports` og `qs_field_log` beskyttes af databasetriggere. `qs_field_log`
+  kan heller ikke ændres.
+- **Kildeadskillelse:** QS-importen skriver aldrig i PMC-, Cisco-, status-, tilbuds- eller kurvtabellerne.
+  `pmc.save_import` er uændret.
+- **Forhåndsvisning:** viser nye, ændrede, uændrede, matchede, Kun i QS, kræver afklaring, fejl, dubletter,
+  ændret ansvarlig, KAM og tilbudsnr., Servicetilstand-uenighed og gemte linjer, der ikke er i filen. Der vises
+  eksempler med før og efter. Samme fil igen giver 0 nye og 0 ændrede.
+- **Forældet forhåndsvisning:**
+  - Bekræftelsen sammenligner en kontrolnøgle inde i skrivelåsen.
+  - Nøglen dækker QS-lageret, PMC-import, CCW-R-import og overblikkets udgave.
+  - Er noget ændret, afvises bekræftelsen (HTTP 409), og intet skrives.
+- **Backup:** serveren laver en sikkerhedskopi af databasen lige før bekræftelsen. Lykkes den ikke, stoppes
+  importen.
+- **Atomisk:** QS-linjer, feltændringer, importen og hændelsen `import_qs` i aktivitetsloggen skrives i én
+  transaktion. Fejler noget, rulles alt tilbage. Hændelsen indeholder antal og SHA-256, ikke kundenavne.
+- **Rollback af en gennemført import:** gendan sikkerhedskopien fra lige før importen.
+  - Der er ingen "fortryd"-knap.
+  - En QS-import ændrer kun QS-lageret, ansvarlig/KAM-visningen og ikke status. En forkert fil kan derfor også
+    rettes ved at indlæse den rigtige fil.
+- **Migration:**
+  - nye tabeller (`CREATE TABLE IF NOT EXISTS`)
+  - ny kolonne `qs_id` i den afledte tabel `renewal_rows` (bygges om én gang, fingeraftryk v8)
+  - eksisterende data ændres ikke
+
+## 6. Rettigheder og visning
+
+- **Indlæsning og bekræftelse:** kræver administrator, som PMC- og CCW-R-import i dag.
+- **QS-oversigt og linjeoplysninger:** kræver se-ret til Fornyelsesoverblikket.
+- **Visning:**
+  - Indstillinger → Data og import: feltet "PMC-ark eller QS-fil" og blokken "QS-data (testfase)" med filtrene
+    Kun i QS / Kræver afklaring / Servicetilstand / Sikkert matchet / Alle
+  - Datakilder: PMC-arket og QS-filen vises hver for sig
+  - Linjens historik i Fornyelsesoverblikket: QS-ansvarlig, KAM, QS-tilbudsnr. (kun reference), Servicetilstand
+    i QS og tidligere QS-værdier
+
+## 7. Kendte begrænsninger og åbne punkter
+
+1. **Datarækker:** ingen ægte eller anonymiserede QS-datarækker er set. Datoformater, beløbsformat og om samme
+   instans kan stå flere gange, er derfor testet med opdigtede rækker i samme format som PMC-arket.
+2. **Ubrugte kolonner:** betydningen af kolonnerne `Status` og `TableName` i QS er ikke verificeret. De gemmes,
+   men bruges ikke.
+3. **Ingen debitorkobling** (#58).
+4. **Ingen automatisk sammenkobling af licenser** med nyt instansnummer.
+5. **Afklaring af Servicetilstand:** arbejdsgangen i afsnit 4 er beskrevet, men ikke bygget.
+6. **Ordet "listepris":** programmet kalder i dag PMC-arkets `[Adjusted Opportunity]` "listepris" (værdi,
+   anslået listepris og PMC-dashboard med "kildevaluta ikke verificeret"). Ejeren har afklaret $ = USD og ønsker
+   listepris og Adjusted Opportunity holdt adskilt. Det er ikke ændret her, men bør afklares særskilt.

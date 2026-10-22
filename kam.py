@@ -6,6 +6,7 @@ not for the customer. Scores are indications, never Cisco EA eligibility.
 import sqlite3, datetime, io, re
 import ea_engine
 import navstate
+import qs
 
 INTERNAL = 'INTERNT – må ikke videresendes til kunden'
 DISCLAIMER = ('Indikationer fra Ateas egne data (Cisco CCW-R, PMC og Subscriptions). Scorerne er ikke Ciscos vurdering af '
@@ -60,6 +61,7 @@ def _lines(db, key):
         except sqlite3.OperationalError:
             agents = {}
         nav = navstate.load(c)
+        qkam = qs.kam_map(c)   # #66
         # v1.21.0: after the switch date the responsible person also comes from the Fornyelsesoverblik (fallback via
         # same Cisco account / koncern / Kundekartotek) for lines that are not in the PMC sheet.
         rn_owner = {}
@@ -95,6 +97,7 @@ def _lines(db, key):
                 hit = (('instans' if k[0] == 'I' else 'serie'), pmc[k])
                 break
         r['pmc'] = hit
+        r['qs_kam'] = qs.kam_lookup(qkam, r['instance'], r['serial'])   # #66: KAM fra QS (sikkert match)
         r['rn_owner'] = next((rn_owner[k] for k in (('I', (r['instance'] or '').strip().upper()), ('S', (r['serial'] or '').strip().upper()))
                               if k[1] and k in rn_owner), ('', ''))
         r['nav'] = navstate.lookup(nav[0], nav[1], r['instance'], r['serial'])
@@ -359,7 +362,7 @@ def package(db, key, author=''):
     # ---- Data + one sheet per EA type ----
     cols = ['EA-type', 'Kategori', 'Område', 'Selskab', 'End Customer ID', 'Produkt', 'Beskrivelse', 'Produktgruppe / licenstype', 'Serviceniveau',
             'Kontrakt / Subscription', 'Instans', 'Serienummer', 'Antal', 'Start', 'Slut', 'Udløber om (dage)', 'Last Date of Support',
-            'Cisco-status', 'PO', 'Subscription-agent', 'I PMC', 'PMC ansvarlig', 'PMC KAM', 'PMC status på kunden', 'PMC Adj. Opportunity', 'Navision (Servicetilstand)']
+            'Cisco-status', 'PO', 'Subscription-agent', 'I PMC', 'PMC ansvarlig', 'KAM (QS, ellers PMC)', 'PMC status på kunden', 'PMC Adj. Opportunity', 'Navision (Servicetilstand)']
     widths = [16, 12, 13, 28, 14, 22, 36, 18, 13, 18, 14, 16, 8, 11, 11, 10, 11, 11, 14, 16, 12, 14, 14, 18, 16, 16]
 
     def write_lines(sheet, lines):
@@ -385,7 +388,7 @@ def package(db, key, author=''):
             sheet.write_string(r_, 19, ln['agent'] or '')
             sheet.write_string(r_, 20, ('Ja (' + ln['pmc'][0] + ')') if ln['pmc'] else 'Nej')
             sheet.write_string(r_, 21, p.get('owner') or (ln['rn_owner'][0] + (f" (via {ln['rn_owner'][1].lower()})" if ln['rn_owner'][0] and ln['rn_owner'][1] != 'PMC' else '')))
-            sheet.write_string(r_, 22, p.get('kam') or '')
+            sheet.write_string(r_, 22, ln.get('qs_kam') or p.get('kam') or '')   # #66: QS' KAM vinder ved sikkert match
             sheet.write_string(r_, 23, p.get('customer_status') or '')
             mv = _money(p.get('opportunity'))
             if mv is not None:
