@@ -17,6 +17,7 @@ Regler (ejerens beslutninger 22-10-2026, se FORNYELSESKURV_v1.31.0.md):
 Ikke med i denne leverance: behandlingsfrist (tre kalendermåneder, #64), forlængelse, notifikationer, bookinglås,
 afslutning/annullering/genåbning og Cisco-quoteimport (kommer i senere leverancer)."""
 import datetime
+import json
 import sqlite3
 
 import activity
@@ -30,7 +31,11 @@ NAME_MAX, OWNER_MAX, NOTE_MAX, REASON_MAX = 200, 120, 3000, 300
 
 
 class Conflict(ValueError):
-    """Handlingen kan ikke udføres (fx lukket kurv). Intet er ændret."""
+    """Handlingen kan ikke udføres (fx lukket kurv). Intet er ændret. data følger med svaret (fx en ny optælling)."""
+
+    def __init__(self, msg, **data):
+        super().__init__(msg)
+        self.data = data
 
 
 def setup(c):
@@ -479,6 +484,164 @@ def update(db, data, actor=''):
         _end(c, ok)
 
 
+# ---------------------------------------------------------------- afslut, annullér og genåbn (v1.31.0 leverance 2, #62)
+STATE_LABELS = {'open': 'Åben', 'closed': 'Afsluttet', 'cancelled': 'Annulleret'}
+CLOSE_REASONS = ('Færdig', 'Andet')
+CANCEL_REASON = 'Oprettet ved en fejl'
+
+
+def _without(links, basket_id):
+    """Tilbudskoblingerne, som om kurven basket_id ikke længere bidrager med I gang (øvrige åbne kurve bevares).
+    Grundlaget for senest kendte fornyelse ('known') er uændret – det bygger på ALLE tilknytninger."""
+    import pmc
+    out = pmc.Links(links)
+    bm = getattr(links, 'baskets', None)
+    if bm:
+        out.baskets = {k: ({i: [m for m in ms if m['id'] != basket_id] for i, ms in v.items()} if k != 'known' else v) for k, v in bm.items()}
+    else:
+        out.baskets = bm
+    return out
+
+
+def _fingerprint_ok(c):
+    """Overblikket er bygget af de nuværende kilder (ellers kan optællingen bygge på forældede Cisco-data)."""
+    import renewal
+    try:
+        have = c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone()
+        return bool(have) and have[0] == renewal._fingerprint(c)
+    except sqlite3.OperationalError:
+        return False
+
+
+def _close_plan(c, b, links, renewal):
+    """Optælling før og efter afslutning/annullering – beregnet med hele statusforrangen, som om netop denne kurv ikke
+    bidrager. Uafsluttet = aktuel linje, der nu hverken er Booket eller Fravalgt, samt manglende linjer (ukendt resultat).
+    Kontrolnøglen dækker alle berørte data, så også ændringer med uændrede totaler opdages."""
+    import hashlib
+    import statuses
+    members = [dict(r) for r in c.execute("SELECT * FROM basket_lines WHERE basket_id=? AND removed_at='' ORDER BY id", (b['id'],))]
+    rows = {}
+    for m in members:
+        if m['ident'] not in rows:
+            rows[m['ident']] = _row_for_ident(c, m['ident'])
+    offers = renewal._offers(c, [r.get('pmc_id') for r in rows.values() if r])
+    bmap = getattr(links, 'baskets', None)
+    after_links = _without(links, b['id'])
+    before = {k: 0 for k in statuses.ORDER}
+    after = {k: 0 for k in statuses.ORDER}
+    history = missing = unfinished = 0
+    key_parts = []
+    for m in members:
+        r = rows.get(m['ident'])
+        if not r:
+            missing += 1
+            unfinished += 1
+            key_parts.append([m['id'], m['ident'], m['period'], 'missing'])
+            continue
+        cur = str(r.get('end_iso') or '')[:10]
+        ref = ref_period(m['ident'], cur, bmap)
+        if ref and m['period'] and periods.is_new(m['period'], ref):
+            history += 1
+            key_parts.append([m['id'], m['ident'], m['period'], cur, 'history'])
+            continue
+        cb, _, _, tb = renewal.classify_row(r, offers, links)
+        ca, _, _, ta = renewal.classify_row(r, offers, after_links)
+        before[cb] += 1
+        after[ca] += 1
+        if cb not in (statuses.BOOKED_CAT, statuses.DECLINED):
+            unfinished += 1
+        others = sorted(o['id'] for o in members_for(r, after_links.baskets, cur)) if after_links.baskets else []
+        key_parts.append([m['id'], m['ident'], m['period'], cur, r.get('customer_status') or '', r.get('nav') or '', tb, ta, others, cb, ca])
+    key = hashlib.sha256(json.dumps([b['id'], b['state'], key_parts], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:32]
+    return {'lines': len(members), 'before': before, 'after': after, 'history': history, 'missing': missing,
+            'unfinished': unfinished, 'key': key, 'labels': dict(statuses.LABELS)}
+
+
+def close(db, data, actor=''):
+    """Afslut eller annullér en åben kurv. data: {basket_id, action: 'close'|'cancel', reason (Færdig/Andet), text, note,
+    confirm, ack_unfinished, key}. Uden confirm: kun plan (intet gemmes). Tilknytningerne røres ikke, og der skrives aldrig
+    en status eller et fravalg – kurven holder blot op med at give I gang."""
+    import renewal
+    action = str(data.get('action') or 'close')
+    if action not in ('close', 'cancel'):
+        raise ValueError('Ukendt handling')
+    target = 'closed' if action == 'close' else 'cancelled'
+    renewal.rebuild(db)
+    c = _begin(db)
+    ok = False
+    try:
+        b = _basket(c, data.get('basket_id'), need_open=False)
+        if b['state'] == target:   # gentaget kald / dobbeltklik: ingen ændring og ingen hændelse
+            return {'ok': True, 'unchanged': True, 'state': b['state'],
+                    'message': f"{b['number']} er allerede {STATE_LABELS[target].lower()}. Intet er ændret."}
+        if b['state'] != 'open':
+            raise Conflict(f"{b['number']} er {STATE_LABELS.get(b['state'], b['state']).lower()}. Genåbn den først. Intet er ændret.")
+        if not _fingerprint_ok(c):
+            raise Conflict('Data er ændret (fx en ny import), siden optællingen blev vist. Åbn dialogen igen. Intet er ændret.')
+        import pmc
+        plan = _close_plan(c, b, pmc.quote_links(db), renewal)
+        plan.update(number=b['number'], action=action, target=target)
+        if not data.get('confirm'):
+            return {'dry_run': True, 'plan': plan}
+        if str(data.get('key') or '') != plan['key']:
+            raise Conflict('Linjerne er ændret, siden optællingen blev vist. Se den nye optælling, og bekræft igen. Intet er ændret.', plan=plan)
+        if action == 'close':
+            kind = str(data.get('reason') or '').strip()
+            if kind not in CLOSE_REASONS:
+                raise ValueError('Vælg en årsag: Færdig eller Andet')
+            text = str(data.get('text') or '').strip()
+            if kind == 'Andet' and not text:
+                raise ValueError('Skriv en årsag')
+            reason = kind if kind == 'Færdig' else f'Andet: {text}'
+        else:
+            note = str(data.get('note') or '').strip()
+            reason = CANCEL_REASON + (f' – {note}' if note else '')
+        if len(reason) > REASON_MAX:
+            raise ValueError(f'Årsagen er for lang (højst {REASON_MAX} tegn)')
+        if plan['unfinished'] and not data.get('ack_unfinished'):
+            raise Conflict(f"{plan['unfinished']} linjer er hverken Booket eller Fravalgt (eller findes ikke længere). Bekræft, at du har set det.",
+                           plan=plan, need_ack=True)
+        stamp = _now()
+        c.execute("UPDATE baskets SET state=?,closed_at=?,closed_by=?,close_reason=? WHERE id=? AND state='open'",
+                  (target, stamp, _s(actor, OWNER_MAX), reason, b['id']))
+        _log_basket(c, b, 'basket_closed' if action == 'close' else 'basket_cancelled', field='tilstand', old=STATE_LABELS['open'],
+                    new=STATE_LABELS[target], reason=reason,
+                    details={'før': plan['before'], 'efter': plan['after'], 'tidligere fornyelse': plan['history'],
+                             'findes ikke længere': plan['missing'], 'uafsluttede': plan['unfinished'], 'linjer': plan['lines']})
+        ok = True
+        return {'ok': True, 'state': target, 'plan': plan}
+    finally:
+        _end(c, ok)
+
+
+def reopen(db, data, actor=''):
+    """Genåbn en afsluttet eller annulleret kurv. Kun tilknytninger, der ikke er fjernet eller flyttet, giver igen I gang –
+    med deres oprindelige lagt-i-dato og anker – og kun i linjens nuværende fornyelse (tidligere perioder forbliver
+    historik efter den fælles regel). Intet andet ændres."""
+    import renewal
+    reason = str(data.get('reason') or '').strip()
+    renewal.rebuild(db)
+    c = _begin(db)
+    ok = False
+    try:
+        b = _basket(c, data.get('basket_id'), need_open=False)
+        if b['state'] == 'open':
+            return {'ok': True, 'unchanged': True, 'state': 'open', 'message': f"{b['number']} er allerede åben. Intet er ændret."}
+        if not reason:
+            raise ValueError('Skriv en kort årsag til genåbningen')
+        if len(reason) > REASON_MAX:
+            raise ValueError(f'Årsagen er for lang (højst {REASON_MAX} tegn)')
+        c.execute("UPDATE baskets SET state='open',closed_at='',closed_by='',close_reason='' WHERE id=? AND state=?", (b['id'], b['state']))
+        _log_basket(c, b, 'basket_reopened', field='tilstand', old=STATE_LABELS.get(b['state'], b['state']), new=STATE_LABELS['open'], reason=reason,
+                    details={'tidligere tilstand': STATE_LABELS.get(b['state'], b['state']), 'tidligere årsag': b['close_reason'],
+                             'afsluttet': b['closed_at'], 'afsluttet af': b['closed_by'],
+                             'fjernede tilknytninger (forbliver fjernet)': c.execute("SELECT COUNT(*) FROM basket_lines WHERE basket_id=? AND removed_at<>''", (b['id'],)).fetchone()[0]})
+        ok = True
+        return {'ok': True, 'state': 'open', 'previous': b['state']}
+    finally:
+        _end(c, ok)
+
+
 # ---------------------------------------------------------------- visning
 def _classifier(db):
     import pmc
@@ -559,7 +722,10 @@ def renewal_members(r, bmap):
 def listing(db, args=None):
     """Kurveliste med optælling pr. kategori (samme regel som overblikket)."""
     args = args or {}
-    state = str(args.get('state') or 'open')
+    # 'all' = alle kurve (brugerfladen sender 'all'). Gennemgang af PR #67: en tom værdi ('state=') fjernes af serverens
+    # parse_qs og blev derfor til standarden 'open' – brugerfladen sender nu den eksplicitte værdi 'all'. Mangler state, er
+    # standarden fortsat åbne kurve.
+    state = str(args['state'] if 'state' in args and args['state'] is not None else 'open')
     q = str(args.get('q') or '').strip().casefold()[:120]
     owner = str(args.get('owner') or '').strip()
     links, renewal = _classifier(db)

@@ -67,6 +67,9 @@ CATALOG = {
     'basket_line_added': 'Linje lagt i fornyelseskurv',
     'basket_line_removed': 'Linje fjernet fra fornyelseskurv',
     'basket_line_moved': 'Linje flyttet mellem fornyelseskurve',
+    'basket_closed': 'Fornyelseskurv afsluttet',
+    'basket_cancelled': 'Fornyelseskurv annulleret',
+    'basket_reopened': 'Fornyelseskurv genåbnet',
 }
 SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', 'system': 'System'}
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.

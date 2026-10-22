@@ -107,14 +107,35 @@ v1.31.0 (se nedenfor) kommer i senere leverancer. Ingen udleveringspakke endnu.
 - **Aktivitetslog og rettigheder:** alle ændringer logges på kurven og på linjen i samme transaktion som ændringen.
   Fejler loggen, rulles alt tilbage. At ændre kræver redigeringsret til Fornyelsesoverblikket; at se kræver se-ret.
 
+**Leverance 2 – afslut, annullér og genåbn (#62, under gennemgang):** ejeren godkendte udviklingen 22-10-2026 efter
+løsningsforslaget i PR #61, afsnit 3.4a, og versionsplanen "v1.31.0 = leverance 1 + 2".
+- **Afslut kurv…:** dialogen viser de faktiske antal **efter** afslutningen, beregnet med den fælles statusforrang, som om
+  kurven ikke længere giver I gang. Servicetilstand Fravalgt, Booket og skrevne statusser bevares, og et tilbud eller en
+  anden åben kurv giver fortsat I gang. Tidligere fornyelser og linjer, der ikke længere findes, vises for sig.
+  Årsag: "Færdig" eller "Andet" med tekst. Er der linjer, der hverken er Booket eller Fravalgt (eller som ikke længere
+  findes), skal man sætte et flueben.
+- **Annullér (oprettet ved en fejl)…:** samme beregning. Årsagen er altid "Oprettet ved en fejl" med en valgfri note.
+  Kurven slettes ikke, og nummeret bruges aldrig igen.
+- **Genåbn kurv…:** kræver en kort årsag. Kun tilknytninger, der ikke er fjernet eller flyttet, giver igen I gang – med
+  deres oprindelige lagt-i-dato og periode. En tidligere fornyelse forbliver historik.
+- **Regler:** afslutning og annullering skriver aldrig en status og aldrig et kundefravalg; tilknytningerne røres ikke.
+  En afsluttet eller annulleret kurv kan ikke ændres (tilføj, fjern, flyt og ret afvises), og afsluttet ↔ annulleret
+  kræver genåbning først. Samme handling igen (dobbeltklik) ændrer intet og skriver ingen hændelse.
+- **Ændret imens:** bekræftelsen sender serverens kontrolnøgle med. Er noget ændret siden optællingen – også når totalerne
+  er de samme – vises den nye optælling, og intet gemmes.
+- **Liste:** filtrene Åbne / Afsluttede / Annullerede / Alle kurve. "Alle kurve" viste før kun de åbne – det er rettet.
+- **Aktivitetslog:** `basket_closed`, `basket_cancelled` og `basket_reopened` på kurven i samme transaktion, med årsag,
+  før/efter-tilstand og optælling. Fejler loggen, rulles alt tilbage. Ingen ny tabel og ingen datamigrering.
+
 **Kommer i senere leverancer (ikke med her):** behandlingsfrist på tre kalendermåneder (ejerens seneste beslutning,
 erstatter seks), forlængelse og notifikationscenter (#64); bookinglås, manuel Booket med obligatorisk årsag og Booket-handlingen ved alle linjer fravalgt;
-afslutning, annullering og genåbning; Cisco-quoteimport og tilbud fra kurven (del 2, foreslået v1.32.0).
+Cisco-quoteimport og tilbud fra kurven (del 2, foreslået v1.32.0).
 
 **Ved opdateringen:** to nye tabeller (`baskets`, `basket_lines`). Intet eksisterende ændres eller slettes, og ingen
 status skrives.
 
-**Test:** `tests/basket_test.py` (uden server) og `tests/basket_ui_test.py` (med server, tom database).
+**Test:** `tests/basket_test.py` og `tests/basket_close_test.py` (uden server) samt `tests/basket_ui_test.py` og
+`tests/basket_close_ui_test.py` (med server, tom database).
 
 # v1.30.0 – Fælles aktivitetslog: hvem gjorde hvad, hvornår (22-10-2026)
 **Første etape af ejerens roadmap for fornyelsesarbejdsgangen (punkt 10) og issue #28.** Loggen er grundlaget for de

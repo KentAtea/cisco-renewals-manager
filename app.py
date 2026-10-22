@@ -1205,7 +1205,7 @@ class Handler(BaseHTTPRequestHandler):
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
- FUNC_POST={'/api/renewal/edit':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
+ FUNC_POST={'/api/renewal/edit':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
             '/api/koncern/move':'koncern',
@@ -1461,15 +1461,16 @@ class Handler(BaseHTTPRequestHandler):
     done=pmc.follow_pmc(DB,int(data['id']),str(data.get('field','')))
     renewal.sync_pmc_row(DB,int(data['id']))
     self.respond(200,{'ok':True,'followed':done});return
-   if p in ('/api/baskets/move','/api/baskets/remove','/api/baskets/update'):   # v1.31.0 (#59): rettighed i FUNC_POST; log i samme transaktion
+   if p in ('/api/baskets/move','/api/baskets/remove','/api/baskets/update','/api/baskets/close','/api/baskets/reopen'):   # v1.31.0 (#59/#62): rettighed i FUNC_POST; log i samme transaktion
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>400000:raise ValueError('Ugyldig forespørgsel')
     data=json.loads(self.rfile.read(length))
     actor=activity.current()[0]
-    fn={'/api/baskets/move':baskets.move,'/api/baskets/remove':baskets.remove,'/api/baskets/update':baskets.update}[p]
+    fn={'/api/baskets/move':baskets.move,'/api/baskets/remove':baskets.remove,'/api/baskets/update':baskets.update,
+        '/api/baskets/close':baskets.close,'/api/baskets/reopen':baskets.reopen}[p]
     try:res=fn(DB,data,actor)
     except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True});return
-    except baskets.Conflict as e:self.respond(409,{'error':str(e)});return
+    except baskets.Conflict as e:self.respond(409,{'error':str(e),**getattr(e,'data',{})});return
     if not res.get('dry_run'):renewal._changed(DB)
     self.respond(200,res);return
    if p=='/api/renewal/edit':
