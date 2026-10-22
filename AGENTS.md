@@ -145,7 +145,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Renewal-tilbud → Fornyelsesoverblik, Booket og Genåbn (v1.28.0) | `python tests/quote_booking_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` |
 | Mac-version, pakke og opdatering på Mac/Linux (v1.29.0) | `python tests/mac_compat_test.py` (finder selv python3.9/3.10, hvis de findes) · med server: `python tests/export_test.py` (Excel og PDF) |
 | Aktivitetslog (v1.30.0) | `python tests/activity_test.py` · `python tests/activity_quote_test.py` (tilbud, booking, genvalg) · med server (tom database): `python tests/activity_ui_test.py` |
-| Fornyelseskurve (v1.31.0) | `python tests/basket_test.py` · med server (tom database): `python tests/basket_ui_test.py` |
+| Fornyelseskurve (v1.31.0) | `python tests/basket_test.py` · `python tests/basket_close_test.py` (afslut/annullér/genåbn) · med server (tom database): `python tests/basket_ui_test.py` · `python tests/basket_close_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -191,6 +191,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   aktiverer ikke gamle tilknytninger. Mangler Ciscos dato, vurderes alle visninger og flytning mod den senest kendte
   fornyelse (`baskets.known_newest`: ALLE linjens tilknytninger, også fjernede og i lukkede kurve) – adskilt fra, hvilke
   kurve der aktuelt giver I gang (aktive tilknytninger i åbne kurve). Usikkerheden vises ("ukendt Cisco-dato").
+  Afslut/annullér/genåbn (#62) ændrer kun kurvens tilstand (`baskets.close`/`baskets.reopen`) – aldrig tilknytningerne,
+  en status eller et fravalg. Efter-optællingen beregnes med `renewal.classify_row`, som om kurven ikke bidrager, og
+  bekræftelsen kontrolleres med en kontrolnøgle inde i skrivelåsen. Lukkede kurve kan ikke ændres.
   Ændringer og hændelser i aktivitetsloggen skrives i samme transaktion.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.

@@ -579,6 +579,9 @@ body[data-view="baskets"] main>section.panel:not(#basketPanel){display:none!impo
 .bk-dialog .bk-src div{margin:4px 0}
 #basketPanel table tr.bk-hist td,#basketPanel table tr.bk-miss td{color:#7A7F83}
 .bk-tag{display:inline-block;font-size:11px;border-radius:8px;padding:1px 6px;background:#EEF1F4;color:#4B5563}
+.bk-st-closed{background:#E6F4EA;color:#1E5631}.bk-st-cancelled{background:#FDECEC;color:#8A1C1C}
+.bk-closed{background:#F6F7F8;border-left:3px solid #8C9196;padding:6px 10px;border-radius:4px}
+.bk-plan th{white-space:nowrap;text-align:left;padding-right:12px}.bk-reason{border:1px solid #DBDDDF;border-radius:6px;padding:6px 10px;margin:8px 0}
 .bk-head-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .bk-meta{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:8px 0}
 .bk-meta label{display:flex;flex-direction:column;font-size:12px;gap:3px}
@@ -622,7 +625,7 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
 <div id="reconOut"></div></details>
 </section>
 <section class="panel" id="basketPanel"><h2>🧺 Fornyelseskurve <span class="pill">Linjer samlet før CCWR og tilbud</span></h2><p class="hint">En fornyelseskurv samler linjer fra Fornyelsesoverblikket (markér linjer → <b>Flyt til fornyelseskurv</b>). Kurven skriver aldrig en status: en linje i en åben kurv tæller som <b>I gang</b>, medmindre den har en stærkere status (fx Booket, Fravalgt eller en skreven status). Fjernelse og flytning er aldrig et kundefravalg. Viser Cisco en ny periode, bliver linjen i kurven som historik med sit tidligere resultat.</p>
-<div class="pmc-filters"><select id="bkState" aria-label="Kurvstatus"><option value="open">Åbne kurve</option><option value="">Alle kurve</option></select><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bkMine"> Kun mine</label><input id="bkQ" placeholder="Søg FK-nr., navn, kunde, serie- eller instansnummer" style="flex:1;min-width:260px"></div>
+<div class="pmc-filters"><select id="bkState" aria-label="Kurvstatus"><option value="open">Åbne kurve</option><option value="closed">Afsluttede kurve</option><option value="cancelled">Annullerede kurve</option><option value="">Alle kurve</option></select><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bkMine"> Kun mine</label><input id="bkQ" placeholder="Søg FK-nr., navn, kunde, serie- eller instansnummer" style="flex:1;min-width:260px"></div>
 <div class="tablewrap"><table class="pmc-table"><thead><tr><th>Nummer</th><th>Navn</th><th>Koncern</th><th>Ansvarlig</th><th>Linjer</th><th title="Statuskategori efter fælles regel">Ikke beh. / I gang / Booket / Fravalgt</th><th>Historik</th><th>Udløb</th><th>Oprettet</th></tr></thead><tbody id="bkList"><tr><td colspan="9">Henter…</td></tr></tbody></table></div>
 <div id="bkDetail" style="margin-top:18px"></div></section><section class="panel" id="pmcPanel">
 <h2>PMC-ark <span class="pill">Kilde</span></h2>
@@ -2540,10 +2543,11 @@ window.basketDialog=openDialog;
 
 // ---------------------------------------------------------------- siden Fornyelseskurve
 let cur=null,sel=new Set();
+const ST={open:'Åben',closed:'Afsluttet',cancelled:'Annulleret'};   // v1.31.0 leverance 2 (#62)
 async function loadList(){const tb=$('bkList');if(!tb)return;tb.innerHTML='<tr><td colspan="9">Henter…</td></tr>';
  const me=(window.CRM_ME&&window.CRM_ME.profile&&window.CRM_ME.profile.name)||'';
  try{const d=await api('/api/baskets?'+new URLSearchParams({state:$('bkState').value,q:$('bkQ').value.trim(),owner:$('bkMine').checked?me:''}));
-  tb.innerHTML=d.baskets.length?d.baskets.map(b=>{const c=b.counts;return '<tr data-bk="'+b.id+'"'+(cur&&cur.basket.id===b.id?' class="sel"':'')+'><td><b>'+H(b.number)+'</b></td><td>'+H(b.name)+'</td><td>'+H(b.gu_name)+'</td><td>'+H(b.owner)+'</td><td>'+N(b.lines)+'</td><td>'+N(c.none)+' / '+N(c.in_progress)+' / '+N(c.booked)+' / '+N(c.declined)+'</td><td>'+(c.history?N(c.history)+' tidl.':'')+(c.missing?' '+N(c.missing)+' mangler':'')+(c.uncertain?' <span title="Ciscos aktuelle dato er ukendt – vurderet mod senest kendte fornyelse">'+N(c.uncertain)+' ukendt dato</span>':'')+'</td><td>'+(b.first_end?DK(b.first_end)+(b.last_end&&b.last_end!==b.first_end?' – '+DK(b.last_end):''):'')+'</td><td>'+DK(b.created_at)+(b.created_by?' · '+H(b.created_by):'')+'</td></tr>'}).join(''):'<tr><td colspan="9">Ingen fornyelseskurve endnu. Markér linjer i Fornyelsesoverblikket, og tryk “Flyt til fornyelseskurv”.</td></tr>'}
+  tb.innerHTML=d.baskets.length?d.baskets.map(b=>{const c=b.counts;return '<tr data-bk="'+b.id+'"'+(cur&&cur.basket.id===b.id?' class="sel"':'')+'><td><b>'+H(b.number)+'</b>'+(b.state!=='open'?' <span class="bk-tag bk-st-'+H(b.state)+'">'+H(ST[b.state]||b.state)+'</span>':'')+'</td><td>'+H(b.name)+'</td><td>'+H(b.gu_name)+'</td><td>'+H(b.owner)+'</td><td>'+N(b.lines)+'</td><td>'+N(c.none)+' / '+N(c.in_progress)+' / '+N(c.booked)+' / '+N(c.declined)+'</td><td>'+(c.history?N(c.history)+' tidl.':'')+(c.missing?' '+N(c.missing)+' mangler':'')+(c.uncertain?' <span title="Ciscos aktuelle dato er ukendt – vurderet mod senest kendte fornyelse">'+N(c.uncertain)+' ukendt dato</span>':'')+'</td><td>'+(b.first_end?DK(b.first_end)+(b.last_end&&b.last_end!==b.first_end?' – '+DK(b.last_end):''):'')+'</td><td>'+DK(b.created_at)+(b.created_by?' · '+H(b.created_by):'')+'</td></tr>'}).join(''):'<tr><td colspan="9">'+($('bkState').value==='open'?'Ingen åbne fornyelseskurve. Markér linjer i Fornyelsesoverblikket, og tryk “Flyt til fornyelseskurv”. Afsluttede og annullerede kurve findes under “Alle kurve”.':!$('bkState').value?'Ingen fornyelseskurve endnu. Markér linjer i Fornyelsesoverblikket, og tryk “Flyt til fornyelseskurv”.':'Ingen kurve i denne visning.')+'</td></tr>'}
  catch(e){tb.innerHTML='<tr><td colspan="9" class="hist-bad">'+H(e.message)+'</td></tr>'}}
 function ownerOptions(v){const names=[...new Set([...(window.CRM_PROFILES||[]),v].filter(Boolean))];return '<option value="">(ingen)</option>'+names.map(n=>'<option'+(n===v?' selected':'')+'>'+H(n)+'</option>').join('')}
 function catCell(x){if(x.state==='history')return '<span class="bk-tag">Tidligere resultat: '+(x.history_known?'<b>'+H(x.history_status)+'</b>':'Ukendt')+'</span><div class="hint">'+H(x.history_source)+'</div>';
@@ -2555,7 +2559,8 @@ async function openBasket(id){const box=$('bkDetail');if(!box)return;if(document
  sel=new Set();render();$('bkList').querySelectorAll('tr[data-bk]').forEach(r=>r.classList.toggle('sel',Number(r.dataset.bk)===id));box.scrollIntoView({block:'start'})}
 function render(){const b=cur.basket,ed=canEdit()&&b.state==='open',c=cur.counts;
  const accts=[...new Map(cur.lines.filter(x=>x.state!=='history'&&x.customer_id).map(x=>[x.customer_id,x.customer])).entries()];
- $('bkDetail').innerHTML='<div class="settings-block"><div class="bk-head-row"><h3 style="margin:0">'+H(b.number)+' · '+H(b.name)+' <span class="bk-tag">'+(b.state==='open'?'Åben':H(b.state))+'</span></h3><div><button type="button" class="secondary" data-hist-type="basket" data-hist-key="'+H(b.number)+'" data-hist-title="'+H(b.number+' · '+b.name)+'">🕘 Historik</button></div></div>'+
+ $('bkDetail').innerHTML='<div class="settings-block"><div class="bk-head-row"><h3 style="margin:0">'+H(b.number)+' · '+H(b.name)+' <span class="bk-tag bk-st-'+H(b.state)+'">'+H(ST[b.state]||b.state)+'</span></h3><div>'+(canEdit()?(b.state==='open'?'<button type="button" class="secondary" id="bkClose">Afslut kurv…</button> <button type="button" class="secondary" id="bkCancel">Annullér (oprettet ved en fejl)…</button> ':'<button type="button" class="secondary" id="bkReopen">Genåbn kurv…</button> '):'')+'<button type="button" class="secondary" data-hist-type="basket" data-hist-key="'+H(b.number)+'" data-hist-title="'+H(b.number+' · '+b.name)+'">🕘 Historik</button></div></div>'+
+  (b.state!=='open'?'<p class="bk-closed"><b>'+H(ST[b.state]||b.state)+'</b> '+DK(b.closed_at)+(b.closed_by?' af '+H(b.closed_by):'')+(b.close_reason?' · Årsag: '+H(b.close_reason):'')+'. Kurven giver ikke længere I gang, og den kan ikke ændres. Linjerne og historikken er bevaret; linjernes status vises, som den er nu (uden kurven). Genåbn for at arbejde videre.</p>':'')+
   '<p class="hint">Oprettet '+DK(b.created_at)+(b.created_by?' af '+H(b.created_by):'')+(b.gu_name?' · Koncern: '+H(b.gu_name):'')+' · '+N(c.none)+' Ikke behandlet · '+N(c.in_progress)+' I gang · '+N(c.booked)+' Booket · '+N(c.declined)+' Fravalgt'+(c.history?' · '+N(c.history)+' tidligere fornyelse':'')+(c.missing?' · '+N(c.missing)+' findes ikke længere':'')+(c.uncertain?' · '+N(c.uncertain)+' med ukendt Cisco-dato':'')+'</p>'+
   '<div class="bk-meta"><label>Navn<input id="bkName" maxlength="200" value="'+H(b.name)+'" style="width:280px"'+(ed?'':' disabled')+'></label><label>Ansvarlig<select id="bkOwner"'+(ed?'':' disabled')+'>'+ownerOptions(b.owner)+'</select></label><label style="flex:1;min-width:260px">Note<input id="bkNote" maxlength="3000" value="'+H(b.note)+'"'+(ed?'':' disabled')+'></label>'+(ed?'<button type="button" class="secondary" id="bkSave">Gem</button>':'')+'<span class="hint" id="bkSaveMsg" aria-live="polite"></span></div>'+
   (ed?'<div class="bar rn-bulk"><span class="hint" id="bkSel">0 valgt</span><button type="button" class="secondary" id="bkRemove" disabled>Fjern fra kurv</button><button type="button" class="secondary" id="bkMove" disabled>Flyt til anden kurv…</button><button type="button" class="secondary" id="bkCopyI">Kopiér instansnumre</button><button type="button" class="secondary" id="bkCopyS">Kopiér serienumre</button>'+
@@ -2565,6 +2570,9 @@ function render(){const b=cur.basket,ed=canEdit()&&b.state==='open',c=cur.counts
    ((x.other_baskets||[]).length?'<span class="bk-warn" title="'+H('Linjen ligger også i fornyelseskurv '+(x.other_baskets.length>1?x.other_baskets.slice(0,-1).join(', ')+' og '+x.other_baskets.slice(-1):x.other_baskets[0]))+'">⚠</span> <span class="hint">også i '+H(x.other_baskets.join(', '))+'</span>':'')+(x.state==='history'||x.period_uncertain?'<span class="bk-tag">'+H(x.note)+'</span>':'')+'</td></tr>').join(''):'<tr><td colspan="11">Kurven har ingen linjer.</td></tr>')+
   '</tbody></table></div>'+(cur.removed.length?'<details style="margin-top:8px"><summary>Fjernede og flyttede linjer ('+N(cur.removed.length)+')</summary><table class="pmc-table"><thead><tr><th>Kunde</th><th>Produkt</th><th>Serienummer</th><th>Instans</th><th>Lagt i</th><th>Fjernet</th><th>Årsag</th></tr></thead><tbody>'+cur.removed.map(x=>'<tr><td>'+H(x.customer)+'</td><td>'+H(x.product)+'</td><td>'+H(x.serial)+'</td><td>'+H(x.instance)+'</td><td>'+DK(x.added_at)+'</td><td>'+DK(x.removed_at)+(x.removed_by?' · '+H(x.removed_by):'')+'</td><td>'+H(x.removed_reason)+'</td></tr>').join('')+'</tbody></table></details>':'')+
   '<p class="hint">Kurven skriver ingen status. Booket og Fravalgt sættes som i dag i Fornyelsesoverblikket. En tidligere fornyelse (Cisco viser en ny periode) bevares som historik med sit tidligere resultat og kan ikke flyttes.</p></div>';
+ if($('bkClose'))$('bkClose').onclick=()=>closeDialog('close');
+ if($('bkCancel'))$('bkCancel').onclick=()=>closeDialog('cancel');
+ if($('bkReopen'))$('bkReopen').onclick=reopenDialog;
  if(!ed)return;
  const upd=()=>{$('bkSel').textContent=N(sel.size)+' valgt';$('bkRemove').disabled=$('bkMove').disabled=!sel.size};
  $('bkDetail').querySelectorAll('[data-bkm]').forEach(x=>x.onchange=()=>{x.checked?sel.add(+x.dataset.bkm):sel.delete(+x.dataset.bkm);upd()});
@@ -2578,6 +2586,41 @@ function render(){const b=cur.basket,ed=canEdit()&&b.state==='open',c=cur.counts
   try{await navigator.clipboard.writeText(txt)}catch(e){const t=document.createElement('textarea');t.value=txt;document.body.append(t);t.select();document.execCommand('copy');t.remove()}
   $('bkMsg').textContent=N(new Set(pick).size)+' '+(kind==='i'?'instansnumre':'serienumre')+' kopieret ('+(sel.size?'markerede':'alle aktuelle')+' linjer) – klar til CCWR';window.__bkCopied=txt};
  $('bkCopyI').onclick=()=>copy('i');$('bkCopyS').onclick=()=>copy('s')}
+// v1.31.0 leverance 2 (#62): afslut, annullér og genåbn. Optællingen beregnes på serveren med hele statusforrangen, som om
+// kurven ikke længere bidrager. Bekræftelsen sender serverens kontrolnøgle med – er noget ændret imens, vises den nye optælling.
+function cdlg(){let d=$('bkCloseDlg');if(d)return d;d=document.createElement('dialog');d.id='bkCloseDlg';d.className='bk-dialog';d.setAttribute('aria-labelledby','bkCDTitle');
+ d.innerHTML='<div class="bk-head"><b id="bkCDTitle"></b><button type="button" class="secondary" id="bkCDClose">Luk</button></div><div class="bk-body" id="bkCDBody"></div>';
+ document.body.append(d);$('bkCDClose').onclick=()=>d.close();return d}
+function cnt(o,lb){return ['booked','declined','in_progress','none'].map(k=>N(o[k]||0)+' '+lb[k]).join(' · ')}
+function planHtml(p,action){const lb=p.labels;const verb=action==='cancel'?'annullering':'afslutning';
+ return '<table class="pmc-table bk-plan"><tbody><tr><th>Nu (med kurven)</th><td>'+cnt(p.before,lb)+'</td></tr><tr><th>Efter '+verb+'</th><td><b>'+cnt(p.after,lb)+'</b></td></tr>'+
+  (p.history?'<tr><th>Tidligere fornyelse</th><td>'+N(p.history)+' (uændret historik – kræver ingen bekræftelse)</td></tr>':'')+
+  (p.missing?'<tr><th>Findes ikke længere</th><td>'+N(p.missing)+' linjer findes ikke længere i overblikket (resultat ukendt)</td></tr>':'')+'</tbody></table>'+
+  '<p class="hint">"Efter" er beregnet med den fælles statusforrang, som om denne kurv ikke længere giver I gang: Servicetilstand Fravalgt, Booket og skrevne statusser bevares; et tilbud eller en anden åben kurv kan fortsat give I gang. Ingen status skrives, og intet er et kundefravalg.</p>'}
+async function closeDialog(action){const d=cdlg(),b=$('bkCDBody');const n=cur.basket.number;
+ $('bkCDTitle').textContent=(action==='cancel'?'Annullér ':'Afslut ')+n;if(!d.open)d.showModal();b.innerHTML='<p class="hint">Beregner optællingen…</p>';
+ let plan;try{plan=(await api('/api/baskets/close',{basket_id:cur.basket.id,action})).plan}catch(e){b.innerHTML='<p class="hist-bad">'+H(e.message)+'</p>';return}
+ const show=(p,msg)=>{plan=p;b.innerHTML=(msg?'<p class="hist-bad" role="alert">'+H(msg)+'</p>':'')+'<p>'+N(p.lines)+' linjer i kurven.</p>'+planHtml(p,action)+
+  (action==='close'?'<fieldset class="bk-reason"><legend>Årsag</legend><label><input type="radio" name="bkCR" value="Færdig" checked> Færdig</label> <label><input type="radio" name="bkCR" value="Andet"> Andet</label> <input id="bkCRText" maxlength="250" placeholder="Skriv årsagen" style="width:280px" aria-label="Årsag (Andet)"></fieldset>'
+   :'<p>Årsag: <b>Oprettet ved en fejl</b>. Kurven slettes ikke – den bevares som annulleret med nummer og historik.</p><p><label>Note (valgfri) <input id="bkCRNote" maxlength="250" style="width:320px"></label></p>')+
+  (p.unfinished?'<p><label><input type="checkbox" id="bkCRAck"> Jeg har set, at <b>'+N(p.unfinished)+'</b> linjer hverken er Booket eller Fravalgt'+(p.missing?' (inkl. '+N(p.missing)+', der ikke længere findes)':'')+'.</label></p>':'')+
+  '<p><button type="button" id="bkCRGo">'+(action==='cancel'?'Annullér kurven':'Afslut kurven')+'</button> <span class="hint" id="bkCRMsg" aria-live="polite"></span></p>';
+  if($('bkCRAck'))$('bkCRAck').onchange=()=>{$('bkCRGo').disabled=!$('bkCRAck').checked};if($('bkCRAck'))$('bkCRGo').disabled=true;
+  $('bkCRGo').onclick=go};
+ let busy2=false;
+ async function go(){if(busy2)return;busy2=true;$('bkCRGo').disabled=true;
+  const body={basket_id:cur.basket.id,action,confirm:true,key:plan.key,ack_unfinished:!!($('bkCRAck')&&$('bkCRAck').checked)};
+  if(action==='close'){body.reason=(document.querySelector('input[name="bkCR"]:checked')||{}).value||'';body.text=$('bkCRText').value.trim()}else body.note=$('bkCRNote').value.trim();
+  try{const r=await api('/api/baskets/close',body);d.close();await openBasket(cur.basket.id);loadList();if(window.rnReload)window.rnReload()}
+  catch(e){if(e.status===409&&e.data&&e.data.plan){show(e.data.plan,e.message)}else{$('bkCRMsg').textContent=e.message;$('bkCRGo').disabled=false}}
+  finally{busy2=false}}
+ show(plan)}
+async function reopenDialog(){const d=cdlg(),b=$('bkCDBody');$('bkCDTitle').textContent='Genåbn '+cur.basket.number;if(!d.open)d.showModal();
+ b.innerHTML='<p>Kurven bliver åben igen. Kun linjer, der ikke er fjernet eller flyttet, giver igen I gang – med deres oprindelige lagt-i-dato og periode. En tidligere fornyelse (Cisco viser en ny periode) forbliver historik. Ingen status ændres.</p>'+
+  '<p><label>Årsag (påkrævet) <input id="bkROText" maxlength="250" style="width:320px"></label></p><p><button type="button" id="bkROGo">Genåbn kurven</button> <span class="hint" id="bkROMsg" aria-live="polite"></span></p>';
+ let busy3=false;$('bkROGo').onclick=async()=>{if(busy3)return;const t=$('bkROText').value.trim();if(!t){$('bkROMsg').textContent='Skriv en kort årsag.';return}busy3=true;$('bkROGo').disabled=true;
+  try{await api('/api/baskets/reopen',{basket_id:cur.basket.id,reason:t});d.close();await openBasket(cur.basket.id);loadList();if(window.rnReload)window.rnReload()}
+  catch(e){$('bkROMsg').textContent=e.message;$('bkROGo').disabled=false}finally{busy3=false}}}
 function wire(){if(!$('bkList'))return;$('bkState').onchange=loadList;$('bkMine').onchange=loadList;let t;$('bkQ').oninput=()=>{clearTimeout(t);t=setTimeout(loadList,300)};
  $('bkList').addEventListener('click',e=>{const r=e.target.closest('tr[data-bk]');if(r)openBasket(Number(r.dataset.bk))})}
 wire();
