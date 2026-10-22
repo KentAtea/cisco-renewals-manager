@@ -65,7 +65,7 @@ så programmet påstår ingen compliance.
 | Etape | Indhold | Afhænger af | Acceptkriterier |
 |---|---|---|---|
 | 1 – v1.30.0 | Fælles aktivitetslog (punkt 10, grundlag for alt andet) | – | Alle ændringer i kernedata logges med person, tid, før/efter og periode, i samme transaktion. Kun tilføjelse, kontrol af kæden. Historik pr. linje/subscription/tilbud for dem, der må se dem. Ældre data vises som "ikke registreret". Ingen ændring af eksisterende regler. |
-| 2 | Opgaver og ejerskab (punkt 1 og 6, del 1): én opgavetabel knyttet til de eksisterende nøgler (linje + periode, subscription + periode, tilbud, koncern) med ejer, frist, næste handling og udsæt/afslut med begrundelse. "Uden ejer"-liste til den, der fordeler. | Etape 1. Fornyelseskurven (#59) som arbejdsenhed – ejerens afklaring 22-10-2026. #55 for rollen "fordeler". | Ingen dubletter (fast nøgle pr. kilde, enhed, periode og type). Afsluttede opgaver genåbnes aldrig automatisk. Alle skift logges. Rettighed på serveren. |
+| 2 | Opgaver og ejerskab (punkt 1 og 6, del 1): én opgavetabel knyttet til de eksisterende nøgler (linje + periode, subscription + periode, tilbud, koncern) med ejer, frist, næste handling og udsæt/afslut med begrundelse. "Uden ejer"-liste til den, der fordeler. | Etape 1. Afklaring af, hvordan opgaver knyttes til fornyelseskurv, linje, tilbud eller en eventuel sag (#59: kurven er besluttet; tilknytningen er ikke). #55 for rollen "fordeler". | Ingen dubletter (fast nøgle pr. kilde, enhed, periode og type). Afsluttede opgaver genåbnes aldrig automatisk. Alle skift logges. Rettighed på serveren. |
 | 3 | Kontrolpunkter (punkt 2): T-dage under Indstillinger, som laver opgaver via etape 2. Udløb, prisbeskyttelse, opsigelse og interne frister holdes adskilt. | Etape 2 | Ændret udløbsdato følger periodereglen (v1.23.0). Gentagen import giver ingen nye opgaver. Afsluttede sager springes over. |
 | 4 | Risiko (punkt 3): årsag, alvor (Ukendt er standard), ansvarlig, handling, frist og resultat på samme nøgler. | Etape 2–3 | Ukendt ≠ lav. Forklaring på hver markering. Opfølgning ved kontrolpunkter. |
 | 5 | Mine næste handlinger (punkt 1): én prioriteret liste på Min side. | Etape 2–4, PR #56 | Samme tal og kategorier som Fornyelsesoverblikket. Udfør næste handling med få klik. |
@@ -177,9 +177,9 @@ Renewal-tilbud med status Kladde og ikke den udvælgelse, der findes i dag.
   (som "I tilbud" i dag) og må ikke overskrive en skrevet status eller gå forud for Fravalgt/Booket.
 - **Kundeaccept og booking:** afklaret – én samlet registrering, Tilbud → **Booket**, som Booket-knappen i dag (v1.28.0).
   Ingen særskilt registrering af kundeaccept. Besvarer spørgsmålet i TODO 40.
-- **Sagsbegrebet (TODO 39):** forslaget "koncern + udløbsperiode" er ikke valgt som grundlag for kurvene.
-  Etape 2–5 (opgaver, kontrolpunkter, risiko, Mine næste handlinger) skal tage højde for, at kurven – ikke en automatisk
-  sag – er arbejdsenheden. Etape-tabellen er opdateret (etape 2 afhænger af fornyelseskurven).
+- **Sagsbegrebet (TODO 39):** forslaget "koncern + udløbsperiode" er ikke valgt som grundlag for kurvene. Etape 2–5
+  skal tage højde for fornyelseskurven. Det er endnu ikke besluttet, hvordan opgaver, kontrolpunkter og risici knyttes til
+  kurv, linje, tilbud eller en eventuel sag.
 
 ## Bemærkninger
 - Ifølge #6 skal programmet bagefter prioritere fejlrettelser og færdiggørelse frem for nye funktioner.
