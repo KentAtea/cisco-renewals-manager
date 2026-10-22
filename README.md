@@ -78,6 +78,65 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# Leverance 4 (#64) – behandlingsfrist, forlængelse og notifikationer v1 (22-10-2026, under gennemgang – versionsplacering foreslået: v1.33.0, ikke godkendt)
+**Issue #64, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #64.** Bygger oven på
+leverance 3 (#63, PR #68). `VERSION` er uændret (1.31.0), fordi intet nyt versionsnummer er godkendt. Ingen installationspakke.
+
+**Intern behandlingsfrist – tre kalendermåneder**
+- **Fornyelseskurv:** pr. linje fra lagt-i-datoen. Findes dagen ikke i måneden, bruges månedens sidste dag
+  (30-11-2026 → 28-02-2027). Fristen gælder til og med fristdagen. Lagt-i-datoen ændres aldrig.
+- **Tilbud:** pr. tilbud (alle versioner) fra den dokumenterede oprettelsesdato (første versions dato – ellers
+  aktivitetsloggens "Tilbud oprettet"). Tilbudssiden og tilbudslisten viser entydigt, hvilken dato fristen regnes fra.
+- **Udløbet frist:** linjen holder op med at tælle som I gang via netop den kurv/det tilbud – ens i overblik, kurvside,
+  dashboard, eksport og Min side (samme `statuses.classify`). Intet skrives som status. Booket, Fravalgt, skrevne
+  statusser, tilbudsnr. i PMC-arket og andre aktive kurve/tilbud gælder som før. Linjer, tilbud og historik bevares.
+  Kurvsiden viser "Behandlingsfristen er udløbet – tæller ikke længere som I gang".
+- **En flytning eller "læg i igen" giver ingen ny frist:** en flyttet linje tager sin frist med (også en udløbet), og en
+  linje, der lægges i samme kurv igen i samme fornyelse, får den tidligere tilknytnings frist. **Genåbning forlænger ikke.**
+- Den interne frist ændrer aldrig Ciscos kontrakt-/dækningsudløb, prisbeskyttelse eller tilbuddets/Cisco-quotens gyldighed.
+
+**Eksisterende tilbud ved aktivering (ejerens beslutninger 22-10-2026)**
+- Fristfunktionen aktiveres ved første start af den nye version. Aktiveringsdatoen gemmes én gang (`app_settings`).
+- **Kendt oprettelsesdato:** fristen regnes fra den.
+- **Ukendt oprettelsesdato:** fristen starter på aktiveringsdatoen og er registreret som "start: aktivering af
+  fristfunktionen". Oprettelsesdatoen forbliver ukendt.
+- **Allerede overskredet frist:** engangs-overgangsperiode på 21 dage fra aktiveringen, gemt særskilt. Den oprindelige
+  frist bevares, og overgangen ligner ikke en forlængelse. Den ansvarlige får en tydelig besked (ellers "Uden ansvarlig").
+  Efter overgangen tæller tilbuddet ikke længere som I gang, medmindre fristen aktivt forlænges.
+- Start, kilde og overgang gemmes én gang og kan ikke ændres (databasen afviser det). Genstart, genindlæsning og senere
+  opdateringer giver aldrig nye tre måneder eller en ny overgang.
+
+**Aktiv forlængelse ("Forlæng frist…" på kurvsiden og tilbudssiden)**
+- Forslag: tre kalendermåneder oven i den nuværende frist. Den nye dato skal ligge efter den nuværende frist og i
+  fremtiden; ligger forslaget i fortiden, vælger brugeren selv en dato. Kort årsag er påkrævet. Redigeringsret kræves på
+  serveren (overblikket for kurve, Renewal-/EA-tilbud for tilbud).
+- Kurv: gælder kurvens aktuelle, uafsluttede linjer – ikke bookede, fravalgte eller tidligere perioder. En linje med en
+  senere frist beholder den (en frist gøres aldrig kortere). Afsluttede/annullerede kurve skal genåbnes først.
+- Tidligere og ny frist, årsag, person (sat af serveren) og tid skrives i aktivitetsloggen (`deadline_extended`) i samme
+  transaktion. Fejler loggen, gemmes intet. To samtidige forlængelser: kun den første gennemføres (kontrol af den viste frist).
+
+**Notifikationer – kun disse i første version**
+- 21 dage før den interne frist for kurve og tilbud; 14 dage før Ciscos prisbeskyttelse (tilbuddets felt – udsættes ikke
+  af en intern forlængelse); én besked om overgangsperioden. Én samlet besked pr. kurv/tilbud og dato (ikke pr. linje).
+- Modtager: kurvens/tilbuddets ansvarlige, når navnet/initialerne svarer til en aktiv medarbejder – ellers den fælles
+  "Uden ansvarlig"-liste. Kun beskeder for funktioner, profilen må se. Den fælles liste kan kun markeres/slettes af
+  profiler med redigeringsret.
+- **🔔 på Min side** med antal ulæste (egne + fælles liste). Læs, markér ulæst og slet ændrer kun beskeden – aldrig status,
+  frister, bookinglåse, kurve, tilbud eller aktivitetsloggen. En slettet besked genskabes ikke. Ny frist gør det gamle
+  varsel forældet; afsluttede/annullerede kurve og bookede/afsluttede/slettede tilbud giver ingen behandlingsvarsler.
+- Oversete varsler vises ved næste start (programmet kører ikke, når det er lukket). Ingen mail, Teams, SMS eller push.
+
+**Data og migration:** nye tabeller `quote_deadlines` og `notifications` og ny kolonne `basket_lines.deadline` (tom =
+lagt-i + tre måneder). Intet slettes eller overskrives; eksisterende kurvtilknytninger får deres frist fra lagt-i-datoen.
+Tag en sikkerhedskopi før opdatering som altid (programmet gør det også ved start).
+
+**Kendte begrænsninger**
+- Arkiverede tilbud giver ingen varsler (de tæller fortsat som i dag i statusreglen).
+- Notifikationer beregnes, når programmet starter, og når klokken vises – ikke løbende i baggrunden.
+
+**Test:** `tests/deadline_test.py` (uden server) og `tests/deadline_ui_test.py` (med server, tom database – testen
+genstarter selv serveren med en simuleret dato via `CRM_TEST_TODAY`, som kun bruges af testene).
+
 # Leverance 3 (#63) – første booking låser (22-10-2026, under gennemgang – versionsplacering foreslået: v1.32.0, ikke godkendt)
 **Issue #63, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #63.** `VERSION` er uændret
 (1.31.0), fordi intet nyt versionsnummer er godkendt. Ingen installationspakke.

@@ -60,6 +60,12 @@ def setup(c):
     c.execute("CREATE TRIGGER IF NOT EXISTS basket_lines_no_delete BEFORE DELETE ON basket_lines BEGIN SELECT RAISE(ABORT,'Kurvtilknytninger kan ikke slettes'); END")
     c.execute("CREATE TRIGGER IF NOT EXISTS basket_lines_fixed BEFORE UPDATE OF basket_id,ident,period,added_at,added_by ON basket_lines "
               "BEGIN SELECT RAISE(ABORT,'En kurvtilknytning kan ikke ændres – kun fjernes'); END")
+    # Leverance 4 (#64): intern behandlingsfrist pr. tilknytning (tom = lagt-i-dato + tre kalendermåneder). Kan kun gøres
+    # senere (aktiv forlængelse) – aldrig kortere. Lagt-i-datoen ændres aldrig.
+    if 'deadline' not in {r[1] for r in c.execute('PRAGMA table_info(basket_lines)')}:
+        c.execute("ALTER TABLE basket_lines ADD COLUMN deadline TEXT NOT NULL DEFAULT ''")
+    c.execute("CREATE TRIGGER IF NOT EXISTS basket_lines_deadline_later BEFORE UPDATE OF deadline ON basket_lines "
+              "WHEN NEW.deadline<=COALESCE(NULLIF(OLD.deadline,''),'') BEGIN SELECT RAISE(ABORT,'En frist kan kun forlænges'); END")
     c.execute("CREATE TRIGGER IF NOT EXISTS basket_lines_remove_once BEFORE UPDATE OF removed_at ON basket_lines WHEN OLD.removed_at<>'' "
               "BEGIN SELECT RAISE(ABORT,'Tilknytningen er allerede fjernet'); END")
 
@@ -95,10 +101,18 @@ def active_map(c):
     # Grundlaget for den senest kendte fornyelse (gennemgang af PR #65): ALLE linjens tilknytninger – også fjernede og i
     # lukkede/annullerede kurve. Adskilt fra spørgsmålet om, hvilke kurve der aktuelt giver I gang (kun aktive i åbne kurve).
     out['known'] = dict(c.execute("SELECT ident,MAX(period) FROM basket_lines WHERE period<>'' GROUP BY ident"))
-    q = ("SELECT l.id,l.basket_id,b.number,b.name,l.ident,l.period,l.added_at FROM basket_lines l JOIN baskets b ON b.id=l.basket_id "
-         "WHERE l.removed_at='' AND b.state='open'")
-    for mid, bid, number, name, ident, period, added in c.execute(q):
+    import deadlines
+    day = deadlines.today()
+    out['expired'] = set()
+    cols = {r[1] for r in c.execute('PRAGMA table_info(basket_lines)')}
+    q = ("SELECT l.id,l.basket_id,b.number,b.name,l.ident,l.period,l.added_at," + ("l.deadline" if 'deadline' in cols else "''") +
+         " FROM basket_lines l JOIN baskets b ON b.id=l.basket_id WHERE l.removed_at='' AND b.state='open'")
+    for mid, bid, number, name, ident, period, added, dl in c.execute(q):
         m = {'member': mid, 'id': bid, 'number': number, 'name': name, 'period': period, 'added_at': added, 'ident': ident}
+        m['deadline'] = line_deadline({'deadline': dl, 'added_at': added})
+        if deadlines.expired(m['deadline'], day):
+            out['expired'].add(mid)   # #64: udløbet behandlingsfrist – tilknytningen giver ikke længere I gang
+            continue
         out['ident'].setdefault(ident, []).append(m)
         if ident.startswith('I:'):
             out['I'].setdefault(ident[2:], []).append(m)
@@ -107,6 +121,12 @@ def active_map(c):
         elif ident.startswith('P:'):
             out['P'].setdefault(ident[2:], []).append(m)
     return out
+
+
+def line_deadline(m):
+    """Tilknytningens interne behandlingsfrist (#64): gemt frist – ellers lagt-i-dato + tre kalendermåneder."""
+    import deadlines
+    return (m.get('deadline') or '') or deadlines.add_months(str(m.get('added_at') or '')[:10])
 
 
 def known_newest(bmap, idents):
@@ -407,10 +427,11 @@ def move(db, data, actor=''):
                 _log_basket(c, {'number': o['number'], 'name': o['bname'], 'gu_name': ''}, 'basket_line_removed', customer=ln['customer'],
                             reason=f"Flyttet til {tgt['number']}", details=_line_details(ln))
             if not already:
-                c.execute('INSERT INTO basket_lines(basket_id,ident,period,customer,customer_id,gu,product,serial,instance,added_at,added_by) '
-                          'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                dl = _new_deadline(c, tid, ln, rm, stamp)
+                c.execute('INSERT INTO basket_lines(basket_id,ident,period,customer,customer_id,gu,product,serial,instance,added_at,added_by,deadline) '
+                          'VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                           (tid, ln['ident'], ln['period'], ln['customer'], ln['customer_id'], ln['gu'], ln['product'], ln['serial'], ln['instance'],
-                           stamp, _s(actor, OWNER_MAX)))
+                           stamp, _s(actor, OWNER_MAX), dl))
                 added += 1
                 _log_basket(c, tgt, 'basket_line_added', customer=ln['customer'], reason=(f"Flyttet fra {', '.join(o['number'] for o in rm)}" if rm else ''),
                             details=_line_details(ln))
@@ -424,6 +445,22 @@ def move(db, data, actor=''):
         return plan
     finally:
         _end(c, ok)
+
+
+def _new_deadline(c, tid, ln, rm, stamp):
+    """#64: behandlingsfristen for en ny tilknytning.
+    * Flyttet fra en anden kurv: fristen følger med (en flytning giver aldrig en ny frist – heller ikke efter udløb).
+    * Lagt i samme kurv igen i samme fornyelse (efter fjernelse): den tidligere tilknytnings frist bruges ("Læg i igen" er
+      ikke godkendt – forlængelse er vejen).
+    * Ellers: lagt-i-dato + tre kalendermåneder."""
+    import deadlines
+    if rm:
+        return max(line_deadline(o) for o in rm)
+    cur, known = ln.get('cur') or '', ln.get('period') or ''
+    prior = _current([dict(r) for r in c.execute('SELECT * FROM basket_lines WHERE basket_id=? AND ident=?', (tid, ln['ident']))], cur, known)
+    if prior:
+        return max(line_deadline(o) for o in prior)
+    return deadlines.add_months(deadlines.today())   # = lagt-i-datoen (deadlines.today() er dagens dato; testene kan simulere en anden)
 
 
 def _line_details(ln):
@@ -497,7 +534,7 @@ def _without(links, basket_id):
     out = pmc.Links(links)
     bm = getattr(links, 'baskets', None)
     if bm:
-        out.baskets = {k: ({i: [m for m in ms if m['id'] != basket_id] for i, ms in v.items()} if k != 'known' else v) for k, v in bm.items()}
+        out.baskets = {k: ({i: [m for m in ms if m['id'] != basket_id] for i, ms in v.items()} if k not in ('known', 'expired') else v) for k, v in bm.items()}
     else:
         out.baskets = bm
     return out
@@ -683,10 +720,14 @@ def detail(db, bid):
                 rows[m['ident']] = _row_for_ident(c, m['ident'])
         offers = renewal._offers(c, [r.get('pmc_id') for r in rows.values() if r])
         bmap = getattr(links, 'baskets', None)
-        out_lines, counts = [], {'none': 0, 'in_progress': 0, 'booked': 0, 'declined': 0, 'history': 0, 'missing': 0, 'uncertain': 0}
+        out_lines, counts = [], {'none': 0, 'in_progress': 0, 'booked': 0, 'declined': 0, 'history': 0, 'missing': 0, 'uncertain': 0, 'expired': 0}
+        import deadlines
+        day = deadlines.today()
         for m in active:
             r = rows.get(m['ident'])
             item = {k: m[k] for k in ('id', 'ident', 'period', 'customer', 'customer_id', 'gu', 'product', 'serial', 'instance', 'added_at', 'added_by')}
+            item['deadline'] = line_deadline(m)   # #64
+            item['deadline_expired'] = deadlines.expired(item['deadline'], day)
             if not r:
                 item.update(state='missing', note='Findes ikke længere i overblikket')
                 counts['missing'] += 1
@@ -704,6 +745,11 @@ def detail(db, bid):
                     item.update(state='current', customer_status=r.get('customer_status') or '', status_cat=statuses.LABELS[cat], status_cat_key=cat,
                                 derived_status=derived, nav=r.get('nav') or '')
                     counts[cat] += 1
+                    if cat not in (statuses.BOOKED_CAT, statuses.DECLINED):
+                        item['open'] = True   # #64: uafsluttet – omfattes af forlængelse og varsler
+                        if item['deadline_expired']:
+                            counts['expired'] += 1
+                            item['expired_note'] = 'Behandlingsfristen er udløbet – tæller ikke længere som I gang'
                     if not cur:   # utilstrækkelige oplysninger: vis usikkerheden
                         item.update(period_uncertain=True, note=UNCERTAIN_NOTE + (f' ({ref})' if ref else ' (ingen kendt)'))
                         counts['uncertain'] += 1
@@ -717,7 +763,12 @@ def detail(db, bid):
             out_lines.append(item)
         removed = [{k: m[k] for k in ('id', 'ident', 'customer', 'product', 'serial', 'instance', 'period', 'added_at', 'added_by',
                                       'removed_at', 'removed_by', 'removed_reason')} for m in members if m['removed_at']]
-        return {'basket': b, 'lines': out_lines, 'removed': removed, 'counts': counts}
+        opn = [i['deadline'] for i in out_lines if i.get('open')]
+        ext = any(i.get('open') and i['deadline'] != deadlines.add_months(str(i['added_at'])[:10]) for i in out_lines)
+        cur_dl = min(opn) if opn else ''
+        dinfo = {'current': cur_dl, 'proposal': deadlines.proposal(cur_dl, day) if cur_dl else '', 'today': day, 'open_lines': len(opn),
+                 'can_extend': b['state'] == 'open' and bool(opn), 'months': deadlines.MONTHS, 'extended': ext}
+        return {'basket': b, 'lines': out_lines, 'removed': removed, 'counts': counts, 'deadline': dinfo}
 
 
 def renewal_members(r, bmap):
@@ -733,6 +784,9 @@ def listing(db, args=None):
     state = str(args['state'] if 'state' in args and args['state'] is not None else 'open')
     q = str(args.get('q') or '').strip().casefold()[:120]
     owner = str(args.get('owner') or '').strip()
+    import deadlines
+    import statuses
+    day = deadlines.today()
     links, renewal = _classifier(db)
     bmap = getattr(links, 'baskets', None)
     out = []
@@ -749,12 +803,12 @@ def listing(db, args=None):
             params.append(owner)
         bl = [dict(r) for r in c.execute('SELECT * FROM baskets' + (' WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY number DESC', params)]
         for b in bl:
-            ms = [dict(r) for r in c.execute("SELECT ident,period,customer,customer_id,product,serial,instance FROM basket_lines WHERE basket_id=? AND removed_at=''", (b['id'],))]
+            ms = [dict(r) for r in c.execute("SELECT ident,period,customer,customer_id,product,serial,instance,added_at,deadline FROM basket_lines WHERE basket_id=? AND removed_at=''", (b['id'],))]
             if q and q not in (b['number'] + ' ' + b['name'] + ' ' + b['gu_name'] + ' ' + b['owner'] + ' ' +
                                ' '.join(m['customer'] + ' ' + m['serial'] + ' ' + m['instance'] for m in ms)).casefold():
                 continue
-            counts = {'none': 0, 'in_progress': 0, 'booked': 0, 'declined': 0, 'history': 0, 'missing': 0, 'uncertain': 0}
-            ends = []
+            counts = {'none': 0, 'in_progress': 0, 'booked': 0, 'declined': 0, 'history': 0, 'missing': 0, 'uncertain': 0, 'expired': 0}
+            ends, dls = [], []
             rows = {}
             for m in ms:
                 rows[m['ident']] = rows.get(m['ident']) or _row_for_ident(c, m['ident'])
@@ -769,12 +823,19 @@ def listing(db, args=None):
                 if ref and m['period'] and periods.is_new(m['period'], ref):
                     counts['history'] += 1
                     continue
-                counts[renewal.classify_row(r, offers, links)[0]] += 1
+                cat = renewal.classify_row(r, offers, links)[0]
+                counts[cat] += 1
+                if cat not in (statuses.BOOKED_CAT, statuses.DECLINED):   # #64: uafsluttet linje – frist og udløb
+                    dl = line_deadline(m)
+                    dls.append(dl)
+                    if deadlines.expired(dl, day):
+                        counts['expired'] += 1
                 if not cur:
                     counts['uncertain'] += 1
                 if cur:
                     ends.append(cur)
-            b.update(lines=len(ms), counts=counts, first_end=min(ends) if ends else '', last_end=max(ends) if ends else '')
+            b.update(lines=len(ms), counts=counts, first_end=min(ends) if ends else '', last_end=max(ends) if ends else '',
+                     deadline=min(dls) if dls and b['state'] == 'open' else '')
             b.pop('create_token', None)
             out.append(b)
     return {'baskets': out}
@@ -787,3 +848,89 @@ def open_for_dialog(db):
             return []
         return [dict(r) for r in c.execute("SELECT b.id,b.number,b.name,b.gu,b.gu_name,b.owner,(SELECT COUNT(*) FROM basket_lines l WHERE l.basket_id=b.id AND l.removed_at='') AS n "
                                            "FROM baskets b WHERE b.state='open' ORDER BY b.number DESC")]
+
+
+# ---------------------------------------------------------------- #64: behandlingsfrist og forlængelse
+def _open_members(c, b, links, renewal):
+    """Kurvens uafsluttede, aktuelle linjer: aktive tilknytninger i linjens nuværende fornyelse, der hverken er Booket eller
+    Fravalgt. Det er dem, en forlængelse og et varsel gælder (bookede, fravalgte og tidligere perioder røres ikke)."""
+    import statuses
+    bmap = getattr(links, 'baskets', None)
+    members = [dict(r) for r in c.execute("SELECT * FROM basket_lines WHERE basket_id=? AND removed_at='' ORDER BY id", (b['id'],))]
+    rows = {}
+    for m in members:
+        if m['ident'] not in rows:
+            rows[m['ident']] = _row_for_ident(c, m['ident'])
+    offers = renewal._offers(c, [r.get('pmc_id') for r in rows.values() if r])
+    out = []
+    for m in members:
+        r = rows.get(m['ident'])
+        if not r:
+            continue   # findes ikke længere i overblikket – ukendt resultat, ingen frist at forlænge
+        cur = str(r.get('end_iso') or '')[:10]
+        ref = ref_period(m['ident'], cur, bmap)
+        if ref and m['period'] and periods.is_new(m['period'], ref):
+            continue   # tidligere fornyelse
+        cat = renewal.classify_row(r, offers, links)[0]
+        if cat in (statuses.BOOKED_CAT, statuses.DECLINED):
+            continue
+        out.append(m)
+    return out
+
+
+def deadline_groups(c):
+    """[(kurv, {frist: antal linjer})] for åbne kurve – grundlaget for varslet 21 dage før fristen (én besked pr. kurv og frist)."""
+    import pmc
+    import renewal
+    links = pmc.links_c(c)
+    out = []
+    for b in [dict(r) for r in c.execute("SELECT * FROM baskets WHERE state='open' ORDER BY id")]:
+        groups = {}
+        for m in _open_members(c, b, links, renewal):
+            dl = line_deadline(m)
+            if dl:
+                groups[dl] = groups.get(dl, 0) + 1
+        if groups:
+            out.append((b, groups))
+    return out
+
+
+def extend(db, data, actor=''):
+    """Forlæng kurvens interne behandlingsfrist (#64). Gælder kurvens aktuelle, uafsluttede linjer – ikke bookede, fravalgte
+    eller tidligere perioder. Den nuværende frist er den tidligste blandt disse linjer. Forslag: tre kalendermåneder oven i
+    den. Ny dato skal ligge efter den nuværende frist og i fremtiden; årsag er obligatorisk. En linje med en senere frist
+    bevarer sin frist (fristen gøres aldrig kortere). Lagt-i-datoen ændres aldrig. Aktivitetslog i samme transaktion."""
+    import deadlines
+    import pmc
+    import renewal
+    reason = deadlines._reason(data)
+    renewal.rebuild(db)
+    c = _begin(db)
+    ok = False
+    try:
+        b = _basket(c, data.get('basket_id'), need_open=False)
+        if b['state'] != 'open':
+            raise Conflict(f"{b['number']} er {STATE_LABELS.get(b['state'], b['state']).lower()}. Genåbn kurven først (genåbning forlænger ikke fristen). Intet er ændret.")
+        if not _fingerprint_ok(c):
+            raise Conflict('Data er ændret (fx en ny import), siden kurven blev vist. Åbn kurven igen. Intet er ændret.')
+        mem = _open_members(c, b, pmc.links_c(c), renewal)
+        if not mem:
+            raise ValueError('Kurven har ingen uafsluttede linjer i den nuværende fornyelse. Intet at forlænge.')
+        cur = min(line_deadline(m) for m in mem)
+        if str(data.get('expected') or cur) != cur:
+            raise Conflict(f'Fristen er ændret i mellemtiden (nu {deadlines.dk(cur)}). Se kurven igen. Intet er ændret.', current=cur)
+        day = deadlines.today()
+        new = deadlines._validate_new(data.get('deadline'), cur, day)
+        changed = 0
+        for m in mem:
+            if line_deadline(m) < new:
+                c.execute('UPDATE basket_lines SET deadline=? WHERE id=?', (new, m['id']))
+                changed += 1
+        _log_basket(c, b, 'deadline_extended', field='behandlingsfrist', old=cur, new=new, reason=reason,
+                    details={'tidligere frist': cur, 'ny frist': new, 'linjer forlænget': changed,
+                             'linjer med senere frist (uændret)': len(mem) - changed, 'uafsluttede linjer': len(mem)})
+        deadlines.sync(c)
+        ok = True
+        return {'ok': True, 'deadline': new, 'previous': cur, 'changed': changed, 'lines': len(mem)}
+    finally:
+        _end(c, ok)

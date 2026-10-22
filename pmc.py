@@ -355,6 +355,11 @@ def quote_links_c(c):
  for q in quotes:
   k=(q['kind'] or 'renewal',q['draft'])
   if k not in latest or (q['version'] or 0)>latest[k]:latest[k]=q['version'] or 0
+ # #64: tilbuddets interne behandlingsfrist (tre kalendermåneder). Udløbet = tilbuddet giver ikke længere tilbudsbehandling
+ # (I gang). Booket/Fravalgt følger fortsat status. Mangler fristen (tilbud gemt for et øjeblik siden), er den ikke udløbet.
+ import deadlines
+ dmap=deadlines.quote_map(c);day=deadlines.today()
+ expired={k for k,row in dmap.items() if deadlines.expired(deadlines.effective(row),day)}
  anchors={}
  try:
   for qid,key,per in c.execute('SELECT quote_id,key,period FROM quote_periods'):anchors[(qid,key)]=per
@@ -378,7 +383,8 @@ def quote_links_c(c):
    links.setdefault(('I' if key[0]=='I' else 'S',key[2:]),[]).append({'id':q['id'],'draft':q['draft'],'name':q['name'],'version':q['version'],
      'status':q['status'] or 'Kladde','kind':q['kind'] or 'renewal','owner':q['owner'] or '','booked':bool(q['booked_at']),
      'excluded':excluded,'latest':(q['version'] or 0)==latest[(q['kind'] or 'renewal',q['draft'])],'period':anchors.get((q['id'],key),''),
-     'archived':bool(q['archived']),'minor':str(line.get('major_minor') or '').strip().casefold().startswith('minor')})
+     'archived':bool(q['archived']),'minor':str(line.get('major_minor') or '').strip().casefold().startswith('minor'),
+     'deadline_expired':(q['kind'] or 'renewal',q['draft']) in expired and not q['booked_at'] and str(q['status'] or 'Kladde').strip().casefold() in deadlines.HANDLING})
  annotate(links,db_resolver(c))
  return links
 
@@ -427,12 +433,15 @@ class Links(dict):
  """v1.31.0 (#59): tilbudskoblinger + aktive fornyelseskurve (attributten baskets). Opfører sig som før som en dict."""
  baskets=None
 
+def links_c(c):
+ links=Links(quote_links_c(c))
+ try:links.baskets=baskets_mod.active_map(c)   # v1.31.0: kurvtilknytninger giver afledt "I fornyelseskurv"
+ except sqlite3.OperationalError:links.baskets=None
+ return links
+
 def quote_links(db):
  with sqlite3.connect(db) as c:
-  links=Links(quote_links_c(c))
-  try:links.baskets=baskets_mod.active_map(c)   # v1.31.0: kurvtilknytninger giver afledt "I fornyelseskurv"
-  except sqlite3.OperationalError:links.baskets=None
-  return links
+  return links_c(c)
 
 def quote_key(line):
  """v1.28.0: 'I:<instans>' – eller 'S:<serie>', når tilbudslinjen ikke har et instansnummer (samme forsigtige regel som før)."""
@@ -485,7 +494,7 @@ def _quote_link_for_row(row,links):
  per=row_period(row)
  matches=[m for m in matches_for_row(row,links) if m.get('latest',True) and not link_is_old(m,per)]
  shown=sorted(matches,key=lambda m:-m['id'])[:8]
- active=[m for m in matches if not m.get('excluded')]
+ active=[m for m in matches if not m.get('excluded') and not m.get('deadline_expired')]   # #64: udløbet frist = ingen behandling
  drafts={(m.get('kind'),m['draft']) for m in matches}
  if not active:return {'treatment':'not_started','quote_links':shown,'quote_conflict':len(drafts)>1}
  quote_statuses=[str(q['status']).lower() for q in active]   # v1.24.0: må ikke hedde 'statuses' (modulet)

@@ -147,6 +147,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Aktivitetslog (v1.30.0) | `python tests/activity_test.py` · `python tests/activity_quote_test.py` (tilbud, booking, genvalg) · med server (tom database): `python tests/activity_ui_test.py` |
 | Fornyelseskurve (v1.31.0) | `python tests/basket_test.py` · `python tests/basket_close_test.py` (afslut/annullér/genåbn) · med server (tom database): `python tests/basket_ui_test.py` · `python tests/basket_close_ui_test.py` |
 | Bookinglås og manuel Booket (#63) | `python tests/booking_lock_test.py` · med server (tom database): `python tests/booking_lock_ui_test.py` |
+| Behandlingsfrist og notifikationer (#64) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -203,6 +204,14 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   vej (`locks.guard_status_change`) – kun "Ophæv manuel Booket" (`locks.release_manual`) for manuelle markeringer.
   Tilbudsbookinger kan ikke frigives (uafklaret). Skift mellem Booket-statusser bevarer tilbudsbookingens oprindelse
   (`locks._booked_since`). Manuel årsag kun fra den aktuelle registrering i linjens nuværende periode (`locks._manual_source`).
+- **Behandlingsfrist og notifikationer (#64):** defineres i `deadlines.py` (tabellerne `quote_deadlines` og
+  `notifications`, aktiveringsdatoen i `app_settings`) og `basket_lines.deadline` (`baskets.line_deadline`). Tre
+  kalendermåneder (`deadlines.add_months`, månedsslut); fristen gælder til og med fristdagen. En udløbet frist fjerner kun
+  kurvens/tilbuddets afledte I gang (`baskets.active_map`, `pmc.quote_links_c`) – intet skrives som status. Start, kilde
+  og overgangsperiode gemmes én gang og kan ikke ændres; en frist kan kun gøres senere (aktiv forlængelse med årsag, log
+  `deadline_extended` i samme transaktion). Flytning og "læg i igen" giver ingen ny frist; genåbning forlænger ikke.
+  Interne frister ændrer aldrig Ciscos datoer eller prisbeskyttelse. Notifikationer: kun de tre typer i `deadlines.KIND_LABELS`;
+  læs/ulæst/slet ændrer kun beskeden, og en slettet besked genskabes aldrig. `CRM_TEST_TODAY` er kun til test.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

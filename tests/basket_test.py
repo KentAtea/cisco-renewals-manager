@@ -408,7 +408,8 @@ def mk(name, members):
         c.execute('INSERT INTO baskets(number,name,created_at) VALUES(?,?,?)', (num, name, datetime.datetime.now().isoformat()))
         b = c.execute('SELECT id FROM baskets WHERE number=?', (num,)).fetchone()[0]
         for ident, per, inst in members:
-            c.execute('INSERT INTO basket_lines(basket_id,ident,period,instance,added_at) VALUES(?,?,?,?,?)', (b, ident, per, inst, '2026-01-01T00:00:00'))
+            # #64: lagt-i-datoen er i dag (en fast gammel dato ville give en udløbet behandlingsfrist og skjule periodereglen)
+            c.execute('INSERT INTO basket_lines(basket_id,ident,period,instance,added_at) VALUES(?,?,?,?,?)', (b, ident, per, inst, datetime.datetime.now().isoformat(timespec='seconds')))
     return num
 def periods_in(number, inst):
     with sqlite3.connect(db) as c:

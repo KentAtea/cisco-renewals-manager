@@ -72,6 +72,7 @@ CATALOG = {
     'basket_closed': 'Fornyelseskurv afsluttet',
     'basket_cancelled': 'Fornyelseskurv annulleret',
     'basket_reopened': 'Fornyelseskurv genåbnet',
+    'deadline_extended': 'Behandlingsfrist forlænget',
 }
 SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', 'system': 'System'}
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.
