@@ -80,7 +80,8 @@ REST_SERVER = [  # resten af servertestene (~6-7 min.) – kun lokalt/manuelt (s
     ('ea_fy27_ui_test', [], (S, F, B)),
     ('basket_ui_test', [], (S, F, B)),
     ('postman_ui_test', [], (S, F, B)),
-    ('speed_ui_test', [], (S, B)),
+    # Fælles gruppe fra tom database (ellers skjuler rettigheder fra testene ovenfor menupunkterne → timeout)
+    ('speed_ui_test', [], (S, F, B)),
     ('wait_ui_test', [], (S, B)),
     ('ui_test', [], (S, B, 'kunfejl')),
     ('sidebar_test', [], (S, B, 'kunfejl')),
