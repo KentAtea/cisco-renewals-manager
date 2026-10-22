@@ -465,5 +465,61 @@ for case, n in (('manglende Cisco-række', 13), ('tom slutdato', 14)):
     check(INST(n) in R and R[INST(n)]['status_cat_key'] == 'in_progress' and bid(T2) in [b['id'] for b in R[INST(n)]['baskets']] and
           bid(OLD) not in [b['id'] for b in R[INST(n)]['baskets']], f'{case}: overblikket er I gang via den nye fornyelse – ikke via den gamle')
 
+print('23) Gennemgang af PR #65 (aa3eb0d): en fjernelse eller lukning genaktiverer aldrig en kendt tidligere fornyelse:')
+# Grundlaget for den senest kendte fornyelse er ALLE linjens tilknytninger (også fjernede og i lukkede kurve) – adskilt fra,
+# hvilke kurve der aktuelt giver I gang (kun aktive tilknytninger i åbne kurve).
+E23 = dict(I4); E23[17] = None; E23[18] = None   # linje 17 og 18 findes hos Cisco, men uden slutdato
+ccwr(E23)
+check(rows()[INST(17)]['end_iso'] == '' and rows()[INST(18)]['end_iso'] == '', 'Linje 17 og 18 står i overblikket uden slutdato (rigtig import)')
+def st23(number, n):
+    return {x['period']: x for x in baskets.detail(db, bid(number))['lines'] if x['instance'] == INST(n)}
+def in_overview(n):
+    r = rows()[INST(n)]
+    return [b['number'] for b in r['baskets']], r['status_cat_key']
+def in_pmc(n):
+    lf = pmc.link_for_row({'instance': INST(n), 'serial': 'FOCT%04d' % n, 'expiry': ''}, pmc.quote_links(db))
+    return [b['number'] for b in lf.get('baskets') or []], lf['treatment']
+def listed(number):
+    return next(b for b in baskets.listing(db, {'state': 'all'})['baskets'] if b['number'] == number)['counts']
+# a) Fjernelse af den nyere periodes sidste aktive tilknytning
+OLD17 = mk('Gammel fornyelse 17', [('I:' + INST(17), P1, INST(17))])
+NEW17 = mk('Ny fornyelse 17', [('I:' + INST(17), P2, INST(17))])
+a, n_ = st23(OLD17, 17)[P1], st23(NEW17, 17)[P2]
+check(a['state'] == 'history' and n_['state'] == 'current', f'Før fjernelse: {P1} er historik, {P2} er aktuel')
+check(n_.get('period_uncertain') and 'Ciscos aktuelle dato er ukendt' in n_.get('note', '') and P2 in n_['note'] and listed(NEW17)['uncertain'] == 1,
+      f'Usikkerheden vises på kurvsiden og i listen ({n_.get("note")})')
+check(in_overview(17) == ([NEW17], 'in_progress') and in_pmc(17) == ([NEW17], 'in_basket'), 'Overblik og PMC-visning: kun den nye kurv giver I gang')
+baskets.remove(db, {'basket_id': bid(NEW17), 'member_ids': [mid(NEW17, INST(17), P2)], 'confirm': True}, 'Anna')
+a = st23(OLD17, 17)[P1]
+check(a['state'] == 'history', f'Efter fjernelse af {P2}: {P1} er STADIG tidligere fornyelse – ikke aktuel igen ({a["state"]})')
+check(listed(OLD17)['history'] == 1 and listed(OLD17)['in_progress'] == 0, 'Kurvelisten tæller den gamle kurv som tidligere fornyelse')
+check(in_overview(17) == ([], 'none') and in_pmc(17)[0] == [] and in_pmc(17)[1] != 'in_basket',
+      f'Overblik og PMC-visning: den gamle kurv kommer ikke igen som aktiv reference ({in_overview(17)}, {in_pmc(17)})')
+n_log = nlog()
+try:
+    r = baskets.move(db, {'source': 'basket', 'basket_id': bid(OLD17), 'member_ids': [mid(OLD17, INST(17), P1)], 'target': {'new': {'name': 'x23'}}, 'confirm': True}, 'Anna')
+    moved = r.get('added_now', 0)
+except ValueError:
+    moved = 0
+check(moved == 0 and nlog() == n_log and ncount("SELECT COUNT(*) FROM baskets WHERE name='x23'") == 0,
+      'Den tidligere fornyelse kan heller ikke flyttes som aktuel uden Cisco-dato (samme grundlag som visningen) – intet ændret')
+# b) Den nyere tilknytning ligger i en lukket kurv
+OLD18 = mk('Gammel fornyelse 18', [('I:' + INST(18), P1, INST(18))])
+NEW18 = mk('Ny fornyelse 18 (lukkes)', [('I:' + INST(18), P2, INST(18))])
+with sqlite3.connect(db) as c:
+    c.execute("UPDATE baskets SET state='closed' WHERE number=?", (NEW18,))
+check(st23(OLD18, 18)[P1]['state'] == 'history', f'Nyere tilknytning i en lukket kurv: {P1} er tidligere fornyelse – ikke aktuel')
+check(in_overview(18) == ([], 'none') and in_pmc(18)[0] == [], 'Overblik og PMC-visning: hverken den lukkede eller den gamle kurv giver I gang')
+check(listed(OLD18)['history'] == 1, 'Kurvelisten er enig')
+# c) Genimport med kendt dato
+E23[17] = datetime.date.fromisoformat(P1) + datetime.timedelta(days=5); E23[18] = datetime.date.fromisoformat(P2) + datetime.timedelta(days=5)
+ccwr(E23)
+check(st23(OLD17, 17)[P1]['state'] == 'current' and not st23(OLD17, 17)[P1].get('period_uncertain') and in_overview(17) == ([OLD17], 'in_progress'),
+      'Genimport: Cisco viser igen den gamle fornyelse (P1+5) – med kendt dato er den aktuel igen, uden usikkerhed (Ciscos dato vinder)')
+check(st23(OLD18, 18)[P1]['state'] == 'history' and listed(NEW18)['in_progress'] == 0 and in_overview(18)[0] == [],
+      'Genimport med dato i den nye fornyelse: den gamle er historik; den lukkede kurv giver fortsat ikke I gang')
+with sqlite3.connect(db) as c:
+    check(activity.verify(c)['ok'], 'Aktivitetsloggen er intakt efter forløbet')
+
 print('\nRESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

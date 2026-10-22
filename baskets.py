@@ -84,13 +84,16 @@ def same_period(a, b):
 def active_map(c):
     """Aktive tilknytninger i ÅBNE kurve: {'ident': {...}, 'I': {...}, 'S': {...}} -> [tilknytning]. Bruges af
     pmc.link_for_row (samme regel i overblik, dashboard, eksport, Min uge, Min side og PMC-ark)."""
-    out = {'ident': {}, 'I': {}, 'S': {}, 'P': {}}
+    out = {'ident': {}, 'I': {}, 'S': {}, 'P': {}, 'known': {}}
     if not _has_tables(c):
         return out
+    # Grundlaget for den senest kendte fornyelse (gennemgang af PR #65): ALLE linjens tilknytninger – også fjernede og i
+    # lukkede/annullerede kurve. Adskilt fra spørgsmålet om, hvilke kurve der aktuelt giver I gang (kun aktive i åbne kurve).
+    out['known'] = dict(c.execute("SELECT ident,MAX(period) FROM basket_lines WHERE period<>'' GROUP BY ident"))
     q = ("SELECT l.id,l.basket_id,b.number,b.name,l.ident,l.period,l.added_at FROM basket_lines l JOIN baskets b ON b.id=l.basket_id "
          "WHERE l.removed_at='' AND b.state='open'")
     for mid, bid, number, name, ident, period, added in c.execute(q):
-        m = {'member': mid, 'id': bid, 'number': number, 'name': name, 'period': period, 'added_at': added}
+        m = {'member': mid, 'id': bid, 'number': number, 'name': name, 'period': period, 'added_at': added, 'ident': ident}
         out['ident'].setdefault(ident, []).append(m)
         if ident.startswith('I:'):
             out['I'].setdefault(ident[2:], []).append(m)
@@ -101,15 +104,19 @@ def active_map(c):
     return out
 
 
-def _newest(members):
-    ps = [m['period'] for m in members if m.get('period')]
-    return max(ps) if ps else ''
+def known_newest(bmap, idents):
+    """Senest kendte fornyelse for linjen: det nyeste anker blandt ALLE dens tilknytninger (også fjernede og i lukkede
+    kurve). At fjerne eller lukke en tilknytning gør aldrig en kendt, nyere fornyelse ukendt igen."""
+    known = (bmap or {}).get('known') or {}
+    ps = [known.get(i) or '' for i in idents if i]
+    return max(ps) if any(ps) else ''
 
 
 def ref_period(ident, cur, bmap):
-    """Den periode, en linjes tilknytninger vurderes imod: Ciscos aktuelle dato – eller, hvis den ikke kendes, det nyeste
-    anker blandt linjens aktive tilknytninger i åbne kurve (så to fornyelser aldrig blandes sammen)."""
-    return cur or _newest((bmap or {}).get('ident', {}).get(ident, []))
+    """Den periode, en linjes tilknytninger vurderes imod: Ciscos aktuelle dato – eller, hvis den ikke kendes, den senest
+    kendte fornyelse (known_newest). Gennemgang af PR #65: referencen kan derfor ikke gå baglæns, når den nyeste
+    tilknytning fjernes, eller dens kurv lukkes."""
+    return cur or known_newest(bmap, [ident])
 
 
 def members_for(row, bmap, row_period):
@@ -126,7 +133,9 @@ def members_for(row, bmap, row_period):
         if not found and row.get('import_id') is not None and row.get('id') is not None:
             found = bmap['P'].get(str(row['id']), [])
     out = {}
-    ref = row_period or _newest(found)   # gennemgang af PR #65: ukendt Cisco-dato -> den nyeste kendte fornyelse er den aktuelle
+    # Gennemgang af PR #65: ukendt Cisco-dato -> vurder mod den senest kendte fornyelse (alle tilknytninger, også fjernede
+    # og lukkede) – ikke kun de aktive, så en fjernelse aldrig genaktiverer en tidligere fornyelse.
+    ref = row_period or known_newest(bmap, {m.get('ident') for m in found} | ({ident} if ident else set()))
     for m in found:
         if ref and m['period'] and periods.is_new(m['period'], ref):
             continue   # tidligere fornyelse
@@ -206,6 +215,15 @@ def _anchor(c, ident, cur, known=''):
         if not best or p < best:
             best = p
     return best or cur
+
+
+def _known_newest_c(c, ident):
+    """Som known_newest – direkte i databasen (bruges i flyt/fjern inden for transaktionen)."""
+    r = c.execute("SELECT MAX(period) FROM basket_lines WHERE ident=? AND period<>''", (ident,)).fetchone()
+    return (r[0] or '') if r else ''
+
+
+UNCERTAIN_NOTE = 'Ciscos aktuelle dato er ukendt – vurderet mod senest kendte fornyelse'
 
 
 # ---------------------------------------------------------------- linjer fra overblikket
@@ -295,7 +313,8 @@ def move(db, data, actor=''):
                 m = dict(m)
                 r = _row_for_ident(c, m['ident'])
                 cur = str(r.get('end_iso') or '')[:10] if r else ''
-                if cur and m['period'] and periods.is_new(m['period'], cur):
+                ref = cur or _known_newest_c(c, m['ident'])   # samme grundlag som visningen (også ved ukendt Cisco-dato)
+                if ref and m['period'] and periods.is_new(m['period'], ref):
                     skipped.append({'line': m['instance'] or m['serial'] or m['product'], 'reason': 'Tidligere fornyelse – bevares som historik i kurven'})
                     continue
                 line = _line_from_row(r) if r else {k: m[k] for k in ('ident', 'period', 'customer', 'customer_id', 'gu', 'product', 'serial', 'instance')} | {'gu_name': '', 'cur': ''}
@@ -501,7 +520,7 @@ def detail(db, bid):
                 rows[m['ident']] = _row_for_ident(c, m['ident'])
         offers = renewal._offers(c, [r.get('pmc_id') for r in rows.values() if r])
         bmap = getattr(links, 'baskets', None)
-        out_lines, counts = [], {'none': 0, 'in_progress': 0, 'booked': 0, 'declined': 0, 'history': 0, 'missing': 0}
+        out_lines, counts = [], {'none': 0, 'in_progress': 0, 'booked': 0, 'declined': 0, 'history': 0, 'missing': 0, 'uncertain': 0}
         for m in active:
             r = rows.get(m['ident'])
             item = {k: m[k] for k in ('id', 'ident', 'period', 'customer', 'customer_id', 'gu', 'product', 'serial', 'instance', 'added_at', 'added_by')}
@@ -522,6 +541,9 @@ def detail(db, bid):
                     item.update(state='current', customer_status=r.get('customer_status') or '', status_cat=statuses.LABELS[cat], status_cat_key=cat,
                                 derived_status=derived, nav=r.get('nav') or '')
                     counts[cat] += 1
+                    if not cur:   # utilstrækkelige oplysninger: vis usikkerheden
+                        item.update(period_uncertain=True, note=UNCERTAIN_NOTE + (f' ({ref})' if ref else ' (ingen kendt)'))
+                        counts['uncertain'] += 1
                     others = [o for o in (renewal_members(r, bmap) or []) if o['id'] != b['id']]
                     item['other_baskets'] = [o['number'] for o in others]
             out_lines.append(item)
@@ -560,7 +582,7 @@ def listing(db, args=None):
             if q and q not in (b['number'] + ' ' + b['name'] + ' ' + b['gu_name'] + ' ' + b['owner'] + ' ' +
                                ' '.join(m['customer'] + ' ' + m['serial'] + ' ' + m['instance'] for m in ms)).casefold():
                 continue
-            counts = {'none': 0, 'in_progress': 0, 'booked': 0, 'declined': 0, 'history': 0, 'missing': 0}
+            counts = {'none': 0, 'in_progress': 0, 'booked': 0, 'declined': 0, 'history': 0, 'missing': 0, 'uncertain': 0}
             ends = []
             rows = {}
             for m in ms:
@@ -577,6 +599,8 @@ def listing(db, args=None):
                     counts['history'] += 1
                     continue
                 counts[renewal.classify_row(r, offers, links)[0]] += 1
+                if not cur:
+                    counts['uncertain'] += 1
                 if cur:
                     ends.append(cur)
             b.update(lines=len(ms), counts=counts, first_end=min(ends) if ends else '', last_end=max(ends) if ends else '')

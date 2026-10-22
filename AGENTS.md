@@ -188,7 +188,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `statuses.classify` gælder uændret. Kurve og tilknytninger slettes aldrig (fjernes med tid, person og årsag). En
   tilknytning hører til linjens fornyelse med ét fælles periodeanker pr. linje (`baskets._anchor`: det tidligste anker
   blandt linjens tilknytninger i den nuværende fornyelse – en flytning flytter aldrig ankeret); en ny Cisco-periode
-  aktiverer ikke gamle tilknytninger.
+  aktiverer ikke gamle tilknytninger. Mangler Ciscos dato, vurderes alle visninger og flytning mod den senest kendte
+  fornyelse (`baskets.known_newest`: ALLE linjens tilknytninger, også fjernede og i lukkede kurve) – adskilt fra, hvilke
+  kurve der aktuelt giver I gang (aktive tilknytninger i åbne kurve). Usikkerheden vises ("ukendt Cisco-dato").
   Ændringer og hændelser i aktivitetsloggen skrives i samme transaktion.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.

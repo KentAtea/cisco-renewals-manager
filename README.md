@@ -100,6 +100,10 @@ v1.31.0 (se nedenfor) kommer i senere leverancer. Ingen udleveringspakke endnu.
   fælles anker (det første, linjen fik) – en flytning eller ny kurv flytter aldrig ankeret. Viser Cisco en ny periode
   (> 30 dage), giver den gamle tilknytning ikke I gang, og kurven viser det tidligere resultat fra periodehistorikken
   (eller "Ukendt – ikke registreret") – aldrig den nye periodes status.
+- **Mangler Ciscos dato** (rettet efter gennemgang): linjen vurderes mod den senest kendte fornyelse blandt alle dens
+  tilknytninger – også fjernede og i lukkede kurve. At fjerne eller lukke den nyeste tilknytning gør derfor aldrig en
+  kendt, tidligere fornyelse aktuel igen, og en tidligere fornyelse kan ikke flyttes som aktuel. Kurvsiden og listen
+  viser "ukendt Cisco-dato", så usikkerheden fremgår. Kommer datoen igen ved en ny import, er det Ciscos dato, der gælder.
 - **Aktivitetslog og rettigheder:** alle ændringer logges på kurven og på linjen i samme transaktion som ændringen.
   Fejler loggen, rulles alt tilbage. At ændre kræver redigeringsret til Fornyelsesoverblikket; at se kræver se-ret.
 
