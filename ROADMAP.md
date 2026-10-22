@@ -7,7 +7,7 @@ Versionsplanen. Claude foreslår, og ejeren godkender. Opgaverne står i GitHub 
 
 Begge skal være på plads, før der bygges.
 
-Status: 22-10-2026. v1.28.0 (PR #56) og v1.29.0 (Mac, PR #53) er lagt sammen i `main`. v1.29.0 er ikke pakket til udlevering. Næste: v1.30.0 (aktivitetslog, PR #57) er opdateret med v1.29.0 og afventer gennemgang.
+Status: 22-10-2026. v1.28.0 (PR #56), v1.29.0 (Mac, PR #53) og v1.30.0 (aktivitetslog, PR #57) er lagt sammen i `main`. v1.30.0 er pakket til udlevering (indeholder også v1.29.0). Næste: fornyelseskurven (#59) – versionsplacering afventer ejerens godkendelse.
 
 ## Næste versioner
 
@@ -29,7 +29,7 @@ Status: 22-10-2026. v1.28.0 (PR #56) og v1.29.0 (Mac, PR #53) er lagt sammen i `
 | v1.27.0 | Fornyelsesoverblik: PMC-funktioner (dashboard, filtre, markering/kopiering, filtreret eksport), faste kolonneoverskrifter, Tilbudsnr. og Servicetilstand (E), ens kategorisering overalt | #42 / PR #44 | Besluttet (ejerens bestilling 22-10-2026) | Versionsnummer godkendt af ejeren 22-10-2026. Egen opdatering. Lagt sammen i `main` 22-10-2026 (PR #44). |
 | v1.28.0 | Renewal-tilbud → Fornyelsesoverblik: I gang ved gem, Fravalgt, ansvarlig fra tilbud (kun som sidste udvej), Booket (to knapper, samme handling), grøn visning, ⚠ ved flere tilbud, Genåbn | #50 / PR #56 | Besluttet (ejerens beslutninger i #50 og 22-10-2026) | Versionsplan godkendt af ejeren 22-10-2026. Leveret 22-10-2026 (PR #56, merge-commit 9955b49). |
 | v1.29.0 | Mac-version: samme program og ZIP på Windows og Mac, `START_MAC.command`, PDF via `INSTALL_PDF_MAC.command`, sikker opdatering på Mac, testvejledning | #52 / PR #53 | Besluttet (ejerens bestilling 22-10-2026) | Versionsplan godkendt af ejeren 22-10-2026. Lagt sammen i `main` 22-10-2026 (PR #53, merge-commit adcaa90) efter ejerens besked; ikke pakket til udlevering. Startet og brugt på fysisk Mac (testpakke, 22-10-2026); opdatering, PDF, Safari og Intel ikke bekræftet. De udleverede "v1.28.0"/"v1.28.1" var testpakker. Koordineret med #41 (ingen overlap: kun Mac-start, rettigheder og genstart). |
-| v1.30.0 | Fælles aktivitetslog: hvem, hvornår, før/efter og begrundelse; 🕘 historik på linjer, subscriptions og tilbud; Aktivitetslog under Indstillinger (administrator); kontrol af loggen. Etape 1 af fornyelsesarbejdsgangen (punkt 10) | #28 / PR (ny) | Indhold: ejerens roadmap 22-10-2026. Besluttet af ejeren 22-10-2026: kun administrator ser hele loggen, intet slettes, før Atea fastsætter en opbevaringstid | Versionsplan godkendt af ejeren 22-10-2026. Opdateret med `main` (v1.28.0 og v1.29.0): logger via de fælles skrivefunktioner, også fravalg, booking, genvalg og genåbning fra tilbud. Afventer gennemgang. |
+| v1.30.0 | Fælles aktivitetslog: hvem, hvornår, før/efter og begrundelse; 🕘 historik på linjer, subscriptions og tilbud; Aktivitetslog under Indstillinger (administrator); kontrol af loggen. Etape 1 af fornyelsesarbejdsgangen (punkt 10) | #28 / PR (ny) | Indhold: ejerens roadmap 22-10-2026. Besluttet af ejeren 22-10-2026: kun administrator ser hele loggen, intet slettes, før Atea fastsætter en opbevaringstid | Versionsplan godkendt af ejeren 22-10-2026. Lagt sammen i `main` 22-10-2026 (PR #57, merge-commit 5cf2a9a) og pakket til udlevering efter ejerens besked. |
 
 **Leveringsrækkefølge (ejerens beslutning 22-10-2026):** separate opdateringer, som gennemgås og godkendes hver for sig:
 v1.26.0 (EA-test, PR #43 – leveret) → v1.26.2 (opdateringsrettelse + profilskifter, PR #49 – første installation manuel) → v1.27.0 (Fornyelsesoverblik, PR #44 – lagt sammen)
@@ -65,7 +65,7 @@ så programmet påstår ingen compliance.
 | Etape | Indhold | Afhænger af | Acceptkriterier |
 |---|---|---|---|
 | 1 – v1.30.0 | Fælles aktivitetslog (punkt 10, grundlag for alt andet) | – | Alle ændringer i kernedata logges med person, tid, før/efter og periode, i samme transaktion. Kun tilføjelse, kontrol af kæden. Historik pr. linje/subscription/tilbud for dem, der må se dem. Ældre data vises som "ikke registreret". Ingen ændring af eksisterende regler. |
-| 2 | Opgaver og ejerskab (punkt 1 og 6, del 1): én opgavetabel knyttet til de eksisterende nøgler (linje + periode, subscription + periode, tilbud, koncern) med ejer, frist, næste handling og udsæt/afslut med begrundelse. "Uden ejer"-liste til den, der fordeler. | Etape 1. Beslutning om sagsbegrebet (se nedenfor). #55 for rollen "fordeler". | Ingen dubletter (fast nøgle pr. kilde, enhed, periode og type). Afsluttede opgaver genåbnes aldrig automatisk. Alle skift logges. Rettighed på serveren. |
+| 2 | Opgaver og ejerskab (punkt 1 og 6, del 1): én opgavetabel knyttet til de eksisterende nøgler (linje + periode, subscription + periode, tilbud, koncern) med ejer, frist, næste handling og udsæt/afslut med begrundelse. "Uden ejer"-liste til den, der fordeler. | Etape 1. Afklaring af, hvordan opgaver knyttes til fornyelseskurv, linje, tilbud eller en eventuel sag (#59: kurven er besluttet; tilknytningen er ikke). #55 for rollen "fordeler". | Ingen dubletter (fast nøgle pr. kilde, enhed, periode og type). Afsluttede opgaver genåbnes aldrig automatisk. Alle skift logges. Rettighed på serveren. |
 | 3 | Kontrolpunkter (punkt 2): T-dage under Indstillinger, som laver opgaver via etape 2. Udløb, prisbeskyttelse, opsigelse og interne frister holdes adskilt. | Etape 2 | Ændret udløbsdato følger periodereglen (v1.23.0). Gentagen import giver ingen nye opgaver. Afsluttede sager springes over. |
 | 4 | Risiko (punkt 3): årsag, alvor (Ukendt er standard), ansvarlig, handling, frist og resultat på samme nøgler. | Etape 2–3 | Ukendt ≠ lav. Forklaring på hver markering. Opfølgning ved kontrolpunkter. |
 | 5 | Mine næste handlinger (punkt 1): én prioriteret liste på Min side. | Etape 2–4, PR #56 | Samme tal og kategorier som Fornyelsesoverblikket. Udfør næste handling med få klik. |
@@ -106,6 +106,80 @@ Fotogrenen `assets/ugens-postmand` (kollegers billeder) slettes først efter eje
 
 ## Parallelt
 - #15: undersøgelse af GitHub ↔ Copilot/Teams-godkendelser. Ingen kode.
+
+## Fornyelseskurv før CCWR og tilbud (#59 – ejerens afklaring 22-10-2026)
+
+**Kun krav og dokumentation.** Ingen implementering, ny datamodel eller versionsplacering er godkendt. Ændrer ikke v1.30.0.
+Arbejdsgangen beskriver teamets måde at arbejde på. Den er ikke en beslutning om direkte integration eller automatisk
+overførsel til CCWR.
+
+**Navn (ejerens beslutning 22-10-2026):** mellemleddet mellem udvalgte linjer og det prissatte tilbud hedder
+**fornyelseskurv**. Ordet "gentegningskladde" bruges fortsat kun om Navisions nummer på tilbuddet, og "Kladde" fortsat kun
+om tilbudsstatussen. Navnet kan ændres senere. Fornyelseskurven er en **ny, selvstændig ting** – ikke det samme som et
+Renewal-tilbud med status Kladde og ikke den udvælgelse, der findes i dag.
+
+**Ejerens beslutninger:**
+1. **Udvælgelse:** kunder findes via enheder, der udløber i en valgt periode (fx 1–3 måneder). På kunden kan perioden
+   udvides (fx hele året), og flere enheder vælges. Man markerer linjerne i oversigten og trykker
+   **"Flyt til fornyelseskurv"**.
+2. **Fornyelseskurven:** knappen opretter en kurv med programmets eget nummer i formatet **`FK-` + fem cifre**, fx
+   `FK-12345` (ejerens beslutning 22-10-2026). Samme kurv må have forskellige start- og udløbsdatoer. Kurven afgrænses
+   ikke automatisk efter måned, kvartal eller præcis udløbsdato.
+   - **Status:** en linje i en kurv tæller som **I gang**, også før der er et tilbud. Oversigten viser, hvilken kurv linjen
+     tilhører. Kurven registreres ikke som "Tilbud sendt". Eksisterende regler om statusforrang bevares (fx Servicetilstand
+     Fravalgt vinder; en skrevet status går forud for den afledte).
+   - **Flere kurve:** en linje må ligge i flere kurve. Så vises en gul ⚠, og ved musen over står de øvrige kurves numre,
+     fx "Linjen ligger også i fornyelseskurv FK-12345 og FK-12346." En **flytning** fjerner stadig linjen fra den
+     oprindelige kurv.
+3. **Fra kurv til faktura:**
+   1. Markér linjer → "Flyt til fornyelseskurv" → kurven får sit nummer.
+   2. Arbejd med kurven; vælg serie-/instansnumre og varelinjer og overfør dem til Cisco CCWR (konfiguration, pris,
+      evt. fælles udløbsdato).
+   3. Eksportér quoten fra CCWR og importér filen i **samme** kurv; den sammenholdes med kurvens linjer, så priser og
+      konfiguration kommer med.
+   4. Programmet danner tilbuddet ud fra kurven.
+   5. Tilbuddet godkendes og bookes.
+   6. Den eksisterende Navision-/Excel-eksport bruges til fakturering i Navision.
+4. **GU, kundekonti og debitor:** GU i Cisco er det samlede overblik. Tilbud og fakturering knyttes til Navision-debitornummer
+   og kundenavn. Samme GU kan have flere kurve og tilbud ved siden af hinanden. Opdeling er valgfri: alle linjer fra én
+   kundekonto under GU'en kan flyttes til en separat kurv med eget tilbud; resten bliver. Flytning må ikke utilsigtet
+   duplikere linjer. Linjerne kan også blive samlet. Debitornummer vælges pr. tilbud. GU, Cisco-kundekonto og
+   Navision-debitornummer er **ikke** nødvendigvis én-til-én. Navision-debitornummer og kundenavn er det besluttede grundlag
+   for tilbud og fakturering. Om QS-filen har debitoroplysningerne og koblingen, er ikke
+   verificeret (koordineres med #58; ingen opfundet mapping).
+5. **Afslutning og næste periode:** efter kundeaccept og booking i Cisco bevares den afsluttede fornyelse med kurv,
+   tilbud og historik. En ny udløbsdato flytter ikke afsluttet historik over på næste fornyelse. Ved næste udløb (fx efter
+   1 eller 3 år) startes en ny kurv.
+6. **Afgrænsning:** et særskilt sagsbegreb er ikke godkendt. Automatisk gruppering efter kunde og periode er **ikke**
+   valgt som grundlag for kurvene (se TODO "Fornyelseskurv"). Kurvens datamodel foreslås først, når den skal bygges.
+
+**Det findes allerede (main, v1.29.0) og kan muligvis genbruges – skal undersøges før et løsningsforslag:**
+
+| Behov i #59 | Findes i dag | Mangler / skal afklares |
+|---|---|---|
+| Find enheder efter udløb | Fornyelsesoverblikket: filtre på udløb (30/60/90, fra–til), markering af linjer, kopiering af instans- og serienumre til CCWR (v1.27.0) | Udvid perioden for én kunde; knappen "Flyt til fornyelseskurv" |
+| Fornyelseskurv | Intet tilsvarende. Renewal-tilbud har status **Kladde**, versioner og feltet **Navision Gentegningskladde nummer** (påkrævet), men det er tilbuddet – ikke kurven | Ny kurv med eget nummer; linjerne viser, at de ligger i en kurv |
+| Import af Ciscos eksportfil | Tilbud dannes i dag direkte fra Ciscos fil (filens indlæsning kan genbruges) | Importér filen i en bestemt kurv og sammenhold (nye, manglende, ændrede linjer) |
+| Tilbud, godkendelse, booking | Renewal-tilbud, Booket og Genåbn (v1.28.0) | Tilbuddet dannes fra kurven |
+| Navision-eksport | Eksisterende journal-/Excel-eksport (v1.24.1/v1.24.2) | Uændret |
+| GU og kundekonto | Linjerne har GU (`gu`, `gu_name`) og Cisco-kundekonto (`customer_id`) fra CCW-R | Flytning af én kundekontos linjer til ny kurv |
+| Debitornummer | Ét frit debitornummer pr. tilbud | Ingen liste over Navision-debitorer; kobling GU/konto → debitor ikke verificeret (#58) |
+| Afsluttet fornyelse | Én fornyelse ad gangen (v1.23.0, `period_history`), tilbuddets periode og booking (v1.28.0), aktivitetslog (v1.30.0, PR #57) | Kurven skal høre til samme periode og bevares, når en ny periode starter |
+
+**Mulige konflikter med eksisterende regler (skal afgøres, før der bygges):**
+- **Navne:** løst med "fornyelseskurv" (gentegningskladde = Navisions nummer; Kladde = tilbudsstatus).
+- **Fravalg ved gem (v1.28.0):** et gemt tilbud skriver "Kunden har fravalgt" på fravalgte linjer. En linje, der tages ud
+  af en kurv eller flyttes til en anden kurv, er ikke et fravalg fra kunden og må ikke skrive Fravalgt.
+- **Flere tilbud på samme linje (v1.28.0):** giver ⚠ og kræver bekræftelse ved booking. En flytning mellem kurve skal
+  ske i én handling, så linjen hverken optræder i begge eller i ingen. Reglen om flere tilbud/versioner ændres ikke generelt.
+  Afklaret: en linje må ligge i flere kurve (gul ⚠ med de øvrige kurves numre); flytning fjerner den fra den gamle kurv.
+- **"I gang":** afklaret – en kurvlinje er I gang og viser sin kurv. Den afledte kategori skal defineres i `statuses.py`
+  (som "I tilbud" i dag) og må ikke overskrive en skrevet status eller gå forud for Fravalgt/Booket.
+- **Kundeaccept og booking:** afklaret – én samlet registrering, Tilbud → **Booket**, som Booket-knappen i dag (v1.28.0).
+  Ingen særskilt registrering af kundeaccept. Besvarer spørgsmålet i TODO 40.
+- **Sagsbegrebet (TODO 39):** forslaget "koncern + udløbsperiode" er ikke valgt som grundlag for kurvene. Etape 2–5
+  skal tage højde for fornyelseskurven. Det er endnu ikke besluttet, hvordan opgaver, kontrolpunkter og risici knyttes til
+  kurv, linje, tilbud eller en eventuel sag.
 
 ## Bemærkninger
 - Ifølge #6 skal programmet bagefter prioritere fejlrettelser og færdiggørelse frem for nye funktioner.
