@@ -66,3 +66,6 @@ desktop.ini
 # Resultat af ZIP-opdatering (lokalt, aldrig i GitHub)
 update_status.json
 OPDATERING_FEJLEDE_LÆS_MIG.txt
+
+# Mac: lokalt Python-miljø til PDF-modulet (oprettes af INSTALL_PDF_MAC.command)
+.venv/

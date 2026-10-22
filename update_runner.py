@@ -26,7 +26,7 @@ import traceback
 from pathlib import Path
 
 PROTECTED = {'renewals.db', 'renewals.db-wal', 'renewals.db-shm'}
-KEEP_DIRS = {'backups'}
+KEEP_DIRS = {'backups', '.venv'}   # .venv: Mac-brugerens lokale Python-miljø til PDF (v1.29.0) – aldrig en del af pakken
 STATUS_FILE = 'update_status.json'
 HELP_FILE = 'OPDATERING_FEJLEDE_LÆS_MIG.txt'
 RETRY_DELAYS = (0.3, 0.7, 1.5, 3.0, 5.0)        # ca. 10 sekunder i alt
@@ -68,10 +68,13 @@ def _retry(fn, path, action):
 
 
 def _copy(src, dst):
-    """Skriv én fil (opretter mapper efter behov). Forsøges igen ved midlertidig lås."""
+    """Skriv én fil (opretter mapper efter behov). Forsøges igen ved midlertidig lås. copy2 bevarer filrettighederne, så en
+    eksekverbar Mac-startfil forbliver eksekverbar; en .command-fil gøres eksekverbar under alle omstændigheder (v1.29.0)."""
     def go():
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
+        if dst.suffix == '.command':
+            _ensure_exec(dst)
     _retry(go, dst, 'skrive')
 
 
@@ -101,6 +104,29 @@ def _files(new_root):
     return out
 
 
+def _platform():
+    """'windows', 'mac' eller 'andet' (v1.29.0, #52) – teksterne til brugeren følger styresystemet."""
+    if os.name == 'nt':
+        return 'windows'
+    return 'mac' if sys.platform == 'darwin' else 'andet'
+
+
+# Brugerrettede tekster pr. styresystem (v1.29.0, #52 – review af PR #53)
+TEXTS = {
+    'windows': {'system': 'Windows', 'sync': 'OneDrive',
+                'close': 'Luk programmet (det sorte vindue), og sæt OneDrive på pause (OneDrive-ikonet -> Indstillinger -> Sæt synkronisering på pause).',
+                'replace': 'vælg "Erstat filerne i destinationen"', 'start': 'START_WINDOWS.bat', 'start_how': 'Start programmet igen med START_WINDOWS.bat.',
+                'nl': '\r\n'},
+    'mac': {'system': 'macOS', 'sync': 'iCloud Drive',
+            'close': 'Luk programmet (luk Terminal-vinduet med programmet). Ligger programmappen i iCloud Drive, så vent, til synkroniseringen er færdig.',
+            'replace': 'vælg "Erstat", når Finder spørger', 'start': 'START_MAC.command',
+            'start_how': 'Start programmet igen ved at dobbeltklikke på START_MAC.command.', 'nl': '\n'},
+    'andet': {'system': 'Styresystemet', 'sync': 'synkroniseringsprogrammer',
+              'close': 'Luk programmet (luk vinduet, det kører i).', 'replace': 'erstat de eksisterende filer', 'start': 'python3 app.py',
+              'start_how': 'Start programmet igen med python3 app.py i programmappen.', 'nl': '\n'},
+}
+
+
 def friendly(e, app):
     """Forståelig dansk forklaring af en fejl."""
     if isinstance(e, StepError):
@@ -109,9 +135,14 @@ def friendly(e, app):
         except ValueError:
             where = e.path
         if _is_lock(e.original):
-            return (f'Windows nægtede adgang til "{where}" (kunne ikke {e.action}). Det skyldes typisk, at OneDrive '
-                    f'synkroniserer programmappen, at et antivirusprogram scanner den, eller at filen er åben i et andet '
-                    f'program. Sæt OneDrive på pause, luk andre vinduer med programmappen, og prøv igen.')
+            t = TEXTS[_platform()]
+            if _platform() == 'windows':     # uændret tekst på Windows
+                return (f'Windows nægtede adgang til "{where}" (kunne ikke {e.action}). Det skyldes typisk, at OneDrive '
+                        f'synkroniserer programmappen, at et antivirusprogram scanner den, eller at filen er åben i et andet '
+                        f'program. Sæt OneDrive på pause, luk andre vinduer med programmappen, og prøv igen.')
+            return (f'{t["system"]} nægtede adgang til "{where}" (kunne ikke {e.action}). Det skyldes typisk, at {t["sync"]} '
+                    f'synkroniserer programmappen, eller at filen er åben i et andet program. Vent på synkroniseringen, luk andre '
+                    f'vinduer med programmappen, og prøv igen.')
         return f'Filen "{where}" kunne ikke {e.action}: {e.original}'
     return f'Uventet fejl: {e}'
 
@@ -141,6 +172,9 @@ def _write_backup_note(backup):
 
 
 def _write_help(app, backup, failed, folder):
+    """Nødvejledning, når gendannelsen ikke blev færdig. Teksten følger styresystemet (v1.29.0, #52): Windows uændret,
+    Mac med Terminal-vindue, Finder og START_MAC.command."""
+    t = TEXTS[_platform()]
     lines = [
         'OPDATERINGEN AF CISCO RENEWALS MANAGER FEJLEDE – OG GENDANNELSEN BLEV IKKE FÆRDIG',
         '',
@@ -150,11 +184,11 @@ def _write_help(app, backup, failed, folder):
         *[f'  - {f}' for f in failed],
         '',
         'Sådan kommer du tilbage:',
-        '  1. Luk programmet (det sorte vindue), og sæt OneDrive på pause (OneDrive-ikonet -> Indstillinger -> Sæt synkronisering på pause).',
+        f'  1. {t["close"]}',
         f'  2. Åbn sikkerhedskopien af de gamle PROGRAMFILER: {backup}',
         '     Den indeholder kun programfiler – ingen database. (Filen HVAD_ER_DENNE_MAPPE.txt kopieres ikke.)',
-        f'  3. Kopiér programfilerne derfra ind i programmappen: {app}  – vælg "Erstat filerne i destinationen".',
-        '  4. Start programmet igen med START_WINDOWS.bat.',
+        f'  3. Kopiér programfilerne derfra ind i programmappen: {app}  – {t["replace"]}.',
+        f'  4. {t["start_how"]}',
         '',
         'VIGTIGT – databasen:',
         '  Kopiér ALDRIG renewals.db, renewals.db-wal, renewals.db-shm eller mappen backups ind i programmappen fra en',
@@ -162,14 +196,14 @@ def _write_help(app, backup, failed, folder):
         '  en ældre kopi ville slette alt, der er registreret siden. Databasens sikkerhedskopier ligger i mappen backups og',
         '  bruges kun, hvis selve databasen er beskadiget – spørg i så fald først.',
         '',
-        'Alternativt: pak den nye ZIP ud i en ny mappe (gerne uden for OneDrive). Luk programmet, og kopiér derefter',
+        f'Alternativt: pak den nye ZIP ud i en ny mappe (gerne uden for {t["sync"]}). Luk programmet, og kopiér derefter',
         'renewals.db (og -wal/-shm, hvis de findes) samt mappen backups fra DEN NUVÆRENDE PROGRAMMAPPE – ikke fra en',
-        'sikkerhedskopi – ind i den nye mappe. Start START_WINDOWS.bat dér.',
+        f'sikkerhedskopi – ind i den nye mappe. Start {t["start"]} dér.',
         '',
         f'Den nye versions filer ligger også udpakket her (midlertidigt): {Path(folder) / "new"}',
     ]
     try:
-        (Path(app) / HELP_FILE).write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8')
+        (Path(app) / HELP_FILE).write_text(t['nl'].join(lines) + t['nl'], encoding='utf-8', newline='')
     except OSError:
         pass
 
@@ -268,8 +302,28 @@ def _finish(app, folder, status, start):
 
 
 def _start_app(app):
-    subprocess.Popen([sys.executable, str(Path(app) / 'app.py')], cwd=str(app),
-                     creationflags=getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+    """Start programmet igen efter opdateringen. Windows: uændret. Mac (v1.29.0, #52): via START_MAC.command i et nyt
+    Terminal-vindue, så brugeren kan se og lukke programmet som normalt. Andre (fx Linux i tests): i egen session."""
+    app = Path(app)
+    if os.name == 'nt':
+        subprocess.Popen([sys.executable, str(app / 'app.py')], cwd=str(app),
+                         creationflags=getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+        return
+    launcher = app / 'START_MAC.command'
+    if sys.platform == 'darwin' and launcher.exists():
+        _ensure_exec(launcher)
+        subprocess.Popen(['open', str(launcher)], cwd=str(app), start_new_session=True)
+        return
+    subprocess.Popen([sys.executable, str(app / 'app.py')], cwd=str(app), start_new_session=True)
+
+
+def _ensure_exec(p):
+    """Mac/Linux: en startfil (.command) skal være eksekverbar – også efter at være skrevet af opdateringen."""
+    try:
+        if os.name != 'nt' and p.exists() and not os.access(p, os.X_OK):
+            p.chmod(p.stat().st_mode | 0o755)
+    except OSError:
+        pass
 
 
 if __name__ == '__main__':
