@@ -1,5 +1,6 @@
 """Local PMC Excel import and searchable renewal data. No external services."""
 import zipfile, io, json, sqlite3, datetime, re, collections
+import history
 import navstate
 import periods
 import statuses
@@ -305,40 +306,96 @@ def override_info(c,ids):
   return {}
  return out
 
-def quote_links(db):
- """Index active quote lines by Cisco instance, falling back to serial; never match by customer name alone."""
- with sqlite3.connect(db) as c:
-  c.row_factory=sqlite3.Row
-  try:quotes=c.execute("SELECT id,draft,name,version,status,lines FROM quotes WHERE COALESCE(deleted,0)=0 ORDER BY id DESC").fetchall()
-  except sqlite3.OperationalError:quotes=[]   # v1.27.0: ingen tilbudstabel endnu (ny database) = ingen tilbudsbehandling
+def _qcol(cols,name,default="''"):
+ return name if name in cols else f'{default} AS {name}'
+
+def quote_links_c(c):
+ """Index quote lines by Cisco instance, falling back to serial; never match by customer name alone.
+ v1.29.0 (issue #50): hver post fortæller også, om linjen er fravalgt i tilbuddet ('excluded'), om versionen er tilbuddets
+ nyeste ('latest'), om tilbuddet er booket, tilbuddets ansvarlige og den fornyelsesperiode, tilbuddet blev koblet til
+ ('period' = linjens slutdato hos Cisco, da tilbuddet blev gemt; tom = ukendt, fx tilbud gemt før v1.29.0).
+ Fravalgte linjer er med (tilbudsreferencen skal kunne ses på dem), men tæller ikke som tilbudsbehandling."""
+ try:
+  cols={r[1] for r in c.execute('PRAGMA table_info(quotes)')}
+  if not cols:return {}
+  q=(f"SELECT id,draft,name,version,status,lines,{_qcol(cols,'kind',repr('renewal'))},{_qcol(cols,'owner')},{_qcol(cols,'booked_at')},"
+     f"{_qcol(cols,'archived','0')} FROM quotes WHERE {'COALESCE(deleted,0)=0' if 'deleted' in cols else '1'} ORDER BY id DESC")
+  quotes=[dict(zip(('id','draft','name','version','status','lines','kind','owner','booked_at','archived'),r)) for r in c.execute(q)]
+ except sqlite3.OperationalError:return {}   # v1.27.0: ingen tilbudstabel endnu (ny database) = ingen tilbudsbehandling
+ latest={}
+ for q in quotes:
+  k=(q['kind'] or 'renewal',q['draft'])
+  if k not in latest or (q['version'] or 0)>latest[k]:latest[k]=q['version'] or 0
+ anchors={}
+ try:
+  for qid,key,per in c.execute('SELECT quote_id,key,period FROM quote_periods'):anchors[(qid,key)]=per
+ except sqlite3.OperationalError:pass
  links={}
  for q in quotes:
   try: lines=json.loads(q['lines'] or '[]')
   except (ValueError,TypeError): continue
+  seen=set()
   for line in lines:
-   if line.get('excluded') is True:continue
-   instance=str(line.get('instance') or '').strip().upper()
-   serial=str(line.get('serial') or '').strip().upper()
-   if not instance and not serial:continue
-   key=('I',instance) if instance else ('S',serial)
-   links.setdefault(key,[]).append({'id':q['id'],'draft':q['draft'],'name':q['name'],'version':q['version'],'status':q['status'] or 'Kladde'})
+   if not isinstance(line,dict):continue
+   key=quote_key(line)
+   if not key:continue
+   excluded=line.get('excluded') is True
+   if key in seen:   # samme nummer to gange i ét tilbud: tilvalgt vinder
+    if not excluded:
+     for e in links[('I' if key[0]=='I' else 'S',key[2:])]:
+      if e['id']==q['id']:e['excluded']=False
+    continue
+   seen.add(key)
+   links.setdefault(('I' if key[0]=='I' else 'S',key[2:]),[]).append({'id':q['id'],'draft':q['draft'],'name':q['name'],'version':q['version'],
+     'status':q['status'] or 'Kladde','kind':q['kind'] or 'renewal','owner':q['owner'] or '','booked':bool(q['booked_at']),
+     'excluded':excluded,'latest':(q['version'] or 0)==latest[(q['kind'] or 'renewal',q['draft'])],'period':anchors.get((q['id'],key),''),
+     'archived':bool(q['archived']),'minor':str(line.get('major_minor') or '').strip().casefold().startswith('minor')})
  return links
 
-def link_for_row(row,links):
- instance=str(row.get('instance') or '').strip().upper()
- serial=str(row.get('serial') or '').strip().upper()
- # Prefer exact instance; fallback to serial only if the quote line has no instance.
+def quote_links(db):
+ with sqlite3.connect(db) as c:return quote_links_c(c)
+
+def quote_key(line):
+ """v1.29.0: 'I:<instans>' – eller 'S:<serie>', når tilbudslinjen ikke har et instansnummer (samme forsigtige regel som før)."""
+ instance=history._norm(line.get('instance'))
+ if instance:return 'I:'+instance
+ serial=history._norm(line.get('serial'))
+ return 'S:'+serial if serial else ''
+
+def row_period(row):
+ """Linjens fornyelsesperiode: Ciscos slutdato i overblikket, ellers PMC-arkets udløbsdato."""
+ return str(row.get('end_iso') or '')[:10] or _per(row.get('expiry'))
+
+def link_is_old(link,row_per):
+ """v1.29.0: tilbuddet hører til en tidligere fornyelsesperiode (Cisco har forlænget linjen, siden tilbuddet blev koblet)."""
+ return bool(link.get('period') and row_per and periods.is_new(link['period'],row_per))
+
+def matches_for_row(row,links):
+ """Alle tilbudsposter for en linje (instans først; serie kun fra tilbudslinjer uden instansnummer)."""
+ instance=history._norm(row.get('instance'))
+ serial=history._norm(row.get('serial'))
  matches=links.get(('I',instance),[]) if instance else []
  if not matches and serial:matches=links.get(('S',serial),[])
- if not matches:return {'treatment':'not_started','quote_links':[]}
- quote_statuses=[str(q['status']).lower() for q in matches]   # v1.24.0: må ikke hedde 'statuses' (modulet)
- if any(st in ('godkendt',) for st in quote_statuses): treatment='approved'
+ return matches
+
+def link_for_row(row,links):
+ # Prefer exact instance; fallback to serial only if the quote line has no instance.
+ # v1.29.0 (issue #50): kun hvert tilbuds nyeste version, kun den aktuelle fornyelsesperiode – og fravalgte linjer giver
+ # ikke tilbudsbehandling (de vises som tilbudsreference og bliver Fravalgt via status).
+ per=row_period(row)
+ matches=[m for m in matches_for_row(row,links) if m.get('latest',True) and not link_is_old(m,per)]
+ shown=sorted(matches,key=lambda m:-m['id'])[:8]
+ active=[m for m in matches if not m.get('excluded')]
+ drafts={(m.get('kind'),m['draft']) for m in matches}
+ if not active:return {'treatment':'not_started','quote_links':shown,'quote_conflict':len(drafts)>1}
+ quote_statuses=[str(q['status']).lower() for q in active]   # v1.24.0: må ikke hedde 'statuses' (modulet)
+ if any(st in ('godkendt',) for st in quote_statuses) or any(q.get('booked') for q in active): treatment='approved'
  elif any(st in ('sendt til kunden','afventer svar') for st in quote_statuses):treatment='sent'
  elif any(st=='kladde' for st in quote_statuses):treatment='in_quote'
  else:treatment='closed'
- return {'treatment':treatment,'quote_links':matches[:8]}
+ return {'treatment':treatment,'quote_links':shown,'quote_conflict':len(drafts)>1}
 
-COLUMN_EXPR={'customer':'customer','product':'product','serial':'serial','instance':'instance','service':'service','selection':'selection','source_table':'source_table','expiry':'ISODATE(expiry)','d_item_end':'ISODATE(d_item_end)','n_item_end':'ISODATE(n_item_end)','owner':'OWNERMAP(owner)','kam':'kam','status':'status','customer_status':'customer_status','treatment':'TREATMENT(instance,serial)','comment':'comment','offer':'offer'}
+COLUMN_EXPR={'customer':'customer','product':'product','serial':'serial','instance':'instance','service':'service','selection':'selection','source_table':'source_table','expiry':'ISODATE(expiry)','d_item_end':'ISODATE(d_item_end)','n_item_end':'ISODATE(n_item_end)','owner':'OWNERMAP(owner)','kam':'kam','status':'status','customer_status':'customer_status','treatment':'TREATMENT(instance,serial,expiry)','comment':'comment','offer':'offer'}
 TREATMENT_LABELS={'not_started':'Ikke startet','in_quote':'I tilbud','sent':'Sendt til kunde','approved':'Godkendt','closed':'Afsluttet'}
 def _per(value):
  """v1.23.0: en dato som 'YYYY-MM-DD' (periode), ellers ''."""
@@ -385,7 +442,7 @@ def _prepare(c,db):
  c.create_function('ISODATE',1,iso_date,deterministic=True)
  ea_inst,ea_ser=eastate.load(c)
  c.create_function('EASTATE',3,lambda i,se,lvl: eastate.lookup(ea_inst,ea_ser,i,se,lvl),deterministic=True)
- c.create_function('TREATMENT',2,lambda i,s: TREATMENT_LABELS[link_for_row({'instance':i,'serial':s},links)['treatment']],deterministic=True)
+ c.create_function('TREATMENT',3,lambda i,s,e: TREATMENT_LABELS[link_for_row({'instance':i,'serial':s,'expiry':e},links)['treatment']],deterministic=True)
  return mapping,links
 def _where(filters,imp_id,mapping,skip_col=None):
  where=['import_id=?'];params=[imp_id]
@@ -480,12 +537,12 @@ def search(db,filters):
   owners=sorted({mapping.get(str(r[0]).strip().casefold(),r[0]) for r in c.execute("SELECT DISTINCT owner FROM pmc_rows WHERE import_id=? AND owner<>'' ORDER BY owner",(imp['id'],))})
   customers=c.execute('SELECT COUNT(DISTINCT customer) FROM pmc_rows WHERE '+clause,params).fetchone()[0]
   ea_total=c.execute("SELECT COUNT(*) FROM pmc_rows WHERE import_id=? AND EASTATE(instance,serial,service)<>''",(imp['id'],)).fetchone()[0]
-  summary=c.execute('SELECT customer_status,opportunity,selection,offer,instance,serial FROM pmc_rows WHERE '+clause,params).fetchall()
+  summary=c.execute('SELECT customer_status,opportunity,selection,offer,instance,serial,expiry FROM pmc_rows WHERE '+clause,params).fetchall()
   def money(v):
    try:return float(str(v or '0').replace(',','.'))
    except (ValueError,TypeError):return 0.0
   # v1.27.0 (#42): samme fælles regel som Fornyelsesoverblik, Min uge og konkurrence (statuses.classify)
-  cat=lambda x:statuses.category(x['customer_status'],statuses.is_optout(x['selection']),x['offer'],link_for_row({'instance':x['instance'],'serial':x['serial']},links)['treatment'])
+  cat=lambda x:statuses.category(x['customer_status'],statuses.is_optout(x['selection']),x['offer'],link_for_row({'instance':x['instance'],'serial':x['serial'],'expiry':x['expiry']},links)['treatment'])
   cats=[cat(x) for x in summary]
   booked=[x for x,k in zip(summary,cats) if k==statuses.BOOKED_CAT]
   outstanding=[x for x,k in zip(summary,cats) if k in (statuses.NONE,statuses.IN_PROGRESS)]

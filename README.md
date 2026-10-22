@@ -74,6 +74,65 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.29.0 – Renewal-tilbud → Fornyelsesoverblik: I gang, Fravalgt, Booket og Genåbn (22-10-2026, foreslået)
+**Issue #50.** Bygger på v1.27.0 (#42: ens kategorisering) og v1.24.1 (#20: fravalgte linjer i Navision-udtrækket).
+Versionsnummeret er et forslag: v1.28.0 er foreslået til Mac-versionen (PR #53). Rækkefølgen kan byttes – de to ændringer
+deler ingen logik. Installeres som almindelig opdatering. Ingen data slettes.
+
+**Når et Renewal-tilbud gemmes**
+- **Tilvalgte linjer** er **I gang** i Fornyelsesoverblikket (som i #42). Der skrives ingen status – programmet sætter
+  aldrig "Tilbud sendt" på en kladde.
+- **Fravalgte linjer** får status **"Kunden har fravalgt"** (kategorien Fravalgt) med det samme – uden at vente på
+  Navision-udtræk og ny PMC-import. Fravalgte linjer kommer stadig med i Navision-udtrækket med "Fravalgt" i kolonne Q.
+- **Tilbudsreferencen** vises på linjerne i Fornyelsesoverblikket (også de fravalgte) og åbner tilbuddet med et klik.
+  ⚠ vises, når linjen er med i flere tilbud.
+- **Ansvarlig:** mangler linjen Service Ansvarlig i PMC-arket, bruges **tilbuddets ansvarlige** (ikke den, der gemmer).
+  Service Ansvarlig fra PMC-arket overskrives aldrig. Ligger tilbuddet i papirkurven, gælder den tidligere regel igen.
+- Brugeren får en kort besked om, hvad der skete: antal Fravalgt/I gang, og linjer, der ikke kunne kobles sikkert,
+  eller som er i konflikt.
+
+**Booket** (knap ved siden af "Åbn" i tilbudsoversigten og knap i tilbuddet – samme handling på serveren)
+- Viser først, hvad der vil ske: hvilke tilvalgte linjer bliver Booket, hvilke allerede er Booket, og hvilke ikke kan
+  bookes (fx ikke fundet, flere linjer med samme nummer, fravalgt i Navision, Fravalgt-status, forlænget hos Cisco).
+- Findes linjerne også i et andet tilbud, skal medarbejderen aktivt bekræfte overlappet. Det andet tilbud ændres ikke.
+- Kun sikkert koblede, **tilvalgte** linjer får status **Booket** for den aktuelle fornyelsesperiode. Fravalgte linjer
+  forbliver Fravalgt. Booket er en status – ikke dokumenteret bookingomsætning (ingen bookingdato eller -beløb opfindes).
+- Tilbuddet får status **Godkendt** og registreres som booket (hvem og hvornår). Godkendt = kunden har sagt ja; Booket
+  er registreringen oven på. Der er ingen ny konkurrerende status.
+- Kun tilbuddets nyeste version kan bookes. Et booket tilbud kan ikke bookes igen (dobbeltklik er sikkert).
+- **Booket tilbud** vises grønt i oversigten, og øverst i tilbuddet står en grøn Booket-boks. Tilbuddet kan stadig
+  åbnes og eksporteres. Opdatering, ny version, statusskift og papirkurv kræver en aktiv bekræftelse og ophæver ikke
+  bookingen.
+
+**Genåbn tilbud**
+- Alle med redigeringsadgang til Renewal tilbud må genåbne alle Renewal-tilbud (også andres). Kræver bekræftelse;
+  hvem og hvornår gemmes, og historikken bevares.
+- **Genåbning fjerner ikke Booket fra linjerne.** Skal en booket linje alligevel ikke fornys, ændres dens status i
+  Fornyelsesoverblikket (som i dag, med statushistorik). Et genåbnet tilbud kan bookes igen; allerede bookede linjer
+  tælles kun én gang.
+
+**Genvalg, flere tilbud og perioder**
+- Vælges en fravalgt linje til igen og gemmes, rulles netop tilbuddets eget fravalg tilbage (linjen følger igen
+  PMC-arket eller sin tidligere status). Er status ændret manuelt siden, bevares den manuelle ændring.
+- Et fravalg overføres ikke, hvis linjen er tilvalgt i et andet aktivt tilbud – konflikten vises i stedet.
+- Booket og andre Fravalgt-statusser ændres aldrig af et gem. Servicetilstand "Fravalgt" fra Navision har fortsat forrang
+  (#42) og vises som konflikt på en tilvalgt linje.
+- Hvert tilbud husker linjens fornyelsesperiode (Ciscos slutdato), da det blev gemt. Når Cisco forlænger linjen, hører
+  tilbuddet til den tidligere periode: den nye periode arver hverken I gang, Booket eller ansvarlig fra det gamle tilbud.
+  Den tidligere periodes Booket/Fravalgt flyttes til historikken som i v1.23.0 og tæller fortsat på sin egen dato.
+- Kun hvert tilbuds nyeste version (uden for papirkurven) tæller. Arkiverede tilbud tæller med.
+- Ny PMC-import ophæver ikke status fra tilbuddet (programmets forrang, v1.22.0).
+
+**Rettigheder:** Booket kræver redigeringsadgang til både Renewal tilbud og Fornyelsesoverblik. Genåbn kræver
+redigeringsadgang til Renewal tilbud. Uden adgang til Fornyelsesoverblikket gemmes tilbuddet, men fravalg overføres
+ikke (det vises). EA-team-tilbud er uændrede.
+
+**Data:** nye tabeller `quote_periods`, `quote_line_sync` og `quote_events` (tilbudshistorik – kan kun tilføjes til) og
+nye kolonner på tilbud (booket/genåbnet af og hvornår). Overblikket bygges én gang om efter opdateringen. Eksisterende
+tilbud ændrer ingen status ved opdateringen; de overføres, næste gang de gemmes.
+
+Tests: `tests/quote_booking_test.py` · med server: `tests/quote_booking_ui_test.py`.
+
 # v1.27.0 – Fornyelsesoverblik: PMC-funktioner, faste overskrifter og ens kategorisering (22-10-2026)
 **Issue #42** – udvider og præciserer #18 (fire statuskategorier). #20 om Navision-udtrækket gælder fortsat.
 Bygger oven på v1.26.3 (EA-test, sikrere opdatering og EA-import er med). Installeres som almindelig opdatering fra v1.26.2 eller v1.26.3.
