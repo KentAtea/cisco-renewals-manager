@@ -166,9 +166,24 @@ def _members(c, bid, ident):
     return [dict(r) for r in c.execute("SELECT * FROM basket_lines WHERE basket_id=? AND ident=? AND removed_at=''", (bid, ident))]
 
 
-def _current(members, period):
-    """Tilknytninger, der hører til samme fornyelse som period (eller hvor perioden er ukendt)."""
-    return [m for m in members if not period or not m['period'] or same_period(m['period'], period)]
+def _current(members, cur):
+    """Tilknytninger, der hører til linjens NUVÆRENDE fornyelse: ankeret er ikke mere end 30 dage før Ciscos aktuelle dato
+    (samme regel som members_for og visningen)."""
+    return [m for m in members if not cur or not m['period'] or not periods.is_new(m['period'], cur)]
+
+
+def _anchor(c, ident, cur):
+    """Gennemgang af PR #65: ÉT periodeanker pr. linje og fornyelse. En ny tilknytning arver det tidligste anker blandt ALLE
+    linjens tilknytninger (alle kurve – også fjernede/flyttede og lukkede), som stadig hører til den nuværende fornyelse.
+    Findes ingen, er ankeret linjens aktuelle Cisco-dato. Så kan en flytning aldrig flytte ankeret, og alle kurve vurderer
+    samme fornyelse ens (som v1.23.0, hvor en status også måles fra den dato, den blev sat)."""
+    best = ''
+    for (p,) in c.execute("SELECT DISTINCT period FROM basket_lines WHERE ident=? AND period<>''", (ident,)):
+        if cur and periods.is_new(p, cur):
+            continue   # tidligere fornyelse
+        if not best or p < best:
+            best = p
+    return best or cur
 
 
 # ---------------------------------------------------------------- linjer fra overblikket
@@ -215,7 +230,8 @@ def _member_ids(data):
 
 
 def _line_from_row(r):
-    return {'ident': r['ident'], 'period': str(r.get('end_iso') or '')[:10], 'customer': r.get('customer') or '',
+    cur = str(r.get('end_iso') or '')[:10]
+    return {'ident': r['ident'], 'period': cur, 'cur': cur, 'customer': r.get('customer') or '',
             'customer_id': str(r.get('customer_id') or ''), 'gu': str(r.get('gu') or ''), 'gu_name': r.get('gu_name') or '',
             'product': r.get('product') or '', 'serial': r.get('serial') or '', 'instance': r.get('instance') or ''}
 
@@ -260,7 +276,7 @@ def move(db, data, actor=''):
                 if cur and m['period'] and periods.is_new(m['period'], cur):
                     skipped.append({'line': m['instance'] or m['serial'] or m['product'], 'reason': 'Tidligere fornyelse – bevares som historik i kurven'})
                     continue
-                line = _line_from_row(r) if r else {k: m[k] for k in ('ident', 'period', 'customer', 'customer_id', 'gu', 'product', 'serial', 'instance')} | {'gu_name': ''}
+                line = _line_from_row(r) if r else {k: m[k] for k in ('ident', 'period', 'customer', 'customer_id', 'gu', 'product', 'serial', 'instance')} | {'gu_name': '', 'cur': ''}
                 line['_from_member'] = m['id']
                 lines.append(line)
             remove_from = [src['id']]
@@ -294,7 +310,8 @@ def move(db, data, actor=''):
         existing = {}
         work = []
         for ln in lines:
-            cur = ln['period']
+            cur = ln['cur']
+            ln['period'] = _anchor(c, ln['ident'], cur)   # samme anker som linjens øvrige tilknytninger i denne fornyelse
             in_target = _current(_members(c, tid, ln['ident']), cur) if tid else []
             others = [dict(r) for r in c.execute("SELECT l.*,b.number,b.name AS bname FROM basket_lines l JOIN baskets b ON b.id=l.basket_id "
                                                   "WHERE l.ident=? AND l.removed_at='' AND b.state='open' AND l.basket_id<>?", (ln['ident'], tid or -1))]

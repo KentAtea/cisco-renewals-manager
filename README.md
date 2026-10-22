@@ -96,7 +96,8 @@ v1.31.0 (se nedenfor) kommer i senere leverancer. Ingen udleveringspakke endnu.
 - **Samme regel overalt:** Fornyelsesoverblikket, dashboardet, Excel-eksporten (ny kolonne "Fornyelseskurv"), Min uge,
   prognose, PMC-arket og Min side.
 - **Flere kurve:** en linje må ligge i flere kurve. Så vises en gul ⚠ med kurvnumrene ved musen over.
-- **Nye perioder:** en kurvtilknytning hører til linjens periode, da den blev lagt i. Viser Cisco en ny periode
+- **Nye perioder:** en kurvtilknytning hører til linjens fornyelse. Alle linjens tilknytninger i samme fornyelse har ét
+  fælles anker (det første, linjen fik) – en flytning eller ny kurv flytter aldrig ankeret. Viser Cisco en ny periode
   (> 30 dage), giver den gamle tilknytning ikke I gang, og kurven viser det tidligere resultat fra periodehistorikken
   (eller "Ukendt – ikke registreret") – aldrig den nye periodes status.
 - **Aktivitetslog og rettigheder:** alle ændringer logges på kurven og på linjen i samme transaktion som ændringen.

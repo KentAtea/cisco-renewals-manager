@@ -186,7 +186,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
 - **Fornyelseskurve (v1.31.0, #59):** defineres i `baskets.py` (tabellerne `baskets` og `basket_lines`). En kurv skriver
   aldrig en status; den giver kun den afledte behandling `in_basket` (I gang) via `pmc.link_for_row`, så statusforrangen i
   `statuses.classify` gælder uændret. Kurve og tilknytninger slettes aldrig (fjernes med tid, person og årsag). En
-  tilknytning hører til linjens periode, da den blev lagt i; en ny Cisco-periode aktiverer ikke gamle tilknytninger.
+  tilknytning hører til linjens fornyelse med ét fælles periodeanker pr. linje (`baskets._anchor`: det tidligste anker
+  blandt linjens tilknytninger i den nuværende fornyelse – en flytning flytter aldrig ankeret); en ny Cisco-periode
+  aktiverer ikke gamle tilknytninger.
   Ændringer og hændelser i aktivitetsloggen skrives i samme transaktion.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.

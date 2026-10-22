@@ -372,5 +372,32 @@ check(ncount("SELECT COUNT(*) FROM basket_lines WHERE basket_id=? AND removed_at
 r = baskets.remove(db, {'basket_id': big, 'member_ids': ids[:2000], 'confirm': True}, 'Anna')
 check(r['removed_now'] == 2000 and ncount("SELECT COUNT(*) FROM basket_lines WHERE basket_id=? AND removed_at=''", big) == 1, 'Præcis 2.000 valgte kan fjernes')
 
+print('21) Gennemgang af PR #65: ét periodeanker pr. linje og fornyelse – en flytning flytter ikke ankeret (faktiske importer):')
+D = NEW2[7]
+def anchor_in(number, n):
+    with sqlite3.connect(db) as c:
+        return [r[0] for r in c.execute("SELECT l.period FROM basket_lines l JOIN baskets b ON b.id=l.basket_id WHERE b.number=? AND l.instance=? AND l.removed_at=''", (number, INST(n)))]
+ra = move([7], {'new': {'name': 'Anker A'}})['target']
+rc = move([7], {'new': {'name': 'Anker C'}})['target']
+check(anchor_in(ra, 7) == [D.isoformat()] and anchor_in(rc, 7) == [D.isoformat()], f'Linjen ligger i {ra} og {rc} med anker D')
+I1 = dict(NEW2); I1[7] = D + datetime.timedelta(days=20); ccwr(I1)   # lille datoændring: samme fornyelse
+m = members(ra)
+rb = baskets.move(db, {'source': 'basket', 'basket_id': bid(ra), 'member_ids': [m[INST(7)]], 'target': {'new': {'name': 'Anker B'}}, 'confirm': True}, 'Anna')['target']
+check(anchor_in(rb, 7) == [D.isoformat()], f'Flyttet fra {ra} til {rb} ved D+20: den nye tilknytning arver ankeret D (ikke D+20)')
+re_ = move([7], {'new': {'name': 'Anker E'}})['target']
+check(anchor_in(re_, 7) == [D.isoformat()], f'Lagt i {re_} fra overblikket ved D+20: arver også ankeret D')
+check([b['number'] for b in rows()[INST(7)]['baskets']] == sorted([rb, rc, re_]), 'Ved D+20 er linjen I gang via alle tre kurve')
+I2 = dict(NEW2); I2[7] = D + datetime.timedelta(days=40); ccwr(I2)   # samlet mere end 30 dage efter ankeret
+states = {n: next(x for x in baskets.detail(db, bid(n))['lines'] if x['instance'] == INST(7))['state'] for n in (rb, rc, re_)}
+check(set(states.values()) == {'history'}, f'Ved D+40 vurderer alle kurve samme fornyelse ens – tidligere fornyelse ({states})')
+R = rows()
+check(R[INST(7)]['baskets'] == [] and R[INST(7)]['status_cat_key'] == 'none', 'Overblikket: linjen er ikke længere I gang via de gamle tilknytninger')
+r = move([7], {'basket_id': bid(rb)})
+check(r['added_now'] == 1 and sorted(anchor_in(rb, 7)) == sorted([D.isoformat(), (D + datetime.timedelta(days=40)).isoformat()]),
+      'Den nye fornyelse får sit eget anker (D+40); den gamle tilknytning bevares som historik ved siden af')
+check([b['number'] for b in rows()[INST(7)]['baskets']] == [rb], 'Kun den nye tilknytning giver I gang')
+r = move([7], {'basket_id': bid(rb)})
+check(r['added_now'] == 0 and r['already'] == 1, 'Gentagelse i den nye fornyelse opretter ingen dublet')
+
 print('\nRESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)
