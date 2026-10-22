@@ -48,7 +48,7 @@ jobs:
         run: python -m playwright install-deps chromium-headless-shell
 
       - name: Kør testsuite ci
-        run: python tools/run_tests.py --suite ci --timeout 300 --report test-rapport.md --logs test-logs --inject-fail
+        run: python tools/run_tests.py --suite ci --timeout 300 --report test-rapport.md --logs test-logs
 
       - name: Rapport i kørslens oversigt
         if: always()
