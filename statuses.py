@@ -30,7 +30,8 @@ _ALL = {s: IN_PROGRESS for s in IN_PROGRESS_STATUSES} | {s: BOOKED_CAT for s in 
 # v1.27.0 (issue #42): tilbudsbehandling = programmets egen markering ud fra gemte tilbud (pmc.link_for_row):
 # 'in_quote' (kladde), 'sent' (sendt til kunden/afventer svar) og 'approved' (godkendt) er igangværende behandling.
 # 'closed' (fx afvist/udløbet tilbud) og 'not_started' er ikke.
-HANDLING_TREATMENTS = frozenset(('in_quote', 'sent', 'approved'))
+# v1.31.0 (#59): 'in_basket' = linjen ligger i en åben fornyelseskurv (nuværende periode). Afledt – skrives aldrig som status.
+HANDLING_TREATMENTS = frozenset(('in_quote', 'sent', 'approved', 'in_basket'))
 DERIVED_OFFER = 'Tilbud sendt'
 
 

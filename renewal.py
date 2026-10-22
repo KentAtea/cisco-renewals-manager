@@ -202,7 +202,8 @@ def _offers(c, pmc_ids):
 def classify_row(r, offers, links):
     """(kategori, afledt status, tilbudsnr., tilbudsbehandling) for én linje i overblikket – samme regel overalt."""
     offer = offers.get(r.get('pmc_id'), '') if r.get('pmc_id') is not None else ''
-    treatment = pmc.link_for_row({'instance': r.get('instance'), 'serial': r.get('serial'), 'end_iso': r.get('end_iso')}, links)['treatment'] if links is not None else ''
+    # v1.31.0 (#59): basket_ident = linjens overbliks-nøgle til fornyelseskurven (tilbudskoblingen er uændret)
+    treatment = pmc.link_for_row({'instance': r.get('instance'), 'serial': r.get('serial'), 'end_iso': r.get('end_iso'), 'basket_ident': r.get('ident')}, links)['treatment'] if links is not None else ''
     cat, derived = statuses.classify(r.get('customer_status'), statuses.is_optout(r.get('nav')), offer, treatment)
     return cat, derived, offer, treatment
 
@@ -214,7 +215,7 @@ def work_lines(db, today=None):
     out = []
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
-        rows = c.execute('SELECT customer,gu_name,gu,customer_id,owner,end_iso,rule,customer_status,value,category,instance,serial,product,'
+        rows = c.execute('SELECT ident,customer,gu_name,gu,customer_id,owner,end_iso,rule,customer_status,value,category,instance,serial,product,'
                          f'description,service_level,nav,contract,pmc_id FROM renewal_rows WHERE {work_where(today)}').fetchall()
         offers, links = _offers(c, [r['pmc_id'] for r in rows]), pmc.quote_links(db)
         for r in rows:
@@ -966,6 +967,7 @@ def search(db, args):
         lf = pmc.link_for_row(r, links)   # v1.28.0 (#50): tilbud i programmet – kan åbnes fra linjen; ⚠ ved flere tilbud
         r['quotes'] = [{k: q.get(k) for k in ('id', 'draft', 'version', 'status', 'kind', 'booked', 'excluded', 'archived')} for q in lf['quote_links']]
         r['quote_conflict'] = lf['quote_conflict']
+        r['baskets'] = lf.get('baskets') or []   # v1.31.0 (#59): fornyelseskurve (nuværende periode); ⚠ ved flere
     return {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
             'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi, 'dashboard': dash}
 
@@ -974,7 +976,7 @@ def _dashboard(c, clause, params, links):
     """v1.27.0 (#42): teamets fornyelsesdashboard for de aktuelle filtre – samme regel og grundlag som PMC-arket:
     antal linjer og kendt listepris (PMC); booket procent = bookede linjer / alle linjer i filteret (antal, ikke beløb).
     Fravalgt tæller hverken som udestående eller booket. Anslåede beløb lægges ikke sammen med de kendte."""
-    rows = [dict(r) for r in c.execute(f'SELECT customer_status,nav,pmc_id,instance,serial,value,rule,end_iso FROM renewal_rows WHERE {clause}', params)]
+    rows = [dict(r) for r in c.execute(f'SELECT ident,customer_status,nav,pmc_id,instance,serial,value,rule,end_iso FROM renewal_rows WHERE {clause}', params)]
     offers = _offers(c, [r['pmc_id'] for r in rows])
     d = {k: {'count': 0, 'value': 0.0} for k in statuses.ORDER}
     for r in rows:
@@ -1247,7 +1249,7 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
                ('Servicetilstand (E)', 'nav'), ('Tilbudsnr. (PMC)', 'quote_no'), ('Afledt status', 'derived_status'), ('Tilbudsbehandling', 'treatment'),
                ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
                ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig'),
-               ('Tilbud i programmet', 'quote_refs')]   # v1.28.0 (#50)
+               ('Tilbud i programmet', 'quote_refs'), ('Fornyelseskurv', 'basket_refs')]   # v1.28.0 (#50), v1.31.0 (#59)
 
 
 def export_xlsx(db, args):
@@ -1271,8 +1273,10 @@ def export_xlsx(db, args):
         r['dear_label'] = {2: 'Denne enhed', 1: 'Ja', 3: 'Mulig – valuta for PMC-priser ikke bekræftet'}.get(r.get('dear_optout'), '')
         cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.27.0 (#42): samme regel som overalt
         r.update(status_cat=statuses.LABELS[cat], derived_status=derived, quote_no=offer, treatment=pmc.TREATMENT_LABELS.get(treatment, ''))
+        lf = pmc.link_for_row(r, links)
         r['quote_refs'] = ', '.join(f"{q['draft']} v{q['version']}" + (' (fravalgt)' if q.get('excluded') else ' (booket)' if q.get('booked') else '')
-                                    for q in pmc.link_for_row(r, links)['quote_links'])
+                                    for q in lf['quote_links'])
+        r['basket_refs'] = ', '.join(b['number'] for b in lf.get('baskets') or [])
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)
             if k in ('value', 'value_est_amt') and v is not None:
