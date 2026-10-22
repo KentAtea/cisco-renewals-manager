@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 
+import activity
 import colfilter
 import eastate
 import history
@@ -63,6 +64,7 @@ CF_DATES = {'end'}
 
 def setup(db):
     with sqlite3.connect(db) as c:
+        activity.setup(c)   # v1.30.0: ændringer logges i samme transaktion
         c.execute('CREATE TABLE IF NOT EXISTS renewal_edits (ident TEXT PRIMARY KEY, customer_status TEXT, comment TEXT, dismissed TEXT, changed TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS renewal_meta (k TEXT PRIMARY KEY, v TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS renewal_dirty (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, key TEXT, changed TEXT)')
@@ -1037,6 +1039,15 @@ def _event(c, ident, row, old, new):
         pass
 
 
+def _alog(c, r, action, fld='', old='', new='', batch=None, ref='', reason=''):
+    """v1.30.0: én hændelse pr. linje i aktivitetsloggen – i samme transaktion som ændringen. ref/reason bruges, når
+    ændringen kommer fra et Renewal-tilbud (v1.28.0): fx ref "KL-1001 v2", reason "Fravalgt i tilbuddet"."""
+    activity.log(c, action, 'line', r['ident'], field=fld, old=old, new=new, period=(r.get('end_iso') or '')[:10],
+                 customer=r.get('customer') or '', ref=ref or (batch['ref'] if batch and batch['n'] > 1 else ''), reason=reason,
+                 details={'pmc_id': r.get('pmc_id'), 'serial': r.get('serial') or '', 'instance': r.get('instance') or '',
+                          'product': r.get('product') or '', 'mass': batch['n'] if batch and batch['n'] > 1 else 0})
+
+
 def update(db, data):
     """Set status/comment on one or more rows (flueben -> masseopdatering). data: {rids:[...], field, value} or {rids, action}."""
     rids = [int(x) for x in (data.get('rids') or [])][:5000]
@@ -1076,6 +1087,7 @@ def update(db, data):
             part = rids[k:k + 500]
             rows += [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE rid IN ({",".join("?" for _ in part)})', part)]
         followed = skipped = 0
+        batch = {'n': len(rows), 'ref': f'Massehandling {stamp} ({len(rows)} linjer)'}
         for r in rows:
             if action == 'follow_pmc':
                 if r['pmc_id'] is None:
@@ -1084,15 +1096,22 @@ def update(db, data):
                 if r['pmc_id'] in done:
                     continue
                 done.add(r['pmc_id'])
-                followed += follow_pmc_row_c(c, r, field)
+                followed += follow_pmc_row_c(c, r, field, batch=batch)
                 continue
             if action == 'dismiss':
+                # Gennemgang af PR #57: kun en faktisk afvisning af et eksisterende signal – én gang pr. linje i handlingen
+                # (også når samme linje optræder flere gange eller i flere grupper á 500). En linje uden signal røres ikke,
+                # så en tidligere afvisning ikke overskrives med en tom værdi.
+                if not r['signal_key'] or ('dismiss', r['ident']) in done:
+                    continue
+                done.add(('dismiss', r['ident']))
                 c.execute('INSERT INTO renewal_edits(ident,dismissed,changed) VALUES(?,?,?) ON CONFLICT(ident) DO UPDATE SET dismissed=excluded.dismissed,changed=excluded.changed',
                           (r['ident'], r['signal_key'], stamp))
                 c.execute("UPDATE renewal_rows SET signal='',signal_key='' WHERE ident=?", (r['ident'],))
                 _mark(c, 'ident', r['ident'])
+                _alog(c, r, 'line_dismiss', '', r.get('signal') or '', '', batch)
                 continue
-            write_c(c, r, field, value, stamp, done)
+            write_c(c, r, field, value, stamp, done, batch=batch)
         c.execute('COMMIT')
     except BaseException:
         if c.in_transaction:
@@ -1106,11 +1125,14 @@ def update(db, data):
     return {'ok': True, 'updated': len(rows)}
 
 
-def write_c(c, r, field, value, stamp, done=None):
+def write_c(c, r, field, value, stamp, done=None, batch=None, log=True, ref='', reason=''):
     """Én linjes status eller kommentar – den ENE skrivevej for flueben/masseopdatering og (v1.28.0) Renewal-tilbud.
     Linjer i PMC-arket gemmes på PMC-linjen med programmets forrang (overlever ny PMC-import); andre linjer i
     renewal_edits. Værdien hører til linjens nuværende fornyelsesperiode (Ciscos slutdato, v1.23.0). Kaldes inde i en
-    åben skrivetransaktion. Returnerer False, hvis linjen allerede er skrevet i samme handling (samme PMC-linje)."""
+    åben skrivetransaktion. Returnerer False, hvis linjen allerede er skrevet i samme handling (samme PMC-linje).
+    v1.30.0: aktivitetsloggen skrives HER (samme transaktion) – én hændelse pr. linje og faktisk ændring, uanset om ændringen
+    kommer fra fluebenet, masseændring eller et tilbud. log=False bruges kun, når kalderen selv logger det samlede resultat
+    (genvalg: status fra før fravalget + "Følg PMC-arket igen" = én hændelse)."""
     done = set() if done is None else done
     if r['pmc_id'] is not None:
         if r['pmc_id'] in done:
@@ -1133,6 +1155,8 @@ def write_c(c, r, field, value, stamp, done=None):
                   (r['ident'], value, stamp, r['end_iso'] or ''))
         c.execute(f'UPDATE renewal_rows SET {field}=? WHERE ident=? AND pmc_id IS NULL', (value, r['ident']))
         where, key = 'ident=? AND pmc_id IS NULL', r['ident']
+    if log and (r[field] or '') != value:
+        _alog(c, r, 'line_status' if field == 'customer_status' else 'line_comment', field, r[field] or '', value, batch, ref, reason)
     if field == 'comment':
         _refresh_stext(c, where, (key,))
     if field == 'customer_status':
@@ -1142,11 +1166,18 @@ def write_c(c, r, field, value, stamp, done=None):
     return True
 
 
-def follow_pmc_row_c(c, r, field='customer_status'):
-    """v1.22.0-reglen "Følg PMC-arket igen" for én overbliks-linje i PMC-arket (samme kode som fluebenet)."""
+def follow_pmc_row_c(c, r, field='customer_status', batch=None, log=True, ref='', reason=''):
+    """v1.22.0-reglen "Følg PMC-arket igen" for én overbliks-linje i PMC-arket (samme kode som fluebenet).
+    v1.30.0: logger én hændelse pr. felt, der følger arket igen (med værdien før og efter)."""
     _mark(c, 'pmc', r['pmc_id'])
-    done = bool(pmc.follow_pmc_c(c, r['pmc_id'], field))
+    before = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (r['pmc_id'],)).fetchone()
+    got = pmc.follow_pmc_c(c, r['pmc_id'], field)
+    done = bool(got)
     p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (r['pmc_id'],)).fetchone()
+    if log:
+        for fld in got:
+            i = 0 if fld == 'customer_status' else 1
+            _alog(c, r, 'line_follow_pmc', fld, before[i] or '', p[i] or '', batch, ref, reason)
     c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', r['pmc_id']))
     _restate_rows(c, 'pmc_id=?', (r['pmc_id'],))
     _refresh_stext(c, 'pmc_id=?', (r['pmc_id'],))

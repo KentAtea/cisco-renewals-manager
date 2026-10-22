@@ -28,6 +28,7 @@ import datetime
 import json
 import sqlite3
 
+import activity
 import pmc
 import renewal
 import statuses
@@ -81,6 +82,16 @@ def event(c, q, action, actor, details=None):
     c.execute('INSERT INTO quote_events(quote_id,kind,draft,version,action,actor,at,details) VALUES(?,?,?,?,?,?,?,?)',
               (q['id'], q.get('kind') or 'renewal', q.get('draft') or '', q.get('version'), action, str(actor or '')[:120], _now(),
                json.dumps(details or {}, ensure_ascii=False)))
+    # v1.30.0: booking og genåbning står også i den fælles aktivitetslog (samme transaktion). "Gemt" logges allerede af
+    # /api/save som "Tilbud oprettet/opdateret" – derfor ikke her (ingen dobbeltregistrering). Aktøren sættes af serveren.
+    if action in ('booked', 'reopened'):
+        activity.log(c, 'quote_' + action, 'quote', f"{q.get('kind') or 'renewal'}:{q.get('draft') or ''}", customer=q.get('name') or '',
+                     ref=_ref(q), details={'quote_id': q['id'], 'type': 'Renewal', **{k: v for k, v in (details or {}).items()
+                                                                                     if k in ('booked_now', 'already', 'ack_overlap', 'booked_at', 'booked_by', 'previous_status')}})
+
+
+def _ref(q):
+    return f"{q.get('draft') or ''} v{q.get('version')}"
 
 
 def _quote(c, qid):
@@ -309,7 +320,7 @@ def sync_saved(db, quote_id, actor=''):
                     s['no_access'] += 1
                     continue
                 had = _had_override(c, r)
-                if renewal.write_c(c, r, 'customer_status', DECLINE_STATUS, stamp, done):
+                if renewal.write_c(c, r, 'customer_status', DECLINE_STATUS, stamp, done, ref=_ref(q), reason='Fravalgt i tilbuddet'):
                     _record(c, q, r, 'declined', st, DECLINE_STATUS, had, actor)
                     s['declined_now'] += 1
                 continue
@@ -327,14 +338,18 @@ def sync_saved(db, quote_id, actor=''):
                 if not can:
                     s['no_access'] += 1
                 else:
-                    renewal.write_c(c, r, 'customer_status', rec[1], stamp, done)   # status fra før fravalget
+                    # v1.30.0: genvalg kan bestå af to skrivninger – den samlede ændring logges som ÉN hændelse bagefter
+                    renewal.write_c(c, r, 'customer_status', rec[1], stamp, done, log=False)   # status fra før fravalget
                     if rec[3] == 0 and r['pmc_id'] is not None:
                         # Før fravalget fulgte linjen PMC-arket: brug den eksisterende "Følg PMC-arket igen" (periode-rigtig;
                         # kun status – kommentaren og anden forrang bevares). Har arket ingen status, gælder den fra før fravalget.
-                        renewal.follow_pmc_row_c(c, r, 'customer_status')
+                        renewal.follow_pmc_row_c(c, r, 'customer_status', log=False)
                     c.execute('UPDATE quote_line_sync SET undone_at=?,undone_by=? WHERE id=?', (stamp, str(actor or '')[:120], rec[0]))
                     s['reverted'] += 1
-                    st = (c.execute('SELECT customer_status FROM renewal_rows WHERE rid=?', (r['rid'],)).fetchone() or [''])[0] or ''
+                    new_st = (c.execute('SELECT customer_status FROM renewal_rows WHERE rid=?', (r['rid'],)).fetchone() or [''])[0] or ''
+                    if new_st != st:
+                        renewal._alog(c, r, 'line_status', 'customer_status', st, new_st, None, _ref(q), 'Valgt til igen i tilbuddet')
+                    st = new_st
 
             if nav:
                 s['conflicts'].append({'line': _label(item), 'reason': 'Fravalgt i Navision (Servicetilstand) – linjen tæller som Fravalgt, selv om den er tilvalgt i tilbuddet.'})
@@ -429,7 +444,7 @@ def book(db, quote_id, actor='', confirm=False, ack_overlap=False):
             r = x['row']
             had = _had_override(c, r)
             prev = (r['customer_status'] or '').strip()
-            if renewal.write_c(c, r, 'customer_status', BOOK_STATUS, stamp, done):
+            if renewal.write_c(c, r, 'customer_status', BOOK_STATUS, stamp, done, ref=_ref(q), reason='Tilbud booket'):
                 _record(c, q, r, 'booked', prev, BOOK_STATUS, had, actor)
                 booked += 1
         # Godkendt = kunden har sagt ja; Booket er registreringen oven på (ingen konkurrerende betydning, se README).
