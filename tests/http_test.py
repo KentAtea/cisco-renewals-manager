@@ -87,3 +87,4 @@ if '--big' in sys.argv:
     check(c and c['rows']==90000,f'90.000 linjer: forhåndsvisning {pt:.0f} s, import {ct:.0f} s')
     t=time.time(); d=get('/api/ccwr?category=service&q=tst00045000'); check(d['total']==1,f'Søgning i stor tabel: {time.time()-t:.2f} s')
 print('\nRESULTAT:', 'ALLE TESTS OK' if not fails else f'{len(fails)} FEJL: {fails}')
+sys.exit(1 if fails else 0)  # #70: fejl skal give fejlet kørsel
