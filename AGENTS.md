@@ -145,6 +145,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Renewal-tilbud → Fornyelsesoverblik, Booket og Genåbn (v1.28.0) | `python tests/quote_booking_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` |
 | Mac-version, pakke og opdatering på Mac/Linux (v1.29.0) | `python tests/mac_compat_test.py` (finder selv python3.9/3.10, hvis de findes) · med server: `python tests/export_test.py` (Excel og PDF) |
 | Aktivitetslog (v1.30.0) | `python tests/activity_test.py` · `python tests/activity_quote_test.py` (tilbud, booking, genvalg) · med server (tom database): `python tests/activity_ui_test.py` |
+| Fornyelseskurve (v1.31.0) | `python tests/basket_test.py` · med server (tom database): `python tests/basket_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -182,6 +183,11 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   browserens data. Der må ikke laves nye, parallelle historiktabeller. Ældre tabeller (fx `period_history`) bevares og
   læses ind i historikken. Kundedata minimeres: nøgler og ændrede værdier – ikke hele rækker, filer eller kontaktpersoners
   navn og e-mail.
+- **Fornyelseskurve (v1.31.0, #59):** defineres i `baskets.py` (tabellerne `baskets` og `basket_lines`). En kurv skriver
+  aldrig en status; den giver kun den afledte behandling `in_basket` (I gang) via `pmc.link_for_row`, så statusforrangen i
+  `statuses.classify` gælder uændret. Kurve og tilknytninger slettes aldrig (fjernes med tid, person og årsag). En
+  tilknytning hører til linjens periode, da den blev lagt i; en ny Cisco-periode aktiverer ikke gamle tilknytninger.
+  Ændringer og hændelser i aktivitetsloggen skrives i samme transaktion.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

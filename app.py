@@ -23,9 +23,10 @@ import koncern
 import finder, recon, history, renewal
 import activity
 import quote_sync
+import baskets   # v1.31.0 (#59): fornyelseskurve
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.30.0'
+VERSION='1.31.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -346,6 +347,7 @@ def init():
   for col,kind,default in [('fx_meta','TEXT',"'{}'"),('debtor_number','TEXT',"''"),('currency','TEXT',"'DKK'"),('currency_rate','TEXT',"''"),('language','TEXT',"'da'"),('owner','TEXT',"''"),('status','TEXT',"'Kladde'"),('archived','INTEGER','0'),('deleted','INTEGER','0'),('price_protection','TEXT',"''"),('kind','TEXT',"'renewal'")]:
    if col not in columns:c.execute(f'ALTER TABLE quotes ADD COLUMN {col} {kind} DEFAULT {default}')
   quote_sync.setup(c)   # v1.28.0 (#50): booking, genåbning, tilbudshistorik og tilbuddets periode pr. linje
+  baskets.setup(c)   # v1.31.0 (#59): fornyelseskurve og kurvtilknytninger (kan ikke slettes)
 
 def employee_list():
  with sqlite3.connect(DB) as c:
@@ -957,6 +959,16 @@ class Handler(BaseHTTPRequestHandler):
    self.alog('export','export','fornyelsesoverblik',ref='Fornyelsesoverblik (Excel)',details={'filtre':{k:str(v)[:80] for k,v in args.items() if not str(k).startswith('_') and v}})   # v1.30.0
    name='Fornyelsesoverblik_'+datetime.date.today().isoformat()+'.xlsx'
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+  elif p in ('/api/baskets','/api/baskets/detail','/api/baskets/open'):   # v1.31.0 (#59): fornyelseskurve – se-ret til Fornyelsesoverblikket
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('renewal','view')
+    if p=='/api/baskets':self.respond(200,baskets.listing(DB,args));return
+    if p=='/api/baskets/open':self.respond(200,{'baskets':baskets.open_for_dialog(DB)});return
+    self.respond(200,baskets.detail(DB,int(args.get('id','0') or 0)));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p=='/api/renewal/threshold':
    with sqlite3.connect(DB) as c:
     renewal.setup(DB);self.respond(200,{'threshold':renewal.threshold(c),'currency':renewal.currency(c),'switch_date':renewal.switch_date(c),'active':renewal.active(c)});return
@@ -1193,7 +1205,7 @@ class Handler(BaseHTTPRequestHandler):
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
- FUNC_POST={'/api/renewal/edit':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
+ FUNC_POST={'/api/renewal/edit':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
             '/api/koncern/move':'koncern',
@@ -1449,6 +1461,17 @@ class Handler(BaseHTTPRequestHandler):
     done=pmc.follow_pmc(DB,int(data['id']),str(data.get('field','')))
     renewal.sync_pmc_row(DB,int(data['id']))
     self.respond(200,{'ok':True,'followed':done});return
+   if p in ('/api/baskets/move','/api/baskets/remove','/api/baskets/update'):   # v1.31.0 (#59): rettighed i FUNC_POST; log i samme transaktion
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>400000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    actor=activity.current()[0]
+    fn={'/api/baskets/move':baskets.move,'/api/baskets/remove':baskets.remove,'/api/baskets/update':baskets.update}[p]
+    try:res=fn(DB,data,actor)
+    except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True});return
+    except baskets.Conflict as e:self.respond(409,{'error':str(e)});return
+    if not res.get('dry_run'):renewal._changed(DB)
+    self.respond(200,res);return
    if p=='/api/renewal/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>200000:raise ValueError('Ugyldig ændring')

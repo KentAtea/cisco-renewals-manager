@@ -6,6 +6,7 @@ import navstate
 import periods
 import statuses
 import eastate, xml.etree.ElementTree as ET
+import baskets as baskets_mod   # v1.31.0 (#59)
 from pathlib import Path
 NS={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main','r':'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
 FIELDS={'selection':['Servicetilstand'],'source_table':['TableName'],'customer':['Debitor Navn','Look-Up Customer Name','D Install-Site Name','[D Install-Site Global Name]'], 'product':['[D Item Name]'],'serial':['SerieNummer'],'instance':['InstansId'],'service':['D Service Level'],'d_item_end':['[D Item End Date]'],'n_item_end':['[N Item End Date]'],'expiry':['[D Item End Date]','ContractExpirationDate','[N Item End Date]'],'owner':['Service Ansvarlig'],'kam':['KAM'],'status':['Status'],'customer_status':['Status på kunden'],'opportunity':['[Adjusted Opportunity]'],'offer':['Tilbuds nr.'],'description':['Beskrivelse'],'comment':['Kommentar'],'quantity':['Quantity'],'cancelled':['Line Cancelled'],'renewal_status':['[Adjusted Renewal Status]']}
@@ -410,8 +411,16 @@ def annotate(links,resolve):
    e['unsafe']=len(idents)>1
  return links
 
+class Links(dict):
+ """v1.31.0 (#59): tilbudskoblinger + aktive fornyelseskurve (attributten baskets). Opfører sig som før som en dict."""
+ baskets=None
+
 def quote_links(db):
- with sqlite3.connect(db) as c:return quote_links_c(c)
+ with sqlite3.connect(db) as c:
+  links=Links(quote_links_c(c))
+  try:links.baskets=baskets_mod.active_map(c)   # v1.31.0: kurvtilknytninger giver afledt "I fornyelseskurv"
+  except sqlite3.OperationalError:links.baskets=None
+  return links
 
 def quote_key(line):
  """v1.28.0: 'I:<instans>' – eller 'S:<serie>', når tilbudslinjen ikke har et instansnummer (samme forsigtige regel som før)."""
@@ -446,6 +455,18 @@ def matches_for_row(row,links):
  return list(out.values())
 
 def link_for_row(row,links):
+ """v1.31.0 (#59): tilbudsbehandling + fornyelseskurve. Et tilbud (Godkendt/Sendt/I tilbud) vises før kurven; en aktiv
+ kurvtilknytning i linjens nuværende periode giver ellers "I fornyelseskurv" (kategorien I gang via statuses.classify –
+ en skreven status og Servicetilstand Fravalgt vinder fortsat). Kurven skriver aldrig en status."""
+ res=_quote_link_for_row(row,links)
+ bm=getattr(links,'baskets',None)
+ if bm:
+  mem=baskets_mod.members_for(row,bm,row_period(row))
+  res['baskets']=[{'id':m['id'],'number':m['number'],'name':m['name']} for m in mem]
+  if mem and res['treatment'] in ('not_started','closed'):res['treatment']='in_basket'
+ return res
+
+def _quote_link_for_row(row,links):
  # Prefer exact instance; fallback to serial only if the quote line has no instance.
  # v1.28.0 (issue #50): kun hvert tilbuds nyeste version, kun den aktuelle fornyelsesperiode – og fravalgte linjer giver
  # ikke tilbudsbehandling (de vises som tilbudsreference og bliver Fravalgt via status).
@@ -463,7 +484,7 @@ def link_for_row(row,links):
  return {'treatment':treatment,'quote_links':shown,'quote_conflict':len(drafts)>1}
 
 COLUMN_EXPR={'customer':'customer','product':'product','serial':'serial','instance':'instance','service':'service','selection':'selection','source_table':'source_table','expiry':'ISODATE(expiry)','d_item_end':'ISODATE(d_item_end)','n_item_end':'ISODATE(n_item_end)','owner':'OWNERMAP(owner)','kam':'kam','status':'status','customer_status':'customer_status','treatment':'TREATMENT(instance,serial,expiry)','comment':'comment','offer':'offer'}
-TREATMENT_LABELS={'not_started':'Ikke startet','in_quote':'I tilbud','sent':'Sendt til kunde','approved':'Godkendt','closed':'Afsluttet'}
+TREATMENT_LABELS={'not_started':'Ikke startet','in_quote':'I tilbud','sent':'Sendt til kunde','approved':'Godkendt','closed':'Afsluttet','in_basket':'I fornyelseskurv'}
 def _per(value):
  """v1.23.0: en dato som 'YYYY-MM-DD' (periode), ellers ''."""
  x=iso_date(value)[:10]

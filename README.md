@@ -78,6 +78,39 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.31.0 – Fornyelseskurve, første kodeleverance (22-10-2026, under gennemgang – ikke udgivet)
+**Issue #59.** Versionsplaceringen og denne afgrænsede første leverance er godkendt af ejeren 22-10-2026. Resten af
+v1.31.0 (se nedenfor) kommer i senere leverancer. Ingen udleveringspakke endnu.
+
+**Nyt:**
+- **Flyt til fornyelseskurv** i Fornyelsesoverblikket: markér linjer, og læg dem i en ny eller en åben kurv.
+- **Nummer:** `FK-` + fem cifre, fortløbende fra `FK-00001`. Et nummer bruges aldrig igen, og en kurv kan ikke slettes.
+- **Siden Fornyelseskurve** (under Fornyelsesoverblik i menuen): liste og kurv med navn, ansvarlig, note og linjer.
+  Kopiér serie-/instansnumre til CCWR. "Markér kundekonto" + "Flyt til anden kurv" giver en kundekonto sin egen kurv.
+- **Flytning:** fra en bestemt kurv fjernes linjen kun fra den kurv. Fra overblikket er ingen kildekurv valgt på forhånd:
+  brugeren vælger aktivt og ser, hvor linjerne tilføjes, fjernes og bevares, før der bekræftes. Ligger linjen allerede
+  i målet, sker der intet (heller ikke ved dobbeltklik).
+- **Status:** kurven skriver ALDRIG en status. En linje i en åben kurv tæller som **I gang** ("I fornyelseskurv"),
+  medmindre den har en stærkere status – den eksisterende rækkefølge i `statuses.classify` gælder (Servicetilstand
+  Fravalgt, Booket og en skreven status vinder). Fjernelse og flytning er aldrig et kundefravalg.
+- **Samme regel overalt:** Fornyelsesoverblikket, dashboardet, Excel-eksporten (ny kolonne "Fornyelseskurv"), Min uge,
+  prognose, PMC-arket og Min side.
+- **Flere kurve:** en linje må ligge i flere kurve. Så vises en gul ⚠ med kurvnumrene ved musen over.
+- **Nye perioder:** en kurvtilknytning hører til linjens periode, da den blev lagt i. Viser Cisco en ny periode
+  (> 30 dage), giver den gamle tilknytning ikke I gang, og kurven viser det tidligere resultat fra periodehistorikken
+  (eller "Ukendt – ikke registreret") – aldrig den nye periodes status.
+- **Aktivitetslog og rettigheder:** alle ændringer logges på kurven og på linjen i samme transaktion som ændringen.
+  Fejler loggen, rulles alt tilbage. At ændre kræver redigeringsret til Fornyelsesoverblikket; at se kræver se-ret.
+
+**Kommer i senere leverancer (ikke med her):** behandlingsfrist på seks kalendermåneder, forlængelse og
+notifikationscenter; bookinglås, manuel Booket med obligatorisk årsag og Booket-handlingen ved alle linjer fravalgt;
+afslutning, annullering og genåbning; Cisco-quoteimport og tilbud fra kurven (del 2, foreslået v1.32.0).
+
+**Ved opdateringen:** to nye tabeller (`baskets`, `basket_lines`). Intet eksisterende ændres eller slettes, og ingen
+status skrives.
+
+**Test:** `tests/basket_test.py` (uden server) og `tests/basket_ui_test.py` (med server, tom database).
+
 # v1.30.0 – Fælles aktivitetslog: hvem gjorde hvad, hvornår (22-10-2026)
 **Første etape af ejerens roadmap for fornyelsesarbejdsgangen (punkt 10) og issue #28.** Loggen er grundlaget for de
 næste etaper: opgaver og ejerskab, kontrolpunkter, risiko og "Mine næste handlinger". Ingen eksisterende regler ændres.
