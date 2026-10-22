@@ -61,8 +61,10 @@ s = snapshot(app)
 check(st['state'] == 'ok' and s['app.py'] == b'print("ny")' and s['assets/fonts/Ny.woff2'] == b'helt ny font' and s['ny_modul.py'] == b'x = 1', 'Alle programfiler er udskiftet/tilføjet')
 check(data_intact(app), 'renewals.db, -wal og backups/ er urørte')
 bk = Path(st['backup'])
-check((bk / 'app.py').read_text() == 'print("gammel")' and (bk / 'assets/fonts/Inter.woff2').read_text() == 'gammel font' and (bk / 'renewals.db').exists(),
-      'Sikkerhedskopi af de gamle programfiler (og en ekstra kopi af databasen)')
+check((bk / 'app.py').read_text() == 'print("gammel")' and (bk / 'assets/fonts/Inter.woff2').read_text() == 'gammel font',
+      'Sikkerhedskopi af de gamle programfiler')
+check(not any(p.name in ur.PROTECTED or 'backups' in p.relative_to(bk).parts for p in bk.rglob('*')) and (bk / ur.BACKUP_NOTE).exists(),
+      'Programbackuppen indeholder ingen database, WAL/SHM eller backups – og en forklaring')
 check(json.loads((app / ur.STATUS_FILE).read_text(encoding='utf-8'))['state'] == 'ok' and started == [app], 'Status gemt i programmappen, og programmet startes')
 clean(base)
 
@@ -157,6 +159,28 @@ check(r.returncode == 0 and stj['state'] == 'ok' and stj['to'] == '9.9.9' and (a
       'Scriptet opdaterer, gemmer status og starter den nye version; data urørte')
 clean(base)
 clean(runner.parent)
+
+print('8) Nødvejledningen må aldrig lægge en ældre database tilbage (2. gennemgang af PR #49):')
+base, app, folder, old, new = setup()
+ur.shutil.copy2 = fake2
+st = ur.run(folder, app, '1.26.2', '1.26.0', start=lambda a: None, now='T8')
+ur.shutil.copy2 = REAL_COPY
+check(st['state'] == 'rollback_incomplete', 'Udgangspunkt: gendannelsen blev ikke færdig, og vejledningen er skrevet')
+# programmet genstartes, og der registreres noget nyt i databasen
+(app / 'renewals.db').write_bytes(b'SQLITE-DATA + NY REGISTRERING'); (app / 'renewals.db-wal').write_bytes(b'NY WAL')
+(app / 'renewals.db-shm').write_bytes(b'NY SHM'); (app / 'backups' / 'renewals_ny.db').write_bytes(b'NY BACKUP')
+help_ = (app / ur.HELP_FILE).read_text(encoding='utf-8')
+check('ALT indhold' not in help_ and 'Kopiér ALDRIG renewals.db' in help_ and 'kun programfiler' in help_, 'Vejledningen siger kun programfiler og advarer mod at kopiere databasen')
+# følg vejledningen bogstaveligt: kopiér hele sikkerhedskopiens indhold ind i programmappen ("Erstat")
+bk = Path(st['backup'])
+for p in bk.rglob('*'):
+    if p.is_file() and p.name != ur.BACKUP_NOTE:
+        dst = app / p.relative_to(bk); dst.parent.mkdir(parents=True, exist_ok=True); REAL_COPY(p, dst)
+s = snapshot(app)
+check(s['renewals.db'] == b'SQLITE-DATA + NY REGISTRERING' and s['renewals.db-wal'] == b'NY WAL' and s['renewals.db-shm'] == b'NY SHM'
+      and s['backups/renewals_ny.db'] == b'NY BACKUP' and s['backups/renewals_2026.db'] == b'BACKUP', 'Efter gendannelsen efter vejledningen: den nyeste database, WAL/SHM og backups er bevaret')
+check(s['app.py'] == b'print("gammel")' and s['assets/fonts/Inter.woff2'] == b'gammel font', 'Programfilerne er lagt tilbage')
+clean(base)
 
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

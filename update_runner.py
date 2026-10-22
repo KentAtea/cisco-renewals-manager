@@ -129,6 +129,17 @@ def _write_status(app, folder, status):
         pass
 
 
+BACKUP_NOTE = 'HVAD_ER_DENNE_MAPPE.txt'
+
+
+def _write_backup_note(backup):
+    text = ('Sikkerhedskopi af PROGRAMFILERNE fra før en opdatering af Cisco Renewals Manager.\r\n'
+            'Mappen indeholder KUN programfiler – ingen database (renewals.db) og ingen mappe backups.\r\n'
+            'Databasens sikkerhedskopier ligger i mappen backups inde i programmappen. Kopiér aldrig en database herfra\r\n'
+            'eller fra en ældre sikkerhedskopi ind i programmappen – så forsvinder alt, der er registreret siden.\r\n')
+    _retry(lambda: (backup / BACKUP_NOTE).write_text(text, encoding='utf-8'), backup / BACKUP_NOTE, 'skrive')
+
+
 def _write_help(app, backup, failed, folder):
     lines = [
         'OPDATERINGEN AF CISCO RENEWALS MANAGER FEJLEDE – OG GENDANNELSEN BLEV IKKE FÆRDIG',
@@ -140,12 +151,20 @@ def _write_help(app, backup, failed, folder):
         '',
         'Sådan kommer du tilbage:',
         '  1. Luk programmet (det sorte vindue), og sæt OneDrive på pause (OneDrive-ikonet -> Indstillinger -> Sæt synkronisering på pause).',
-        f'  2. Åbn sikkerhedskopien af de gamle programfiler: {backup}',
-        f'  3. Kopiér ALT indhold derfra ind i programmappen: {app}  – vælg "Erstat filerne i destinationen".',
+        f'  2. Åbn sikkerhedskopien af de gamle PROGRAMFILER: {backup}',
+        '     Den indeholder kun programfiler – ingen database. (Filen HVAD_ER_DENNE_MAPPE.txt kopieres ikke.)',
+        f'  3. Kopiér programfilerne derfra ind i programmappen: {app}  – vælg "Erstat filerne i destinationen".',
         '  4. Start programmet igen med START_WINDOWS.bat.',
         '',
-        'Alternativt: pak den nye ZIP ud i en ny mappe (gerne uden for OneDrive), kopiér renewals.db (og -wal/-shm, hvis de',
-        'findes) samt mappen backups fra den gamle programmappe ind i den nye mappe, og start START_WINDOWS.bat dér.',
+        'VIGTIGT – databasen:',
+        '  Kopiér ALDRIG renewals.db, renewals.db-wal, renewals.db-shm eller mappen backups ind i programmappen fra en',
+        '  sikkerhedskopi (heller ikke fra ældre mapper med "_backup_" i navnet). Databasen i programmappen er den nyeste;',
+        '  en ældre kopi ville slette alt, der er registreret siden. Databasens sikkerhedskopier ligger i mappen backups og',
+        '  bruges kun, hvis selve databasen er beskadiget – spørg i så fald først.',
+        '',
+        'Alternativt: pak den nye ZIP ud i en ny mappe (gerne uden for OneDrive). Luk programmet, og kopiér derefter',
+        'renewals.db (og -wal/-shm, hvis de findes) samt mappen backups fra DEN NUVÆRENDE PROGRAMMAPPE – ikke fra en',
+        'sikkerhedskopi – ind i den nye mappe. Start START_WINDOWS.bat dér.',
         '',
         f'Den nye versions filer ligger også udpakket her (midlertidigt): {Path(folder) / "new"}',
     ]
@@ -181,9 +200,10 @@ def run(folder, app, version_to='', version_from='', start=None, now=None):
             backup.mkdir(exist_ok=False)
             for rel in existed:
                 _copy(app / rel, backup / rel)
-            for name in sorted(PROTECTED):   # ekstra kopi af databasen (programmet har allerede lavet en sikkerhedskopi)
-                if (app / name).exists():
-                    _copy(app / name, backup / name)
+            # Kun programfiler (2. gennemgang af PR #49): databasen kopieres ALDRIG hertil, så en gendannelse af
+            # programfiler aldrig kan lægge en ældre database tilbage. Databasens sikkerhedskopi laver programmet selv i
+            # mappen backups/ før opdateringen.
+            _write_backup_note(backup)
         except (StepError, OSError) as e:
             status.update(state='stopped', message='Opdateringen blev stoppet, før noget blev ændret: sikkerhedskopien af de gamle '
                           'programfiler kunne ikke laves. ' + friendly(e, app), detail=str(e))
