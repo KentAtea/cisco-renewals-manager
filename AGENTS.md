@@ -201,7 +201,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   med `quote_sync._still_ours`) eller manuel (årsag fra aktivitetsloggen; mangler den, opfindes den ikke). En anden
   booking af en låst linje afvises; manuel Booket kræver årsag; en låst linje kan ikke skifte væk fra Booket ad almindelig
   vej (`locks.guard_status_change`) – kun "Ophæv manuel Booket" (`locks.release_manual`) for manuelle markeringer.
-  Tilbudsbookinger kan ikke frigives (uafklaret).
+  Tilbudsbookinger kan ikke frigives (uafklaret). Skift mellem Booket-statusser bevarer tilbudsbookingens oprindelse
+  (`locks._booked_since`). Manuel årsag kun fra den aktuelle registrering i linjens nuværende periode (`locks._manual_source`).
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

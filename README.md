@@ -110,6 +110,13 @@ leverance (uafklaret – bygges ikke). Skift mellem Booket-statusser (fx Booket 
 slutstatus **Fravalgt** (ny tilbudsstatus), og kvitteringen siger tydeligt, at ingen linjer er booket. Linjerne forbliver
 Fravalgt; ingen bookinglås, ingen bookingpost og ingen bookingomsætning.
 
+**Rettelser efter gennemgang af PR #68**
+- Et tilladt skift mellem Booket-statusser (fx Booket → Booket til EOS) bevarer tilbudsbookingens oprindelse og
+  reference, så længe linjen ikke har forladt Booket siden bookingen. En tilbudsbooking kan derfor ikke ophæves via
+  "Ophæv manuel Booket".
+- Årsag og person til en manuel Booket hentes kun fra den aktuelle registrering i linjens nuværende periode. En årsag
+  fra en tidligere fornyelse vises aldrig; mangler dokumentationen, står årsagen som ikke registreret.
+
 **Data og migration:** ingen ny tabel og ingen datamigrering. Låsen udledes af eksisterende data: linjens Booket-status i
 den aktuelle periode, tilbuddets bookingpost (`quote_line_sync`) og aktivitetsloggen (årsag). Hændelser:
 `manual_booked_released` og `quote_all_declined`.

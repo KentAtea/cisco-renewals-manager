@@ -29,7 +29,7 @@ def svc(n, end):
     return {'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': '5%07d' % n, 'Status': 'ACTIVE', 'End Date': end.strftime('%d-%b-%Y'),
             'PAK/Serial Number': 'FOCL%04d' % n, 'Instance Number': INST(n), 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT',
             'End Customer ID': '881', 'End Customer Name': 'TESTKUNDE LAMBDA A/S', 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
-END = {n: T + datetime.timedelta(days=60 + n) for n in range(1, 16)}
+END = {n: T + datetime.timedelta(days=60 + n) for n in range(1, 17)}
 def ccwr(ends):
     b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
     ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
@@ -244,6 +244,51 @@ for label, fn in (('Ophæv', lambda: locks.release_manual(db, {'rids': [rows()[I
     check(ok, f'{label}: logfejl afbryder handlingen')
 activity.log = real
 check(st(11) == 'Booket' and st(12) == '' and st(13) == '' and not q1('SELECT booked_at FROM quotes WHERE id=?', QI)[0], 'Intet er ændret efter logfejl')
+print('12) Gennemgang af PR #68: skift mellem Booket-statusser bevarer tilbudsbookingens oprindelse:')
+QJ = save('KL-5010', [qline(14)])
+book(QJ)
+check(lock(14)['kind'] == 'quote' and lock(14)['label'] == 'Booket i KL-5010 v1', 'Linje 14 er booket gennem et tilbud')
+set_status([14], 'Booket til EOS', reason='Rettet til EOS (opdigtet)')
+lk = lock(14)
+check(st(14) == 'Booket til EOS' and lk['kind'] == 'quote' and lk['ref'] == 'KL-5010 v1' and lk['label'] == 'Booket i KL-5010 v1',
+      f"Efter skift til Booket til EOS er låsen stadig tilbudsbookingen med reference ({lk['kind']}, {lk['label']})")
+n4 = nlog(action='manual_booked_released')
+try:
+    locks.release_manual(db, {'rids': [rows()[INST(14)]['rid']], 'build': build(), 'reason': 'Forsøg (opdigtet)'}); ok = False
+except ValueError as ex:
+    ok = 'tilbudsbooking kan ikke ophæves' in str(ex)
+check(ok and st(14) == 'Booket til EOS' and nlog(action='manual_booked_released') == n4, '"Ophæv manuel Booket" afviser tilbudsbookingen – intet ændret, intet logget')
+e = err(lambda: set_status([14], '', actor='Bo'))
+check(e and 'KL-5010' in str(e) and st(14) == 'Booket til EOS', 'En almindelig statusændring afvises med tilbudsreferencen')
+set_status([14], 'Booket', reason='Tilbage til Booket (opdigtet)')
+check(lock(14)['kind'] == 'quote' and lock(14)['ref'] == 'KL-5010 v1', 'Skift tilbage til Booket: stadig tilbudsbookingen')
+QK = save('KL-5011', [qline(14)])
+e = err(lambda: book(QK, ack=True))
+check(isinstance(e, quote_sync.Conflict) and 'KL-5010' in e.data['locked'][0]['label'], 'Et andet tilbud kan stadig ikke booke linjen (låsen peger på KL-5010)')
+
+print('13) Gennemgang af PR #68: en årsag fra en tidligere fornyelse vises ikke på en ny:')
+set_status([16], 'Booket', reason='Gammel årsag i periode 1 (opdigtet)', actor='Anna')
+check(lock(16)['kind'] == 'manual' and lock(16)['reason'] == 'Gammel årsag i periode 1 (opdigtet)' and lock(16)['by'] == 'Anna', 'Periode 1: manuel Booket med årsag og person')
+E3 = dict(E2); E3[16] = END[16] + datetime.timedelta(days=365)
+ccwr(E3)
+renewal.rebuild(db)
+check(st(16) == '' and not lock(16), 'Ny Cisco-periode (+365 dage): ingen status og ingen lås')
+pmc.save_import(db, 'pmc3.xlsx', [{'row_number': n, 'customer': 'TESTKUNDE LAMBDA A/S', 'product': 'C9300-48P', 'serial': 'FOCL%04d' % n, 'instance': INST(n),
+                                   'service': 'SNT', 'expiry': (E3[n] if n == 16 else END[n]).strftime('%d-%m-%Y'), 'owner': 'Bo',
+                                   'customer_status': {16: 'Booket', 6: 'Afventer kunden'}.get(n, ''), 'comment': '', 'opportunity': str(100 * n),
+                                   'selection': 'Tilvalgt', 'offer': ''} for n in list(range(1, 7)) + [16]], {}, {})
+renewal.rebuild(db, force=True)
+lk = lock(16)
+check(st(16) == 'Booket' and lk and lk['kind'] == 'manual', f'PMC-arket med Booket i den nye periode låser linjen ({st(16)})')
+check(lk['reason'] == locks.UNKNOWN_REASON and lk['by'] == '' and lk['at'] == '' and 'Gammel årsag' not in lk['label'],
+      f"Den gamle årsag og person vises ikke – årsagen står som ikke registreret ({lk['label']})")
+set_status([15], 'Booket', reason='Første fornyelse (opdigtet)', actor='Anna')
+E4 = dict(E3); E4[15] = END[15] + datetime.timedelta(days=365)
+ccwr(E4)
+renewal.rebuild(db)
+set_status([15], 'Booket', reason='Ny fornyelse bekræftet (opdigtet)', actor='Bo')
+check(lock(15)['reason'] == 'Ny fornyelse bekræftet (opdigtet)' and lock(15)['by'] == 'Bo', 'Ny registrering i den nye fornyelse: dens egen årsag og person vises')
+
 with sqlite3.connect(db) as c:
     check(activity.verify(c)['ok'], 'Aktivitetsloggen er intakt')
 

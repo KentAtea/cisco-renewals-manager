@@ -31,8 +31,26 @@ def _same(a, b):
     return not (a and b and (periods.is_new(a, b) or periods.is_new(b, a)))
 
 
+def _booked_since(c, r, rec):
+    """Gennemgang af PR #68: et tilladt skift MELLEM Booket-statusser (fx Booket -> Booket til EOS) bevarer bookingens
+    oprindelse. Kræver positiv dokumentation: samme lognøgle som ved bookingen, tilbuddets egen statushændelse findes, og
+    ALLE senere statushændelser på linjen er Booket-statusser (linjen har aldrig forladt Booket siden bookingen)."""
+    import quote_sync
+    ref_event, ref_key = rec[5], rec[6]
+    if not ref_event or not ref_key or quote_sync._event_key(c, r) != ref_key:
+        return False
+    if (r.get('customer_status') or '').strip() not in BOOKED:
+        return False
+    ev = c.execute('SELECT line_key,new_status FROM pmc_status_events WHERE id=?', (ref_event,)).fetchone()
+    if not ev or ev[0] != ref_key or ev[1] != rec[2]:
+        return False
+    later = [x[0] or '' for x in c.execute('SELECT new_status FROM pmc_status_events WHERE line_key=? AND id>?', (ref_key, ref_event))]
+    return all(x in BOOKED for x in later)
+
+
 def quote_booking(c, r):
-    """Aktiv tilbudsbooking for linjen r i dens nuværende periode, som linjens status stadig stammer fra – eller None."""
+    """Aktiv tilbudsbooking for linjen r i dens nuværende periode, som linjens status stadig stammer fra – eller None.
+    Et senere skift mellem Booket-statusser bevarer oprindelsen (_booked_since)."""
     import quote_sync
     try:
         recs = c.execute("SELECT id,prev_status,new_status,had_override,period,ref_event,ref_key,kind,draft,quote_id,at,actor "
@@ -43,28 +61,42 @@ def quote_booking(c, r):
     for rec in recs:
         if rec[4] and cur and not _same(rec[4], cur):
             continue   # tidligere periode
-        if quote_sync._still_ours(c, r, rec[:7]):
+        if quote_sync._still_ours(c, r, rec[:7]) or _booked_since(c, r, rec):
             return rec
     return None
 
 
+def _period_ok(ev_period, cur):
+    """Hændelsen hører til linjens NUVÆRENDE fornyelse. Kan det ikke fastslås (en af datoerne mangler), regnes den ikke med."""
+    ev_period = str(ev_period or '')[:10]
+    if not ev_period or not cur:
+        return not ev_period and not cur
+    return _same(ev_period, cur)
+
+
 def _manual_source(c, r):
-    """Seneste registrering, der satte linjens nuværende Booket-status: (årsag, person, tidspunkt, kilde)."""
+    """Den AKTUELLE registrering af linjens Booket-status: (årsag, person, tidspunkt, kilde).
+    Gennemgang af PR #68: kun den seneste statusregistrering på linjen tæller, og kun hvis den hører til linjens nuværende
+    periode og satte netop den nuværende status. En årsag fra en tidligere fornyelse (eller fra en registrering, der
+    siden er afløst) vises aldrig – så står årsagen som ikke registreret."""
     keys = [('line', r['ident'])]
     if r.get('pmc_id') is not None:
         row = c.execute('SELECT customer,product,serial,instance FROM pmc_rows WHERE id=?', (r['pmc_id'],)).fetchone()
         if row:
             keys.append(('pmc_line', '|'.join(str(v or '') for v in row)))
     st = r.get('customer_status') or ''
+    cur = str(r.get('end_iso') or '')[:10]
     best = None
     try:
         for et, key in keys:
-            ev = c.execute("SELECT id,reason,actor,actor_kind,ts FROM activity_log WHERE entity_type=? AND entity_key=? AND field='customer_status' "
-                           "AND new_value=? AND action IN ('line_status','line_follow_pmc') ORDER BY id DESC LIMIT 1", (et, key, st)).fetchone()
+            ev = c.execute("SELECT id,reason,actor,actor_kind,ts,new_value,period FROM activity_log WHERE entity_type=? AND entity_key=? "
+                           "AND field='customer_status' ORDER BY id DESC LIMIT 1", (et, key)).fetchone()
             if ev and (best is None or ev[0] > best[0]):
                 best = ev
     except sqlite3.OperationalError:
         best = None
+    if best and not (best[5] == st and _period_ok(best[6], cur)):
+        best = None   # seneste registrering satte en anden status eller hører til en anden fornyelse
     if best and (best[1] or '').strip():
         return best[1], best[2] or '', best[4] or '', 'program'
     if best:
