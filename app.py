@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 import statuses
 import users, postman, jokes
+import ea_accounts, ea_import, ea_demo
 import pmc
 import pmc_assistant
 import ea_finder
@@ -300,6 +301,7 @@ def init():
     c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,1)',(display_name,initials,'[]'))
   users.setup(c)   # v1.25.0: teams, administrator og flueben
   postman.setup(c)   # v1.25.1: ugens postmand (rotation og billeder gemmes kun lokalt)
+  ea_accounts.setup(c)   # v1.26.0: EA-test (#32) – egne eaa_-tabeller med datasæt 'real'/'demo'
   c.execute('CREATE TABLE IF NOT EXISTS quote_autosave (slot TEXT PRIMARY KEY, payload TEXT NOT NULL, updated TEXT NOT NULL)')
   c.execute('CREATE TABLE IF NOT EXISTS quotes (id INTEGER PRIMARY KEY, name TEXT, draft TEXT, dg TEXT, fx TEXT, fx_date TEXT, version INTEGER, created TEXT, source TEXT, lines TEXT)')
   columns={x[1] for x in c.execute('PRAGMA table_info(quotes)')}
@@ -935,8 +937,34 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/me':   # v1.25.0: valgt testprofil, team og flueben (testsimulering)
    with sqlite3.connect(DB) as c:self.respond(200,users.me(c,self.profile_name()))
    return
+  elif p=='/api/update/status':   # fejlrettelse 22-10-2026: resultatet af den seneste ZIP-opdatering (ingen kundedata)
+   try:st=json.loads((ROOT/'update_status.json').read_text(encoding='utf-8'))
+   except (OSError,ValueError):st={}
+   keep=('time','from','to','state','message','backup','failed_files')
+   self.respond(200,{'status':{k:st.get(k) for k in keep if k in st},'version':VERSION,'help_file':(ROOT/'OPDATERING_FEJLEDE_LÆS_MIG.txt').exists()});return
   elif p=='/api/joke':   # v1.25.1: dagens joke (lokal samling, dansk dato)
    self.respond(200,{'joke':jokes.today()});return
+  elif p.startswith('/api/eaa/'):   # v1.26.0 (#32): EA-test – kræver "se" på EA-kunder og muligheder
+   from urllib.parse import parse_qs
+   q={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('ea_accounts','view')
+    scope=q.get('scope','real')
+    if p=='/api/eaa/cards':self.respond(200,ea_accounts.cards(DB,scope,q.get('me','')));return
+    if p=='/api/eaa/items':self.respond(200,ea_accounts.items(DB,q.get('kind',''),[x for x in q.get('ids','').split(',') if x.strip().isdigit()],scope));return
+    if p=='/api/eaa/customers':self.respond(200,ea_accounts.list_customers(DB,scope,q.get('q',''),q.get('owner',''),q.get('focus',''),q.get('status',''),q.get('me','')));return
+    if p=='/api/eaa/customer':
+     with sqlite3.connect(DB) as c0:
+      nm=self.profile_name();cv=lambda f:users.can(c0,nm,f,'view')
+      flags=dict(can_subs=cv('subs'),can_renewal=cv('renewal'),can_contacts=cv('customers'),   # review af PR #43: tilbud pr. type, kontakter kræver kundekartotek
+                 quote_kinds=[k for k,fn in (('renewal','quotes_renewal'),('ea','quotes_ea')) if cv(fn)])
+      edit=users.can(c0,nm,'ea_accounts','edit')
+     self.respond(200,ea_accounts.detail(DB,int(q.get('id','0') or 0),scope,**flags)|{'can_edit':edit});return
+    if p=='/api/eaa/duplicates':self.respond(200,ea_accounts.duplicates(DB,q.get('name',''),scope));return
+    if p=='/api/eaa/scopes':self.respond(200,ea_accounts.scopes(DB));return
+    self.respond(404,{'error':'Ukendt'});return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p=='/api/postman':   # v1.25.1: ugens postmand – synlig for alle profiler og teams
    self.respond(200,postman.current(DB));return
   elif p=='/api/postman/config':
@@ -1056,11 +1084,14 @@ class Handler(BaseHTTPRequestHandler):
  # profilskifteren i browseren og giver ikke reel adgangsbeskyttelse. Før der findes en administrator, er alt åbent som hidtil.
  ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/subscriptions/import',
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/renewal/threshold','/api/fx/markup',
-             '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo'}
+             '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo',
+             '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
  FUNC_POST={'/api/renewal/edit':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
-            '/api/koncern/move':'koncern'}
+            '/api/koncern/move':'koncern',
+            '/api/eaa/customer/create':'ea_accounts','/api/eaa/customer/update':'ea_accounts','/api/eaa/activity':'ea_accounts',
+            '/api/eaa/task':'ea_accounts','/api/eaa/opp':'ea_accounts'}
  def profile_name(self):return users.profile_name(self.headers)
  def need(self,func,level='edit'):
   with sqlite3.connect(DB) as c:users.require(c,self.profile_name(),func,level)
@@ -1082,6 +1113,27 @@ class Handler(BaseHTTPRequestHandler):
      users.set_team(c,self.profile_name(),str(json.loads(self.rfile.read(length)).get('team','')))
      self.respond(200,users.me(c,self.profile_name()))
     return
+   if p=='/api/eaa/import/preview':   # v1.26.0 (#32): kun administrator (ADMIN_POST); intet gemmes før bekræftelse
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=ea_import.MAX_BYTES:raise ValueError(f'Ugyldig filstørrelse (højst {ea_import.MAX_BYTES//1_000_000} MB)')
+    from urllib.parse import unquote
+    filename=unquote(self.headers.get('X-Filename','EA.xlsx'))[:200]
+    scope=self.headers.get('X-EA-Scope','real')
+    self.respond(200,ea_import.preview(DB,self.rfile.read(length),filename,scope));return
+   if p in ('/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear') or p in self.FUNC_POST and p.startswith('/api/eaa/'):
+    length=int(self.headers.get('Content-Length','0'))
+    if length<0 or length>200000:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length) or b'{}')
+    actor=self.profile_name()
+    if p=='/api/eaa/import/cancel':self.respond(200,ea_import.cancel(d.get('token')));return
+    if p in ('/api/eaa/import/confirm','/api/eaa/demo/load'):
+     if not backup_database(force=True):raise ValueError('Importen er stoppet: der kunne ikke laves en sikkerhedskopi af databasen. Intet er ændret.')
+     self.respond(200,ea_import.confirm(DB,d.get('token'),d.get('choices') or {},actor) if p=='/api/eaa/import/confirm' else ea_demo.load(DB,actor));return
+    with sqlite3.connect(DB) as c:
+     if p=='/api/eaa/demo/clear':r=ea_accounts.demo_clear(c)
+     else:r={'/api/eaa/customer/create':ea_accounts.create_customer,'/api/eaa/customer/update':ea_accounts.update_customer,
+             '/api/eaa/activity':ea_accounts.add_activity,'/api/eaa/opp':ea_accounts.save_opp}.get(p,lambda c,d,a:ea_accounts.set_task_done(c,d))(c,d,actor)
+    self.respond(200,r);return
    if p in ('/api/postman/config','/api/postman/photo'):   # v1.25.1: kun administrator (ADMIN_POST)
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>700000:raise ValueError('Ugyldig forespørgsel eller for stort billede')
@@ -1116,7 +1168,7 @@ class Handler(BaseHTTPRequestHandler):
     if not db_checkpoint(DB):raise ValueError('Opdateringen er stoppet: databasen er optaget (fx en import eller søgning). Intet er ændret. Vent et øjeblik og prøv igen.')
     staged=stage_update(payload,ROOT,version)
     self.respond(200,{'ok':True,'version':version,'message':'Pakken er kontrolleret. Programmet genstarter og opdaterer.'})
-    threading.Thread(target=lambda: (time.sleep(1.0),subprocess.Popen([sys.executable,str(staged),str(ROOT)],cwd=str(ROOT),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
+    threading.Thread(target=lambda: (time.sleep(1.0),subprocess.Popen([sys.executable,str(staged),str(ROOT),str(version),VERSION],cwd=str(ROOT),creationflags=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)),time.sleep(0.5),self.server.shutdown()),daemon=True).start()
     return
    if p=='/api/customers/save':
     length=int(self.headers.get('Content-Length','0'))

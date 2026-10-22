@@ -76,6 +76,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # v1.27.0 – Fornyelsesoverblik: PMC-funktioner, faste overskrifter og ens kategorisering (22-10-2026)
 **Issue #42** – udvider og præciserer #18 (fire statuskategorier). #20 om Navision-udtrækket gælder fortsat.
+Bygger oven på v1.26.3 (EA-test, sikrere opdatering og EA-import er med). Installeres som almindelig opdatering fra v1.26.2 eller v1.26.3.
 
 **Fornyelsesoverblik**
 - **Teamets fornyelsesdashboard** øverst: booket procent, til fornyelse, booket og mangler håndtering/booking – antal
@@ -104,6 +105,161 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 - Bruges i Fornyelsesoverblik, PMC-dashboardet, Min side/Min uge, koncernoverblik, EA Opportunity Finder og
   PMC-assistenten. Tom eller ukendt servicetilstand behandles ikke som Fravalgt.
 - **Ændret adfærd:** Booket + Fravalgt i Navision talte før som Booket. Nu tæller linjen som Fravalgt (#42, punkt 1).
+
+# v1.26.3 – EA-import af den rigtige Account Mapping FY27-fil (22-10-2026, foreslået)
+Rettelse til EA-testen efter ejerens import af den rigtige fil. Forhåndsvisningen viste 42 ukendte/manglende felter,
+4 konflikter og 3 tvivlstilfælde. Intet var gemt. Kan installeres som almindelig opdatering fra v1.26.2.
+
+- **Overskrifterne genkendes:**
+  - Kontaktfelter (Service To Contact og End Customer Contact: navn, e-mail og telefon), Smart Account Name, Nyt deal ID fra
+    Renewal Teaming Godkendt, End Date minus 18 måneder, Order Submitted Date, Renewal Manager Email og Exceptional Growth TF Eligible.
+  - Kunde fokus, Status :: info, Status :: info2, Atea Netværk SA, EA Status og Agreement today.
+  - I pipelineområderne tæller **Attack Prio** som type/fokus, så "mangler type/fokus" forsvinder, og muligheden får Attack Prio som fokus.
+  - En kendt overskrift, der står to gange i samme tabel (fx "Info" og "Kommentar"), regnes ikke som ukendt. Værdien gemmes under sin overskrift.
+- **Ufarlige bemærkninger skilles fra reelle problemer:**
+  - Tomme skabelonrækker og afkrydsningsfelter uden kunde tælles kun ("22 tomme skabelonrækker … sprunget over – ufarligt").
+  - Ukendte eller manglende kolonner i tomme tabeller (fx "Template overview") er ufarlige bemærkninger i en lukket liste.
+  - Kun det, der påvirker importen, står i den røde liste "Skal ses før import" og skal bekræftes:
+    - en ukendt kolonne **med indhold**,
+    - et manglende nøglefelt i en tabel **med rækker**,
+    - rækker med tekst uden for en tabel.
+  - Hvert punkt forklares konkret (fx "Kolonnen har indhold i 12 række(r) (fx række 5) …").
+  - En række med tekst, men uden kunde, nævnes stadig.
+- **Flere aftaler på samme kunde bevares:**
+  - Hver række i kundeoversigten (Account Mapping) gemmes som sin egen registrering med kilde: udløb, Next TF, Contract Status og
+    rækkens øvrige felter.
+  - Der skal ikke længere vælges én dato.
+  - Felter, der varierer mellem rækker for samme kunde i samme tabel (fx Info pr. aftale), gemmes på den enkelte række og giver ingen konflikt.
+  - Forskellige værdier fra forskellige faner, fx ansvarlig, er stadig en konflikt.
+  - Ekstra kolonner, fx "Kommentar" ved siden af "Info", gemmes på hver række. Har kunden forskellige værdier på forskellige faner,
+    vælges ingen i stilhed: alle værdier bevares med kilde.
+  - En række uden aftaleoplysninger gemmes kun som egen registrering, når kunden har flere rækker i samme tabel. Ellers står
+    oplysningerne på kunden som hidtil.
+  - **Genimport:** en række genkendes kun på sit indhold, aldrig alene på placeringen i filen.
+    - Helt ens indhold er samme registrering.
+    - Har kunden en registrering med samme udløb, men andet indhold, vælger brugeren "samme" eller "ny" med begge rækkers
+      oplysninger side om side, stillet op efter feltnavn (tomt, hvor en række mangler feltet).
+    - De gamle oplysninger gemmes som tidligere versioner med kilde. Historikken bevares ved uændrede genimporter og gennem flere
+      rettelser i træk (nyeste først) og kan ses i kundevisningen.
+    - Er kunden selv i tvivl, vises spørgsmålet under valget "samme kunde".
+    - Intet overskrives i stilhed.
+  - **Koblingen til en aftale beregnes først ved importen**, efter kunde- og konfliktvalgene. Forhåndsvisningen viser kun et foreløbigt bud.
+    - Koblingen sker via Subscription ID eller præcis én aftale for samme kunde med samme slutdato.
+    - Ellers står den som "Kobling uafklaret" (med de mulige aftaler, hvis der er flere).
+  - Kundevisningen viser rækkerne under "Rækker fra Account Mapping".
+- **Forståelige dubletvalg:**
+  - En mulig dublet viser begge rækker side om side: kunde, fokus, produktområde, ansvarlig, status, note og kilde. Forskelle er markeret.
+  - Det gælder også mod en eksisterende mulighed i programmet.
+  - Titlen er ikke længere blot "Mulighed".
+- **Bevaret:**
+  - Eksisterende data, manuelle kunder, noter, opgaver og manuelt ændrede felter.
+  - Gamle kundeoplysninger om slutdato/Next TF fra tidligere importer slettes ikke.
+  - Rækkerne fra Account Mapping tælles endnu ikke med i EA-forsidens tal for aftaleudløb (der tælles kun aftaler med Subscription ID),
+    så intet tælles dobbelt.
+- Tests: `tests/ea_fy27_import_test.py` og med server `tests/ea_fy27_ui_test.py`. Testfilen (`ea_demo.build_mapping_fy27`) har samme
+  faner, sektioner og overskrifter som den rigtige fil, men kun opdigtede data.
+
+# v1.26.2 – Sikrere ZIP-opdatering og profilskifteren kan altid nås (22-10-2026)
+Samlet efter ejerens beslutning 22-10-2026: opdateringsrettelsen (#48) og profilrettelsen (#39, tidligere foreslået
+som v1.25.2/v1.26.1). Leveres efter EA-testen v1.26.0. Fornyelsesoverblikket kommer separat som v1.27.0.
+
+**Første installation af v1.26.2 er MANUEL** – den gamle opdateringskode (den, der fejlede med "Adgang nægtet")
+bruges ikke. Rettelsen af opdateringen virker fra den næste opdatering *efter* v1.26.2.
+1. Luk programmet (det sorte vindue). Sæt OneDrive på pause, hvis programmappen ligger i OneDrive.
+2. Pak ZIP'en ud i en ny mappe (gerne uden for OneDrive, fx `C:\CiscoRenewals`).
+3. Kopiér `renewals.db` (og `renewals.db-wal`/`-shm`, hvis de findes) samt mappen `backups` fra den NUVÆRENDE
+   programmappe – aldrig fra en sikkerhedskopi – ind i den nye mappe. Kopiér, flyt ikke.
+4. Start `START_WINDOWS.bat` i den nye mappe, og kontrollér, at der står v1.26.2, og at dine data er der.
+5. Lad den gamle mappe og alle sikkerhedskopier stå, indtil alt virker.
+
+**Opdateringen (issue #48)** – Opdateringen til v1.26.0 fejlede med "PermissionError: [WinError 5] Adgang nægtet" på
+`assets\fonts`, fordi opdateringen slettede hele mapper. Det kan Windows afvise, når OneDrive, antivirus eller Stifinder
+holder en fil åben. Gendannelsen fejlede på samme måde og gav op ved første fejl.
+
+- **Mapper slettes ikke længere:** filerne overskrives én ad gangen.
+- **Gentagne forsøg:** en kortvarig lås forsøges igen i ca. 10 sekunder, og en skrivebeskyttet fil gøres skrivbar først.
+- **Forhåndskontrol:** alle filer, der skal udskiftes, kontrolleres, før noget ændres. Er en fil låst, stoppes opdateringen
+  med en forståelig besked, og intet er ændret.
+- **Sikkerhedskopi først:** de gamle programfiler (kun dem) kopieres til `<programmappe>_backup_<tid>`, før noget udskiftes. Fejler
+  kopien, stoppes opdateringen uden ændringer.
+- **Gendannelse:** fejler installationen, lægges de gamle filer tilbage. Gendannelsen giver aldrig op ved første fejl. Den
+  forsøger alle filer, starter programmet igen og skriver, hvilke filer der evt. ikke kunne lægges tilbage. Den skriver
+  også en vejledning, `OPDATERING_FEJLEDE_LÆS_MIG.txt`, i programmappen.
+- **Resultatet vises i programmet:** en besked øverst ved start (med "OK, forstået") og under Indstillinger → System og
+  opdatering. Databasen (`renewals.db`, -wal, -shm) og mappen `backups/` røres aldrig.
+- **Programbackuppen indeholder kun programfiler** – aldrig `renewals.db`, -wal, -shm eller `backups/`. Databasens
+  sikkerhedskopi laver programmet selv i `backups/` før opdateringen. Vejledningen advarer mod nogensinde at kopiere en
+  database fra en sikkerhedskopi ind i programmappen, så nyere registreringer ikke kan gå tabt.
+- Tests: `tests/update_runner_test.py` (fremprovokeret adgangsfejl under installation og gendannelse) og med server
+  `tests/update_ui_test.py`.
+
+**Profilskifteren (issue #39, fejl fra v1.25.0) og Ugens postmand (ejerens beslutning om #26)**
+
+- Valgte man en testprofil uden adgang til Min side, forsvandt både Min side og profilskifteren, og man kunne ikke komme
+  tilbage til administratorprofilen.
+- **Rettet:** Profilskifteren står nu altid i det gule TESTSIMULERING-bånd øverst ("Skift profil") og under
+  Indstillinger → Min profil – uanset hvad den valgte profil har adgang til. Skifteren på Min side virker som før.
+- Det er fortsat en testsimulering, ikke et login. Rigtigt login (Entra ID) kommer før fælles drift (#31).
+- **Ugens postmand vises kun på Renewal's Min side** – ikke på EA's Min side (ejerens beslutning 21-10-2026). Brugere i
+  begge teams ser feltet, når de har valgt team Renewal. Dagens joke vises fortsat på begge.
+- Test: `tests/teams_ui_test.py` vælger en profil uden adgang til noget og skifter tilbage via båndet og via Min profil.
+
+# v1.26.0 – EA-test: kundeoverblik, muligheder, opfølgning og Excel-import (22-10-2026)
+**Issue #32 – afgrænset test godkendt af ejeren 21-10-2026.** Faglige svar fra EA-teamet afventes; testen kan ændres, når de kommer.
+
+- **Nyt menupunkt "EA-kunder (test)"** under CISCO EA TEAM:
+  - **Forside:** "Mine" eller "Hele teamet" med fem tal – kunder, True Forward inden 90 dage, aftaleudløb inden 18 mdr.
+    (foreløbigt testvindue), forfaldne opgaver og muligheder uden ansvarlig. Hvert tal viser tælleenhed, kilde og
+    opdateringsdato, og et klik viser præcis posterne bag tallet. Manglende datoer og statusser vises som "ukendt", ikke som nul.
+    En kunde med medansvarlige tælles én gang i teamets tal.
+  - **Kundeliste** med søgning og filtre (ansvarlig, fokus, status) og næste handling.
+  - **Kundevisning:** ansvarlig og medansvarlige, fokus og status, noter, daterede aktiviteter og opgaver med frist, flere
+    muligheder pr. kunde, aftaler fra EA-filer (med kilder og konflikter), importerede oplysninger, Umbrella og fælles
+    Cisco-/Renewal-data (kontakter, subscriptions, service-/licenslinjer med LDOS, tilbud) **kun til visning** og kun efter
+    se-rettigheder.
+  - **Opret kunde:** vælg et eksisterende kundekort eller opret en potentiel EA-kunde uden Cisco-aftale/debitornummer. Kunden
+    får et fast internt nummer. Lignende navne vises som mulige dubletter, men intet lægges sammen automatisk.
+- **Rettigheder:** ny funktion "EA-kunder og muligheder (EA-test)" under Brugeradministration. EA-teamet får "se og rette" i
+  forvalget; Renewal-teamet har ingen adgang som standard (kan gives med flueben). EA-profiler kan fortsat ikke ændre
+  fælles Cisco-/Renewal-data (status, fravalg, massestatus, ansvarlig, tilbud, kildedata) – serveren afviser det.
+- **Excel-import under Indstillinger → Data og import → "EA-data (test)"** (kun administrator) med træk-og-slip og filvælger:
+  - Begge formater: EA Account Mapping og Kunde attackliste FY27. Alle faner læses – også skjulte – og alle rækker, også
+    skjulte/filtrerede. Tabeller findes ud fra overskrifterne (ikke kolonnebogstaver), flere pr. fane.
+  - Forhåndsvisning før noget gemmes: faner, nye/opdaterede poster, ændringer (gammel → ny), konflikter og tvivlstilfælde,
+    der skal vælges, fejl, modstrid med Cisco/Renewal-data, mulige totalrækker og bemærkninger. "Annuller" gemmer intet.
+  - Én aftale pr. Subscription ID på tværs af faner med kilde (fil/fane/række). Genimport giver ingen dubletter. Manuelle
+    kunder, noter, opgaver og manuelt ændrede felter bevares; poster, der mangler i en ny fil, slettes ikke.
+  - Next TF som månedsnavn gemmes som original – ikke som dato. Days Until Renewal genberegnes ved visning, og "Udløb minus
+    18 måneder" kontrolleres mod slutdatoen. Skjult Salg-fane gemmes kun som kontrolkilde.
+  - Importen sker i én transaktion efter en sikkerhedskopi – en fejl giver ingen halv import.
+  - **Efter gennemgang:**
+    - EA-teamets faktiske overskrifter genkendes, fx Opportunity portfolio, Note / lead type, Cisco Segment, Attack Prio,
+      Nex TF Date, Upsell Oppotunities, LicensManager, Service ContactP, Covered Line End Date FY-FQ, Service Bill to
+      Partner Name og Sum af Item Quantity.
+    - Sektionstitler over flere celler (fx "Pipeline" + "FY27") genkendes, så pipelineområder læses som muligheder.
+    - Kolonner, der ikke genkendes, og manglende nøglefelter vises tydeligt. De gemmes som original tekst, og importen
+      kræver en udtrykkelig bekræftelse.
+    - Hver Umbrella-produktlinje bevares, også når to linjer har samme kunde, produkt, kvartal og partner.
+    - Hver række er sin egen mulighed. Kun helt ens rækker matches automatisk (alle felter, også status og ansvarlig).
+      Helt ens rækker i samme fil og ændrede muligheder ved genimport kræver et valg.
+    - Kunder kobles kun automatisk på tværs af importer via en sikker reference (et Subscription ID, der allerede hører
+      til kunden). Samme navn alene giver et tvivlstilfælde. Knappen "samme kunde for alle med præcis samme navn" gør
+      valget hurtigt, når brugeren ved, at navnene dækker samme kunde.
+    - Vælger man "samme kunde", skal modstridende ansvarlig og kundeoplysninger vælges (vises under koblingsvalget).
+      Manuelt rettede felter bevares. Et koblingsvalg er aldrig i sig selv et valg af ansvarlig.
+    - Inden for én fil er kun *præcis* samme navn samme kunde (antagelse, der afventer EA-teamets praksis). Lignende navne
+      som "A/S" og "ApS" kræver et valg. Umbrella-linjer hører til den kunde, de kobles til, så "ny kunde" aldrig flytter
+      en eksisterende kundes linjer.
+    - Tabeller, programmet ikke kender, og løse rækker uden for en tabel vises tydeligt, kræver bekræftelse og gemmes
+      kun til kontrol. En række inde i en tabel læses kun som sektionstitel, hvis en ny overskriftsrække følger lige efter.
+    - Kundesiden viser kun de tilbudstyper (Renewal/EA), profilen må se. Kontakter vises kun med se-adgang til
+      Kundekartotek.
+- **Ikke med (afventer EA-teamet):** EA-pris, DG/kredit, True Forward-priser, finansiering, intern konkurrence,
+  bookingomsætning, DB, kickback og win rate. Importerede økonomifelter gemmes rå med kilde og "betydning uafklaret".
+  Contract Status, afkrydsningsfelter, Digital Consent, Renewal Teaming og Umbrella-kampagneregler vises som i filen.
+- **Demodata:** administratoren kan indlæse et syntetisk demodatasæt (opdigtede kunder og personer) i et separat datasæt,
+  tydeligt mærket DEMODATA, og rydde det igen uden at røre rigtige data.
+- Tests: `tests/ea_accounts_test.py`, `tests/ea_accounts_ui_test.py`.
 
 # v1.25.1 – Venteindikator, bedre dagens joke, Ugens postmand og læsbare faner (21-10-2026)
 **Issue #7, #24, #26, #36 og #38** – samlet i én version efter ejerens beslutning 21-10-2026.

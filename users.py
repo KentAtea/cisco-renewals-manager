@@ -28,6 +28,7 @@ FUNCTIONS = (
     ('quotes_renewal', 'Renewal tilbud', True, False),
     ('quotes_ea', 'EA-team-tilbud', True, False),
     ('ea_finder', 'EA Opportunity Finder', True, False),
+    ('ea_accounts', 'EA-kunder og muligheder (EA-test)', True, False),
     ('customers', 'Kundekartotek (kontakter og noter)', True, False),
     ('koncern', 'Koncernstruktur (flytte selskaber, koble navne)', True, True),
 )
@@ -36,9 +37,10 @@ EDITABLE = {f[0] for f in FUNCTIONS if f[2]}
 SPECIAL = {f[0] for f in FUNCTIONS if f[3]}
 VIEW, EDIT = 'view', 'edit'
 # Teamenes forvalg (ejerens beslutning 21-10-2026). Import og koncernstruktur er ikke med i noget forvalg.
+# v1.26.0 (#32): EA-teamet får EA-kunder og muligheder (EA-test) i forvalget; Renewal-teamet ikke (kan gives med flueben).
 TEAM_DEFAULTS = {
     'renewal': {'home': VIEW, 'renewal': EDIT, 'subs': EDIT, 'quotes_renewal': EDIT, 'quotes_ea': VIEW, 'customers': EDIT},
-    'ea': {'home': VIEW, 'quotes_ea': EDIT, 'ea_finder': EDIT, 'quotes_renewal': VIEW, 'subs': VIEW, 'customers': EDIT},
+    'ea': {'home': VIEW, 'quotes_ea': EDIT, 'ea_finder': EDIT, 'ea_accounts': EDIT, 'quotes_renewal': VIEW, 'subs': VIEW, 'customers': EDIT},
 }
 _RANK = {'': 0, VIEW: 1, EDIT: 2}
 
