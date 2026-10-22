@@ -779,16 +779,23 @@ def _where(args, skip=None, exact=False, dash=False):
         where[-1] = where[-1][:-1] + " OR pmc_id IN (SELECT id FROM pmc_rows WHERE instr(lower(COALESCE(offer,'')),?)>0))"
         params.append(q.lower())
     ea = str(args.get('ea', ''))   # v1.27.0 (#42): EA-filter som i PMC-arket (standard: skjul linjer under EA)
-    if ea == 'show' and where[0] == VIEWS['counts']:
-        where[0] = "(counts=1 OR rule='ea')"
+    if where[0] == VIEWS['counts']:
+        # Standardvisningen. EA-linjer har counts=0, så "kun EA" må ikke også kræve counts=1 (gennemgang af PR #44).
+        parts = ['counts=1']
+        if ea == 'show':
+            parts.append("rule='ea'")
+        if dash:
+            # v1.27.0 (#42): dashboardet bruger samme grundlag som Min uge: også linjer fravalgt i Navision (±12 mdr.),
+            # så Booket % og antal stemmer på tværs af visninger – også når EA-linjer vises. Listen viser dem fortsat
+            # under "Fravalgt i Navision".
+            t = datetime.date.today()
+            lo, hi = recon.add_months(t, -12).isoformat(), recon.add_months(t, 12).isoformat()
+            parts.append(f"(rule='optout' AND src='cisco' AND minor=0 AND end_iso BETWEEN '{lo}' AND '{hi}')")
+        if ea == 'only':
+            parts = ["rule='ea'"]
+        where[0] = '(' + ' OR '.join(parts) + ')'
     elif ea == 'only':
         where.append("rule='ea'")
-    if dash and where[0] == VIEWS['counts']:
-        # v1.27.0 (#42): dashboardet bruger samme grundlag som Min uge: også linjer fravalgt i Navision (±12 mdr.),
-        # så Booket % og antal stemmer på tværs af visninger. Listen viser dem fortsat under "Fravalgt i Navision".
-        t = datetime.date.today()
-        lo, hi = recon.add_months(t, -12).isoformat(), recon.add_months(t, 12).isoformat()
-        where[0] = f"(counts=1 OR (rule='optout' AND src='cisco' AND minor=0 AND end_iso BETWEEN '{lo}' AND '{hi}'))"
     try:
         days = int(args.get('expiry', '') or 0)   # v1.27.0 (#42): udløb inden 30/90/365 dage
     except ValueError:
@@ -882,8 +889,19 @@ def _multi(c, keys, dupes, clause, params):
             'rounded': sci, 'hidden': hidden, 'rids': rids}
 
 
-def search(db, args):
+def _list_clause(c, args):
+    """Den fælles søgeregel for liste, Excel-eksport og "Kopiér alle filtrerede" (gennemgang af PR #44): ét helt nummer
+    giver præcist opslag, hvis det har hits – ellers delsøgning. Returnerer (clause, params, præcist_opslag_brugt)."""
     clause, params = _where(args)
+    raw = str(args.get('q', '')).strip()
+    if not numbers(raw[:40000]) and _looks_like_number(raw):
+        ec, ep = _where(args, exact=True)
+        if c.execute(f'SELECT 1 FROM renewal_rows WHERE {ec} LIMIT 1', ep).fetchone():
+            return ec, ep, True
+    return clause, params, False
+
+
+def search(db, args):
     raw = str(args.get('q', '')).strip()
     nums = numbers(raw[:40000])
     single = not nums and _looks_like_number(raw)
@@ -896,10 +914,7 @@ def search(db, args):
     if sort in CF_EXPR:
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_iso, customer'
     with _connect(db) as c:
-        if single:  # ét nummer: brug det hurtige præcise opslag, hvis det giver hits
-            ec, ep = _where(args, exact=True)
-            if c.execute(f'SELECT 1 FROM renewal_rows WHERE {ec} LIMIT 1', ep).fetchone():
-                clause, params = ec, ep
+        clause, params, _ = _list_clause(c, args)   # ét nummer: præcist opslag, hvis det giver hits
         total, value, value_est = c.execute(f'SELECT COUNT(*),COALESCE(SUM(value),0),COALESCE(SUM(value_est_amt),0) FROM renewal_rows WHERE {clause}', params).fetchone()
         rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
         links = pmc.quote_links(db)
@@ -964,9 +979,9 @@ def numbers_for(db, args, kind='instance'):
     rids = [int(x) for x in str(args.get('rids', '')).split(',') if x.strip().isdigit()][:200000]
     if rids:   # markerede linjer (også på andre sider) – uafhængigt af filtrene
         clause, params = 'rid IN (SELECT value FROM json_each(?))', [json.dumps(rids)]
-    else:      # alle filtrerede linjer
-        clause, params = _where(args)
     with _connect(db) as c:
+        if not rids:   # alle filtrerede linjer – samme søgeregel som listen og eksporten
+            clause, params, _ = _list_clause(c, args)
         vals = [r[0] for r in c.execute(f"SELECT {col} FROM renewal_rows WHERE {clause} AND COALESCE({col},'')<>'' ORDER BY end_iso, customer LIMIT 200000", params)]
     return {'kind': col, 'values': list(dict.fromkeys(vals)), 'total': len(vals)}
 
@@ -1117,12 +1132,8 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
 def export_xlsx(db, args):
     import io
     import atea_style as A
-    clause, params = _where(args)
     with _connect(db) as c:
-        if _looks_like_number(str(args.get('q', '')).strip()):  # samme præcise opslag som i listen
-            ec, ep = _where(args, exact=True)
-            if c.execute(f'SELECT 1 FROM renewal_rows WHERE {ec} LIMIT 1', ep).fetchone():
-                clause, params = ec, ep
+        clause, params, _ = _list_clause(c, args)   # samme søgeregel som listen
         rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY end_iso=\'\', end_iso, customer LIMIT 200000', params)]
         offers = _offers(c, [r.get('pmc_id') for r in rows])
     links = pmc.quote_links(db)

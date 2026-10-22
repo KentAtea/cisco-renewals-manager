@@ -129,5 +129,54 @@ if ks:
 src = {f: open(f, encoding='utf-8').read() for f in ('ea_engine.py', 'koncern.py', 'ea_finder.py', 'pmc.py', 'home.py', 'renewal.py')}
 check(not any(re.search(r"\('Booket',\s*'Booket til EOS'\)", t) for t in src.values()), 'Ingen moduler har en egen, forældet liste over Booket (fx EA Finder-motoren)')
 
+print('5) Gennemgang af PR #44 – EA-filter med rigtige EA-linjer og samme søgning i liste, eksport og kopiering:')
+db2 = os.path.abspath('tdb/renewal_v127_ea.db')
+for x in (db2, db2 + '-wal', db2 + '-shm', db2 + '-journal'):
+    if os.path.exists(x): os.remove(x)
+ccwr_lines.setup(db2); pmc.setup(db2); renewal.setup(db2); home.setup(db2); subscriptions.setup(db2)
+def line2(serial, inst, end, level='SNT'):
+    r = svc(1, end); r.update({'PAK/Serial Number': serial, 'Instance Number': inst, 'Service Level/Offer Type': level,
+                               'Subscription ID/Contract Number': '7' + inst, 'End Customer Name': 'TESTKUNDE PI A/S'})
+    return r
+L2 = [line2('FOCW0001', '770001', 20), line2('FOCW00010', '770002', 25), line2('FOCW0100', '770003', 30),
+      line2('FOCW0200', '770004', 35, 'EAEMB'),     # under EA (Services EA)
+      line2('FOCW0300', '770005', 40)]              # fravalgt i Navision (PMC-arkets servicetilstand)
+b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
+ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
+for i, r in enumerate(L2): ws.write_row(5 + i, 0, [r.get(h, '') for h in HDR])
+wb.close()
+p2 = ccwr_lines.preview(db2, b.getvalue(), 'svc2.xlsx'); ccwr_lines.confirm(db2, p2['token'], 'svc2.xlsx', '', 'service')
+pmc.save_import(db2, 'pmc2.xlsx', [{'row_number': 1, 'customer': 'TESTKUNDE PI A/S', 'product': 'C9300-48P', 'serial': 'FOCW0300', 'instance': '770005',
+                                    'service': 'SNT', 'expiry': (T + datetime.timedelta(days=40)).strftime('%d-%m-%Y'), 'owner': 'Bo', 'customer_status': '',
+                                    'comment': '', 'opportunity': '500', 'selection': 'Fravalgt', 'offer': ''}], {}, {})
+renewal.rebuild(db2, force=True)
+with sqlite3.connect(db2) as c:
+    rules = dict(c.execute("SELECT instance,rule FROM renewal_rows WHERE src='cisco'").fetchall())
+check(rules.get('770004') == 'ea' and rules.get('770005') == 'optout', f'Testdata: én linje under EA og én fravalgt i Navision ({rules})')
+only = renewal.search(db2, {'ea': 'only'})
+check(only['total'] == 1 and only['rows'][0]['instance'] == '770004', f"Kun linjer under EA uden søgetekst viser EA-linjen ({only['total']})")
+check(renewal.search(db2, {'ea': 'only', 'q': 'TESTKUNDE PI'})['total'] == 1, 'Kun linjer under EA med kundesøgning: samme resultat')
+check(only['dashboard']['lines'] == 1, f"Dashboardet for \"kun EA\" tæller kun EA-linjen ({only['dashboard']['lines']})")
+hide = renewal.search(db2, {})
+show = renewal.search(db2, {'ea': 'show'})
+check(hide['total'] == 3 and show['total'] == 4, f"Listen: standard skjuler EA ({hide['total']}), \"vis også EA\" tilføjer den ({show['total']})")
+check(hide['dashboard']['optout_hidden'] == 1 and show['dashboard']['optout_hidden'] == 1 and show['dashboard']['lines'] == hide['dashboard']['lines'] + 1,
+      f"Dashboardet: Navision-fravalget tæller med både med og uden EA-linjer ({hide['dashboard']['lines']} → {show['dashboard']['lines']})")
+check(show['dashboard']['categories']['Fravalgt']['count'] == hide['dashboard']['categories']['Fravalgt']['count'] == 1,
+      'Fravalgt-tallet er det samme, når EA-linjer vises')
+ex = renewal.search(db2, {'q': 'FOCW0001'})
+check(ex['total'] == 1 and ex['rows'][0]['serial'] == 'FOCW0001', f"Søgning på et helt serienummer viser kun den linje ({ex['total']})")
+check(renewal.numbers_for(db2, {'q': 'FOCW0001'}, 'instance')['values'] == ['770001'],
+      'Kopiér alle filtrerede instansnumre følger listen (ikke også FOCW00010)')
+check(renewal.numbers_for(db2, {'q': 'FOCW0001'}, 'serial')['values'] == ['FOCW0001'], 'Samme for serienumre')
+wbx = openpyxl.load_workbook(io.BytesIO(renewal.export_xlsx(db2, {'q': 'FOCW0001'})), read_only=True)
+check(len(list(wbx.active.iter_rows(values_only=True))) - 1 == 1, 'Excel-eksporten følger listen')
+part = renewal.search(db2, {'q': 'FOCW000'})
+check(part['total'] == 2 and sorted(renewal.numbers_for(db2, {'q': 'FOCW000'}, 'instance')['values']) == ['770001', '770002'],
+      'Delsøgning (ikke et helt nummer) finder fortsat begge – i liste og kopiering')
+rid = ex['rows'][0]['rid']
+check(renewal.numbers_for(db2, {'q': 'FOCW0100', 'rids': str(rid)}, 'instance')['values'] == ['770001'],
+      'Markeret kopiering bruger stadig de markerede linjer – uafhængigt af den aktuelle søgning')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)
