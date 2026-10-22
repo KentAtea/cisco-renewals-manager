@@ -1,27 +1,20 @@
 # Fornyelseskurv del 1 (v1.31.0) – forslag til løsning
 
-**Status:** forslag til ejerens godkendelse. Der er ikke skrevet kode. Issue #59.
-- Krav og versionsplacering er godkendt af ejeren 22-10-2026 (se `ROADMAP.md` → "Fornyelseskurv før CCWR og tilbud").
-- Ejeren har tilføjet krav samme dag (seks måneder, flytning, låsning ved første booking, afslutning, rettigheder, numre).
-  De er indarbejdet nedenfor.
-- Implementeringen starter først, når det samlede forslag er godkendt.
+**Status (opdateret 22-10-2026 aften):** Issue #59. Krav, versionsplacering og opdeling i leverancer er godkendt af
+ejeren. Det samlede løsningsforslag er **ikke** godkendt.
+
+| Leverance | Indhold | Status |
+|---|---|---|
+| 1 – grundfunktioner | Kurve og kurvtilknytninger med periodeanker, opret via "Flyt til fornyelseskurv", `FK-00001`…, liste og kurvside, tilføj/fjern/flyt (ingen forvalgte kilder, opsummering), afledt I gang med statusforrang, gul ⚠, rettigheder, aktivitetslog i samme transaktion, tidligere periode bevares | **Kodning godkendt 22-10-2026** – kode-PR #65 til gennemgang (ikke lagt sammen, ikke pakket) |
+| 2 – afslut, annullér, genåbn | Afsnit 3.4 | Krav besluttet – issue #62. Løsning og version skal gennemgås |
+| 3 – bookinglås, manuel Booket med årsag, alle linjer fravalgt | Afsnit 3.6 | Krav besluttet – issue #63. Løsning og version skal gennemgås |
+| 4 – behandlingsfrist, forlængelse og notifikationer | Afsnit 3.2 | Krav i issue #64. Se modstriden om tre/seks måneder i afsnit 3.2 |
+| Del 2 – Cisco-quoteimport og tilbud fra kurven | – | Foreslået v1.32.0, ikke godkendt |
 
 **Hvad står hvor:**
 - **Beslutning** = ejeren har besluttet det.
 - **Forslag** = Claudes forslag, som ejeren skal godkende.
-- De åbne spørgsmål står samlet i afsnit 10.
-
-Del 1 dækker:
-- opret kurv fra markerede linjer
-- nummer `FK-` + fem cifre
-- kurvvisning
-- I gang med eksisterende statusforrang
-- tilføj, fjern og flyt linjer
-- samme linje i flere kurve med gul ⚠
-- aktivitetslog
-- **låsning af en booket linje** (afsnit 3.6)
-
-Import af Ciscos quote i kurven og dannelse af tilbud er del 2 (foreslået v1.32.0, ikke godkendt).
+- Åbne punkter står samlet i afsnit 10.
 
 ---
 
@@ -29,7 +22,7 @@ Import af Ciscos quote i kurven og dannelse af tilbud er del 2 (foreslået v1.32
 
 - En **fornyelseskurv** er en navngivet samling linjer fra Fornyelsesoverblikket med eget nummer, fx `FK-00042`.
 - **Oprettelse:** man markerer linjer i overblikket og trykker **Flyt til fornyelseskurv**. Derefter vælges en ny eller en åben kurv.
-- **I gang:** en linje tæller som I gang via kurven i **seks måneder fra den dag, den blev lagt i kurven**, så længe kurven er åben, og der ikke er en stærkere status.
+- **I gang:** en linje tæller som I gang via kurven, så længe kurven er åben, og der ikke er en stærkere status. Fra leverance 4 gælder det kun indtil behandlingsfristen (regnet fra den dag, linjen blev lagt i kurven – længden, se 3.2).
 - **Ingen status:** kurven **skriver aldrig en status**. Fjern, flyt, afslut og annullér er aldrig et kundefravalg.
 - **Låsning:** **den første booking låser linjen** for fornyelsesperioden. Et andet tilbud kan ikke bookes med samme linje.
 - **Intet slettes:** en kurv slettes aldrig, og numre genbruges aldrig. Alt står i aktivitetsloggen.
@@ -70,7 +63,7 @@ Skitserne bruger opdigtede data. Billederne ligger i `docs/fornyelseskurv/`.
   - **Linjer:**
     - kurvens periode og lagt-i-dato
     - status og kategori
-    - mærker: "Booket i RT-1187 v2" (låst, gråtonet), "Over 6 måneder", "Tidligere fornyelse"
+    - mærker: "Booket i RT-1187 v2" (låst, gråtonet), "Behandlingsfristen er udløbet", "Tidligere fornyelse"
   - **Handlinger på markerede linjer:**
     - Fjern fra kurv
     - Flyt til anden kurv
@@ -89,7 +82,7 @@ En **kurvtilknytning** (én linje i én kurv, fra den blev lagt i, til den blev 
 1. Kurven er **åben**.
 2. Linjen er **ikke fjernet** fra kurven.
 3. Linjens **nuværende periode** er den periode, der blev gemt, da linjen blev lagt i (afsnit 3.5).
-4. Der er gået **mindre end seks måneder** siden lagt-i-datoen (beslutning, afsnit 3.2).
+4. Fra leverance 4: behandlingsfristen fra lagt-i-datoen er ikke udløbet (afsnit 3.2).
 
 Rækkefølgen i `statuses.classify()` er uændret:
 1. Servicetilstand (E) = Fravalgt → **Fravalgt**.
@@ -103,13 +96,31 @@ Kurven skrives aldrig som status og registreres aldrig som "Tilbud sendt". Samme
 - Min uge, prognose, konkurrence og KAM (`renewal.work_lines`)
 - PMC-arket og Min side (`home.py`)
 
-### 3.2 Seks måneder i kurven (beslutning)
-- **Fristen:** den regnes fra den dato, linjen blev lagt i kurven. Efter seks måneder holder netop **denne tilknytning** op med at give I gang.
-- **Linjen bliver i kurven:** den står der stadig, og historikken bevares. Den vises med mærket "Over 6 måneder – tæller ikke længere som I gang".
-- **Kategorien bagefter:** den følger den almindelige rækkefølge, altså skreven status, tilbud og andre aktive kurvtilknytninger.
-- **Intet overskrives:** Booket, Fravalgt og manuelle statusser ændres ikke. Der skrives intet. Fristen beregnes, når der vises data.
-- **Forslag – kalendermåneder:** seks måneder regnes som kalendermåneder. Er der ikke en tilsvarende dag, bruges månedens sidste dag. Eksempler: lagt i 15-01-2027 → I gang til og med 14-07-2027. Lagt i 31-08-2027 → til og med 28-02-2028. Det er ikke besluttet (afsnit 10).
-- **Forslag – "Læg i igen":** er fristen udløbet, kan linjen lægges i kurven igen. Den gamle tilknytning afsluttes med årsagen "Lagt i igen", og en ny starter med dagens dato. Det står i loggen.
+### 3.2 Behandlingsfrist og forlængelse (leverance 4 – ikke bygget i leverance 1)
+- **Fristen regnes fra lagt-i-datoen** (beslutning). Når den er udløbet, holder netop **denne tilknytning** op med at give
+  I gang. Linjen og historikken bliver i kurven med mærket "Behandlingsfristen er udløbet – tæller ikke længere som I gang".
+  Kategorien følger derefter den almindelige rækkefølge (skreven status, tilbud, andre aktive tilknytninger). Booket,
+  Fravalgt og manuelle statusser overskrives ikke, og der skrives intet – fristen beregnes, når der vises data.
+- **Kalendermåneder** (beslutning). Er der ikke en tilsvarende dag, bruges månedens sidste dag (fx lagt i 31-08-2027 med
+  seks måneder → til og med 28-02-2028).
+- **⚠ Modstrid om længden – kræver ejerens bekræftelse:** i samtalen 22-10-2026 kl. 21:16 skrev ejeren, at **seks
+  kalendermåneder** er den senest besluttede frist, og at tre måneder er et forslag. Issue #64 (oprettet kl. 21:36) angiver
+  **tre kalendermåneder** som besluttet og som erstatning for seks. Leverance 1 (PR #65) indeholder ingen frist, så
+  modstriden påvirker ikke den. Den skal afgøres, før leverance 4 bygges.
+- **Aktiv forlængelse** (beslutning: ønsket). Ifølge #64: forslaget er den samme periode oven i den nuværende frist; brugeren
+  kan vælge en anden, senere dato; en kort årsag er obligatorisk; før/efter, årsag, person og tid står i aktivitetsloggen.
+  Den oprindelige lagt-i-dato bevares. Forlængelse gælder kurvens aktuelle, uafsluttede linjer – ikke bookede, fravalgte
+  eller tidligere perioder.
+- **Interne frister er adskilt fra eksterne datoer:** en intern frist ændrer aldrig Ciscos kontrakt-/dækningsudløb,
+  prisbeskyttelse, tilbuddets eller Cisco-quotens gyldighed eller opsigelsesfrister.
+- **Notifikationer (#64, første version):** 21 dage før den interne frist for kurve og tilbud og **14 dage før
+  prisbeskyttelsen udløber** (beslutning). Prisbeskyttelsen følger sin egen dato (feltet `price_protection` på tilbuddet)
+  og udsættes ikke af en intern forlængelse. Modtager er kurvens/tilbuddets ansvarlige – ellers en fælles "Uden
+  ansvarlig"-liste. Én besked pr. kurv/tilbud/deal og frist. Klokke med antal ulæste på Min side; læs, markér ulæst og
+  slet ændrer aldrig status, frister eller låse. Oversete varsler vises ved næste start (det lokale program kører ikke,
+  når det er lukket). Detaljeret løsningsforslag leveres særskilt for #64.
+- **Forslag – "Læg i igen":** er fristen udløbet, kan linjen lægges i kurven igen som ny tilknytning (den gamle afsluttes
+  med årsagen "Lagt i igen"). Ikke godkendt – forlængelse (ovenfor) er den besluttede vej.
 
 ### 3.3 Flere kurve og flytning (beslutning)
 - **Flere kurve:** samme linje må ligge i flere kurve. Så vises den gule ⚠ med de øvrige kurvnumre ved musen over.
@@ -132,7 +143,7 @@ Kurven skrives aldrig som status og registreres aldrig som "Tilbud sendt". Samme
 | Fjern fra kurv | Tilknytningen markeres fjernet (tid, person, årsag) – **slettes ikke** | Uændret – **aldrig "Kunden har fravalgt"** | Som om denne kurv ikke var der: skreven status, tilbud eller anden aktiv kurv – ellers Ikke behandlet |
 | Flyt | Fjernet fra de valgte kildekurve, ny i målet (én transaktion) | Uændret | Uændret (stadig i en aktiv kurv) |
 | Afslut / annullér kurv | Alle tilknytninger bevares som afsluttet historik | Uændret – **aldrig Fravalgt** | Kurven giver ikke længere I gang. Linjen bliver Ikke behandlet, medmindre en anden aktiv kurv, en skreven status eller et tilbud giver andet. **Bookede linjer forbliver bookede og låste** |
-| Genåbn kurv | Tilknytningerne er aktive igen – med deres oprindelige lagt-i-dato og periode | Uændret | Som ved Tilføj, men **kun** for tilknytninger, hvis periode stadig er den aktuelle, og hvis seks måneder ikke er gået. Gamle perioder bliver ikke aktive igen |
+| Genåbn kurv | Tilknytningerne er aktive igen – med deres oprindelige lagt-i-dato og periode | Uændret | Som ved Tilføj, men **kun** for tilknytninger, hvis periode stadig er den aktuelle, og hvis behandlingsfristen ikke er udløbet (genåbning forlænger ikke fristen). Gamle perioder bliver ikke aktive igen |
 
 **Afslutning (beslutning + forslag):**
 - **Beregning (forslag):** før bekræftelsen beregner programmet hver linjes kategori **som om netop denne kurv ikke længere bidrager**. Den fulde statusforrang bruges, også andre kurve og tilbud. Optællingen viser de faktiske tal, fx: "Efter afslutning: 12 Booket · 2 Fravalgt · 4 I gang (skreven status, tilbud eller anden kurv) · 3 Ikke behandlet."
@@ -196,16 +207,31 @@ Kurven skrives aldrig som status og registreres aldrig som "Tilbud sendt". Samme
 - **andre kurve:** "Booket i RT-1187 v2". I del 2 kommer kurvnummeret med.
 - **tilbuddets bookingdialog og linjeliste:** "Booket i RT-1187 v2 – fjern linjen fra dette tilbud".
 
-**Alle linjer fravalgt (beslutning):**
-- Fravælger brugeren alle linjer og trykker Booket, forbliver alle linjer Fravalgt, og ingen bliver Booket.
-- Det sker allerede i dag. Handlingen stopper med "Ingen linjer kan bookes", og intet ændres.
-- **Forslag:** sådan bliver det (afsnit 10).
+**Manuel Booket uden tilbud (beslutning 22-10-2026):**
+- En linje, der markeres **manuelt** som Booket i Fornyelsesoverblikket, låser også mod booking af samme linje og periode
+  gennem et tilbud.
+- Brugeren **skal** skrive en årsag – tom årsag afvises uden ændring. Person, tid og årsag gemmes i aktivitetsloggen
+  sammen med ændringen.
+- I andre kurve og tilbud vises "Manuelt markeret Booket" – uden en opfundet tilbudsreference og ikke som en automatisk
+  bekræftelse fra Cisco. Årsagen findes i historikken.
+- **Forslag (#63):** eksisterende manuelle Booket-markeringer fra før ændringen vises som "Manuelt markeret Booket (årsag ikke
+  registreret)" – programmet opfinder ingen årsag eller person. En kontrolleret rettelse af en fejlagtig manuel markering
+  beskrives i løsningsforslaget til #63; den er ikke besluttet.
+
+**Alle linjer fravalgt (beslutning 22-10-2026):**
+- Brugeren skal kunne **gennemføre** Booket-handlingen, selv om alle linjer aktivt er fravalgt. Alle linjer forbliver
+  Fravalgt; ingen bliver Booket, og der oprettes ingen bookinglås og ingen bookingomsætning.
+- I dag stopper handlingen med "Ingen linjer kan bookes" – det følger **ikke** den besluttede adfærd og skal ændres i
+  `quote_sync.book` (leverance 3, #63).
+- **Forslag:** handlingen afsluttes uden booking: tilbuddet får status "Afvist" (kunden har fravalgt alt), `booked_at`
+  sættes ikke, og kvitteringen siger "0 linjer booket – alle N linjer er fravalgt og forbliver Fravalgt. Tilbuddet er
+  markeret Afvist." Det står i tilbuddets historik og i aktivitetsloggen. Slutstatus og tekst skal godkendes.
 
 **Hvad kræver det?**
 
 | | Del 1 (v1.31.0) | Del 2 (v1.32.0, foreslået) |
 |---|---|---|
-| Låseregel | `quote_sync.book`: en linje, der er booket i et **andet** tilbud for samme periode, blokerer bookingen med en tydelig besked. Ingen ny tabel – låsen læses af de eksisterende bookingposter (`quote_line_sync`, `action='booked'`, ikke afsluttet) | Tilbud dannet fra en kurv bruger samme regel |
+| Låseregel | Leverance 3 (#63) – ikke i leverance 1. `quote_sync.book`: en linje, der er booket i et **andet** tilbud for samme periode, blokerer bookingen med en tydelig besked. Ingen ny tabel – låsen læses af de eksisterende bookingposter (`quote_line_sync`, `action='booked'`, ikke afsluttet) | Tilbud dannet fra en kurv bruger samme regel |
 | Visning | Gråtoning med reference i kurven og i tilbuddets bookingdialog og linjeliste | Kurvens tilbudsvisning og import af Ciscos quote markerer låste linjer. De kan ikke vælges til booking |
 | Ophør | Ny periode (>30 dage) eller manuel statusændring væk fra Booket | Uændret |
 | Tests | Dobbeltbooking afvist, også med overlap-bekræftelse. Fjernelse fra det andet tilbud ændrer ikke Booket. Genåbn holder låsen. Ny periode frigiver. Manuel ændring frigiver. Alle fravalgt → ingen Booket | Tilbud fra kurv med låste linjer |
@@ -244,13 +270,13 @@ To nye tabeller. Intet i de eksisterende tabeller ændres eller slettes. Der lav
 | `basket_id` | Kurven |
 | `ident` | Linjens faste nøgle i overblikket (samme nøgle som programmets statusrettelser) |
 | `period` | Linjens periode, da den blev lagt i |
-| `added_at`, `added_by` | Lagt-i-dato (starten på de seks måneder) og hvem |
+| `added_at`, `added_by` | Lagt-i-dato (starten på behandlingsfristen) og hvem |
 | `customer`, `customer_id`, `gu`, `product`, `serial`, `instance` | Mindste visning, hvis linjen forsvinder |
 | `removed_at`, `removed_by`, `removed_reason` | Tom = aktiv. Årsag: "Fjernet", "Flyttet til FK-…" eller "Lagt i igen" |
 
 - **Højst én aktiv tilknytning** pr. kurv og linje (unikt indeks på `basket_id, ident`, hvor `removed_at` er tom). Det forhindrer dobbelt tilknytning, også ved gentagne kald.
 - **Nummer:** tildeles i samme transaktion, som kurven oprettes, som højeste nummer + 1. Et nummer bruges aldrig igen, fordi kurve aldrig slettes. Ved `FK-99999` stopper oprettelsen med en tydelig besked.
-- **Seks måneder:** "Over 6 måneder", "Tidligere fornyelse" og låsen beregnes, når der vises data. De gemmes ikke.
+- **Beregnes ved visning:** "Behandlingsfristen er udløbet", "Tidligere fornyelse" og låsen beregnes, når der vises data. De gemmes ikke.
 
 ## 6. Hvor det kobles ind (teknisk)
 
@@ -310,7 +336,7 @@ To nye tabeller. Intet i de eksisterende tabeller ændres eller slettes. Der lav
 **`tests/basket_ui_test.py` (med server, tom database):**
 - knappen og dialogen med kildekurve uden forvalg og opsummering
 - chip og gul ⚠ med tekst ved musen over
-- kurvsiden med mærkerne for seks måneder, tidligere fornyelse og låst linje
+- kurvsiden med mærkerne for udløbet behandlingsfrist, tidligere fornyelse og låst linje
 - afslutning med optælling
 - gråtoning i tilbuddets bookingdialog
 - ingen JS-fejl
@@ -323,21 +349,20 @@ To nye tabeller. Intet i de eksisterende tabeller ændres eller slettes. Der lav
 - Opgaver, kontrolpunkter og risici. Tilknytningen er ikke besluttet (TODO 39).
 - Subscriptions i kurve.
 
-## 10. Åbne spørgsmål til ejeren
+## 10. Besluttet og åbent
 
 **Besluttet 22-10-2026 (står ikke længere som spørgsmål):**
-- seks måneder fra lagt-i-dato
-- flytning uden forvalg og med opsummering
-- første booking låser
-- afslutning og annullering frigiver, men bookede forbliver
-- rettigheder til afslut og genåbn
-- fejloprettede annulleres
-- numre genbruges aldrig
+- nummerering fra `FK-00001`, fem cifre, aldrig genbrug
+- frist fra lagt-i-dato i kalendermåneder; aktiv forlængelse er ønsket
+- flytning uden forvalgte kilder og med opsummering; fra en kurv fjernes kun fra den kurv
+- første booking låser; **manuel Booket låser også og kræver en årsag**
+- **alle linjer fravalgt: Booket-handlingen gennemføres, ingen bliver Booket**
+- afslutning og annullering frigiver kurvens behandling, aldrig Fravalgt; bookede forbliver låste
+- rettigheder til afslut og genåbn; fejloprettede annulleres
+- varsel 14 dage før prisbeskyttelsen udløber
 
-**Stadig åbne:**
-1. **Startværdi:** skal numrene starte ved `FK-00001`, eller et andet sted, fx `FK-10001`?
-2. **Seks måneder:** regnes de som kalendermåneder (forslaget i 3.2)? Eller som et fast antal dage, fx 183?
-3. **Manuel Booket:** er en linje sat til Booket **manuelt** i overblikket (uden tilbud), skal den så også låse mod booking i et tilbud?
-   - Forslag: nej. Den tæller som "allerede booket" i tilbuddet, som i dag. Låsen gælder bookinger via tilbud, fordi kun de har en tilbudsreference at vise.
-4. **"Læg i igen":** må en linje lægges i samme kurv igen efter seks måneder, så fristen starter forfra (forslaget i 3.2)?
-5. **Alle linjer fravalgt:** skal Booket-handlingen stoppe med "Ingen linjer kan bookes" som i dag, så tilbuddet ikke markeres som booket? Det er forslaget. Alternativet er at markere tilbuddet som Godkendt med 0 bookede linjer.
+**Åbent:**
+1. **Fristens længde:** seks (samtalen kl. 21:16) eller tre kalendermåneder (#64 kl. 21:36)? Se afsnit 3.2.
+2. **Forslag til gennemgang:** slutstatus og kvittering ved "alle linjer fravalgt" (3.6), visning af ældre manuelle
+   Booket-markeringer og kontrolleret rettelse (#63), samt "Læg i igen" (3.2).
+3. **Leverance 2–4:** løsningsforslag og versionsplacering for #62, #63 og #64 leveres særskilt.
