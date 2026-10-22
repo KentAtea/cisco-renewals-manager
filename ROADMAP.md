@@ -7,7 +7,7 @@ Versionsplanen. Claude foreslår, og ejeren godkender. Opgaverne står i GitHub 
 
 Begge skal være på plads, før der bygges.
 
-Status: 22-10-2026. v1.28.0 (PR #56), v1.29.0 (Mac, PR #53) og v1.30.0 (aktivitetslog, PR #57) er lagt sammen i `main`. v1.30.0 er pakket til udlevering (indeholder også v1.29.0). Næste: fornyelseskurven (#59) – versionsplacering afventer ejerens godkendelse.
+Status: 22-10-2026. v1.28.0 (PR #56), v1.29.0 (Mac, PR #53) og v1.30.0 (aktivitetslog, PR #57) er lagt sammen i `main`. v1.30.0 er pakket til udlevering (indeholder også v1.29.0). Næste: fornyelseskurv del 1 som v1.31.0 (versionsplacering godkendt 22-10-2026; løsningsforslag afventer godkendelse før kodning).
 
 ## Næste versioner
 
@@ -30,6 +30,8 @@ Status: 22-10-2026. v1.28.0 (PR #56), v1.29.0 (Mac, PR #53) og v1.30.0 (aktivite
 | v1.28.0 | Renewal-tilbud → Fornyelsesoverblik: I gang ved gem, Fravalgt, ansvarlig fra tilbud (kun som sidste udvej), Booket (to knapper, samme handling), grøn visning, ⚠ ved flere tilbud, Genåbn | #50 / PR #56 | Besluttet (ejerens beslutninger i #50 og 22-10-2026) | Versionsplan godkendt af ejeren 22-10-2026. Leveret 22-10-2026 (PR #56, merge-commit 9955b49). |
 | v1.29.0 | Mac-version: samme program og ZIP på Windows og Mac, `START_MAC.command`, PDF via `INSTALL_PDF_MAC.command`, sikker opdatering på Mac, testvejledning | #52 / PR #53 | Besluttet (ejerens bestilling 22-10-2026) | Versionsplan godkendt af ejeren 22-10-2026. Lagt sammen i `main` 22-10-2026 (PR #53, merge-commit adcaa90) efter ejerens besked; ikke pakket til udlevering. Startet og brugt på fysisk Mac (testpakke, 22-10-2026); opdatering, PDF, Safari og Intel ikke bekræftet. De udleverede "v1.28.0"/"v1.28.1" var testpakker. Koordineret med #41 (ingen overlap: kun Mac-start, rettigheder og genstart). |
 | v1.30.0 | Fælles aktivitetslog: hvem, hvornår, før/efter og begrundelse; 🕘 historik på linjer, subscriptions og tilbud; Aktivitetslog under Indstillinger (administrator); kontrol af loggen. Etape 1 af fornyelsesarbejdsgangen (punkt 10) | #28 / PR (ny) | Indhold: ejerens roadmap 22-10-2026. Besluttet af ejeren 22-10-2026: kun administrator ser hele loggen, intet slettes, før Atea fastsætter en opbevaringstid | Versionsplan godkendt af ejeren 22-10-2026. Lagt sammen i `main` 22-10-2026 (PR #57, merge-commit 5cf2a9a) og pakket til udlevering efter ejerens besked. |
+| v1.31.0 | Fornyelseskurv del 1: "Flyt til fornyelseskurv" på markerede linjer, nummer FK- + fem cifre, kurvvisning, I gang med eksisterende statusforrang, tilføj/fjern/flyt (ikke et kundefravalg), samme linje i flere kurve med gul ⚠, aktivitetslog og bevaret historik | #59 / forslag: `FORNYELSESKURV_v1.31.0.md` | Besluttet (ejerens svar 22-10-2026) | Versionsplacering godkendt af ejeren 22-10-2026. Forslaget til datamodel, skærmbilleder, nye udløbsperioder og status ved fjern/afslut skal godkendes, før der kodes. |
+| v1.32.0 | Fornyelseskurv del 2: Ciscos quote importeres i kurven og sammenholdes; tilbud dannes fra kurven | #59 | Besluttet (arbejdsgangen) | **Foreslået** – ikke godkendt. Debitorkilden undersøges under #58. |
 
 **Leveringsrækkefølge (ejerens beslutning 22-10-2026):** separate opdateringer, som gennemgås og godkendes hver for sig:
 v1.26.0 (EA-test, PR #43 – leveret) → v1.26.2 (opdateringsrettelse + profilskifter, PR #49 – første installation manuel) → v1.27.0 (Fornyelsesoverblik, PR #44 – lagt sammen)
