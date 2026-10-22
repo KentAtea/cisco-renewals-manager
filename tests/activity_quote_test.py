@@ -91,6 +91,18 @@ ccwr(E2); renewal.rebuild(db, force=True); R = rows()
 check(bool(R[INST(3)]['signal']), 'Ciscos signal vises')
 upd({'rids': [R[INST(3)]['rid']], 'action': 'dismiss'})
 check(len(ev(action='line_dismiss', entity_key=key(3))) == 1, 'Afvisning af signalet: én hændelse')
+# Gennemgang af PR #57: gentaget afvisning, dubletter og et nyt signal
+with sqlite3.connect(db) as c: dk1 = c.execute('SELECT dismissed FROM renewal_edits WHERE ident=?', (key(3),)).fetchone()[0]
+n_d = n_ev(); upd({'rids': [R[INST(3)]['rid']], 'action': 'dismiss'})
+with sqlite3.connect(db) as c: dk2 = c.execute('SELECT dismissed FROM renewal_edits WHERE ident=?', (key(3),)).fetchone()[0]
+check(n_ev() == n_d and dk1 and dk2 == dk1, 'Gentaget afvisning uden signal: ingen ekstra hændelse, og den gemte afvisning bevares')
+E3 = dict(E2); E3[2] = END[2] + datetime.timedelta(days=10); E3[3] = E2[3] + datetime.timedelta(days=10)   # nye signaler på linje 2 og 3
+ccwr(E3); renewal.rebuild(db, force=True); R = rows()
+check(bool(R[INST(2)]['signal']) and bool(R[INST(3)]['signal']), 'Nye signaler fra Cisco vises')
+rids = [R[INST(2)]['rid']] * 3 + [R[INST(9 - 6)]['rid']] + list(range(10**6, 10**6 + 600)) + [R[INST(2)]['rid']]
+n_e = n_ev(); upd({'rids': rids, 'action': 'dismiss'})
+check(len(ev(action='line_dismiss', entity_key=key(2))) == 1, 'Samme linje flere gange i én handling (også på tværs af grupper á 500): én hændelse')
+check(len(ev(action='line_dismiss', entity_key=key(3))) == 2 and n_ev() == n_e + 2, 'Et reelt nyt signal på en tidligere afvist linje kan afvises og logges igen')
 
 print('3) Fravalg fra tilbud – aktøren er den, der gemmer (ikke tilbuddets ansvarlige):')
 as_('Anna'); n3 = n_ev()

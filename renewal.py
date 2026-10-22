@@ -1099,6 +1099,12 @@ def update(db, data):
                 followed += follow_pmc_row_c(c, r, field, batch=batch)
                 continue
             if action == 'dismiss':
+                # Gennemgang af PR #57: kun en faktisk afvisning af et eksisterende signal – én gang pr. linje i handlingen
+                # (også når samme linje optræder flere gange eller i flere grupper á 500). En linje uden signal røres ikke,
+                # så en tidligere afvisning ikke overskrives med en tom værdi.
+                if not r['signal_key'] or ('dismiss', r['ident']) in done:
+                    continue
+                done.add(('dismiss', r['ident']))
                 c.execute('INSERT INTO renewal_edits(ident,dismissed,changed) VALUES(?,?,?) ON CONFLICT(ident) DO UPDATE SET dismissed=excluded.dismissed,changed=excluded.changed',
                           (r['ident'], r['signal_key'], stamp))
                 c.execute("UPDATE renewal_rows SET signal='',signal_key='' WHERE ident=?", (r['ident'],))
