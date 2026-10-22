@@ -74,6 +74,27 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.26.2 – Sikrere ZIP-opdatering: "Adgang nægtet" (OneDrive) håndteres forståeligt (22-10-2026, foreslået)
+**Issue #48 – fejl fundet af ejeren.** Opdateringen til v1.26.0 fejlede med "PermissionError: [WinError 5] Adgang nægtet" på
+`assets\fonts`, fordi opdateringen slettede hele mapper. Det kan Windows afvise, når OneDrive, antivirus eller Stifinder
+holder en fil åben. Gendannelsen fejlede på samme måde og gav op ved første fejl.
+
+- **Mapper slettes ikke længere:** filerne overskrives én ad gangen.
+- **Gentagne forsøg:** en kortvarig lås forsøges igen i ca. 10 sekunder, og en skrivebeskyttet fil gøres skrivbar først.
+- **Forhåndskontrol:** alle filer, der skal udskiftes, kontrolleres, før noget ændres. Er en fil låst, stoppes opdateringen
+  med en forståelig besked, og intet er ændret.
+- **Sikkerhedskopi først:** de gamle programfiler kopieres til `<programmappe>_backup_<tid>`, før noget udskiftes. Fejler
+  kopien, stoppes opdateringen uden ændringer.
+- **Gendannelse:** fejler installationen, lægges de gamle filer tilbage. Gendannelsen giver aldrig op ved første fejl. Den
+  forsøger alle filer, starter programmet igen og skriver, hvilke filer der evt. ikke kunne lægges tilbage. Den skriver
+  også en vejledning, `OPDATERING_FEJLEDE_LÆS_MIG.txt`, i programmappen.
+- **Resultatet vises i programmet:** en besked øverst ved start (med "OK, forstået") og under Indstillinger → System og
+  opdatering. Databasen (`renewals.db`, -wal, -shm) og mappen `backups/` røres aldrig.
+- **Vigtigt:** rettelsen virker fra den næste opdatering *efter* denne version, fordi opdateringen altid køres af den
+  version, der allerede er installeret. Denne version installeres derfor manuelt eller med OneDrive på pause.
+- Tests: `tests/update_runner_test.py` (fremprovokeret adgangsfejl under installation og gendannelse) og med server
+  `tests/update_ui_test.py`.
+
 # v1.26.0 – EA-test: kundeoverblik, muligheder, opfølgning og Excel-import (22-10-2026)
 **Issue #32 – afgrænset test godkendt af ejeren 21-10-2026.** Faglige svar fra EA-teamet afventes; testen kan ændres, når de kommer.
 
