@@ -23,7 +23,13 @@ Status: 21-10-2026 (opdateret efter v1.25.0). Ejeren afprøver v1.25.0 lokalt; n
 | v1.25.1 | Dagens joke: lokal samling af originale danske jokes (ingen ekstern kilde) | #24 / PR #37 | Besluttet 21-10-2026 | Godkendt af ejeren 21-10-2026 (samlet i v1.25.1). Under gennemgang. |
 | v1.25.1 | Ugens postmand på Min side – personer, rækkefølge og billeder sættes lokalt af administratoren | #26 / PR #37 | Besluttet 21-10-2026 | Godkendt af ejeren 21-10-2026 (samlet i v1.25.1). Under gennemgang. |
 | v1.25.1 | "Kun visning"-banneret vises ikke på Min side (fejl fra v1.25.0) | #38 / PR #37 | Besluttet | Godkendt af ejeren 21-10-2026. Under gennemgang. |
-| v1.26.0 | Fornyelsesoverblik: PMC-funktioner (dashboard, filtre, markering/kopiering, filtreret eksport), faste kolonneoverskrifter, Tilbudsnr. og Servicetilstand (E), ens kategorisering overalt | #42 | Besluttet (ejerens bestilling 22-10-2026) | Bestilt af ejeren til næste opdatering. I PR – samles med PR #40 og PR #43 i én installation. |
+| v1.25.2 | Profilskifteren kan altid nås (bånd og Min profil) + Ugens postmand kun på Renewal's Min side | #39, #26 / PR (ny) | Besluttet 21-10-2026 | Godkendt af ejeren 21-10-2026 ("lad os få det fixet"). Under gennemgang. |
+| v1.26.0 | EA-test v1: kundeoverblik, muligheder, opfølgning, opret kunde og EA-Excel-import (træk-og-slip) | #32 / PR #43 | Besluttet 21-10-2026 (afgrænset test) | Godkendt af ejeren 21/22-10-2026. Egen opdatering nr. 2. Under gennemgang. |
+| v1.27.0 | Fornyelsesoverblik: PMC-funktioner (dashboard, filtre, markering/kopiering, filtreret eksport), faste kolonneoverskrifter, Tilbudsnr. og Servicetilstand (E), ens kategorisering overalt | #42 / PR #44 | Besluttet (ejerens bestilling 22-10-2026) | Egen opdatering nr. 3 (ejerens beslutning 22-10-2026). Under gennemgang. |
+
+**Leveringsrækkefølge (ejerens beslutning 22-10-2026):** tre separate opdateringer, som gennemgås og godkendes hver for sig:
+v1.25.2 (PR #40) → v1.26.0 (EA-test, PR #43) → v1.27.0 (Fornyelsesoverblik, PR #44). Hver ZIP bygges fra `main`, når den
+pågældende PR er lagt sammen. Godkendes en senere PR før en tidligere, justeres versionsnumrene, så de stadig følger rækkefølgen.
 
 ## Ikke placeret endnu (afventer ejerens prioritering)
 

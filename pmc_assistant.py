@@ -70,7 +70,7 @@ def ask(db, question, selected_owner=''):
   if re.search(r'\b(ikke fulgt op|mangler|udestående|ikke håndteret|ikke booket)\b',q):
    where.append(f"COALESCE(customer_status,'') NOT IN ({','.join('?'*len(BOOKED+CLOSED))}) AND LOWER(TRIM(COALESCE(selection,'')))<>'fravalgt'");params.extend(BOOKED+CLOSED);notes.append('ikke booket/fravalgt (inkl. fravalgt i Navision)')
   elif re.search(r'\b(booket|bookede)\b',q):
-   where.append(f"customer_status IN ({','.join('?'*len(BOOKED))}) AND LOWER(TRIM(COALESCE(selection,'')))<>'fravalgt'");params.extend(BOOKED);notes.append('booket')   # v1.26.0 (#42)
+   where.append(f"customer_status IN ({','.join('?'*len(BOOKED))}) AND LOWER(TRIM(COALESCE(selection,'')))<>'fravalgt'");params.extend(BOOKED);notes.append('booket')   # v1.27.0 (#42)
   elif 'tilbud sendt' in q:
    where.append('customer_status=?');params.append('Tilbud sendt');notes.append('tilbud sendt')
   elif 'fravalgt' in q:

@@ -59,7 +59,7 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - **FYRR/PYRR fra Cisco:** ja – CCW-R → Coverage End Date → Custom Date (næste/seneste 12 mdr.). Tallene passer med programmet (undersøgt 20-10-2026).
 - **Valuta for PMC-priser:** USD. PMC-beløbet er listeprisen for 12 måneder (kontrolleret på én linje).
 
-## Beslutninger i v1.26.0 – #42 (22-10-2026)
+## Beslutninger i v1.27.0 – #42 (22-10-2026)
 
 - Servicetilstand (E) = Fravalgt giver altid kategorien Fravalgt – også når status på kunden er Booket. Før (v1.24.0)
   vandt Booket. Ændret efter ejerens bestilling i #42, punkt 1.

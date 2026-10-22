@@ -126,7 +126,7 @@ def overview(db, args, allow=None):
             d = None
         st = (r['customer_status'] or '').strip()
         # v1.11.9: deselected in Navision (Servicetilstand = Fravalgt) counts as declined, never as outstanding.
-        cat, derived = statuses.classify(st, statuses.is_optout(r['selection']), r.get('offer'), pmc.link_for_row(r, _links())['treatment'])   # v1.26.0 (#42)
+        cat, derived = statuses.classify(st, statuses.is_optout(r['selection']), r.get('offer'), pmc.link_for_row(r, _links())['treatment'])   # v1.27.0 (#42)
         state = 'booked' if cat == statuses.BOOKED_CAT else 'lost' if cat == statuses.DECLINED else 'open'
         all_lines.append({'customer': r['customer'] or '(ukendt kunde)', 'owner': owner, 'date': d, 'state': state, 'status': st, 'cat': cat, 'value': _money(r['opportunity'])})
     source = 'PMC-ark'

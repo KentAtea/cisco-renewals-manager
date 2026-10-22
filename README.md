@@ -74,7 +74,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.26.0 – Fornyelsesoverblik: PMC-funktioner, faste overskrifter og ens kategorisering (22-10-2026)
+# v1.27.0 – Fornyelsesoverblik: PMC-funktioner, faste overskrifter og ens kategorisering (22-10-2026)
 **Issue #42** – udvider og præciserer #18 (fire statuskategorier). #20 om Navision-udtrækket gælder fortsat.
 
 **Fornyelsesoverblik**

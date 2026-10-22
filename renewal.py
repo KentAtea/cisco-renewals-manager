@@ -182,7 +182,7 @@ def work_where(today=None):
             f"OR (rule='optout' AND end_iso BETWEEN '{lo}' AND '{hi}'))")
 
 
-# ---- v1.26.0 (issue #42): fælles kategori med Servicetilstand (E), Tilbudsnr. og tilbudsbehandling ----
+# ---- v1.27.0 (issue #42): fælles kategori med Servicetilstand (E), Tilbudsnr. og tilbudsbehandling ----
 def _offers(c, pmc_ids):
     """pmc_id -> PMC-kolonnen "Tilbuds nr." (bevares og vises – også på fravalgte linjer)."""
     ids = sorted({int(i) for i in pmc_ids if i is not None})
@@ -216,7 +216,7 @@ def work_lines(db, today=None):
         offers, links = _offers(c, [r['pmc_id'] for r in rows]), pmc.quote_links(db)
         for r in rows:
             st = (r['customer_status'] or '').strip()
-            cat, derived, offer, _t = classify_row(dict(r), offers, links)   # v1.26.0 (#42): samme regel overalt
+            cat, derived, offer, _t = classify_row(dict(r), offers, links)   # v1.27.0 (#42): samme regel overalt
             state = 'booked' if cat == statuses.BOOKED_CAT else 'lost' if cat == statuses.DECLINED else 'open'
             try:
                 d = datetime.date.fromisoformat(r['end_iso']) if r['end_iso'] else None
@@ -238,7 +238,7 @@ def work_lines(db, today=None):
             m = h['meta']
             if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
                 continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke
-            hcat = statuses.category(h['status'], statuses.is_optout(m.get('nav')))   # v1.26.0 (#42): tidligere perioder følger samme regel
+            hcat = statuses.category(h['status'], statuses.is_optout(m.get('nav')))   # v1.27.0 (#42): tidligere perioder følger samme regel
             hstate = 'booked' if hcat == statuses.BOOKED_CAT else 'lost' if hcat == statuses.DECLINED else 'open'
             out.append({'customer': h['customer'], 'gu_name': m.get('gu_name', ''), 'gu': m.get('gu', ''), 'customer_id': m.get('customer_id', ''),
                         'owner': h['owner'], 'date': h['date'], 'state': hstate, 'status': h['status'], 'cat': hcat,
@@ -775,22 +775,22 @@ def _where(args, skip=None, exact=False, dash=False):
             params.append(qn)
         if view == 'counts':  # search finds hidden lines too (EA, fravalgt, historik …)
             where[0] = '1'
-    if q and not exact:  # v1.26.0 (#42): søg også på tilbudsnr. fra PMC-arket
+    if q and not exact:  # v1.27.0 (#42): søg også på tilbudsnr. fra PMC-arket
         where[-1] = where[-1][:-1] + " OR pmc_id IN (SELECT id FROM pmc_rows WHERE instr(lower(COALESCE(offer,'')),?)>0))"
         params.append(q.lower())
-    ea = str(args.get('ea', ''))   # v1.26.0 (#42): EA-filter som i PMC-arket (standard: skjul linjer under EA)
+    ea = str(args.get('ea', ''))   # v1.27.0 (#42): EA-filter som i PMC-arket (standard: skjul linjer under EA)
     if ea == 'show' and where[0] == VIEWS['counts']:
         where[0] = "(counts=1 OR rule='ea')"
     elif ea == 'only':
         where.append("rule='ea'")
     if dash and where[0] == VIEWS['counts']:
-        # v1.26.0 (#42): dashboardet bruger samme grundlag som Min uge: også linjer fravalgt i Navision (±12 mdr.),
+        # v1.27.0 (#42): dashboardet bruger samme grundlag som Min uge: også linjer fravalgt i Navision (±12 mdr.),
         # så Booket % og antal stemmer på tværs af visninger. Listen viser dem fortsat under "Fravalgt i Navision".
         t = datetime.date.today()
         lo, hi = recon.add_months(t, -12).isoformat(), recon.add_months(t, 12).isoformat()
         where[0] = f"(counts=1 OR (rule='optout' AND src='cisco' AND minor=0 AND end_iso BETWEEN '{lo}' AND '{hi}'))"
     try:
-        days = int(args.get('expiry', '') or 0)   # v1.26.0 (#42): udløb inden 30/90/365 dage
+        days = int(args.get('expiry', '') or 0)   # v1.27.0 (#42): udløb inden 30/90/365 dage
     except ValueError:
         days = 0
     if days in (30, 90, 365):
@@ -928,7 +928,7 @@ def search(db, args):
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r.pop('stext', None)
-        cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.26.0 (#42)
+        cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.27.0 (#42)
         r.update(status_cat=statuses.LABELS[cat], status_cat_key=cat, derived_status=derived, quote_no=offer,
                  treatment=pmc.TREATMENT_LABELS.get(treatment, ''), nav_label=r.get('nav') or '')
     return {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
@@ -936,7 +936,7 @@ def search(db, args):
 
 
 def _dashboard(c, clause, params, links):
-    """v1.26.0 (#42): teamets fornyelsesdashboard for de aktuelle filtre – samme regel og grundlag som PMC-arket:
+    """v1.27.0 (#42): teamets fornyelsesdashboard for de aktuelle filtre – samme regel og grundlag som PMC-arket:
     antal linjer og kendt listepris (PMC); booket procent = bookede linjer / alle linjer i filteret (antal, ikke beløb).
     Fravalgt tæller hverken som udestående eller booket. Anslåede beløb lægges ikke sammen med de kendte."""
     rows = [dict(r) for r in c.execute(f'SELECT customer_status,nav,pmc_id,instance,serial,value,rule FROM renewal_rows WHERE {clause}', params)]
@@ -959,7 +959,7 @@ def _dashboard(c, clause, params, links):
 
 
 def numbers_for(db, args, kind='instance'):
-    """v1.26.0 (#42): alle filtrerede instans- eller serienumre (til "Kopiér alle filtrerede instansnumre")."""
+    """v1.27.0 (#42): alle filtrerede instans- eller serienumre (til "Kopiér alle filtrerede instansnumre")."""
     col = 'instance' if kind == 'instance' else 'serial'
     rids = [int(x) for x in str(args.get('rids', '')).split(',') if x.strip().isdigit()][:200000]
     if rids:   # markerede linjer (også på andre sider) – uafhængigt af filtrene
@@ -1137,7 +1137,7 @@ def export_xlsx(db, args):
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r['in_pmc_label'] = 'Kun i PMC' if r['src'] == 'pmc' else ('Ja' if r['in_pmc'] else 'Nej')
         r['dear_label'] = {2: 'Denne enhed', 1: 'Ja', 3: 'Mulig – valuta for PMC-priser ikke bekræftet'}.get(r.get('dear_optout'), '')
-        cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.26.0 (#42): samme regel som overalt
+        cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.27.0 (#42): samme regel som overalt
         r.update(status_cat=statuses.LABELS[cat], derived_status=derived, quote_no=offer, treatment=pmc.TREATMENT_LABELS.get(treatment, ''))
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)

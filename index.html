@@ -278,7 +278,7 @@ table.crm-access .crm-p{display:block;white-space:nowrap}
 table.crm-pm td{vertical-align:middle}table.crm-pm input[type=file]{display:none}table.crm-pm img,table.crm-pm .pm-ini-s{width:40px;height:40px;border-radius:50%;object-fit:cover}
 table.crm-pm .pm-ini-s{display:inline-flex;align-items:center;justify-content:center;background:var(--color-green-50,#E5F3E5);color:var(--color-green-700,#006400);font-weight:700}
 
-/* v1.26.0 (#42): faste kolonneoverskrifter i Fornyelsesoverblikket (lodret og vandret scroll i tabellens egen ramme) */
+/* v1.27.0 (#42): faste kolonneoverskrifter i Fornyelsesoverblikket (lodret og vandret scroll i tabellens egen ramme) */
 #renewalPanel .tablewrap{max-height:calc(100vh - 170px);overflow:auto;position:relative}
 #renewalPanel .rn-table thead th{position:sticky;top:0;z-index:3;background:var(--color-grey-25,#F7F8F8);box-shadow:0 1px 0 var(--color-grey-100,#DBDDDF)}
 .rn-cat{display:inline-block;font-size:12px;margin-right:10px}.rn-cat-none{color:#8A5A00}.rn-cat-in_progress{color:#1D4ED8}.rn-cat-booked{color:#006400;font-weight:700}.rn-cat-declined{color:#6B7378}
@@ -1739,7 +1739,7 @@ window.rnSearch=q=>{S.go=null;S.goLabel='';E('rnQ').value=q;E('rnMinor').checked
 E('rnReset').onclick=()=>{S.go=null;S.goLabel='';E('rnQ').value='';E('rnOwner').value='';E('rnMinor').checked=false;for(const id of ['rnFrom','rnTo','rnExpiry','rnEa'])E(id).value='';if(S.cf)S.cf.reset();S.view='counts';S.offset=0;S.sel.clear();load()};
 E('rnPrev').onclick=()=>{S.offset=Math.max(0,S.offset-50);load()};E('rnNext').onclick=()=>{if(S.offset+50<S.total){S.offset+=50;load()}};
 E('rnExport').onclick=()=>{const a=args();a.delete('offset');window.crmDownload('/api/renewal/export?'+a)};
-// v1.26.0 (#42): markér alle på siden, kopiér numre (markerede eller alle filtrerede) – markerede og filtrerede holdes adskilt
+// v1.27.0 (#42): markér alle på siden, kopiér numre (markerede eller alle filtrerede) – markerede og filtrerede holdes adskilt
 E('rnAllPage').onchange=e=>{E('rnAll').checked=e.target.checked;E('rnAll').dispatchEvent(new Event('change'))};
 async function copyNums(kind,all){let vals;try{const a=all?args():new URLSearchParams({rids:[...S.sel].join(',')});a.delete('offset');a.set('kind',kind);
   if(!all&&!S.sel.size){alert('Markér først en eller flere linjer – eller brug "Kopiér alle filtrerede instansnumre".');return}

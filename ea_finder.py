@@ -87,7 +87,7 @@ def customer_summary(db,customer):
   try:return datetime.date.fromisoformat(str(x['expiry'])[:10])
   except (ValueError,TypeError):return None
  upcoming=[x for x in rows if (d:=exp_date(x)) and today<=d<=today+datetime.timedelta(days=90)]
- opt=lambda x:statuses.is_optout(x.get('selection'))   # v1.26.0 (#42): fælles regel
+ opt=lambda x:statuses.is_optout(x.get('selection'))   # v1.27.0 (#42): fælles regel
  overdue=[x for x in rows if (d:=exp_date(x)) and d<today and statuses.state(x['customer_status'],opt(x))=='open']
  booked=sum(statuses.is_booked(x['customer_status'],opt(x)) for x in rows)
  unhandled=sum(not statuses.is_closed(x['customer_status'],opt(x)) for x in rows)

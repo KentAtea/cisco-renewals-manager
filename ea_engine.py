@@ -197,7 +197,7 @@ def analyse(db):
                 if k[1] and k in pmc:
                     owner, kam, cst, sel = pmc[k]
                     g['pmc_matched'] += 1
-                    if statuses.is_booked(cst, statuses.is_optout(sel)):   # v1.26.0 (#42): fælles regel
+                    if statuses.is_booked(cst, statuses.is_optout(sel)):   # v1.27.0 (#42): fælles regel
                         g['pmc_booked'] += 1
                     if owner:
                         o = emps.get(owner.strip().casefold(), owner)

@@ -22,7 +22,7 @@ import koncern
 import finder, recon, history, renewal
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.26.0'
+VERSION='1.27.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -881,7 +881,7 @@ class Handler(BaseHTTPRequestHandler):
    try:
     if p=='/api/renewal':self.respond(200,renewal.search(DB,args));return
     if p=='/api/renewal/values':self.respond(200,renewal.column_values(DB,args));return
-    if p=='/api/renewal/numbers':self.respond(200,renewal.numbers_for(DB,args,args.get('kind','instance')));return   # v1.26.0 (#42)
+    if p=='/api/renewal/numbers':self.respond(200,renewal.numbers_for(DB,args,args.get('kind','instance')));return   # v1.27.0 (#42)
     payload=renewal.export_xlsx(DB,args)
    except ValueError as e:self.respond(400,{'error':str(e)});return
    name='Fornyelsesoverblik_'+datetime.date.today().isoformat()+'.xlsx'

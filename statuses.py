@@ -27,7 +27,7 @@ CLOSED = BOOKED | DECLINED_SET   # booket eller fravalgt = ikke længere en åbe
 _ALL = {s: IN_PROGRESS for s in IN_PROGRESS_STATUSES} | {s: BOOKED_CAT for s in BOOKED_STATUSES} | {s: DECLINED for s in DECLINED_STATUSES}
 
 
-# v1.26.0 (issue #42): tilbudsbehandling = programmets egen markering ud fra gemte tilbud (pmc.link_for_row):
+# v1.27.0 (issue #42): tilbudsbehandling = programmets egen markering ud fra gemte tilbud (pmc.link_for_row):
 # 'in_quote' (kladde), 'sent' (sendt til kunden/afventer svar) og 'approved' (godkendt) er igangværende behandling.
 # 'closed' (fx afvist/udløbet tilbud) og 'not_started' er ikke.
 HANDLING_TREATMENTS = frozenset(('in_quote', 'sent', 'approved'))
@@ -44,7 +44,7 @@ def classify(status, nav_optout=False, offer='', treatment=''):
 
     Prioritet (issue #42, ejerens bestilling 22-10-2026):
       1. Servicetilstand (E) = Fravalgt → altid Fravalgt – uanset tilbudsnr., tilbudsbehandling og kundestatus
-         (også "Booket"; før v1.26.0 gik Booket forud for Navisions fravalg).
+         (også "Booket"; før v1.27.0 gik Booket forud for Navisions fravalg).
       2. Udfyldt kundestatus → den godkendte mapping fra #18 (en ukendt, udfyldt status tæller som I gang, som før).
       3. Tom kundestatus + tilbudsnr. → afledt status "Tilbud sendt", kategori I gang.
       4. Tom kundestatus + tilbudsbehandling i programmet (uden tilbudsnr.) → I gang.

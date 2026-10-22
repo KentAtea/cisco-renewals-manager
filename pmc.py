@@ -310,7 +310,7 @@ def quote_links(db):
  with sqlite3.connect(db) as c:
   c.row_factory=sqlite3.Row
   try:quotes=c.execute("SELECT id,draft,name,version,status,lines FROM quotes WHERE COALESCE(deleted,0)=0 ORDER BY id DESC").fetchall()
-  except sqlite3.OperationalError:quotes=[]   # v1.26.0: ingen tilbudstabel endnu (ny database) = ingen tilbudsbehandling
+  except sqlite3.OperationalError:quotes=[]   # v1.27.0: ingen tilbudstabel endnu (ny database) = ingen tilbudsbehandling
  links={}
  for q in quotes:
   try: lines=json.loads(q['lines'] or '[]')
@@ -484,7 +484,7 @@ def search(db,filters):
   def money(v):
    try:return float(str(v or '0').replace(',','.'))
    except (ValueError,TypeError):return 0.0
-  # v1.26.0 (#42): samme fælles regel som Fornyelsesoverblik, Min uge og konkurrence (statuses.classify)
+  # v1.27.0 (#42): samme fælles regel som Fornyelsesoverblik, Min uge og konkurrence (statuses.classify)
   cat=lambda x:statuses.category(x['customer_status'],statuses.is_optout(x['selection']),x['offer'],link_for_row({'instance':x['instance'],'serial':x['serial']},links)['treatment'])
   cats=[cat(x) for x in summary]
   booked=[x for x,k in zip(summary,cats) if k==statuses.BOOKED_CAT]

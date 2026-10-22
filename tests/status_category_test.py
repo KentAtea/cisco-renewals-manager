@@ -27,7 +27,7 @@ wrong = {s: statuses.LABELS[statuses.category(s)] for s in EXPECT if statuses.LA
 check(not wrong and len(EXPECT) == 20, f'Alle 20 statusser i den rigtige kategori ({wrong or "ingen fejl"})')
 check(set(pmc.CUSTOMER_STATUSES) == set(EXPECT) - {''}, 'Programmets statusliste er præcis de 19 godkendte statusser')
 check(statuses.LABELS[statuses.category('', nav_optout=True)] == 'Fravalgt', 'Navisions "Fravalgt" tæller i kategorien Fravalgt')
-check(statuses.category('Booket', nav_optout=True) == 'declined', 'Servicetilstand Fravalgt går forud – også for Booket (ejerens præcisering i #42, v1.26.0; før gik Booket forud)')
+check(statuses.category('Booket', nav_optout=True) == 'declined', 'Servicetilstand Fravalgt går forud – også for Booket (ejerens præcisering i #42, v1.27.0; før gik Booket forud)')
 check(statuses.category('Noget fritekst fra et gammelt ark') == 'in_progress', 'Ukendt, udfyldt status tæller som I gang (som før: åben)')
 
 print('2) Én definition overalt:')

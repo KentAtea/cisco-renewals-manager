@@ -1,6 +1,6 @@
-"""v1.26.0 (issue #42): Fornyelsesoverblik i brugerfladen – dashboard, filtre, faste kolonneoverskrifter, markering,
+"""v1.27.0 (issue #42): Fornyelsesoverblik i brugerfladen – dashboard, filtre, faste kolonneoverskrifter, markering,
 kopiering og filtreret Excel-eksport. Kræver kørende server med testdata: kør efter tests/http_test.py (som renewal_ui).
-Kør fra repo-roden: python tests/renewal_v126_ui_test.py"""
+Kør fra repo-roden: python tests/renewal_v127_ui_test.py"""
 import sys, io, json, urllib.request
 from playwright.sync_api import sync_playwright
 import openpyxl
@@ -74,7 +74,7 @@ with sync_playwright() as p:
     check(pg.inner_text('#rnCount').startswith('0 linjer') or ' 0 linjer' in pg.inner_text('#rnCount') or pg.locator('#rnRows tr[data-rid]').count() == 0, 'Fra-dato filtrerer')
     pg.click('#rnReset'); pg.wait_for_timeout(1500)
     check(pg.input_value('#rnExpiry') == '' and pg.input_value('#rnEa') == '' and pg.input_value('#rnFrom') == '' and pg.locator('#rnRows tr[data-rid]').count() > 0, 'Nulstil rydder dato, udløb og EA-filter')
-    pg.screenshot(path='tdb/fornyelsesoverblik_v126.png')
+    pg.screenshot(path='tdb/fornyelsesoverblik_v127.png')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     b.close()
 

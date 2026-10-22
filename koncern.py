@@ -222,7 +222,7 @@ def _pmc_stats(c, names):
             out['lines'] += 1
             st = (st or '').strip()
             iso = pmc.iso_date(exp)
-            opt = statuses.is_optout(sel)   # v1.26.0 (#42): Fravalgt (E) går forud – også for Booket
+            opt = statuses.is_optout(sel)   # v1.27.0 (#42): Fravalgt (E) går forud – også for Booket
             if statuses.is_booked(st, opt):
                 out['booked'] += 1
             elif not statuses.is_closed(st, opt):
@@ -256,7 +256,7 @@ def _renewal_stats(c, ids, gu):
             out['lines'] += 1
             out['licenses'] += cat == 'license'
             st = (st or '').strip()
-            opt = statuses.is_optout(nav)   # v1.26.0 (#42)
+            opt = statuses.is_optout(nav)   # v1.27.0 (#42)
             if statuses.is_booked(st, opt):
                 out['booked'] += 1
             elif not statuses.is_closed(st, opt):

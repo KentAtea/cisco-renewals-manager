@@ -1,5 +1,5 @@
-"""v1.26.0 (issue #42): Fornyelsesoverblik – Servicetilstand (E), Tilbudsnr., tilbudsbehandling og ens målinger overalt.
-Kun opdigtede data. Kør fra repo-roden: python tests/renewal_v126_test.py"""
+"""v1.27.0 (issue #42): Fornyelsesoverblik – Servicetilstand (E), Tilbudsnr., tilbudsbehandling og ens målinger overalt.
+Kun opdigtede data. Kør fra repo-roden: python tests/renewal_v127_test.py"""
 import os, sys, io, json, sqlite3, datetime, re
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -7,7 +7,7 @@ import openpyxl, xlsxwriter
 import statuses, ccwr_lines, pmc, renewal, home, subscriptions, fun, koncern, ea_engine
 
 os.makedirs('tdb', exist_ok=True)
-db = os.path.abspath('tdb/renewal_v126.db')
+db = os.path.abspath('tdb/renewal_v127.db')
 for x in (db, db + '-wal', db + '-shm', db + '-journal'):
     if os.path.exists(x): os.remove(x)
 ccwr_lines.setup(db); pmc.setup(db); renewal.setup(db); home.setup(db); subscriptions.setup(db)
