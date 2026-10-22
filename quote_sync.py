@@ -56,6 +56,12 @@ def setup(c):
               "quote_id INTEGER NOT NULL, ident TEXT NOT NULL, period TEXT NOT NULL DEFAULT '', action TEXT NOT NULL, "
               "prev_status TEXT NOT NULL DEFAULT '', new_status TEXT NOT NULL, had_override INTEGER NOT NULL DEFAULT 0, "
               "at TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', undone_at TEXT NOT NULL DEFAULT '', undone_by TEXT NOT NULL DEFAULT '')")
+    if 'ref_event' not in {r[1] for r in c.execute('PRAGMA table_info(quote_line_sync)')}:
+        c.execute('ALTER TABLE quote_line_sync ADD COLUMN ref_event INTEGER')   # gennemgang af PR #56
+    try:   # hurtigt opslag af seneste statushændelse pr. linje (kun et indeks – ingen data ændres)
+        c.execute('CREATE INDEX IF NOT EXISTS pmc_status_events_key ON pmc_status_events(line_key)')
+    except sqlite3.OperationalError:
+        pass
     c.execute('CREATE INDEX IF NOT EXISTS quote_line_sync_ident ON quote_line_sync(ident)')
     # Tilbudshistorik (gemt, booket, genåbnet …) – kan kun tilføjes til, som kurshistorikken (v1.22.0).
     c.execute("CREATE TABLE IF NOT EXISTS quote_events (id INTEGER PRIMARY KEY, quote_id INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT '', "
@@ -142,15 +148,18 @@ def _same_period(a, b):
 
 
 def _others(c, q):
-    """Andre tilbud (nyeste version, ikke i papirkurven, Renewal og EA) med samme numre: key -> [poster]."""
-    links = pmc.quote_links_c(c)
+    """Andre tilbud (nyeste version, ikke i papirkurven, Renewal og EA) på samme overbliks-linje: ident -> [poster].
+    Gennemgang af PR #56: der sammenlignes på den sikkert fundne linje – ikke på nummeret – så en tilbudslinje med instans
+    og en tilbudslinje med kun serienummer for samme enhed genkendes som overlap. Én post pr. tilbud (tilvalgt vinder)."""
     out = {}
-    for (kind, num), lst in links.items():
+    for lst in pmc.quote_links_c(c).values():
         for m in lst:
-            if not m.get('latest', True) or m.get('minor') or (m.get('kind') == q['kind'] and m['draft'] == q['draft']):
+            if not m.get('ident') or not m.get('latest', True) or m.get('minor') or (m.get('kind') == q['kind'] and m['draft'] == q['draft']):
                 continue
-            out.setdefault(f'{kind}:{num}', []).append(m)
-    return out
+            per = out.setdefault(m['ident'], {})
+            if m['id'] not in per or (per[m['id']].get('excluded') and not m.get('excluded')):
+                per[m['id']] = m
+    return {k: list(v.values()) for k, v in out.items()}
 
 
 def _label(item):
@@ -169,14 +178,25 @@ def _had_override(c, r):
     return 1 if c.execute("SELECT 1 FROM field_overrides WHERE line_key=? AND field='customer_status'", (key,)).fetchone() else 0
 
 
+def _event_key(c, r):
+    """Linjens nøgle i statusloggen (pmc_status_events): PMC-linjens nøgle – eller 'R|ident' for linjer uden for PMC-arket."""
+    return pmc._line_key(c, r['pmc_id']) if r['pmc_id'] is not None else 'R|' + r['ident']
+
+
+def _last_event(c, r):
+    return c.execute('SELECT COALESCE(MAX(id),0) FROM pmc_status_events WHERE line_key=?', (_event_key(c, r),)).fetchone()[0]
+
+
 def _record(c, q, r, action, prev, new, had_override, actor):
-    c.execute('INSERT INTO quote_line_sync(kind,draft,quote_id,ident,period,action,prev_status,new_status,had_override,at,actor) '
-              'VALUES(?,?,?,?,?,?,?,?,?,?,?)', (q['kind'], q['draft'], q['id'], r['ident'], r['end_iso'] or '', action, prev or '', new,
-                                                had_override, _now(), str(actor or '')[:120]))
+    # ref_event = den statushændelse, tilbuddets egen ændring gav. Gennemgang af PR #56: en senere hændelse på linjen betyder,
+    # at nogen har ændret status siden – også hvis teksten bagefter er den samme som tilbuddets.
+    c.execute('INSERT INTO quote_line_sync(kind,draft,quote_id,ident,period,action,prev_status,new_status,had_override,at,actor,ref_event) '
+              'VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', (q['kind'], q['draft'], q['id'], r['ident'], r['end_iso'] or '', action, prev or '', new,
+                                                   had_override, _now(), str(actor or '')[:120], _last_event(c, r)))
 
 
 def _active_decline(c, q, r):
-    return c.execute("SELECT id,prev_status,new_status,had_override FROM quote_line_sync WHERE kind=? AND draft=? AND ident=? AND action='declined' "
+    return c.execute("SELECT id,prev_status,new_status,had_override,period,ref_event FROM quote_line_sync WHERE kind=? AND draft=? AND ident=? AND action='declined' "
                      "AND undone_at='' ORDER BY id DESC LIMIT 1", (q['kind'], q['draft'], r['ident'])).fetchone()
 
 
@@ -249,7 +269,7 @@ def sync_saved(db, quote_id, actor=''):
             r, anchor = m
             st = (r['customer_status'] or '').strip()
             nav = statuses.is_optout(r['nav'])
-            other = [o for o in others.get(item['key'], []) if _same_period(o.get('period'), anchor)]
+            other = [o for o in others.get(r['ident'], []) if _same_period(o.get('period'), anchor)]
             for o in other:
                 s['overlaps'].append({'line': _label(item), 'draft': o['draft'], 'version': o['version'], 'id': o['id'], 'kind': o['kind'],
                                       'excluded': o['excluded'], 'booked': o['booked']})
@@ -277,18 +297,25 @@ def sync_saved(db, quote_id, actor=''):
                 continue
             # tilvalgt: I gang afledes af tilbuddet (ingen status skrives). Genvalg: rul tilbuddets EGET fravalg tilbage.
             rec = _active_decline(c, q, r)
-            if rec and st == rec[2]:
+            # Gennemgang af PR #56: tilbuddet "ejer" kun fravalget, hvis linjen stadig er i samme periode, og ingen har
+            # ændret status siden (ingen nyere statushændelse – samme tekst er ikke nok).
+            if rec and rec[4] and r['end_iso'] and pmc.periods.is_new(rec[4], r['end_iso']):
+                c.execute('UPDATE quote_line_sync SET undone_at=?,undone_by=? WHERE id=?', (stamp, '(ny periode hos Cisco)', rec[0]))
+            elif rec and (st != rec[2] or rec[5] is None or _last_event(c, r) > rec[5]):
+                c.execute('UPDATE quote_line_sync SET undone_at=?,undone_by=? WHERE id=?', (stamp, '(status ændret manuelt)', rec[0]))
+            elif rec:
                 if not can:
                     s['no_access'] += 1
                 else:
                     renewal.write_c(c, r, 'customer_status', rec[1], stamp, done)   # status fra før fravalget
-                    if rec[3] == 0 and r['pmc_id'] is not None:   # før fravalget fulgte linjen PMC-arket – det gør den igen
-                        c.execute("DELETE FROM field_overrides WHERE line_key=? AND field='customer_status'", (pmc._line_key(c, r['pmc_id']),))
+                    if rec[3] == 0 and r['pmc_id'] is not None:
+                        # Før fravalget fulgte linjen PMC-arket: brug den eksisterende "Følg PMC-arket igen" (periode-rigtig;
+                        # kun status – kommentaren og anden forrang bevares). Har arket ingen status, gælder den fra før fravalget.
+                        renewal.follow_pmc_row_c(c, r, 'customer_status')
                     c.execute('UPDATE quote_line_sync SET undone_at=?,undone_by=? WHERE id=?', (stamp, str(actor or '')[:120], rec[0]))
                     s['reverted'] += 1
-                    st = rec[1]
-            elif rec:   # status ændret manuelt efter fravalget – den ændring bevares
-                c.execute('UPDATE quote_line_sync SET undone_at=?,undone_by=? WHERE id=?', (stamp, '(status ændret manuelt)', rec[0]))
+                    st = (c.execute('SELECT customer_status FROM renewal_rows WHERE rid=?', (r['rid'],)).fetchone() or [''])[0] or ''
+
             if nav:
                 s['conflicts'].append({'line': _label(item), 'reason': 'Fravalgt i Navision (Servicetilstand) – linjen tæller som Fravalgt, selv om den er tilvalgt i tilbuddet.'})
             elif st in statuses.DECLINED_SET:
@@ -319,7 +346,7 @@ def _plan(c, q, can):
             continue
         r, anchor = m
         st = (r['customer_status'] or '').strip()
-        for o in others.get(item['key'], []):
+        for o in others.get(r['ident'], []):
             if _same_period(o.get('period'), anchor):
                 s['overlaps'].append({'line': _label(item), 'draft': o['draft'], 'version': o['version'], 'id': o['id'], 'kind': o['kind'],
                                       'excluded': o['excluded'], 'booked': o['booked']})
@@ -428,8 +455,16 @@ def draft_booked(c, kind, draft):
 def overview_info(c):
     """Til tilbudsoversigten: id -> {'latest', 'overlaps': [andre tilbud med samme numre i samme periode]}."""
     links = pmc.quote_links_c(c)
+    by_row = {}   # gennemgang af PR #56: overlap pr. overbliks-linje (instans og serie for samme enhed)
+    for lst in links.values():
+        for m in lst:
+            if m.get('ident'):
+                by_row.setdefault(m['ident'], []).append(m)
     info = {}
     for lst in links.values():
+        for m in lst:
+            info.setdefault(m['id'], {'latest': m.get('latest', True), 'overlaps': {}})
+    for lst in by_row.values():
         for m in lst:
             i = info.setdefault(m['id'], {'latest': m.get('latest', True), 'overlaps': {}})
             if not m.get('latest', True) or m.get('minor'):

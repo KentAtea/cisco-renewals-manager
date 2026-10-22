@@ -649,7 +649,7 @@ def _rebuild(db, force):
         # (tilbuddets egen ansvarlige – ikke den, der gemte). PMC-arkets ansvarlige overskrives aldrig. Ansvarlig fundet via
         # konto/koncern/kundekartotek gemmes i owner_base, så den kommer tilbage, hvis tilbuddet slettes eller er fra en
         # tidligere periode.
-        qlinks = pmc.quote_links_c(c)
+        qlinks = pmc.annotate(pmc.quote_links_c(c), pmc.rows_resolver(rows))   # sikker kobling ud fra den nye liste
         for r in rows:
             r['owner_base'], r['owner_base_src'] = r['owner'], r['owner_src']
             if r['owner_src'] != 'PMC' and not r.get('minor'):

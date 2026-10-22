@@ -350,6 +350,48 @@ def quote_links_c(c):
      'status':q['status'] or 'Kladde','kind':q['kind'] or 'renewal','owner':q['owner'] or '','booked':bool(q['booked_at']),
      'excluded':excluded,'latest':(q['version'] or 0)==latest[(q['kind'] or 'renewal',q['draft'])],'period':anchors.get((q['id'],key),''),
      'archived':bool(q['archived']),'minor':str(line.get('major_minor') or '').strip().casefold().startswith('minor')})
+ annotate(links,db_resolver(c))
+ return links
+
+def _nk(v):
+ """Samme nummerregel som renewal.num_key (overblikkets serial_n/instance_n)."""
+ return history._norm(str(v or '').replace('\xa0','').replace('-','').replace(' ',''))
+
+def db_resolver(c):
+ """(kind, nummer) -> hovedlinjer (ident) i Fornyelsesoverblikket. None, hvis overblikket ikke er bygget endnu."""
+ try:
+  if 'instance_n' not in {r[1] for r in c.execute('PRAGMA table_info(renewal_rows)')}:return None
+ except sqlite3.OperationalError:return None
+ def resolve(pairs):
+  out={}
+  for kind,col in (('I','instance_n'),('S','serial_n')):
+   nums=sorted({_nk(n) for k,n in pairs if k==kind})
+   for i in range(0,len(nums),900):
+    part=nums[i:i+900]
+    for n,ident in c.execute(f'SELECT {col},ident FROM renewal_rows WHERE minor=0 AND {col} IN ({",".join("?"*len(part))})',part):
+     out.setdefault((kind,n),set()).add(ident)
+  return out
+ return resolve
+
+def rows_resolver(rows):
+ """Samme opslag ud fra overblikkets rækker i hukommelsen (bruges under ombygningen)."""
+ idx={}
+ for r in rows:
+  if r.get('minor'):continue
+  for kind,v in (('I',r.get('instance')),('S',r.get('serial'))):
+   if _nk(v):idx.setdefault((kind,_nk(v)),set()).add(r['ident'])
+ return lambda pairs:{(k,_nk(n)):idx[(k,_nk(n))] for k,n in pairs if (k,_nk(n)) in idx}
+
+def annotate(links,resolve):
+ """v1.29.0 (gennemgang af PR #56): hver tilbudspost får den overbliks-linje (ident), den sikkert peger på. Peger nummeret
+ på flere hovedlinjer, er koblingen usikker ('unsafe'): den giver hverken tilbudsbehandling, ansvarlig eller status."""
+ if resolve is None:return links
+ found=resolve(list(links))
+ for (kind,num),lst in links.items():
+  idents=found.get((kind,_nk(num)),set())
+  for e in lst:
+   e['ident']=next(iter(idents)) if len(idents)==1 else ''
+   e['unsafe']=len(idents)>1
  return links
 
 def quote_links(db):
@@ -371,12 +413,21 @@ def link_is_old(link,row_per):
  return bool(link.get('period') and row_per and periods.is_new(link['period'],row_per))
 
 def matches_for_row(row,links):
- """Alle tilbudsposter for en linje (instans først; serie kun fra tilbudslinjer uden instansnummer)."""
+ """Alle tilbudsposter for en linje: tilbudslinjer med samme instansnummer OG tilbudslinjer med samme serienummer, der
+ ikke har et instansnummer (serie bruges kun fra dem). v1.29.0 (gennemgang af PR #56): begge slags samles, så samme enhed
+ genkendes på tværs af tilbud. Usikre koblinger (nummeret findes på flere hovedlinjer) springes over. Én post pr. tilbud
+ (tilvalgt vinder)."""
  instance=history._norm(row.get('instance'))
  serial=history._norm(row.get('serial'))
- matches=links.get(('I',instance),[]) if instance else []
- if not matches and serial:matches=links.get(('S',serial),[])
- return matches
+ ident=row.get('ident') or ''
+ out={}
+ for m in (links.get(('I',instance),[]) if instance else [])+(links.get(('S',serial),[]) if serial else []):
+  if m.get('unsafe') or (ident and m.get('ident') and m['ident']!=ident):continue
+  if m['id'] in out:
+   if not m.get('excluded') and out[m['id']].get('excluded'):out[m['id']]=m
+   continue
+  out[m['id']]=m
+ return list(out.values())
 
 def link_for_row(row,links):
  # Prefer exact instance; fallback to serial only if the quote line has no instance.

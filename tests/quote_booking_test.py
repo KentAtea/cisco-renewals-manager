@@ -195,5 +195,90 @@ print('8) Rettigheder ved gem:')
 _, s5 = save('KL-3003', [line(10, True)], 'Bo', actor='Carl')
 check(s5['no_access'] == 1 and rows()[INST(10)]['customer_status'] == '', 'Uden Renewal-redigeringsadgang overføres fravalg ikke (og det vises)')
 
+print('9) Gennemgang af PR #56 (ChatGPT) – egen database:')
+db = os.path.abspath('tdb/quote_booking_review.db')
+for x in (db, db + '-wal', db + '-shm', db + '-journal'):
+    if os.path.exists(x): os.remove(x)
+app.DB = Path(db); app.init()
+with sqlite3.connect(db) as c:
+    ids = {r[1]: r[0] for r in c.execute('SELECT id,display_name FROM employees')}
+    users.set_access(c, '', ids['Anna'], ['renewal'], True); users.set_access(c, 'Anna', ids['Bo'], ['renewal'], False)
+# n -> (instans, serie). 12 og 13 deler serienummer (to hovedlinjer, forskellige instanser).
+DEV = {11: ('771111', 'FOCR0011'), 12: ('771112', 'FOCRDUP1'), 13: ('771113', 'FOCRDUP1'), 14: ('771114', 'FOCR0014'),
+       15: ('771115', 'FOCR0015'), 16: ('771116', 'FOCR0016')}
+END3 = {n: T + datetime.timedelta(days=70 + n) for n in DEV}
+def ccwr3(ends):
+    b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
+    ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
+    for i, n in enumerate(sorted(ends)):
+        r = svc(n, ends[n]); r.update({'Instance Number': DEV[n][0], 'PAK/Serial Number': DEV[n][1]})
+        ws.write_row(5 + i, 0, [r.get(h, '') for h in HDR])
+    wb.close()
+    p = ccwr_lines.preview(db, b.getvalue(), 'svc.xlsx'); ccwr_lines.confirm(db, p['token'], 'svc.xlsx', '', 'service')
+ccwr3(END3)
+def pmc3(st14=''):
+    return [{'row_number': n, 'customer': 'TESTKUNDE SIGMA A/S', 'product': 'C9300-48P', 'serial': DEV[n][1], 'instance': DEV[n][0], 'service': 'SNT',
+             'expiry': END3[n].strftime('%d-%m-%Y'), 'owner': '', 'customer_status': st14 if n == 14 else '', 'comment': 'Note fra arket' if n == 14 else '',
+             'opportunity': '100', 'selection': 'Tilvalgt', 'offer': ''} for n in (14,)]
+pmc.save_import(db, 'pmc.xlsx', pmc3('Afventer kunden'), {}, {})
+renewal.rebuild(db, force=True)
+def dl(n, excluded=False, inst=True):
+    return {'product': 'C9300-48P', 'serial': DEV[n][1], 'instance': DEV[n][0] if inst else '', 'qty': '1', 'major_minor': 'Major', 'net_usd': '100', 'excluded': excluded}
+def rows3():
+    return {r['instance']: r for r in renewal.search(db, {'q': 'TESTKUNDE SIGMA', 'minor': 'show'})['rows']}
+
+print('   Fund 1 – samme enhed med instans i ét tilbud og kun serie i et andet:')
+qx, sx = save('KL-R1', [dl(11)], 'Bo')
+qy, sy = save('KL-R2', [dl(11, True, inst=False)], 'Anna')
+R = rows3()
+check(R['771111']['customer_status'] == '' and any('KL-R1' in x['reason'] for x in sy['conflicts']), 'Fravalg overføres ikke, når samme enhed er tilvalgt i et andet tilbud (instans vs. serie) – konflikten vises')
+check({q['draft'] for q in R['771111']['quotes']} == {'KL-R1', 'KL-R2'} and R['771111']['quote_conflict'], 'Begge tilbud vises på linjen med ⚠')
+try:
+    quote_sync.book(db, qx, 'Bo', confirm=True); check(False, 'Overlap (instans vs. serie) kræver bekræftelse')
+except quote_sync.Conflict as e:
+    check(e.data.get('need_ack'), 'Booking kræver bekræftelse af overlap (instans vs. serie)')
+with sqlite3.connect(db) as c:
+    info = quote_sync.overview_info(c)
+check([o['draft'] for o in info[qx]['overlaps']] == ['KL-R2'], 'Tilbudsoversigten viser overlappet')
+
+print('   Fund 2 – usikker kobling (samme serienummer på to hovedlinjer):')
+qz, sz = save('KL-R3', [dl(12, inst=False)], 'Anna')
+R = rows3()
+check(sz['ambiguous'] == ['FOCRDUP1'], 'Koblingen meldes som usikker')
+check(R['771112']['status_cat_key'] == 'none' and R['771113']['status_cat_key'] == 'none', 'Usikker kobling giver ikke I gang på nogen af linjerne')
+check(R['771112']['owner_src'] != 'Tilbud KL-R3' and R['771113']['owner_src'] != 'Tilbud KL-R3', 'Usikker kobling giver ikke tilbuddets ansvarlige')
+renewal.rebuild(db, force=True); R = rows3()
+check(R['771112']['owner_src'] != 'Tilbud KL-R3' and R['771112']['status_cat_key'] == 'none', '... heller ikke efter fuld ombygning')
+
+print('   Fund 3 – genvalg efter manuelle ændringer (også samme tekst igen):')
+qm, _ = save('KL-R4', [dl(15, True)], 'Bo')
+def setst(n, v): renewal.update(db, {'rids': [rows3()[DEV[n][0]]['rid']], 'field': 'customer_status', 'value': v, 'build': renewal.current_build(db)})
+setst(15, 'Afventer kunden'); setst(15, 'Kunden har fravalgt')
+_, sm = save('KL-R4', [dl(15)], 'Bo', qid=qm)
+check(rows3()['771115']['customer_status'] == 'Kunden har fravalgt' and sm['reverted'] == 0, 'Manuel ændring bevares, selv om teksten senere er den samme som tilbuddets')
+
+print('   Fund 4 – genvalg følger det aktuelle PMC-ark:')
+qp, _ = save('KL-R5', [dl(14, True)], 'Bo')
+pmc.save_import(db, 'pmc2.xlsx', pmc3('Afventer salg'), {}, {}); renewal.rebuild(db, force=True)
+check(rows3()['771114']['customer_status'] == 'Kunden har fravalgt', 'Tilbuddets fravalg bevares ved nyt PMC-ark')
+with sqlite3.connect(db) as c:
+    c.execute("INSERT OR REPLACE INTO field_overrides(line_key,field,value,changed,period) SELECT customer||'|'||product||'|'||serial||'|'||instance,'comment','Egen note',?,'' FROM pmc_rows WHERE instance='771114'", (datetime.datetime.now().isoformat(),))
+    c.execute("UPDATE pmc_rows SET comment='Egen note' WHERE instance='771114'")
+renewal.rebuild(db, force=True)
+_, sp = save('KL-R5', [dl(14)], 'Bo', qid=qp)
+R = rows3()
+check(R['771114']['customer_status'] == 'Afventer salg' and sp['reverted'] == 1, f"Genvalg: linjen følger det aktuelle PMC-ark ({R['771114']['customer_status']})")
+check(R['771114']['comment'] == 'Egen note', 'Programmets forrang for kommentaren bevares')
+renewal.rebuild(db, force=True)
+check(rows3()['771114']['customer_status'] == 'Afventer salg', '... også efter fuld ombygning')
+
+print('   Tilbagerulning kun i samme periode:')
+qn, _ = save('KL-R6', [dl(16, True)], 'Bo')
+E4 = dict(END3); E4[16] = END3[16] + datetime.timedelta(days=365)
+ccwr3(E4); renewal.rebuild(db, force=True)
+setst(16, 'Afventer kunden')
+_, sn = save('KL-R6', [dl(16)], 'Bo', qid=qn)
+check(rows3()['771116']['customer_status'] == 'Afventer kunden' and sn['reverted'] == 0, 'Fravalg fra en tidligere periode rulles ikke tilbage i den nye periode')
+
 print('RESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

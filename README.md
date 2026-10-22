@@ -112,8 +112,13 @@ deler ingen logik. Installeres som almindelig opdatering. Ingen data slettes.
   tælles kun én gang.
 
 **Genvalg, flere tilbud og perioder**
-- Vælges en fravalgt linje til igen og gemmes, rulles netop tilbuddets eget fravalg tilbage (linjen følger igen
-  PMC-arket eller sin tidligere status). Er status ændret manuelt siden, bevares den manuelle ændring.
+- Vælges en fravalgt linje til igen og gemmes, rulles netop tilbuddets eget fravalg tilbage: en linje i PMC-arket følger
+  igen det **aktuelle** PMC-ark (samme regel som "Følg PMC-arket igen"; kommentar og anden forrang bevares), andre linjer
+  får deres status fra før fravalget. Har nogen ændret status siden – også hvis teksten bagefter er den samme – eller har
+  Cisco forlænget linjen, rulles intet tilbage (programmet ser det i statusloggen).
+- Tilbud kobles til den overbliks-linje, de sikkert peger på. Samme enhed genkendes på tværs af tilbud, også når ét
+  tilbud har instansnummeret og et andet kun serienummeret. Peger et nummer på flere hovedlinjer, er koblingen usikker:
+  den giver hverken I gang, ansvarlig eller status, og den vises som usikker.
 - Et fravalg overføres ikke, hvis linjen er tilvalgt i et andet aktivt tilbud – konflikten vises i stedet.
 - Booket og andre Fravalgt-statusser ændres aldrig af et gem. Servicetilstand "Fravalgt" fra Navision har fortsat forrang
   (#42) og vises som konflikt på en tilvalgt linje.
