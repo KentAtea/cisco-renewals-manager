@@ -78,7 +78,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.30.0 – Fælles aktivitetslog: hvem gjorde hvad, hvornår (22-10-2026, afventer gennemgang)
+# v1.30.0 – Fælles aktivitetslog: hvem gjorde hvad, hvornår (22-10-2026)
 **Første etape af ejerens roadmap for fornyelsesarbejdsgangen (punkt 10) og issue #28.** Loggen er grundlaget for de
 næste etaper: opgaver og ejerskab, kontrolpunkter, risiko og "Mine næste handlinger". Ingen eksisterende regler ændres.
 Bygger oven på v1.29.0 (Mac-version) og installeres som almindelig opdatering fra v1.28.0 eller v1.29.0.

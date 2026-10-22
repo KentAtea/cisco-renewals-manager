@@ -7,7 +7,7 @@ Versionsplanen. Claude foreslår, og ejeren godkender. Opgaverne står i GitHub 
 
 Begge skal være på plads, før der bygges.
 
-Status: 22-10-2026. v1.28.0 (PR #56) og v1.29.0 (Mac, PR #53) er lagt sammen i `main`. v1.29.0 er ikke pakket til udlevering. Næste: v1.30.0 (aktivitetslog, PR #57) er opdateret med v1.29.0 og afventer gennemgang.
+Status: 22-10-2026. v1.28.0 (PR #56), v1.29.0 (Mac, PR #53) og v1.30.0 (aktivitetslog, PR #57) er lagt sammen i `main`. v1.30.0 er pakket til udlevering (indeholder også v1.29.0). Næste: fornyelseskurven (#59) – versionsplacering afventer ejerens godkendelse.
 
 ## Næste versioner
 
@@ -29,7 +29,7 @@ Status: 22-10-2026. v1.28.0 (PR #56) og v1.29.0 (Mac, PR #53) er lagt sammen i `
 | v1.27.0 | Fornyelsesoverblik: PMC-funktioner (dashboard, filtre, markering/kopiering, filtreret eksport), faste kolonneoverskrifter, Tilbudsnr. og Servicetilstand (E), ens kategorisering overalt | #42 / PR #44 | Besluttet (ejerens bestilling 22-10-2026) | Versionsnummer godkendt af ejeren 22-10-2026. Egen opdatering. Lagt sammen i `main` 22-10-2026 (PR #44). |
 | v1.28.0 | Renewal-tilbud → Fornyelsesoverblik: I gang ved gem, Fravalgt, ansvarlig fra tilbud (kun som sidste udvej), Booket (to knapper, samme handling), grøn visning, ⚠ ved flere tilbud, Genåbn | #50 / PR #56 | Besluttet (ejerens beslutninger i #50 og 22-10-2026) | Versionsplan godkendt af ejeren 22-10-2026. Leveret 22-10-2026 (PR #56, merge-commit 9955b49). |
 | v1.29.0 | Mac-version: samme program og ZIP på Windows og Mac, `START_MAC.command`, PDF via `INSTALL_PDF_MAC.command`, sikker opdatering på Mac, testvejledning | #52 / PR #53 | Besluttet (ejerens bestilling 22-10-2026) | Versionsplan godkendt af ejeren 22-10-2026. Lagt sammen i `main` 22-10-2026 (PR #53, merge-commit adcaa90) efter ejerens besked; ikke pakket til udlevering. Startet og brugt på fysisk Mac (testpakke, 22-10-2026); opdatering, PDF, Safari og Intel ikke bekræftet. De udleverede "v1.28.0"/"v1.28.1" var testpakker. Koordineret med #41 (ingen overlap: kun Mac-start, rettigheder og genstart). |
-| v1.30.0 | Fælles aktivitetslog: hvem, hvornår, før/efter og begrundelse; 🕘 historik på linjer, subscriptions og tilbud; Aktivitetslog under Indstillinger (administrator); kontrol af loggen. Etape 1 af fornyelsesarbejdsgangen (punkt 10) | #28 / PR (ny) | Indhold: ejerens roadmap 22-10-2026. Besluttet af ejeren 22-10-2026: kun administrator ser hele loggen, intet slettes, før Atea fastsætter en opbevaringstid | Versionsplan godkendt af ejeren 22-10-2026. Opdateret med `main` (v1.28.0 og v1.29.0): logger via de fælles skrivefunktioner, også fravalg, booking, genvalg og genåbning fra tilbud. Afventer gennemgang. |
+| v1.30.0 | Fælles aktivitetslog: hvem, hvornår, før/efter og begrundelse; 🕘 historik på linjer, subscriptions og tilbud; Aktivitetslog under Indstillinger (administrator); kontrol af loggen. Etape 1 af fornyelsesarbejdsgangen (punkt 10) | #28 / PR (ny) | Indhold: ejerens roadmap 22-10-2026. Besluttet af ejeren 22-10-2026: kun administrator ser hele loggen, intet slettes, før Atea fastsætter en opbevaringstid | Versionsplan godkendt af ejeren 22-10-2026. Lagt sammen i `main` 22-10-2026 (PR #57, merge-commit 5cf2a9a) og pakket til udlevering efter ejerens besked. |
 
 **Leveringsrækkefølge (ejerens beslutning 22-10-2026):** separate opdateringer, som gennemgås og godkendes hver for sig:
 v1.26.0 (EA-test, PR #43 – leveret) → v1.26.2 (opdateringsrettelse + profilskifter, PR #49 – første installation manuel) → v1.27.0 (Fornyelsesoverblik, PR #44 – lagt sammen)
@@ -65,7 +65,7 @@ så programmet påstår ingen compliance.
 | Etape | Indhold | Afhænger af | Acceptkriterier |
 |---|---|---|---|
 | 1 – v1.30.0 | Fælles aktivitetslog (punkt 10, grundlag for alt andet) | – | Alle ændringer i kernedata logges med person, tid, før/efter og periode, i samme transaktion. Kun tilføjelse, kontrol af kæden. Historik pr. linje/subscription/tilbud for dem, der må se dem. Ældre data vises som "ikke registreret". Ingen ændring af eksisterende regler. |
-| 2 | Opgaver og ejerskab (punkt 1 og 6, del 1): én opgavetabel knyttet til de eksisterende nøgler (linje + periode, subscription + periode, tilbud, koncern) med ejer, frist, næste handling og udsæt/afslut med begrundelse. "Uden ejer"-liste til den, der fordeler. | Etape 1. Beslutning om sagsbegrebet (se nedenfor). #55 for rollen "fordeler". | Ingen dubletter (fast nøgle pr. kilde, enhed, periode og type). Afsluttede opgaver genåbnes aldrig automatisk. Alle skift logges. Rettighed på serveren. |
+| 2 | Opgaver og ejerskab (punkt 1 og 6, del 1): én opgavetabel knyttet til de eksisterende nøgler (linje + periode, subscription + periode, tilbud, koncern) med ejer, frist, næste handling og udsæt/afslut med begrundelse. "Uden ejer"-liste til den, der fordeler. | Etape 1. Fornyelseskurven (#59) som arbejdsenhed – ejerens afklaring 22-10-2026. #55 for rollen "fordeler". | Ingen dubletter (fast nøgle pr. kilde, enhed, periode og type). Afsluttede opgaver genåbnes aldrig automatisk. Alle skift logges. Rettighed på serveren. |
 | 3 | Kontrolpunkter (punkt 2): T-dage under Indstillinger, som laver opgaver via etape 2. Udløb, prisbeskyttelse, opsigelse og interne frister holdes adskilt. | Etape 2 | Ændret udløbsdato følger periodereglen (v1.23.0). Gentagen import giver ingen nye opgaver. Afsluttede sager springes over. |
 | 4 | Risiko (punkt 3): årsag, alvor (Ukendt er standard), ansvarlig, handling, frist og resultat på samme nøgler. | Etape 2–3 | Ukendt ≠ lav. Forklaring på hver markering. Opfølgning ved kontrolpunkter. |
 | 5 | Mine næste handlinger (punkt 1): én prioriteret liste på Min side. | Etape 2–4, PR #56 | Samme tal og kategorier som Fornyelsesoverblikket. Udfør næste handling med få klik. |
@@ -176,10 +176,10 @@ Renewal-tilbud med status Kladde og ikke den udvælgelse, der findes i dag.
 - **"I gang":** afklaret – en kurvlinje er I gang og viser sin kurv. Den afledte kategori skal defineres i `statuses.py`
   (som "I tilbud" i dag) og må ikke overskrive en skrevet status eller gå forud for Fravalgt/Booket.
 - **Kundeaccept og booking:** afklaret – én samlet registrering, Tilbud → **Booket**, som Booket-knappen i dag (v1.28.0).
-  Ingen særskilt registrering af kundeaccept. Besvarer spørgsmålet i TODO 40 på PR #57, som opdateres, når #57 er lagt sammen.
-- **Sagsbegrebet (TODO 39 på PR #57):** forslaget "koncern + udløbsperiode" er ikke valgt som grundlag for kurvene.
+  Ingen særskilt registrering af kundeaccept. Besvarer spørgsmålet i TODO 40.
+- **Sagsbegrebet (TODO 39):** forslaget "koncern + udløbsperiode" er ikke valgt som grundlag for kurvene.
   Etape 2–5 (opgaver, kontrolpunkter, risiko, Mine næste handlinger) skal tage højde for, at kurven – ikke en automatisk
-  sag – er arbejdsenheden. Dette indarbejdes i etape-tabellen, når PR #57 er lagt sammen.
+  sag – er arbejdsenheden. Etape-tabellen er opdateret (etape 2 afhænger af fornyelseskurven).
 
 ## Bemærkninger
 - Ifølge #6 skal programmet bagefter prioritere fejlrettelser og færdiggørelse frem for nye funktioner.
