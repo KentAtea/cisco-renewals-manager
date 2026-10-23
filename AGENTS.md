@@ -150,7 +150,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Annullér booking (#77, v1.35.0) | `python tests/cancel_booking_test.py` · med server (tom database): `python tests/cancel_booking_ui_test.py` |
 | Koblingsresultat og Line Type (#80, v1.35.1) | `python tests/link_report_test.py` · `python tests/new_coverage_test.py` · med server (tom database): `python tests/link_report_ui_test.py` |
 | Gentegningskladde, GK-numre og Navision-kladdenummer (#73, v1.35.4) | `python tests/gk_terms_test.py` · med server (tom database): `python tests/gk_terms_ui_test.py` |
-| Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` |
+| Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` · `python tests/access_ui_test.py` (siden Brugere og adgang) |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
