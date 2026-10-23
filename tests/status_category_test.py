@@ -65,7 +65,7 @@ def line(n):
         c.row_factory = sqlite3.Row
         return dict(c.execute('SELECT * FROM renewal_rows WHERE instance=?', (str(770100 + n),)).fetchone())
 for n, st in STAT.items():
-    if st: renewal.update(db, {'rids': [line(n)['rid']], 'field': 'customer_status', 'value': st, 'build': renewal.current_build(db)})
+    if st: renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [line(n)['rid']], 'field': 'customer_status', 'value': st, 'build': renewal.current_build(db)})
 wl = {x['instance']: x for x in renewal.work_lines(db) if x['instance'].startswith('7701')}
 cats = {n: wl[str(770100 + n)]['cat'] for n in STAT}
 check(cats == {1: 'none', 2: 'in_progress', 3: 'in_progress', 4: 'booked', 5: 'booked', 6: 'declined', 7: 'declined', 8: 'declined', 9: 'in_progress'},

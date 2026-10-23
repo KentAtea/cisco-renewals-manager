@@ -84,10 +84,10 @@ def event(c, q, action, actor, details=None):
                json.dumps(details or {}, ensure_ascii=False)))
     # v1.30.0: booking og genåbning står også i den fælles aktivitetslog (samme transaktion). "Gemt" logges allerede af
     # /api/save som "Tilbud oprettet/opdateret" – derfor ikke her (ingen dobbeltregistrering). Aktøren sættes af serveren.
-    if action in ('booked', 'reopened'):
+    if action in ('booked', 'reopened', 'all_declined'):
         activity.log(c, 'quote_' + action, 'quote', f"{q.get('kind') or 'renewal'}:{q.get('draft') or ''}", customer=q.get('name') or '',
                      ref=_ref(q), details={'quote_id': q['id'], 'type': 'Renewal', **{k: v for k, v in (details or {}).items()
-                                                                                     if k in ('booked_now', 'already', 'ack_overlap', 'booked_at', 'booked_by', 'previous_status')}})
+                                                                                     if k in ('booked_now', 'already', 'ack_overlap', 'booked_at', 'booked_by', 'previous_status', 'excluded', 'lines')}})
 
 
 def _ref(q):
@@ -367,8 +367,9 @@ def sync_saved(db, quote_id, actor=''):
 
 def _plan(c, q, can):
     """Bookingplan for tilbuddets nyeste version: hvilke linjer bliver Booket, og hvilke kan ikke."""
+    import locks
     s = _empty()
-    s.update(to_book=[], already=[], blocked=[])
+    s.update(to_book=[], already=[], blocked=[], locked=[])
     others = _others(c, q)
     for item in _lines(q):
         s['lines'] += 1
@@ -388,7 +389,15 @@ def _plan(c, q, can):
         if statuses.is_optout(r['nav']):
             s['blocked'].append({'line': _label(item), 'reason': 'Fravalgt i Navision (Servicetilstand) – bookes ikke'})
         elif st in statuses.BOOKED:
-            s['already'].append({'line': _label(item), 'status': st})
+            # Leverance 3 (#63): første booking låser linjen for perioden. Kun en booking fra DETTE tilbud (samme kladdenummer,
+            # fx efter Genåbn) tæller som "allerede booket"; en anden tilbudsbooking eller en manuel Booket blokerer.
+            lk = locks.lock_for(c, r)
+            if lk and lk['kind'] == 'quote' and lk['draft'] == q['draft'] and lk['quote_kind'] == q['kind']:
+                s['already'].append({'line': _label(item), 'status': st})
+            else:
+                s['locked'].append({'line': _label(item), 'kind': (lk or {}).get('kind', 'manual'), 'ref': (lk or {}).get('ref', ''),
+                                    'label': (lk or {}).get('label', f'Status "{st}"'),
+                                    'reason': ((lk or {}).get('label', f'Status "{st}"')) + ' – fjern linjen fra dette tilbud (eller fravælg den), før tilbuddet kan bookes'})
         elif st in statuses.DECLINED_SET:
             s['blocked'].append({'line': _label(item), 'reason': f'Status "{st}" (Fravalgt) – ret status i Fornyelsesoverblikket først'})
         else:
@@ -432,8 +441,24 @@ def book(db, quote_id, actor='', confirm=False, ack_overlap=False):
             import users
             users.require(c, actor, 'renewal', users.EDIT)   # samme besked som overalt (svar 403)
         plan = _plan(c, q, can)
+        # Leverance 3 (#63): alle relevante linjer er aktivt fravalgt -> handlingen kan gennemføres; tilbuddets slutstatus er
+        # Fravalgt. Ingen linje bliver Booket, ingen bookinglås og ingen bookingomsætning (der skrives ingen linjestatus).
+        all_declined = plan['selected'] == 0 and plan['excluded'] > 0
         if not confirm:
-            return {'dry_run': True, 'plan': _public(plan)}
+            return {'dry_run': True, 'plan': _public(plan) | {'all_declined': all_declined}}
+        if plan['locked']:
+            raise Conflict(f"{len(plan['locked'])} linje(r) er allerede booket for denne fornyelse – en anden booking af samme linje er "
+                           'ikke tilladt (heller ikke med overlap-bekræftelse). Fjern eller fravælg linjerne i dette tilbud. Intet er ændret.',
+                           locked=plan['locked'], plan=_public(plan))
+        if all_declined:
+            n = plan['excluded']
+            msg = f'Ingen linjer er booket. Alle {n} linjer i tilbuddet er fravalgt, og tilbuddet har status Fravalgt.'
+            if (q.get('status') or '') == 'Fravalgt':
+                return {'ok': True, 'unchanged': True, 'all_declined': True, 'booked_now': 0, 'message': msg + ' (Allerede registreret – intet ændret.)'}
+            c.execute("UPDATE quotes SET status='Fravalgt' WHERE id=?", (q['id'],))
+            event(c, q, 'all_declined', actor, {'excluded': n, 'lines': plan['lines'], 'previous_status': q.get('status') or ''})
+            ok = True
+            return {'ok': True, 'all_declined': True, 'booked_now': 0, 'status': 'Fravalgt', 'message': msg}
         if plan['overlaps'] and not ack_overlap:
             raise Conflict('Linjer i tilbuddet findes også i andre tilbud. Bekræft, at du har set overlappet.', need_ack=True, plan=_public(plan))
         if not plan['to_book'] and not plan['already']:

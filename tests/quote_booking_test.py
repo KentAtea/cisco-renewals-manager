@@ -166,7 +166,7 @@ try:
     quote_sync.book(db, qa, 'Bo', confirm=True, ack_overlap=True); check(False, 'Ældre version kan ikke bookes')
 except ValueError as e:
     check('nyeste version' in str(e), 'Kun tilbuddets nyeste version kan bookes')
-renewal.update(db, {'rids': [R[INST(8)]['rid']], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': renewal.current_build(db)})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [R[INST(8)]['rid']], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': renewal.current_build(db)})
 _, s4 = save('KL-1001', [line(1, True), line(2), line(3), line(4), line(7), line(8)], 'Carl', qid=qa2)
 R = rows()
 check(R[INST(7)]['customer_status'] == '' and R[INST(8)]['customer_status'] == 'Afventer kunden',
@@ -273,7 +273,7 @@ check(R['771112']['owner_src'] != 'Tilbud KL-R3' and R['771112']['status_cat_key
 
 print('   Fund 3 – genvalg efter manuelle ændringer (også samme tekst igen):')
 qm, _ = save('KL-R4', [dl(15, True)], 'Bo')
-def setst(n, v): renewal.update(db, {'rids': [rows3()[DEV[n][0]]['rid']], 'field': 'customer_status', 'value': v, 'build': renewal.current_build(db)})
+def setst(n, v): renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [rows3()[DEV[n][0]]['rid']], 'field': 'customer_status', 'value': v, 'build': renewal.current_build(db)})
 setst(15, 'Afventer kunden'); setst(15, 'Kunden har fravalgt')
 _, sm = save('KL-R4', [dl(15)], 'Bo', qid=qm)
 check(rows3()['771115']['customer_status'] == 'Kunden har fravalgt' and sm['reverted'] == 0, 'Manuel ændring bevares, selv om teksten senere er den samme som tilbuddets')
@@ -301,7 +301,7 @@ with sqlite3.connect(db) as c:
     ev_before = c.execute('SELECT COUNT(*) FROM pmc_status_events').fetchone()[0]
 pmc.save_import(db, 'pmc3.xlsx', pmc3('Afventer salg', 'TESTKUNDE SIGMA HOLDING A/S'), {}, {}); renewal.rebuild(db, force=True)
 check(rows3()['771117']['customer_status'] == 'Kunden har fravalgt', 'Nyt kundenavn i arket: forrangen følger linjen (samme instans)')
-renewal.update(db, {'rids': [rows3()['771117']['rid']], 'field': 'comment', 'value': 'Kunden vil tænke over det', 'build': renewal.current_build(db)})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [rows3()['771117']['rid']], 'field': 'comment', 'value': 'Kunden vil tænke over det', 'build': renewal.current_build(db)})
 _, s17 = save('KL-R7', [dl(17)], 'Bo', qid=q17)
 R = rows3()
 check(R['771117']['customer_status'] == 'Kunden har fravalgt' and s17['reverted'] == 0 and s17['kept'] == 1,

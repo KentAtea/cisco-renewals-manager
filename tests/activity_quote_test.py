@@ -52,7 +52,7 @@ def ev(**kw):
 def n_ev():
     with sqlite3.connect(db) as c: return c.execute('SELECT COUNT(*) FROM activity_log').fetchone()[0]
 def key(n): return 'I:' + INST(n)
-def upd(body): return renewal.update(db, {**body, 'build': renewal.current_build(db)})
+def upd(body): return renewal.update(db, {'reason': 'Testårsag (opdigtet)', **body, 'build': renewal.current_build(db)})
 def line(n, excluded=False):
     return {'product': 'C9300-48P', 'serial': 'FOCA%04d' % n, 'instance': INST(n), 'qty': '1', 'major_minor': 'Major', 'net_usd': '100', 'excluded': excluded}
 def save(draft, lines, owner, qid=None):

@@ -129,7 +129,7 @@ def line(n):
         c.row_factory = sqlite3.Row
         return dict(c.execute('SELECT * FROM renewal_rows WHERE instance=?', (str(990100 + n),)).fetchone())
 def set_line(n, field, value):
-    return renewal.update(db, {'rids': [line(n)['rid']], 'field': field, 'value': value, 'build': renewal.current_build(db)})
+    return renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [line(n)['rid']], 'field': field, 'value': value, 'build': renewal.current_build(db)})
 def wl_for(n):
     return [x for x in renewal.work_lines(db) if x['instance'] == str(990100 + n)]
 
@@ -285,6 +285,8 @@ with sqlite3.connect(db) as c:
 renewal.rebuild(db)
 check(line(8)['customer_status'] == 'Booket', 'Udgangspunkt: forkert "Booket" i den nye periode')
 n_hist = q('SELECT COUNT(*) FROM period_history')[0][0]
+import locks   # #63: en (forkert) manuel Booket er låst – den ophæves med "Ophæv manuel Booket" (årsag), derefter rettes status
+locks.release_manual(db, {'rids': [line(8)['rid']], 'build': renewal.current_build(db), 'reason': 'Forkert periode (v1.23.0-fejl) – opdigtet test'})
 set_line(8, 'customer_status', 'Tilbud sendt')           # rettelsen: sæt den rigtige status i programmet
 for i in (1, 2):
     newsheet('Booket', 'Ordre A', 'Booket', 'Kunden ringer i maj', 'Afventer kunden', 'Ordre C', 'Booket', 'Ordre D')
@@ -303,7 +305,7 @@ pmc_imp(sheet4)
 check(all(line(n)['customer_status'] == '' for n in (12, 13, 14)), 'Udgangspunkt: den nye periode er åben på alle tre linjer')
 check(line(12)['comment'] == 'Ny kommentar 12' and line(13)['comment'] == '', 'Ny kommentar er aktuel; uændret kommentar er ikke')
 def follow(n, field=''):
-    return renewal.update(db, {'rids': [line(n)['rid']], 'action': 'follow_pmc', 'field': field, 'build': renewal.current_build(db)})
+    return renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [line(n)['rid']], 'action': 'follow_pmc', 'field': field, 'build': renewal.current_build(db)})
 def booked_now(n): return [x['date'].isoformat() for x in wl_for(n) if x['state'] == 'booked']
 # a) enkeltlinje i Fornyelsesoverblikket, status
 set_line(12, 'customer_status', 'Tilbud sendt'); follow(12, 'customer_status')
@@ -316,7 +318,7 @@ set_line(12, 'comment', 'Programmets note 12'); follow(12, 'comment')
 check(line(12)['comment'] == 'Ny kommentar 12', 'Følg arket (kommentar): arkets nye kommentar for den nye periode bruges')
 # c) massehandling (begge felter) på flere linjer
 set_line(14, 'customer_status', 'Tilbud sendt'); set_line(13, 'customer_status', 'Udbud')
-renewal.update(db, {'rids': [line(13)['rid'], line(14)['rid']], 'action': 'follow_pmc', 'field': '', 'build': renewal.current_build(db)})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [line(13)['rid'], line(14)['rid']], 'action': 'follow_pmc', 'field': '', 'build': renewal.current_build(db)})
 check(line(13)['customer_status'] == '' and line(14)['customer_status'] == '' and line(14)['comment'] == 'Ny kommentar 14',
       'Følg arket som massehandling: ingen gammel "Booket" i den nye periode; ny kommentar bruges')
 # d) PMC-ark-visningen

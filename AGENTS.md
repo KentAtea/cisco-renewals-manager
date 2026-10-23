@@ -146,7 +146,8 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Mac-version, pakke og opdatering på Mac/Linux (v1.29.0) | `python tests/mac_compat_test.py` (finder selv python3.9/3.10, hvis de findes) · med server: `python tests/export_test.py` (Excel og PDF) |
 | Aktivitetslog (v1.30.0) | `python tests/activity_test.py` · `python tests/activity_quote_test.py` (tilbud, booking, genvalg) · med server (tom database): `python tests/activity_ui_test.py` |
 | Fornyelseskurve (v1.31.0) | `python tests/basket_test.py` · `python tests/basket_close_test.py` (afslut/annullér/genåbn) · med server (tom database): `python tests/basket_ui_test.py` · `python tests/basket_close_ui_test.py` |
-| QS-import (#66, forslag v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
+| Bookinglås og manuel Booket (#63, v1.32.0) | `python tests/booking_lock_test.py` · med server (tom database): `python tests/booking_lock_ui_test.py` |
+| QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -196,6 +197,13 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   en status eller et fravalg. Efter-optællingen beregnes med `renewal.classify_row`, som om kurven ikke bidrager, og
   bekræftelsen kontrolleres med en kontrolnøgle inde i skrivelåsen. Lukkede kurve kan ikke ændres.
   Ændringer og hændelser i aktivitetsloggen skrives i samme transaktion.
+- **Bookinglås (#63):** defineres i `locks.py` – ingen egen tabel. Låst = linjens status er en Booket-status
+  (`statuses.BOOKED`) i dens nuværende periode; oprindelsen er en aktiv tilbudsbooking (`quote_line_sync`, kontrolleret
+  med `quote_sync._still_ours`) eller manuel (årsag fra aktivitetsloggen; mangler den, opfindes den ikke). En anden
+  booking af en låst linje afvises; manuel Booket kræver årsag; en låst linje kan ikke skifte væk fra Booket ad almindelig
+  vej (`locks.guard_status_change`) – kun "Ophæv manuel Booket" (`locks.release_manual`) for manuelle markeringer.
+  Tilbudsbookinger kan ikke frigives (uafklaret). Skift mellem Booket-statusser bevarer tilbudsbookingens oprindelse
+  (`locks._booked_since`). Manuel årsag kun fra den aktuelle registrering i linjens nuværende periode (`locks._manual_source`).
 - **QS-import (#66):** defineres i `qs.py` (tabellerne `qs_imports`, `qs_lines`, `qs_field_log`, `qs_stage`). QS-filen
   lægges i PMC-feltet og genkendes på faner og overskrifter (`qs.detect`). Den rører aldrig PMC-snapshottet, status,
   kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme

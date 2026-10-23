@@ -81,11 +81,11 @@ for label, args in [('Overblikket, første side', {'view': 'counts'}), ('Overbli
 paste = '\n'.join(SER(i * 3) if i % 2 else INST(i * 3) for i in range(1000))
 r, s = timed(lambda: renewal.search(db, {'q': paste}), 2)
 check(s < 1.0 and r['multi']['found'] == 1000, f"1.000 indsatte numre: {s * 1000:.0f} ms, {r['multi']['found']} fundet")
-_, s = timed(lambda: renewal.update(db, {'build': B0, 'rids': [free[0]], 'field': 'customer_status', 'value': 'Tilbud sendt'}))
+_, s = timed(lambda: renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': B0, 'rids': [free[0]], 'field': 'customer_status', 'value': 'Tilbud sendt'}))
 check(s < 1.0, f'Gem status på én linje: {s * 1000:.0f} ms')
-_, s = timed(lambda: renewal.update(db, {'build': B0, 'rids': [inpmc[0]], 'field': 'comment', 'value': 'Ring tirsdag'}))
+_, s = timed(lambda: renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': B0, 'rids': [inpmc[0]], 'field': 'comment', 'value': 'Ring tirsdag'}))
 check(s < 1.0, f'Gem kommentar på en PMC-linje: {s * 1000:.0f} ms')
-_, s = timed(lambda: renewal.update(db, {'build': B0, 'rids': free[:500], 'field': 'customer_status', 'value': 'Afventer kunden'}), 1)
+_, s = timed(lambda: renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': B0, 'rids': free[:500], 'field': 'customer_status', 'value': 'Afventer kunden'}), 1)
 check(s < 3.0, f'Massestatus på 500 linjer: {s * 1000:.0f} ms (grænse 3 sek.)')
 
 print('2) Massesøgning:')
@@ -122,7 +122,7 @@ def boom(*a):
     return orig(*a)
 pmc.update_line_c = boom
 try:
-    renewal.update(db, {'build': B0, 'rids': inpmc[1:6], 'field': 'customer_status', 'value': 'Booket'})
+    renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': B0, 'rids': inpmc[1:6], 'field': 'customer_status', 'value': 'Booket'})
 except RuntimeError:
     pass
 pmc.update_line_c = orig
@@ -144,10 +144,10 @@ ths = [threading.Thread(target=searcher, args=(k,)) for k in range(3)]
 [x.start() for x in ths]
 want = {}
 for i in range(60):
-    rid, val = free[100 + i % 40], ['Tilbud sendt', 'Afventer kunden', 'Booket'][i % 3]
+    rid, val = free[100 + i % 40], ['Tilbud sendt', 'Afventer kunden', 'Afventer salg'][i % 3]   # #63: Booket låser nu linjen – testen handler om noget andet, så en åben status bruges
     a = time.perf_counter()
     try:
-        renewal.update(db, {'build': B0, 'rids': [rid], 'field': 'customer_status', 'value': val}); want[rid] = val
+        renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': B0, 'rids': [rid], 'field': 'customer_status', 'value': val}); want[rid] = val
     except Exception as e:
         errs.append(f'gem: {e}')
     worst[0] = max(worst[0], time.perf_counter() - a)
@@ -170,7 +170,7 @@ th.start(); time.sleep(0.3)
 vals, stale = {}, 0
 for i, rid in enumerate(free[200:230]):
     try:
-        renewal.update(db, {'build': b5, 'rids': [rid], 'field': 'comment', 'value': f'under ombygning {i}'}); vals[rid] = f'under ombygning {i}'
+        renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': b5, 'rids': [rid], 'field': 'comment', 'value': f'under ombygning {i}'}); vals[rid] = f'under ombygning {i}'
     except renewal.Stale:
         stale += 1  # listen blev skiftet ud undervejs: gem afvises (intet gemt) – brugeren henter listen igen
     except Exception as e:
@@ -201,7 +201,7 @@ recon.classify = orig_cls
 r = renewal.search(db, {'view': 'counts'})
 check(r['total'] > 0, 'Den gamle liste bruges fortsat efter fejlen')
 rid = free[300]
-renewal.update(db, {'rids': [rid], 'field': 'customer_status', 'value': 'Tilbud sendt', 'build': r['build']})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [rid], 'field': 'customer_status', 'value': 'Tilbud sendt', 'build': r['build']})
 with sqlite3.connect(db) as c:
     ident = c.execute('SELECT ident FROM renewal_rows WHERE rid=?', (rid,)).fetchone()[0]
 renewal.rebuild(db, force=True)
@@ -228,8 +228,8 @@ b0 = renewal.search(db, {})['build']
 fired = []
 def mid(*a, **k):
     if len(fired) == 0 and n_mid[0] == 3000:  # efter at data er læst ind, før den nye liste er skiftet ind
-        renewal.update(db, {'rids': [pick[0]], 'field': 'comment', 'value': 'gemt midt i', 'build': b0})
-        renewal.update(db, {'rids': [ppick[0]], 'field': 'customer_status', 'value': 'Afventer salg', 'build': b0})
+        renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [pick[0]], 'field': 'comment', 'value': 'gemt midt i', 'build': b0})
+        renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [ppick[0]], 'field': 'customer_status', 'value': 'Afventer salg', 'build': b0})
         fired.append(1)
     n_mid[0] += 1
     return orig_cls(*a, **k)
@@ -253,14 +253,14 @@ renewal.rebuild(db, force=True)
 r2 = renewal.search(db, {'q': 'TESTKUNDE 5 '})
 check(r2['build'] != r1['build'], 'Ombygningen giver listen et nyt udgavenummer')
 try:
-    renewal.update(db, {'rids': sel, 'field': 'customer_status', 'value': 'Booket', 'build': r1['build']}); check(False, 'Gamle markeringer afvises')
+    renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': sel, 'field': 'customer_status', 'value': 'Booket', 'build': r1['build']}); check(False, 'Gamle markeringer afvises')
 except renewal.Stale as e:
     check('Intet er gemt' in str(e), 'Gamle markeringer afvises med en tydelig besked')
 with sqlite3.connect(db) as c:
     after = c.execute(f"SELECT COUNT(*) FROM renewal_rows WHERE customer_status='Booket' AND ident IN ({','.join('?' * len(before))})", [b[0] for b in before]).fetchone()[0]
     wrong = c.execute(f"SELECT COUNT(*) FROM renewal_rows WHERE customer_status='Booket' AND rid IN ({','.join(map(str, sel))})").fetchone()[0]
 check(after == 0 and wrong == 0, 'Ingen linjer (hverken de gamle eller dem med samme nummer nu) har fået status')
-renewal.update(db, {'rids': [x['rid'] for x in r2['rows'][:3]], 'field': 'customer_status', 'value': 'Tilbud sendt', 'build': r2['build']})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [x['rid'] for x in r2['rows'][:3]], 'field': 'customer_status', 'value': 'Tilbud sendt', 'build': r2['build']})
 check(True, 'Med det nye udgavenummer gemmes markeringen')
 
 print('8b) Gem uden udgavenummer:')
@@ -286,7 +286,7 @@ with sqlite3.connect(db) as c:
     s1 = snap()
 check(s0 == s1, 'Uden gyldigt udgavenummer (mangler, tomt, forkert) ændres ingen linjer – hverken status, kommentar, hændelser eller log')
 try:
-    renewal.update(db, {'rids': sel3, 'field': 'comment', 'value': 'x'})
+    renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': sel3, 'field': 'comment', 'value': 'x'})
 except renewal.Stale as e:
     check('Intet er gemt' in str(e) and 'Genindlæs' in str(e), f'Tydelig dansk besked ved manglende udgavenummer')
 

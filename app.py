@@ -1153,9 +1153,11 @@ class Handler(BaseHTTPRequestHandler):
     except sqlite3.OperationalError:fx_hist=[]
     info=quote_sync.overview_info(c).get(qid,{})   # v1.28.0 (#50): booking, overlap med andre tilbud og historik
     qhist=quote_sync.history(c,qid)
+    import locks
+    qlocks=locks.quote_locks(c,dict(row)|{'kind':(row['kind'] if 'kind' in row.keys() else '') or 'renewal'})   # #63: låste linjer (gråtones)
     latest_id=c.execute("SELECT id FROM quotes WHERE draft=? AND COALESCE(kind,'renewal')=COALESCE(?,'renewal') AND COALESCE(deleted,0)=0 ORDER BY version DESC LIMIT 1",(row['draft'],row['kind'] if 'kind' in row.keys() else 'renewal')).fetchone()
    self.respond(200,dict(row)|{'lines':json.loads(row['lines']),'owner_events':events,'fx_history':fx_hist,'overlaps':info.get('overlaps',[]),
-                'latest':bool(latest_id and latest_id[0]==qid),'quote_history':qhist});return
+                'latest':bool(latest_id and latest_id[0]==qid),'quote_history':qhist,'locks':qlocks});return
   elif re.fullmatch(r'/api/export/(customer|journal|pdf)/\d+',p):
    kind,qid=p.split('/')[3:5]
    with sqlite3.connect(DB) as c:
@@ -1216,7 +1218,7 @@ class Handler(BaseHTTPRequestHandler):
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
- FUNC_POST={'/api/renewal/edit':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
+ FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
             '/api/koncern/move':'koncern',
@@ -1484,6 +1486,14 @@ class Handler(BaseHTTPRequestHandler):
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>2000:raise ValueError('Ugyldig ændring')
     data=json.loads(self.rfile.read(length))
+    if str(data.get('field','')) in ('','customer_status'):   # #63: "Følg PMC-arket igen" må ikke frigive en bookinglås
+     import locks
+     with sqlite3.connect(DB) as c0:
+      c0.row_factory=sqlite3.Row
+      rr=c0.execute('SELECT * FROM renewal_rows WHERE pmc_id=? ORDER BY minor, rid LIMIT 1',(int(data['id']),)).fetchone()
+      xl=c0.execute("SELECT COALESCE(xl_status,'') FROM pmc_rows WHERE id=?",(int(data['id']),)).fetchone()
+      msg=locks.guard_status_change(c0,dict(rr),xl[0] if xl else '') if rr and xl and xl[0]!=(rr['customer_status'] or '') else ''
+     if msg:raise ValueError(msg+' Intet er ændret.')
     done=pmc.follow_pmc(DB,int(data['id']),str(data.get('field','')))
     renewal.sync_pmc_row(DB,int(data['id']))
     self.respond(200,{'ok':True,'followed':done});return
@@ -1508,11 +1518,18 @@ class Handler(BaseHTTPRequestHandler):
     try:self.respond(200,renewal.update(DB,data))
     except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True})
     return
+   if p=='/api/renewal/release-booked':   # #63: "Ophæv manuel Booket" – redigeringsret (FUNC_POST), årsag, log i samme transaktion
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>200000:raise ValueError('Ugyldig forespørgsel')
+    import locks
+    try:self.respond(200,locks.release_manual(DB,json.loads(self.rfile.read(length))))
+    except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True})
+    return
    if p=='/api/pmc/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>5000:raise ValueError('Ugyldig ændring')
     data=json.loads(self.rfile.read(length))
-    pmc.update_line(DB,int(data['id']),str(data['field']),str(data.get('value','')))
+    pmc.update_line(DB,int(data['id']),str(data['field']),str(data.get('value','')),str(data.get('reason') or ''),enforce=True)   # #63: årsag + bookinglås
     renewal.sync_pmc_row(DB,int(data['id']))
     self.respond(200,{'ok':True});return
    if p=='/api/preview-import':
@@ -1641,7 +1658,7 @@ class Handler(BaseHTTPRequestHandler):
     with sqlite3.connect(DB) as c:
      if action in ('status','owner'):
       value=str(data.get('value','')).strip()[:120]
-      if action=='status' and value not in ('Kladde','Sendt til kunden','Afventer svar','Godkendt','Afvist','Udløbet'):raise ValueError('Ukendt status')
+      if action=='status' and value not in ('Kladde','Sendt til kunden','Afventer svar','Godkendt','Afvist','Fravalgt','Udløbet'):raise ValueError('Ukendt status')
       if action=='owner' and value!=str(old[0] or ''):
        c.execute('INSERT INTO owner_events(quote_id,previous_owner,new_owner,changed_at) VALUES(?,?,?,?)',(qid,str(old[0] or ''),value,datetime.datetime.now().isoformat(timespec='seconds')))
       c.execute(f'UPDATE quotes SET {action}=? WHERE id=?',(value,qid))

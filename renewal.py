@@ -963,6 +963,11 @@ def search(db, args):
                 r['prev'] = prev[r['ident']]
     with sqlite3.connect(db) as c3:
         offers = _offers(c3, [r.get('pmc_id') for r in rows])
+        import locks   # #63: bookinglås på de viste linjer (reference eller årsag)
+        lk = locks.locks_for(c3, [r for r in rows if (r.get('customer_status') or '') in BOOKED])
+    for r in rows:
+        if r.get('ident') in lk:
+            r['lock'] = {k: lk[r['ident']][k] for k in ('kind', 'label', 'ref', 'reason', 'by', 'at') if k in lk[r['ident']]}
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r.pop('stext', None)
@@ -1093,8 +1098,20 @@ def update(db, data):
         for k in range(0, len(rids), 500):
             part = rids[k:k + 500]
             rows += [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE rid IN ({",".join("?" for _ in part)})', part)]
-        followed = skipped = 0
+        followed = skipped = locked = 0
         batch = {'n': len(rows), 'ref': f'Massehandling {stamp} ({len(rows)} linjer)'}
+        # Leverance 3 (#63): manuel Booket kræver en ikke-tom årsag, og en låst linje (bookinglås) kan ikke skifte væk fra
+        # Booket ad denne vej (manuel: "Ophæv manuel Booket"; tilbudsbooking: kan ikke frigives her). Alt eller intet.
+        import locks
+        reason = str(data.get('reason') or '').strip()
+        if len(reason) > 1000:
+            raise ValueError('Årsagen er for lang (højst 1000 tegn)')
+        if field == 'customer_status' and action not in ('follow_pmc', 'dismiss'):
+            if value in BOOKED and not reason and any((r['customer_status'] or '') != value for r in rows):
+                raise ValueError('Skriv en årsag til den manuelle Booket-markering. Intet er gemt.')
+            blocked = [m for m in (locks.guard_status_change(c, r, value) for r in rows if (r['customer_status'] or '') != value) if m]
+            if blocked:
+                raise ValueError('Bookinglås – intet er gemt. ' + ' '.join(blocked[:5]) + (f' (+{len(blocked) - 5} flere)' if len(blocked) > 5 else ''))
         for r in rows:
             if action == 'follow_pmc':
                 if r['pmc_id'] is None:
@@ -1102,6 +1119,11 @@ def update(db, data):
                     continue
                 if r['pmc_id'] in done:
                     continue
+                if field in ('', 'customer_status'):
+                    xl = c.execute("SELECT COALESCE(xl_status,'') FROM pmc_rows WHERE id=?", (r['pmc_id'],)).fetchone()
+                    if xl and xl[0] != (r['customer_status'] or '') and locks.guard_status_change(c, r, xl[0]):
+                        locked += 1   # #63: "Følg PMC-arket igen" frigiver ikke en bookinglås
+                        continue
                 done.add(r['pmc_id'])
                 followed += follow_pmc_row_c(c, r, field, batch=batch)
                 continue
@@ -1118,7 +1140,7 @@ def update(db, data):
                 _mark(c, 'ident', r['ident'])
                 _alog(c, r, 'line_dismiss', '', r.get('signal') or '', '', batch)
                 continue
-            write_c(c, r, field, value, stamp, done, batch=batch)
+            write_c(c, r, field, value, stamp, done, batch=batch, reason=reason if field == 'customer_status' else '')
         c.execute('COMMIT')
     except BaseException:
         if c.in_transaction:
@@ -1128,7 +1150,7 @@ def update(db, data):
         c.close()
     _changed(db)
     if action == 'follow_pmc':
-        return {'ok': True, 'updated': followed, 'skipped': skipped}
+        return {'ok': True, 'updated': followed, 'skipped': skipped, 'locked': locked}
     return {'ok': True, 'updated': len(rows)}
 
 

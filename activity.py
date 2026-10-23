@@ -43,6 +43,8 @@ CATALOG = {
     'quote_untrash': 'Tilbud hentet fra papirkurv',
     'quote_booked': 'Tilbud booket',
     'quote_reopened': 'Tilbud genåbnet',
+    'quote_all_declined': 'Tilbud afsluttet – alle linjer fravalgt (intet booket)',
+    'manual_booked_released': 'Manuel Booket ophævet',
     'import_ccwr': 'Cisco-data (CCW-R) importeret',
     'import_pmc': 'PMC-ark importeret',
     'import_qs': 'QS-fil importeret',   # #66

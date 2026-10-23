@@ -67,7 +67,7 @@ with sync_playwright() as p:
 
     print('Gamle markeringer efter ombygning:')
     sent, dialogs, loads = [], [], [0]
-    pg.on('dialog', lambda d: (dialogs.append(d.message), d.accept()))
+    pg.on('dialog', lambda d: (dialogs.append(d.message), d.accept('Testårsag (opdigtet)') if d.type == 'prompt' else d.accept()))   # #63: manuel Booket kræver årsag
     def edit(route):
         body = json.loads(route.request.post_data or '{}'); sent.append(body)
         if body.get('build') != BUILD[0]:
