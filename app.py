@@ -526,13 +526,15 @@ def parse_xlsx(data):
   if header.get('A')!='Product Number' or header.get('Z')!='Extended Net Price':raise ValueError('Ukendt filformat: forventede enten en CCW-R-tilbudsfil (overskrifter på række 27) eller en Cisco CX EA-fil (IB Assessment)')
   # v1.11.7: optional Price Protection column (found by its header text, not guessed by position)
   pp_col=next((k for k,t in header.items() if 'price protection' in str(t).lower()),None)
+  # v1.35.1 (#80): Ciscos "Line Type" (RENEW = fornyelse, NEW = ny dækning) – findes på overskriften, ikke på placering
+  lt_col=next((k for k,t in header.items() if str(t).strip().lower()=='line type'),None)
   result=[]
   for row,v in rows:
    if row<=27 or not v.get('A') or not v.get('Z'):continue
    try: qty=D(v.get('S') or '0');net=D(v['Z'])
    except decimal.InvalidOperation:continue
    if qty<=0:continue
-   result.append({'row':row,'product':v.get('A',''),'description':v.get('B',''),'last_support':excel_date(v.get('C','')),'address':' '.join(part.strip() for part in (v.get('AF',''),v.get('AG','')) if part.strip()),'city':v.get('AH',''),'serial':v.get('D',''),'instance':v.get('E',''),'major_minor':v.get('F',''),'parent_instance':v.get('G',''),'service':v.get('J',''),'start':v.get('Q',''),'end':v.get('R',''),'qty':str(qty),'net_usd':str(net),'end_customer':str(v.get('AE','')).strip(),'price_protection':ccwr_date(v.get(pp_col,'')) if pp_col else ''})
+   result.append({'row':row,'product':v.get('A',''),'description':v.get('B',''),'last_support':excel_date(v.get('C','')),'address':' '.join(part.strip() for part in (v.get('AF',''),v.get('AG','')) if part.strip()),'city':v.get('AH',''),'serial':v.get('D',''),'instance':v.get('E',''),'major_minor':v.get('F',''),'parent_instance':v.get('G',''),'service':v.get('J',''),'start':v.get('Q',''),'end':v.get('R',''),'qty':str(qty),'net_usd':str(net),'end_customer':str(v.get('AE','')).strip(),'price_protection':ccwr_date(v.get(pp_col,'')) if pp_col else '','line_type':str(v.get(lt_col,'') if lt_col else '').strip().upper()})
   if not result:raise ValueError('Ingen servicelinjer fundet')
   return result
 
@@ -668,6 +670,29 @@ def customer_visible_lines(quote):
  """Customer-facing lines: omit zero-value rows without a serial or instance."""
  lines=json.loads(quote['lines'])
  return [x for x in lines if not x.get('excluded') and (money(x.get('sales_currency',x.get('sales_dkk',0)))!=0 or str(x.get('serial') or '').strip() or str(x.get('instance') or '').strip())]
+
+def make_link_report_xlsx(data):
+ """v1.35.1 (#80): koblingsresultatet for et tilbud som Excel – de linjer, resultatvinduet viser (årsag, forklaring,
+ Line Type, numre, produkt, beskrivelse). Kun oplysninger fra tilbuddet; ingen andre kundedata."""
+ import atea_style as A
+ rows=data.get('rows') if isinstance(data.get('rows'),list) else []
+ if not rows:raise ValueError('Der er ingen linjer at eksportere')
+ if len(rows)>5000:raise ValueError('For mange linjer')
+ cut=lambda v,n=300:str(v if v is not None else '')[:n]
+ out=io.BytesIO();wb=A.workbook(out);ws=wb.add_worksheet('Koblingsresultat')
+ head=wb.add_format({'font_name':'Arial','bold':True,'bg_color':A.GREY_50,'font_color':A.GREY_800,'bottom':1,'bottom_color':A.GREY_200})
+ body=wb.add_format({'font_name':'Arial','font_color':A.GREY_600,'valign':'top','text_wrap':True})
+ title=wb.add_format({'font_name':'Arial','bold':True,'font_size':14,'font_color':A.GREY_800})
+ ws.write(0,0,cut(data.get('title') or 'Koblingsresultat',200),title)
+ ws.write(1,0,cut(f"Tilbud: {data.get('ref') or ''} · Kunde: {data.get('customer') or ''} · Udtrukket: {datetime.datetime.now():%d-%m-%Y %H:%M}",300),body)
+ cols=[('section','Årsag',28),('explain','Hvad betyder det',48),('todo','Hvad kan du gøre',44),('line_type','Line Type',11),('instance','Instansnummer',16),
+       ('serial','Serienummer',18),('product','Produkt',22),('description','Beskrivelse',44),('detail','Detaljer',44)]
+ for i,(k,lbl,w) in enumerate(cols):ws.write(3,i,lbl,head);ws.set_column(i,i,w)
+ for n,r in enumerate(rows):
+  r=r if isinstance(r,dict) else {}
+  for i,(k,lbl,w) in enumerate(cols):ws.write_string(4+n,i,cut(r.get(k),500),body)
+ ws.freeze_panes(4,0);ws.autofilter(3,0,3+len(rows),len(cols)-1)
+ wb.close();return out.getvalue()
 
 def make_customer_xlsx(quote):
  """Excel-compatible customer workbook generated with bundled XlsxWriter."""
@@ -1518,6 +1543,16 @@ class Handler(BaseHTTPRequestHandler):
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>2000:raise ValueError('Ugyldig forespørgsel')
     self.respond(200,deadlines.mark(DB,json.loads(self.rfile.read(length)),self.profile_name()));return
+   if p=='/api/link-report/xlsx':   # v1.35.1 (#80): koblingsresultatet som Excel (det, vinduet viser)
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>3000000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    try:self.need('quotes_renewal','view')
+    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+    payload=make_link_report_xlsx(data)
+    self.alog('export','export','koblingsresultat',ref=str(data.get('ref') or '')[:80],details={'linjer':len(data.get('rows') or [])})
+    name='Koblingsresultat_'+clean_name(data.get('ref') or 'tilbud')+'_'+datetime.date.today().isoformat()+'.xlsx'
+    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
    if p=='/api/quotes/cancel-booking':   # #77: "Annullér booking…" – rettighed, årsag, valg pr. linje, log i samme transaktion
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>400000:raise ValueError('Ugyldig forespørgsel')
