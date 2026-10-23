@@ -142,7 +142,8 @@ Tag en sikkerhedskopi før opdatering som altid (programmet gør det også ved s
 - Notifikationer beregnes, når programmet starter, og når klokken vises – ikke løbende i baggrunden.
 
 **Test:** `tests/deadline_test.py` (uden server) og `tests/deadline_ui_test.py` (med server, tom database – testen
-genstarter selv serveren med en simuleret dato via `CRM_TEST_TODAY`, som kun bruges af testene).
+genstarter selv serveren med en simuleret dato via `CRM_TEST_TODAY`, som kun bruges af testene). `tests/deadline_move_ui_test.py`
+(med server, tom database) kontrollerer fristoverførslen i flyttedialogen i browseren.
 
 # Leverance 3 (#63) – første booking låser (22-10-2026, under gennemgang – versionsplacering godkendt: v1.32.0)
 **Issue #63, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #63.** Ejeren har
