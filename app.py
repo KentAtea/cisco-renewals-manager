@@ -1166,6 +1166,7 @@ class Handler(BaseHTTPRequestHandler):
     qdl=deadlines.quote_info(c,qk,row['draft'])   # #64: intern behandlingsfrist og hvilken dato den regnes fra
    self.respond(200,dict(row)|{'lines':json.loads(row['lines']),'owner_events':events,'fx_history':fx_hist,'overlaps':info.get('overlaps',[]),
                 'latest':bool(latest_id and latest_id[0]==qid),'quote_history':qhist,'locks':qlocks,
+                'cancellable':quote_sync.cancellable(c,dict(row)|{'kind':qk}) if qk=='renewal' else 0,   # #77
                 'deadline':qdl});return
   elif re.fullmatch(r'/api/export/(customer|journal|pdf)/\d+',p):
    kind,qid=p.split('/')[3:5]
@@ -1517,6 +1518,18 @@ class Handler(BaseHTTPRequestHandler):
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>2000:raise ValueError('Ugyldig forespørgsel')
     self.respond(200,deadlines.mark(DB,json.loads(self.rfile.read(length)),self.profile_name()));return
+   if p=='/api/quotes/cancel-booking':   # #77: "Annullér booking…" – rettighed, årsag, valg pr. linje, log i samme transaktion
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>400000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    with sqlite3.connect(DB) as c:k0=c.execute("SELECT COALESCE(kind,'renewal') FROM quotes WHERE id=?",(data.get('quote_id'),)).fetchone()
+    if not k0:raise ValueError('Tilbuddet findes ikke')
+    try:self.need('quotes_'+('ea' if k0[0]=='ea' else 'renewal'))
+    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+    try:res=quote_sync.cancel(DB,int(data['quote_id']),data,self.profile_name())
+    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+    except quote_sync.Conflict as e:self.respond(409,{'error':str(e),**getattr(e,'data',{})});return
+    self.respond(200,res);return
    if p=='/api/quotes/extend':   # #64: forlæng tilbuddets interne behandlingsfrist (årsag påkrævet, log i samme transaktion)
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>4000:raise ValueError('Ugyldig forespørgsel')
