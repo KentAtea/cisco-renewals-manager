@@ -53,7 +53,10 @@ with sync_playwright() as pw:
     pg.click('a.nav-item[href="#pmcPanel"]'); pg.wait_for_load_state('networkidle'); pg.wait_for_timeout(300)
     check(state['n'] == 1 and 'midlertidig fejl' in pg.inner_text('#pmcImportStatus'), f"Første hentning fejler, og fejlen vises ({state['n']} kald)")
     pg.click('a.nav-item[href="#homePanel"]'); pg.wait_for_timeout(200)
-    pg.click('a.nav-item[href="#pmcPanel"]'); pg.wait_for_load_state('networkidle'); pg.wait_for_timeout(300)
+    pg.click('a.nav-item[href="#pmcPanel"]')
+    # Vent, til den nye hentning er færdig (med data kan den tage over et sekund) – højst 30 sek.
+    try: pg.wait_for_function("() => !document.getElementById('pmcImportStatus').innerText.includes('midlertidig fejl')", timeout=30000)
+    except Exception: pass
     check(state['n'] == 2 and 'midlertidig fejl' not in pg.inner_text('#pmcImportStatus'), f"Næste besøg prøver igen, og listen hentes ({state['n'] - 1} nye kald)")
     pg.click('a.nav-item[href="#homePanel"]'); pg.wait_for_timeout(200); pg.click('a.nav-item[href="#pmcPanel"]'); pg.wait_for_timeout(600)
     check(state['n'] == 2, f"Efter en vellykket hentning genbruges listen ({state['n'] - 2} nye kald)")
