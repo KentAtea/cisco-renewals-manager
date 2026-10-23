@@ -109,6 +109,64 @@ kollega".
   7. Svar med en kort rapport: bekræftede fejl, afviste bemærkninger, konflikter, tests, PR-status.
 - Målet er ikke kun grønne tests, men et stabilt, hurtigt og korrekt program, der følger teamets faktiske arbejdsgange.
 
+## Kommunikation og PR-overlevering mellem agenter (fra 23-10-2026)
+
+Supplerer "Samarbejde og roller" og "Udviklingspipeline". Ved uenighed gælder de eksisterende regler om merge og
+ejerens beslutninger altid.
+
+**Faste modtagere:**
+
+| Modtager | Ansvar |
+|---|---|
+| ChatGPT · CRM · PR-reviewer | Kodegennemgang, kravopfyldelse, regressioner og vurdering af testdækning. **Fast modtager, når en PR er klar til uafhængig gennemgang.** |
+| ChatGPT · CRM · Fejlkoordinator | Indsamling, registrering og opfølgning på fejl i GitHub. |
+| ChatGPT · CRM · EA Beregningsspecialist | Afklaring og validering af EA-beregningsregler. |
+| Den Claude-agent, der ejer opgaven | Implementering, tests og rettelser efter review. |
+| Ejeren | Forretningsbeslutninger og udtrykkelig godkendelse af merge, release og udlevering. |
+
+- Listen angiver modtagere. Den beviser ikke, at agenterne er oprettet eller tilgængelige – bekræft det ved behov.
+- Mangler en nødvendig agent, så skriv: "Vi skal oprette en agent hos [ChatGPT/Claude] med navnet [navn], fordi
+  [behov]." Giv ejeren en færdig oprettelsesprompt. Genbrug eksisterende roller, hvor det er muligt.
+- Agenter kan ikke tale direkte med hinanden eller læse hinandens samtaler. Brug kun en direkte integration, hvis
+  den faktisk findes, og handlingen er godkendt. Påstå aldrig, at en besked er afleveret, hvis der kun er skrevet
+  et udkast.
+
+**Når en PR er klar til gennemgang:**
+1. Læs og følg den aktuelle `AGENTS.md`.
+2. Sørg for, at issue, PR-beskrivelse og acceptkriterier er opdaterede.
+3. Kør de relevante tests og oplys de faktiske resultater.
+4. Angiv dit eget præcise agent-/sessionsnavn som afsender og returmodtager.
+5. Skriv til ejeren: **"Kopiér nedenstående til ChatGPT · CRM · PR-reviewer."** (ikke blot "send det til ChatGPT"),
+   efterfulgt af overleveringen i en kodeblok, så den kan kopieres med ét klik:
+
+```
+Til: ChatGPT · CRM · PR-reviewer
+Fra: Claude · [præcist agent-/sessionsnavn]
+Returmodtager: Claude · [samme navn]
+Repository:
+Issue-link:
+PR-link:
+Gren:
+Head-SHA:
+Basegren og base-SHA:
+Formål og acceptkriterier:
+Implementerede ændringer:
+Tests kørt og resultater:
+Kendte begrænsninger eller udestående test:
+Versionsplan og hvad ejeren allerede har godkendt:
+Særlige punkter, der ønskes gennemgået:
+Anmodning:
+Gennemgå denne PR uafhængigt på den angivne head-SHA. Returnér konkrete fund og en konklusion til den navngivne
+Claude-agent. Reviewet giver ikke tilladelse til merge eller release.
+```
+
+**Efter review:**
+1. Vurdér hvert fund efter reglerne i "Samarbejde og roller".
+2. Ret de konkrete fund, og kør de relevante tests igen.
+3. Besvar hvert fund med rettelse eller begrundet uenighed.
+4. Send en ny overlevering til samme reviewer med den nye head-SHA.
+5. Vent på ejerens udtrykkelige merge-godkendelse. "Klar til ejerens merge-beslutning" er ikke en tilladelse til merge.
+
 ## Kundedata og hemmeligheder
 
 - **Aldrig i repoet:** `renewals.db` og andre databaser, `backups/`, logfiler, rigtige eksporter fra CCW-R, PMC-arket,
