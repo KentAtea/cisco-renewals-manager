@@ -144,7 +144,8 @@ def _lines(q):
                 seen[key]['excluded'] = False
             continue
         item = {'key': key, 'excluded': excluded, 'instance': str(line.get('instance') or ''), 'serial': str(line.get('serial') or ''),
-                'product': str(line.get('product') or '')}
+                'product': str(line.get('product') or ''), 'description': str(line.get('description') or '')[:200],
+                'line_type': str(line.get('line_type') or '').strip().upper()}   # v1.35.1 (#80): RENEW / NEW fra Ciscos fil
         seen[key] = item
         out.append(item)
     return out
@@ -275,7 +276,18 @@ def _match(c, q, item, summary):
 
 def _empty():
     return {'lines': 0, 'selected': 0, 'excluded': 0, 'declined_now': 0, 'reverted': 0, 'already_declined': 0, 'navision': 0,
-            'unmatched': [], 'ambiguous': [], 'old_period': [], 'conflicts': [], 'overlaps': [], 'no_access': 0, 'kept': 0}
+            'unmatched': [], 'ambiguous': [], 'old_period': [], 'conflicts': [], 'overlaps': [], 'no_access': 0, 'kept': 0,
+            'new_coverage': [], 'line_info': {}}
+
+
+def _info(s, item):
+    """v1.35.1 (#80): oplysninger om en tilbudslinje til resultatvinduet og Excel-eksporten (kun det, der står i tilbuddet)."""
+    s['line_info'][_label(item)] = {k: item.get(k, '') for k in ('instance', 'serial', 'product', 'description', 'line_type')}
+
+
+def _is_new(item):
+    """Ny dækning (Ciscos Line Type NEW): ikke en fornyelse – kobles ikke til Fornyelsesoverblikket og giver ingen advarsel."""
+    return item.get('line_type') == 'NEW'
 
 
 def sync_saved(db, quote_id, actor=''):
@@ -300,6 +312,10 @@ def sync_saved(db, quote_id, actor=''):
         for item in _lines(q):
             s['lines'] += 1
             s['excluded' if item['excluded'] else 'selected'] += 1
+            _info(s, item)
+            if _is_new(item):
+                s['new_coverage'].append(_label(item))
+                continue
             m = _match(c, q, item, s)
             if not m:
                 continue
@@ -366,7 +382,7 @@ def sync_saved(db, quote_id, actor=''):
             if any(o['excluded'] for o in other):
                 drafts = ', '.join(sorted({o['draft'] for o in other if o['excluded']}))
                 s['conflicts'].append({'line': _label(item), 'reason': f'Fravalgt i et andet tilbud ({drafts}).'})
-        event(c, q, 'saved', actor, {k: (len(v) if isinstance(v, list) else v) for k, v in s.items()})
+        event(c, q, 'saved', actor, {k: (len(v) if isinstance(v, (list, dict)) else v) for k, v in s.items()})
         ok = True
         return s
     finally:
@@ -381,10 +397,14 @@ def _plan(c, q, can):
     others = _others(c, q)
     for item in _lines(q):
         s['lines'] += 1
+        _info(s, item)
         if item['excluded']:
             s['excluded'] += 1
             continue
         s['selected'] += 1
+        if _is_new(item):   # v1.35.1 (#80): ny dækning – ingen fornyelseslinje at booke; vises kun til orientering
+            s['new_coverage'].append(_label(item))
+            continue
         m = _match(c, q, item, s)
         if not m:
             continue
