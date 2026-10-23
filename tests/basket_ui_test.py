@@ -88,38 +88,38 @@ with sync_playwright() as p:
     check(pg.is_enabled('#rnBasket'), 'Knappen bliver aktiv, når linjer er markeret')
     pg.click('#rnBasket'); pg.wait_for_selector('#bkDialog[open]')
     t = plan_text()
-    check('Tilføjes til (ny kurv): 3 linjer' in t, f'Opsummeringen viser, hvad der tilføjes ({t[:120]!r})')
+    check('Tilføjes til (ny gentegningskladde): 3 linjer' in t, f'Opsummeringen viser, hvad der tilføjes ({t[:120]!r})')
     check(pg.inner_text('#bkDlgSrc').strip() == '', 'Ingen kildekurve at vælge (linjerne ligger ikke i en kurv)')
     pg.fill('#bkDlgName', 'TESTKUNDE PHI – switche'); pg.wait_for_timeout(700); plan_text()
     dialogs.clear(); policy['answer'] = True
     pg.dblclick('#bkDlgGo'); pg.wait_for_timeout(2500)
-    check(any('lagt i FK-00001' in d for d in dialogs), f'Bekræftelse: lagt i FK-00001 ({[d[:60] for d in dialogs]})')
+    check(any('lagt i GK-00001' in d for d in dialogs), f'Bekræftelse: lagt i GK-00001 ({[d[:60] for d in dialogs]})')
     st, L = call('GET', '/api/baskets?state=', profile=REN)
-    check([b['number'] for b in L['baskets']] == ['FK-00001'], 'Dobbeltklik giver kun én kurv')
+    check([b['number'] for b in L['baskets']] == ['GK-00001'], 'Dobbeltklik giver kun én kurv')
     pg.wait_for_selector('#bkDetail h3')
-    check('FK-00001 · TESTKUNDE PHI – switche' in pg.inner_text('#bkDetail h3') and pg.locator('#bkDetail [data-bkm]').count() == 3,
+    check('GK-00001 · TESTKUNDE PHI – switche' in pg.inner_text('#bkDetail h3') and pg.locator('#bkDetail [data-bkm]').count() == 3,
           'Kurvsiden åbner med de 3 linjer')
     check(pg.locator('#bkDetail .rn-cat-in_progress').count() == 3, 'Linjerne er I gang i kurven')
     O = overview()
-    check(all(O[INST(n)]['status_cat'] == 'I gang' and O[INST(n)]['customer_status'] == '' and O[INST(n)]['treatment'] == 'I fornyelseskurv' for n in (1, 2, 3)),
+    check(all(O[INST(n)]['status_cat'] == 'I gang' and O[INST(n)]['customer_status'] == '' and O[INST(n)]['treatment'] == 'I gentegningskladde' for n in (1, 2, 3)),
           'Overblikket: I gang via kurven, ingen status skrevet')
 
     print('3) Anden kurv – kildekurve uden forvalg, linjen bevares (⚠):')
     to_overview(); tick(3, 4)
     pg.click('#rnBasket'); pg.wait_for_selector('#bkDialog[open]'); plan_text()
     box = pg.locator('#bkDlgSrc [data-bk-rm]')
-    check(box.count() == 1 and not box.first.is_checked(), 'FK-00001 vises som kildekurv – IKKE valgt på forhånd')
+    check(box.count() == 1 and not box.first.is_checked(), 'GK-00001 vises som kildekurv – IKKE valgt på forhånd')
     t = plan_text()
-    check('Tilføjes til (ny kurv): 2 linjer' in t and 'Bevares i FK-00001: 1' in t and 'Fjernes fra' not in t, f'Opsummering: tilføjes 2, bevares 1 ({t[:160]!r})')
+    check('Tilføjes til (ny gentegningskladde): 2 linjer' in t and 'Bevares i GK-00001: 1' in t and 'Fjernes fra' not in t, f'Opsummering: tilføjes 2, bevares 1 ({t[:160]!r})')
     pg.fill('#bkDlgName', 'TESTKUNDE PHI – WLAN'); pg.wait_for_timeout(600); plan_text()
     dialogs.clear(); policy['answer'] = False
     pg.click('#bkDlgGo'); pg.wait_for_timeout(2000)
-    check(any('lagt i FK-00002' in d for d in dialogs), 'FK-00002 oprettet')
+    check(any('lagt i GK-00002' in d for d in dialogs), 'GK-00002 oprettet')
     to_overview()
     row3 = pg.locator(f'#rnRows tr[data-rid="{overview()[INST(3)]["rid"]}"]')
-    check(row3.locator('.bk-warn').count() == 1 and row3.locator('.bk-warn').get_attribute('title') == 'Linjen ligger i fornyelseskurv FK-00001 og FK-00002',
+    check(row3.locator('.bk-warn').count() == 1 and row3.locator('.bk-warn').get_attribute('title') == 'Linjen ligger i gentegningskladde GK-00001 og GK-00002',
           'Gul ⚠ med kurvnumrene ved musen over')
-    check(row3.locator('.rn-blink').all_inner_texts() == ['FK-00001', 'FK-00002'], 'Linjen viser begge kurvnumre')
+    check(row3.locator('.rn-blink').all_inner_texts() == ['GK-00001', 'GK-00002'], 'Linjen viser begge kurvnumre')
     os.makedirs('shots', exist_ok=True); row3.locator('.bk-warn').hover(); pg.wait_for_timeout(300)
     pg.locator('#renewalPanel .tablewrap').screenshot(path='shots/basket_overblik.png')
 
@@ -127,28 +127,28 @@ with sync_playwright() as p:
     tick(3)
     pg.click('#rnBasket'); pg.wait_for_selector('#bkDialog[open]'); plan_text()
     pg.check('input[name="bkTarget"][value="open"]')
-    v = pg.evaluate("[...document.querySelectorAll('#bkDlgOpen option')].find(o=>o.textContent.startsWith('FK-00002')).value")
+    v = pg.evaluate("[...document.querySelectorAll('#bkDlgOpen option')].find(o=>o.textContent.startsWith('GK-00002')).value")
     pg.select_option('#bkDlgOpen', v)
     plan_text()
     pg.check('#bkDlgSrc [data-bk-rm]'); pg.wait_for_timeout(300)
     t = plan_text()
     pg.locator('#bkDialog').screenshot(path='shots/basket_dialog.png')
-    check('Fjernes fra FK-00001: 1' in t and 'Ligger allerede i FK-00002: 1' in t and 'Tilføjes til FK-00002: 0' in t,
-          f'Opsummering: fjernes fra FK-00001, ligger allerede i FK-00002 ({t[:200]!r})')
+    check('Fjernes fra GK-00001: 1' in t and 'Ligger allerede i GK-00002: 1' in t and 'Tilføjes til GK-00002: 0' in t,
+          f'Opsummering: fjernes fra GK-00001, ligger allerede i GK-00002 ({t[:200]!r})')
     dialogs.clear(); policy['answer'] = False
     pg.click('#bkDlgGo'); pg.wait_for_timeout(2000)
     O = overview()
-    check([b['number'] for b in O[INST(3)]['baskets']] == ['FK-00002'] and O[INST(3)]['customer_status'] == '',
-          'Linjen ligger nu kun i FK-00002 – ingen status ændret')
+    check([b['number'] for b in O[INST(3)]['baskets']] == ['GK-00002'] and O[INST(3)]['customer_status'] == '',
+          'Linjen ligger nu kun i GK-00002 – ingen status ændret')
 
     print('5) Siden Fornyelseskurve – liste, ret, fjern, flyt kundekonto, historik:')
     pg.click('a.nav-item[href="#basketPanel"]'); pg.wait_for_timeout(1500)
     check(pg.locator('#bkList tr[data-bk]').count() == 2, 'Listen viser de to kurve')
-    pg.click('#bkList tr[data-bk] >> text=FK-00002'); pg.wait_for_selector('#bkDetail h3')
+    pg.click('#bkList tr[data-bk] >> text=GK-00002'); pg.wait_for_selector('#bkDetail h3')
     pg.fill('#bkName', 'TESTKUNDE PHI – WLAN og drift'); pg.select_option('#bkOwner', 'Anna'); pg.fill('#bkNote', 'Fælles udløb i CCWR')
     pg.click('#bkSave'); pg.wait_for_timeout(1500)
     st, L = call('GET', '/api/baskets', profile=REN)
-    b2 = next(x for x in L['baskets'] if x['number'] == 'FK-00002')
+    b2 = next(x for x in L['baskets'] if x['number'] == 'GK-00002')
     check(b2['name'] == 'TESTKUNDE PHI – WLAN og drift' and b2['owner'] == 'Anna' and b2['note'] == 'Fælles udløb i CCWR', 'Navn, ansvarlig og note er gemt')
     pg.locator('#bkDetail [data-bkm]').first.check()
     dialogs.clear(); policy['answer'] = True
@@ -157,27 +157,27 @@ with sync_playwright() as p:
     check('1 fjernet' in pg.inner_text('#bkMsg') and pg.locator('#bkDetail details summary').count() == 1, 'Linjen er fjernet og står under "Fjernede og flyttede linjer"')
     O = overview()
     check(sum(1 for n in (3, 4) if O[INST(n)]['baskets'] == []) == 1 and all(O[INST(n)]['customer_status'] == '' for n in (3, 4)), 'Ingen status skrevet ved fjernelse')
-    # Kundekonto: læg 5 og 6 (anden kundekonto) i FK-00001 via API, og flyt kontoen til en ny kurv fra kurvsiden
+    # Kundekonto: læg 5 og 6 (anden kundekonto) i GK-00001 via API, og flyt kontoen til en ny kurv fra kurvsiden
     st, x = call('POST', '/api/baskets/move', {'source': 'overview', 'rids': [O[INST(5)]['rid'], O[INST(6)]['rid']], 'build': call('GET', '/api/renewal?q=TESTKUNDE+PHI', profile=REN)[1]['build'],
-                                              'target': {'basket_id': next(x['id'] for x in L['baskets'] if x['number'] == 'FK-00001')}, 'confirm': True}, REN)
-    check(st == 200 and x['added_now'] == 2, 'Linje 5 og 6 lagt i FK-00001')
-    pg.click('#bkList tr[data-bk] >> text=FK-00001'); pg.wait_for_selector('#bkDetail #bkAcct')
+                                              'target': {'basket_id': next(x['id'] for x in L['baskets'] if x['number'] == 'GK-00001')}, 'confirm': True}, REN)
+    check(st == 200 and x['added_now'] == 2, 'Linje 5 og 6 lagt i GK-00001')
+    pg.click('#bkList tr[data-bk] >> text=GK-00001'); pg.wait_for_selector('#bkDetail #bkAcct')
     pg.select_option('#bkAcct', '995')
     check(pg.locator('#bkDetail [data-bkm]:checked').count() == 2 and 'kundekonto 995' in pg.inner_text('#bkMsg'), 'Markér kundekonto markerer kontoens 2 linjer')
     pg.locator('#basketPanel').screenshot(path='shots/basket_kurv.png')
     pg.click('#bkMove'); pg.wait_for_selector('#bkDialog[open]')
-    check('fjernes kun fra denne kurv' in pg.inner_text('#bkDlgBody') and pg.locator('#bkDlgSrc [data-bk-rm]').count() == 0,
+    check('fjernes kun fra denne gentegningskladde' in pg.inner_text('#bkDlgBody') and pg.locator('#bkDlgSrc [data-bk-rm]').count() == 0,
           'Fra en kurv: linjerne fjernes kun fra denne kurv (ingen andre kildekurve at vælge)')
     t = plan_text()
-    check('Fjernes fra FK-00001: 2' in t and 'Tilføjes til (ny kurv): 2' in t, f'Opsummering ved flytning fra kurven ({t[:160]!r})')
+    check('Fjernes fra GK-00001: 2' in t and 'Tilføjes til (ny gentegningskladde): 2' in t, f'Opsummering ved flytning fra kurven ({t[:160]!r})')
     pg.fill('#bkDlgName', 'TESTKUNDE PHI DRIFT'); pg.wait_for_timeout(600); plan_text()
     pg.click('#bkDlgGo'); pg.wait_for_timeout(2000)
     st, L = call('GET', '/api/baskets', profile=REN)
-    b3 = next((x for x in L['baskets'] if x['number'] == 'FK-00003'), None)
-    check(b3 and b3['lines'] == 2 and b3['name'] == 'TESTKUNDE PHI DRIFT', 'Kundekontoen har fået sin egen kurv FK-00003')
+    b3 = next((x for x in L['baskets'] if x['number'] == 'GK-00003'), None)
+    check(b3 and b3['lines'] == 2 and b3['name'] == 'TESTKUNDE PHI DRIFT', 'Kundekontoen har fået sin egen kurv GK-00003')
     pg.click('#bkDetail [data-hist-type="basket"]'); pg.wait_for_selector('#histDialog[open]'); pg.wait_for_timeout(1200)
     h = pg.inner_text('#histBody')
-    check('Linje lagt i fornyelseskurv' in h and 'Linje fjernet fra fornyelseskurv' in h and 'Bo' in h, '🕘 Historik på kurven viser hændelser med person')
+    check('Linje lagt i gentegningskladde' in h and 'Linje fjernet fra gentegningskladde' in h and 'Bo' in h, '🕘 Historik på kurven viser hændelser med person')
     pg.click('#histClose')
 
     print('6) Uden redigeringsret: kun visning:')

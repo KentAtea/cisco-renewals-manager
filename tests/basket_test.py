@@ -71,27 +71,27 @@ def status_of(n):
 print('1) Opret kurv fra markerede linjer – plan først, intet gemmes før bekræftelse:')
 before = nlog()
 p = move([1, 4, 7], {'new': {'name': 'TESTKUNDE TAU – switche'}}, confirm=False)
-check(p.get('dry_run') and p['plan']['add'] == 3 and p['plan']['target'] == '(ny kurv)', 'Planen viser 3 linjer, der tilføjes til en ny kurv')
+check(p.get('dry_run') and p['plan']['add'] == 3 and p['plan']['target'] == '(ny gentegningskladde)', 'Planen viser 3 linjer, der tilføjes til en ny kurv')
 check(ncount('SELECT COUNT(*) FROM baskets') == 0 and nlog() == before, 'Planen gemmer intet (ingen kurv, ingen hændelser)')
 r1 = move([1, 4, 7], {'new': {'name': 'TESTKUNDE TAU – switche'}}, token='tok-1')
-check(r1['target'] == 'FK-00001' and r1['created'] and r1['added_now'] == 3, 'Første kurv får nummeret FK-00001 og 3 linjer')
+check(r1['target'] == 'GK-00001' and r1['created'] and r1['added_now'] == 3, 'Første kurv får nummeret GK-00001 og 3 linjer')
 R = rows()
-check(all(R[INST(n)]['status_cat_key'] == 'in_progress' and R[INST(n)]['treatment'] == 'I fornyelseskurv' for n in (1, 4, 7)),
-      'Linjerne er I gang med behandlingen "I fornyelseskurv"')
+check(all(R[INST(n)]['status_cat_key'] == 'in_progress' and R[INST(n)]['treatment'] == 'I gentegningskladde' for n in (1, 4, 7)),
+      'Linjerne er I gang med behandlingen "I gentegningskladde"')
 check(all(R[INST(n)]['customer_status'] == '' and R[INST(n)]['derived_status'] == '' for n in (1, 4, 7)), 'Ingen status skrives, og intet afledt "Tilbud sendt"')
-check([b['number'] for b in R[INST(1)]['baskets']] == ['FK-00001'], 'Linjen viser sin kurvreference')
+check([b['number'] for b in R[INST(1)]['baskets']] == ['GK-00001'], 'Linjen viser sin kurvreference')
 check(ncount("SELECT COUNT(*) FROM renewal_edits WHERE customer_status IS NOT NULL AND customer_status<>''") == 0 and
       ncount("SELECT COUNT(*) FROM field_overrides") == 0, 'Ingen statusrettelse eller forrang over PMC-arket registreret')
 
-print('2) Nummerering: FK- + fem cifre, fortløbende, aldrig genbrug, kan ikke slettes:')
+print('2) Nummerering: GK- + fem cifre, fortløbende, aldrig genbrug, kan ikke slettes:')
 r2 = move([8], {'new': {'name': 'Anden kurv'}})
-check(r2['target'] == 'FK-00002' and re.fullmatch(r'FK-\d{5}', r2['target']), 'Næste kurv er FK-00002')
+check(r2['target'] == 'GK-00002' and re.fullmatch(r'GK-\d{5}', r2['target']), 'Næste kurv er GK-00002')
 try:
-    with sqlite3.connect(db) as c: c.execute("DELETE FROM baskets WHERE number='FK-00002'")
+    with sqlite3.connect(db) as c: c.execute("DELETE FROM baskets WHERE number='GK-00002'")
     deleted = True
 except sqlite3.DatabaseError:
     deleted = False
-check(not deleted and ncount("SELECT COUNT(*) FROM baskets WHERE number='FK-00002'") == 1, 'En kurv kan ikke slettes (databasen afviser det)')
+check(not deleted and ncount("SELECT COUNT(*) FROM baskets WHERE number='GK-00002'") == 1, 'En kurv kan ikke slettes (databasen afviser det)')
 try:
     with sqlite3.connect(db) as c: c.execute("DELETE FROM basket_lines")
     deleted = True
@@ -99,18 +99,18 @@ except sqlite3.DatabaseError:
     deleted = False
 check(not deleted, 'Kurvtilknytninger kan ikke slettes')
 try:
-    with sqlite3.connect(db) as c: c.execute("UPDATE baskets SET number='FK-00009' WHERE number='FK-00002'")
+    with sqlite3.connect(db) as c: c.execute("UPDATE baskets SET number='GK-00009' WHERE number='GK-00002'")
     changed = True
 except sqlite3.DatabaseError:
     changed = False
 check(not changed, 'Et kurvnummer kan ikke ændres bagefter')
 again = move([9], {'new': {'name': 'TESTKUNDE TAU – switche'}}, token='tok-1')
-check(again['target'] == 'FK-00001' and not again['created'], 'Gentaget oprettelse (dobbeltklik, samme token) giver ikke en ny kurv')
-check(INST(9) in members('FK-00001'), 'Linjerne fra det gentagne kald lægges i den samme kurv')
-check(baskets.fmt(42) == 'FK-00042' and baskets.fmt(99999) == 'FK-99999', 'Formatet er altid fem cifre')
+check(again['target'] == 'GK-00001' and not again['created'], 'Gentaget oprettelse (dobbeltklik, samme token) giver ikke en ny kurv')
+check(INST(9) in members('GK-00001'), 'Linjerne fra det gentagne kald lægges i den samme kurv')
+check(baskets.fmt(42) == 'GK-00042' and baskets.fmt(99999) == 'GK-99999', 'Formatet er altid fem cifre')
 
 print('3) Statusforrang – kurven giver kun I gang, når der ikke er en stærkere status:')
-move([2, 3, 5, 6], {'basket_id': bid('FK-00001')})
+move([2, 3, 5, 6], {'basket_id': bid('GK-00001')})
 R = rows()
 check(R[INST(2)]['status_cat_key'] == 'booked', 'Booket (skreven status) vinder over kurven')
 check(R[INST(3)]['status_cat_key'] == 'declined', 'Kunden har fravalgt vinder over kurven')
@@ -119,44 +119,44 @@ check(R[INST(5)]['status_cat_key'] == 'in_progress' and R[INST(5)]['customer_sta
 check(all(status_of(n) == ST[n] for n in ST), 'Kurven har ikke ændret nogen status')
 
 print('4) Flere kurve – ⚠ og øvrige numre:')
-move([1], {'basket_id': bid('FK-00002')})
+move([1], {'basket_id': bid('GK-00002')})
 R = rows()
-check([b['number'] for b in R[INST(1)]['baskets']] == ['FK-00001', 'FK-00002'], 'Linjen ligger i to kurve og viser begge numre')
-d1 = baskets.detail(db, bid('FK-00001'))
+check([b['number'] for b in R[INST(1)]['baskets']] == ['GK-00001', 'GK-00002'], 'Linjen ligger i to kurve og viser begge numre')
+d1 = baskets.detail(db, bid('GK-00001'))
 l1 = next(x for x in d1['lines'] if x['instance'] == INST(1))
-check(l1['other_baskets'] == ['FK-00002'], 'Kurvsiden viser de øvrige kurve for linjen (til ⚠ og musen over)')
+check(l1['other_baskets'] == ['GK-00002'], 'Kurvsiden viser de øvrige kurve for linjen (til ⚠ og musen over)')
 
 print('5) Flytning fra overblikket – ingen kilde valgt på forhånd, opsummering før bekræftelse:')
-move([1], {'basket_id': bid('FK-00002')})   # allerede der
-r3 = move([10], {'new': {'name': 'Tredje kurv'}})   # FK-00003
-p = move([1], {'basket_id': bid('FK-00003')}, confirm=False)['plan']
-check(sorted(e['number'] for e in p['existing']) == ['FK-00001', 'FK-00002'], 'Planen viser de kurve, linjen allerede ligger i')
-check(p['remove'] == {} and p['keep'] == {'FK-00001': 1, 'FK-00002': 1} and p['add'] == 1, 'Uden aktivt valg fjernes ingenting (alt bevares)')
-p = move([1], {'basket_id': bid('FK-00003')}, remove_from=[bid('FK-00001')], confirm=False)['plan']
-check(p['remove'] == {'FK-00001': 1} and p['keep'] == {'FK-00002': 1} and p['add'] == 1, 'Med valgt kilde: fjernes fra FK-00001, bevares i FK-00002, tilføjes til FK-00003')
+move([1], {'basket_id': bid('GK-00002')})   # allerede der
+r3 = move([10], {'new': {'name': 'Tredje kurv'}})   # GK-00003
+p = move([1], {'basket_id': bid('GK-00003')}, confirm=False)['plan']
+check(sorted(e['number'] for e in p['existing']) == ['GK-00001', 'GK-00002'], 'Planen viser de kurve, linjen allerede ligger i')
+check(p['remove'] == {} and p['keep'] == {'GK-00001': 1, 'GK-00002': 1} and p['add'] == 1, 'Uden aktivt valg fjernes ingenting (alt bevares)')
+p = move([1], {'basket_id': bid('GK-00003')}, remove_from=[bid('GK-00001')], confirm=False)['plan']
+check(p['remove'] == {'GK-00001': 1} and p['keep'] == {'GK-00002': 1} and p['add'] == 1, 'Med valgt kilde: fjernes fra GK-00001, bevares i GK-00002, tilføjes til GK-00003')
 n0 = nlog()
-r = move([1], {'basket_id': bid('FK-00003')}, remove_from=[bid('FK-00001')])
+r = move([1], {'basket_id': bid('GK-00003')}, remove_from=[bid('GK-00001')])
 check(r['added_now'] == 1 and r['removed_now'] == 1, 'Flytningen udføres')
-check(INST(1) not in members('FK-00001') and INST(1) in members('FK-00002') and INST(1) in members('FK-00003'),
-      'Linjen er fjernet fra FK-00001, bevaret i FK-00002 og lagt i FK-00003')
+check(INST(1) not in members('GK-00001') and INST(1) in members('GK-00002') and INST(1) in members('GK-00003'),
+      'Linjen er fjernet fra GK-00001, bevaret i GK-00002 og lagt i GK-00003')
 check(status_of(1) == '' and rows()[INST(1)]['status_cat_key'] == 'in_progress', 'Flytning er ikke et kundefravalg (ingen status)')
-check(nlog() - n0 == 3, 'Flytningen er logget: fjernet (FK-00001), lagt i (FK-00003) og flyttet (linjen)')
+check(nlog() - n0 == 3, 'Flytningen er logget: fjernet (GK-00001), lagt i (GK-00003) og flyttet (linjen)')
 
 print('6) Målet har allerede linjen + gentagne kald:')
 n0 = nlog()
-r = move([1], {'basket_id': bid('FK-00003')}, remove_from=[bid('FK-00001')])
+r = move([1], {'basket_id': bid('GK-00003')}, remove_from=[bid('GK-00001')])
 check(r['added_now'] == 0 and r['removed_now'] == 0 and r['already'] == 1, 'Gentaget flytning ændrer intet (linjen ligger allerede i målet)')
 check(nlog() == n0, 'Gentaget kald skriver ingen falske hændelser i loggen')
-check(ncount("SELECT COUNT(*) FROM basket_lines WHERE instance=? AND basket_id=? AND removed_at=''", INST(1), bid('FK-00003')) == 1,
+check(ncount("SELECT COUNT(*) FROM basket_lines WHERE instance=? AND basket_id=? AND removed_at=''", INST(1), bid('GK-00003')) == 1,
       'Ingen dobbelt tilknytning i samme kurv')
 
 print('7) Flytning fra en bestemt kurv fjerner kun fra den kurv:')
-m = members('FK-00002')
-r = baskets.move(db, {'source': 'basket', 'basket_id': bid('FK-00002'), 'member_ids': [m[INST(1)]], 'target': {'basket_id': bid('FK-00001')}, 'confirm': True}, 'Bo')
-check(INST(1) not in members('FK-00002') and INST(1) in members('FK-00001') and INST(1) in members('FK-00003'),
-      'Fjernet fra FK-00002, lagt i FK-00001 – FK-00003 er urørt')
+m = members('GK-00002')
+r = baskets.move(db, {'source': 'basket', 'basket_id': bid('GK-00002'), 'member_ids': [m[INST(1)]], 'target': {'basket_id': bid('GK-00001')}, 'confirm': True}, 'Bo')
+check(INST(1) not in members('GK-00002') and INST(1) in members('GK-00001') and INST(1) in members('GK-00003'),
+      'Fjernet fra GK-00002, lagt i GK-00001 – GK-00003 er urørt')
 try:
-    baskets.move(db, {'source': 'basket', 'basket_id': bid('FK-00001'), 'member_ids': [members('FK-00001')[INST(1)]], 'target': {'basket_id': bid('FK-00001')}, 'confirm': True}, 'Bo')
+    baskets.move(db, {'source': 'basket', 'basket_id': bid('GK-00001'), 'member_ids': [members('GK-00001')[INST(1)]], 'target': {'basket_id': bid('GK-00001')}, 'confirm': True}, 'Bo')
     same = False
 except ValueError:
     same = True
@@ -182,32 +182,32 @@ check(raised, 'Fejlen i loggen stopper handlingen')
 check(ncount('SELECT COUNT(*) FROM baskets') == nb and ncount('SELECT COUNT(*) FROM basket_lines') == nl and nlog() == nlg,
       'Alt er rullet tilbage: ingen kurv, ingen tilknytninger, ingen hændelser')
 r = move([11, 12], {'new': {'name': 'TESTKUNDE TAU DRIFT'}})
-check(r['target'] == 'FK-00004', 'Nummeret fra den mislykkede handling blev ikke brugt – næste kurv er FK-00004')
+check(r['target'] == 'GK-00004', 'Nummeret fra den mislykkede handling blev ikke brugt – næste kurv er GK-00004')
 calls['n'] = 0
 activity.log = boom
 try:
-    move([11], {'basket_id': bid('FK-00003')}, remove_from=[bid('FK-00004')])
+    move([11], {'basket_id': bid('GK-00003')}, remove_from=[bid('GK-00004')])
 except RuntimeError:
     pass
 finally:
     activity.log = orig
-check(INST(11) in members('FK-00004') and INST(11) not in members('FK-00003'), 'En flytning, der fejler i loggen, efterlader linjen uændret')
+check(INST(11) in members('GK-00004') and INST(11) not in members('GK-00003'), 'En flytning, der fejler i loggen, efterlader linjen uændret')
 
 print('9) Fjern fra kurv – aldrig et kundefravalg:')
 before_st = status_of(7)
-m = members('FK-00001')
-r = baskets.remove(db, {'basket_id': bid('FK-00001'), 'member_ids': [m[INST(7)]], 'confirm': True}, 'Anna')
+m = members('GK-00001')
+r = baskets.remove(db, {'basket_id': bid('GK-00001'), 'member_ids': [m[INST(7)]], 'confirm': True}, 'Anna')
 R = rows()
 check(r['removed_now'] == 1 and R[INST(7)]['customer_status'] == before_st == '' and R[INST(7)]['status_cat_key'] == 'none',
       'Linjen er fjernet, ingen status skrevet, og den falder tilbage til Ikke behandlet')
 check(R[INST(7)]['baskets'] == [], 'Linjen viser ikke længere kurven')
 check(ncount("SELECT COUNT(*) FROM basket_lines WHERE instance=? AND removed_at<>'' AND removed_by='Anna'", INST(7)) == 1,
       'Tilknytningen er bevaret som fjernet (tid, person og årsag) – intet slettet')
-r = baskets.remove(db, {'basket_id': bid('FK-00001'), 'member_ids': [m[INST(7)]], 'confirm': True}, 'Anna')
+r = baskets.remove(db, {'basket_id': bid('GK-00001'), 'member_ids': [m[INST(7)]], 'confirm': True}, 'Anna')
 check(r['removed_now'] == 0, 'Gentaget fjernelse ændrer intet')
 
 print('10) Ny Cisco-periode – gamle tilknytninger aktiveres ikke, og deres resultat bevares:')
-# Linje 4: sæt Booket i den nuværende periode. Linje 8 (FK-00002): ingen status. Linje 10 (FK-00003): lille datoændring.
+# Linje 4: sæt Booket i den nuværende periode. Linje 8 (GK-00002): ingen status. Linje 10 (GK-00003): lille datoændring.
 renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': rids(4), 'field': 'customer_status', 'value': 'Booket', 'build': build()})
 check(status_of(4) == 'Booket', 'Linje 4 er Booket i den nuværende periode')
 NEW = dict(END); NEW[4] = END[4] + datetime.timedelta(days=365); NEW[8] = END[8] + datetime.timedelta(days=365); NEW[10] = END[10] + datetime.timedelta(days=10)
@@ -217,43 +217,43 @@ R = rows()
 check(R[INST(4)]['customer_status'] == '' and R[INST(4)]['status_cat_key'] == 'none' and R[INST(4)]['baskets'] == [],
       'Ny periode: linje 4 er åben igen og tæller ikke som I gang via den gamle kurv')
 check(R[INST(8)]['status_cat_key'] == 'none' and R[INST(8)]['baskets'] == [], 'Ny periode: linje 8 er ikke I gang via den gamle kurv')
-check(R[INST(10)]['status_cat_key'] == 'in_progress' and [b['number'] for b in R[INST(10)]['baskets']] == ['FK-00003'],
+check(R[INST(10)]['status_cat_key'] == 'in_progress' and [b['number'] for b in R[INST(10)]['baskets']] == ['GK-00003'],
       'En ændring på 10 dage er samme periode – linje 10 er stadig i kurven')
-d1 = baskets.detail(db, bid('FK-00001'))
+d1 = baskets.detail(db, bid('GK-00001'))
 l4 = next(x for x in d1['lines'] if x['instance'] == INST(4))
 check(l4['state'] == 'history' and l4['history_status'] == 'Booket' and l4['period'] == END[4].isoformat(),
       'Kurven viser den tidligere periode med det tidligere resultat (Booket fra periodehistorikken)')
 check(str(NEW[4]) in l4['note'], 'Aktuel slutdato hos Cisco vises adskilt fra kurvens periode')
-d2 = baskets.detail(db, bid('FK-00002'))
+d2 = baskets.detail(db, bid('GK-00002'))
 l8 = next(x for x in d2['lines'] if x['instance'] == INST(8))
 check(l8['state'] == 'history' and not l8['history_known'] and l8['history_source'].startswith('Ukendt'),
       'Uden registreret resultat vises "Ukendt – ikke registreret" (næste periodes status bruges ikke)')
 check(d1['counts']['history'] >= 1, 'Kurvens optælling tæller tidligere fornyelser for sig')
 renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': rids(4), 'field': 'customer_status', 'value': 'Kunden har fravalgt', 'build': build()})
-d1 = baskets.detail(db, bid('FK-00001'))
+d1 = baskets.detail(db, bid('GK-00001'))
 l4 = next(x for x in d1['lines'] if x['instance'] == INST(4))
 check(l4['history_status'] == 'Booket', 'En ny status i den nye periode ændrer ikke den gamle periodes resultat')
 renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': rids(4), 'field': 'customer_status', 'value': '', 'build': build()})
-r = move([4], {'basket_id': bid('FK-00001')})
+r = move([4], {'basket_id': bid('GK-00001')})
 check(r['added_now'] == 1, 'Linjen kan lægges i kurven igen for den nye periode')
 R = rows()
 check(R[INST(4)]['status_cat_key'] == 'in_progress', 'Den nye tilknytning giver I gang i den nye periode')
-d1 = baskets.detail(db, bid('FK-00001'))
+d1 = baskets.detail(db, bid('GK-00001'))
 check(sorted(x['state'] for x in d1['lines'] if x['instance'] == INST(4)) == ['current', 'history'], 'Den gamle periode bevares ved siden af den nye')
 m_old = next(x['id'] for x in d1['lines'] if x['instance'] == INST(4) and x['state'] == 'history')
-r = baskets.move(db, {'source': 'basket', 'basket_id': bid('FK-00001'), 'member_ids': [m_old], 'target': {'basket_id': bid('FK-00002')}, 'confirm': False}, 'Anna')
+r = baskets.move(db, {'source': 'basket', 'basket_id': bid('GK-00001'), 'member_ids': [m_old], 'target': {'basket_id': bid('GK-00002')}, 'confirm': False}, 'Anna')
 check(r['plan']['add'] == 0 and r['plan']['skipped'], 'En tidligere fornyelse kan ikke flyttes – den bevares som historik')
 
 print('11) Forældet udgave af overblikket – intet gemmes:')
 nb = ncount('SELECT COUNT(*) FROM basket_lines')
 try:
-    baskets.move(db, {'source': 'overview', 'rids': rids(9), 'build': 'gammel', 'target': {'basket_id': bid('FK-00002')}, 'confirm': True}, 'Anna')
+    baskets.move(db, {'source': 'overview', 'rids': rids(9), 'build': 'gammel', 'target': {'basket_id': bid('GK-00002')}, 'confirm': True}, 'Anna')
     stale = False
 except renewal.Stale:
     stale = True
 check(stale and ncount('SELECT COUNT(*) FROM basket_lines') == nb, 'Forældet udgave afvises (409), og intet gemmes')
 try:
-    baskets.move(db, {'source': 'overview', 'rids': rids(9), 'build': '', 'target': {'basket_id': bid('FK-00002')}, 'confirm': True}, 'Anna')
+    baskets.move(db, {'source': 'overview', 'rids': rids(9), 'build': '', 'target': {'basket_id': bid('GK-00002')}, 'confirm': True}, 'Anna')
     stale = False
 except renewal.Stale:
     stale = True
@@ -261,19 +261,19 @@ check(stale, 'Manglende udgave afvises')
 
 print('12) Ret navn, ansvarlig og note – logget med før/efter:')
 n0 = nlog()
-baskets.update(db, {'id': bid('FK-00002'), 'name': 'TESTKUNDE TAU – WLAN', 'owner': 'Bo', 'note': 'Fælles udløb i CCWR'}, 'Anna')
+baskets.update(db, {'id': bid('GK-00002'), 'name': 'TESTKUNDE TAU – WLAN', 'owner': 'Bo', 'note': 'Fælles udløb i CCWR'}, 'Anna')
 check(nlog() - n0 == 3, 'Tre ændringer giver tre hændelser')
-baskets.update(db, {'id': bid('FK-00002'), 'name': 'TESTKUNDE TAU – WLAN', 'owner': 'Bo'}, 'Anna')
+baskets.update(db, {'id': bid('GK-00002'), 'name': 'TESTKUNDE TAU – WLAN', 'owner': 'Bo'}, 'Anna')
 check(nlog() - n0 == 3, 'Uændrede værdier giver ingen hændelse')
 try:
-    baskets.update(db, {'id': bid('FK-00002'), 'name': '  '}, 'Anna'); bad = False
+    baskets.update(db, {'id': bid('GK-00002'), 'name': '  '}, 'Anna'); bad = False
 except ValueError:
     bad = True
 check(bad, 'En kurv skal have et navn')
 
 print('13) Aktivitetslog på kurv og linje + kontrol af kæden:')
 activity.set_context('Bo', 'testprofil')
-baskets.update(db, {'id': bid('FK-00003'), 'note': 'Sat af Bo'}, 'Bo')
+baskets.update(db, {'id': bid('GK-00003'), 'note': 'Sat af Bo'}, 'Bo')
 activity.clear_context()
 with sqlite3.connect(db) as c:
     c.row_factory = sqlite3.Row
@@ -295,14 +295,14 @@ check(dash['categories']['I gang']['count'] == cnt.get('in_progress', 0), 'Dashb
 wl = {x['instance']: x for x in renewal.work_lines(db) if x['instance'].startswith('8801')}
 check(wl[INST(10)]['cat'] == 'in_progress' and wl[INST(7)]['cat'] == 'none', 'Min uge/prognose bruger samme regel (kurv = I gang)')
 ps = {r['instance']: r for r in pmc.search(db, {'q': 'TESTKUNDE TAU'})['rows']}
-check(ps[INST(1)]['treatment'] == 'in_basket' and [b['number'] for b in ps[INST(1)]['baskets']] == ['FK-00001', 'FK-00003'],
-      'PMC-arket viser "I fornyelseskurv" og kurvnumrene')
+check(ps[INST(1)]['treatment'] == 'in_basket' and [b['number'] for b in ps[INST(1)]['baskets']] == ['GK-00001', 'GK-00003'],
+      'PMC-arket viser "I gentegningskladde" og kurvnumrene')
 xl = renewal.export_xlsx(db, {'q': 'TESTKUNDE TAU'})
 ws = openpyxl.load_workbook(io.BytesIO(xl)).active
 hdr = [c.value for c in ws[1]]
-col = hdr.index('Fornyelseskurv'); tcol = hdr.index('Tilbudsbehandling'); icol = hdr.index('Instansnummer')
+col = hdr.index('Gentegningskladde'); tcol = hdr.index('Tilbudsbehandling'); icol = hdr.index('Instansnummer')
 exp = {str(r[icol].value): (r[col].value, r[tcol].value) for r in ws.iter_rows(min_row=2)}
-check(exp[INST(1)] == ('FK-00001, FK-00003', 'I fornyelseskurv'), 'Excel-eksporten har kurvnumre og behandlingen')
+check(exp[INST(1)] == ('GK-00001, GK-00003', 'I gentegningskladde'), 'Excel-eksporten har kurvnumre og behandlingen')
 
 print('15) Tilbud går forud for kurven i behandlingen (kategorien er I gang i begge tilfælde):')
 with sqlite3.connect(db) as c:
@@ -314,15 +314,15 @@ check(R[INST(10)]['treatment'] == 'Sendt til kunde' and R[INST(10)]['status_cat_
 
 print('16) Kurveliste og kurvside:')
 L = {b['number']: b for b in baskets.listing(db, {'state': 'open'})['baskets']}
-check(sorted(L) == ['FK-00001', 'FK-00002', 'FK-00003', 'FK-00004'], 'Listen viser alle åbne kurve')
-check(L['FK-00002']['owner'] == 'Bo' and L['FK-00002']['note'] == 'Fælles udløb i CCWR' and L['FK-00004']['counts']['in_progress'] == 2,
+check(sorted(L) == ['GK-00001', 'GK-00002', 'GK-00003', 'GK-00004'], 'Listen viser alle åbne kurve')
+check(L['GK-00002']['owner'] == 'Bo' and L['GK-00002']['note'] == 'Fælles udløb i CCWR' and L['GK-00004']['counts']['in_progress'] == 2,
       'Listen har ansvarlig, note og optælling pr. kategori')
-check('create_token' not in L['FK-00001'], 'Den interne gentagelsesnøgle sendes ikke til siden')
-check([b['number'] for b in baskets.listing(db, {'q': 'DRIFT'})['baskets']] == ['FK-00004'], 'Søgning på kunde finder kurven')
+check('create_token' not in L['GK-00001'], 'Den interne gentagelsesnøgle sendes ikke til siden')
+check([b['number'] for b in baskets.listing(db, {'q': 'DRIFT'})['baskets']] == ['GK-00004'], 'Søgning på kunde finder kurven')
 
 print('17) Linjer, der ikke kan lægges i en kurv:')
 try:
-    baskets.move(db, {'source': 'overview', 'rids': [], 'build': build(), 'target': {'basket_id': bid('FK-00001')}, 'confirm': True}, 'Anna'); empty = False
+    baskets.move(db, {'source': 'overview', 'rids': [], 'build': build(), 'target': {'basket_id': bid('GK-00001')}, 'confirm': True}, 'Anna'); empty = False
 except ValueError:
     empty = True
 check(empty, 'Ingen valgte linjer afvises')
@@ -340,15 +340,15 @@ check(activity.ENTITY_FUNC['basket'] == 'renewal', 'Historikken på en kurv føl
 print('19) Gennemgang af PR #65: kurven læser aktuelle Cisco-data direkte efter import (uden anden visning imellem):')
 NEW2 = dict(NEW); NEW2[9] = END[9] + datetime.timedelta(days=400); del NEW2[12]
 ccwr(NEW2)   # ingen search/rebuild herefter – kurven skal selv sikre aktuelle data
-d1 = baskets.detail(db, bid('FK-00001'))
+d1 = baskets.detail(db, bid('GK-00001'))
 l9 = next(x for x in d1['lines'] if x['instance'] == INST(9))
 check(l9['state'] == 'history' and l9.get('current_end') == NEW2[9].isoformat(),
       f"Kurvsiden viser straks den nye Cisco-periode som tidligere fornyelse ({l9['state']}, {l9.get('current_end')})")
-d4 = baskets.detail(db, bid('FK-00004'))
+d4 = baskets.detail(db, bid('GK-00004'))
 l12 = next(x for x in d4['lines'] if x['instance'] == INST(12))
 check(l12['state'] == 'missing', 'En linje, der er forsvundet fra Ciscos data, vises som "Findes ikke længere i overblikket"')
 L = {b['number']: b for b in baskets.listing(db, {'state': 'open'})['baskets']}
-check(L['FK-00004']['counts']['missing'] == 1, 'Kurvelisten tæller den forsvundne linje for sig')
+check(L['GK-00004']['counts']['missing'] == 1, 'Kurvelisten tæller den forsvundne linje for sig')
 
 print('20) Gennemgang af PR #65: for mange valgte linjer afvises helt – ingen lydløs afkortning:')
 with sqlite3.connect(db) as c:

@@ -78,6 +78,20 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.35.4 – Gentegningskladde i stedet for fornyelseskurv (#73) (23-10-2026, under gennemgang – versionsplacering godkendt: v1.35.4)
+**Issue #73, ejerens beslutninger 23-10-2026.** Kun navne og tekster – ingen ændring af regler, data eller Navision-eksport.
+`VERSION` sættes først, når versionen er godkendt til udlevering.
+- **Gentegningskladde:** mellemleddet, der hed "fornyelseskurv", hedder nu **Gentegningskladde** i hele brugerfladen
+  (menu, siden "Gentegningskladder", dialogen "Flyt til gentegningskladde", knapperne, fejlbeskeder, notifikationer,
+  aktivitetsloggen og Excel-kolonnen). Arbejdsgangen er Gentegningskladde → Tilbud → Booking.
+- **Navision-kladdenummer:** feltet "Navision Gentegningskladde nummer" på Renewal-tilbuddet hedder nu
+  **Navision-kladdenummer**. Kun teksten er ændret – feltet, data og Navision-eksporten er de samme.
+- **Nye numre: GK-** + fem cifre. Eksisterende FK-numre ændres aldrig. Nummerrækken er fælles: et nyt GK-nummer
+  fortsætter efter det højeste eksisterende FK- eller GK-nummer, og intet nummer genbruges. Søgning finder begge.
+- **Bevaret af hensyn til bagudkompatibilitet:** tekniske navne (`baskets`, `basket_lines`, `/api/baskets…`, kolonner,
+  hændelsestyper som `basket_created` og behandlingen `in_basket`) og de faste beskeder i databasens beskyttelsesregler.
+- Tests: `tests/gk_terms_test.py` · med server (tom database): `tests/gk_terms_ui_test.py`.
+
 # v1.35.3 – samlet pakke (23-10-2026)
 **Testpakke til ejerens afprøvning.** Bygger oven på v1.35.0-pakken og indeholder v1.35.1–v1.35.3. Ejeren afprøver
 pakken på Windows med en kopi af de rigtige data, før den udleveres til teamet.

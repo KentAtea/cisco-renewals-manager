@@ -590,7 +590,7 @@ def preview_xlsx(data):
           'customer':resolved['customer'],'navision_draft':'',
           'price_protection':ccwr_date(fields.get('price protection','')) or min([x['price_protection'] for x in lines if x.get('price_protection')] or ['']),
           'price_protection_by_customer':{c:min([x['price_protection'] for x in lines if x.get('end_customer')==c and x.get('price_protection')] or ['']) for c in customers_found},
-          'notes':['Kundenavn aflæses fra End Customer Name (kolonne AE). Kontrollér kunden og udfyld Navision Gentegningskladde nummer manuelt.']}
+          'notes':['Kundenavn aflæses fra End Customer Name (kolonne AE). Kontrollér kunden og udfyld Navision-kladdenummer manuelt.']}
 
 def calculate(lines,dg,fx,currency='DKK',currency_rate=None):
  dg=D(str(dg));fx=D(str(fx));currency=str(currency or 'DKK').upper()
@@ -1663,12 +1663,12 @@ class Handler(BaseHTTPRequestHandler):
      if k0:self.need('quotes_'+('ea' if (k0[0] or '')=='ea' else 'renewal'))
     if qkind=='ea':debtor=''  # v1.17.0: Cisco EA Team – no Navision debtor/journal
     if qkind=='ea' and not draft:raise ValueError('Tilbudsreference mangler. Importér Cisco EA-filen igen.')
-    if not name or not draft:raise ValueError('Kunde og Navision Gentegningskladde nummer er påkrævet')
+    if not name or not draft:raise ValueError('Kunde og Navision-kladdenummer er påkrævet')
     if not str(data.get('owner','')).strip():raise ValueError('Ansvarlig medarbejder skal vælges')
     if not str(data.get('fx_date','')).strip():raise ValueError('Kursdato skal udfyldes')
 
     if len(debtor)>50:raise ValueError('Debitornummer er for langt')
-    if len(name)>160 or len(draft)>80:raise ValueError('Kunde eller gentegningskladdenummer er for langt')
+    if len(name)>160 or len(draft)>80:raise ValueError('Kunde eller Navision-kladdenummer er for langt')
     language=str(data.get('language','da')).lower()
     if language not in ('da','en'):raise ValueError('Ugyldigt tilbudssprog')
     pp=str(data.get('price_protection') or '').strip()
