@@ -95,7 +95,7 @@ def event(c, q, action, actor, details=None):
         activity.log(c, 'quote_' + action, 'quote', f"{q.get('kind') or 'renewal'}:{q.get('draft') or ''}", customer=q.get('name') or '',
                      ref=_ref(q), details={'quote_id': q['id'], 'type': 'Renewal', **{k: v for k, v in (details or {}).items()
                                                                                      if k in ('booked_now', 'already', 'ack_overlap', 'booked_at', 'booked_by', 'previous_status', 'excluded', 'lines',
-                                                                                              'cancelled', 'declined', 'reset', 'reason', 'all')}})
+                                                                                              'cancelled', 'declined', 'reset', 'reason', 'all', 'versions')}})
 
 
 def _ref(q):
@@ -554,21 +554,47 @@ def _cancel_key(q, items):
 
 
 def cancellable(c, q):
-    """Antal linjer, hvor tilbuddets booking kan annulleres (til knappen i tilbuddet)."""
+    """Antal linjer, hvor tilbuddets booking kan annulleres (til knappen i tilbuddet). Kun på tilbuddets NYESTE version
+    (gennemgang af PR #78: en ældre version må ikke annullere bookinger fra en nyere)."""
     try:
+        if _latest(c, q) != q['id']:
+            return 0
         return len(_cancel_candidates(c, q)[0])
     except sqlite3.OperationalError:
         return 0
 
 
+def _fresh(c):
+    """Gennemgang af PR #78: overblikket er bygget af de nuværende kilder – kontrolleres INDE i skrivelåsen, så en Cisco-
+    eller PMC-import mellem genopbygning og skrivelås ikke kan få en ændring til at ramme en forkert fornyelse."""
+    try:
+        have = c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone()
+        return bool(have) and have[0] == renewal._fingerprint(c)
+    except sqlite3.OperationalError:
+        return False
+
+
+def _version_refs(c, rec_ids):
+    """{bookingpost-id: (quote_id, 'KL-… vN')} – den version, der faktisk bookede linjen."""
+    out = {}
+    for rid in rec_ids:
+        r = c.execute('SELECT s.quote_id,q.draft,q.version FROM quote_line_sync s LEFT JOIN quotes q ON q.id=s.quote_id WHERE s.id=?', (rid,)).fetchone()
+        if r:
+            out[rid] = (r[0], f'{r[1]} v{r[2]}' if r[1] is not None else '')
+    return out
+
+
 def cancel(db, quote_id, data, actor=''):
     """"Annullér booking…" (#77, ejerens beslutninger 23-10-2026). Uden confirm: kun plan (intet gemmes).
-    data: {lines (valgfri – idents; ellers alle), reason ('Fejlbooket'|'Cisco-ordre annulleret'|'Andet'), text,
-           action ('decline'|'reset'), decline_status, per_line {ident: {'action', 'status'}}, key, confirm}.
+    data: {lines (valgfri – idents; mangler den, gælder alle; en TOM liste er en fejl), reason ('Fejlbooket'|
+           'Cisco-ordre annulleret'|'Andet'), text, action ('decline'|'reset'), decline_status,
+           per_line {ident: {'action', 'status'}}, key, confirm}.
     * Programmet spørger, hvad der skal ske med linjerne: Fravælg (fravalgsårsag fra statuses.py) eller Tilbage til ikke
       behandlet (status tom – de almindelige regler afgør derefter kategorien). Intet sker automatisk.
     * Bookingposten slettes ikke: den markeres som fortrudt med årsag; låsen forsvinder for netop de linjer.
-    * Kun bookinger i linjens nuværende fornyelse. Alt i én transaktion med aktivitetslog; kontrolnøgle mod ændringer imens."""
+    * Kun bookinger i linjens nuværende fornyelse og kun fra tilbuddets NYESTE version (gennemgang af PR #78); hver linjes
+      log og tilbagerulning af "Godkendt" følger den version, der faktisk bookede.
+    * Overblikkets aktualitet og kontrolnøglen kontrolleres inde i skrivelåsen. Alt i én transaktion med aktivitetslog."""
     renewal.rebuild(db)
     c = _begin(db)
     ok = False
@@ -576,20 +602,40 @@ def cancel(db, quote_id, data, actor=''):
         q = _quote(c, quote_id)
         if q['kind'] != 'renewal':
             raise ValueError('Kun Renewal-tilbud kan annulleres her')
+        if q.get('deleted'):
+            raise ValueError('Tilbuddet ligger i papirkurven')
+        eff = _latest(c, q)
+        if eff != q['id']:
+            v = c.execute('SELECT version FROM quotes WHERE id=?', (eff,)).fetchone()[0]
+            raise ValueError(f'Bookingen annulleres fra tilbuddets nyeste version (version {v}). Åbn den nyeste version. Intet er ændret.')
         if not _can_write(c, actor):
             import users
             users.require(c, actor, 'renewal', users.EDIT)
+        if not _fresh(c):
+            raise Conflict('Data er ændret (fx en ny Cisco- eller PMC-import), siden oversigten blev hentet. Åbn annulleringen igen. '
+                           'Intet er ændret.', stale=True)
         items, skipped = _cancel_candidates(c, q)
-        want = data.get('lines')
-        if want:
+        want = data.get('lines') if 'lines' in data else None
+        if want is not None:
+            if not isinstance(want, list) or not want:
+                raise ValueError('Vælg mindst én linje, hvis booking skal annulleres. Intet er ændret.')
             want = {str(x) for x in want}
+            missing = want - {i['ident'] for i in items}
             items = [i for i in items if i['ident'] in want]
+        else:
+            missing = set()
+        refs = _version_refs(c, [rid for i in items for rid in i['recs']])
+        for i in items:
+            i['booked_in'] = sorted({refs[rid][1] for rid in i['recs'] if rid in refs and refs[rid][1]})
         key = _cancel_key(q, items)
-        plan = {'lines': [{k: i[k] for k in ('ident', 'line', 'status', 'customer', 'product')} for i in items], 'skipped': skipped, 'key': key,
-                'reasons': list(CANCEL_REASONS), 'actions': CANCEL_ACTIONS, 'decline_statuses': list(statuses.DECLINED_STATUSES),
+        plan = {'lines': [{k: i[k] for k in ('ident', 'line', 'status', 'customer', 'product', 'booked_in')} for i in items], 'skipped': skipped,
+                'key': key, 'reasons': list(CANCEL_REASONS), 'actions': CANCEL_ACTIONS, 'decline_statuses': list(statuses.DECLINED_STATUSES),
                 'booked_at': q.get('booked_at') or '', 'ref': _ref(q)}
         if not data.get('confirm'):
-            return {'dry_run': True, 'plan': plan}
+            return {'dry_run': True, 'plan': plan | ({'missing': len(missing)} if missing else {})}
+        if missing:
+            raise Conflict(f'{len(missing)} af de valgte linjer kan ikke længere annulleres (bookingen er ændret). Se den nye oversigt. '
+                           'Intet er ændret.', plan=plan)
         if not items:
             return {'ok': True, 'unchanged': True, 'cancelled': 0,
                     'message': 'Der er ingen aktiv booking fra dette tilbud at annullere. Intet er ændret.', 'plan': plan}
@@ -618,35 +664,45 @@ def cancel(db, quote_id, data, actor=''):
         stamp, done = _now(), set()
         declined = reset = 0
         why = f'Booking annulleret – {reason}'
+        touched = set()   # versioner (quote_id), hvis bookinger annulleres
         for i in items:
             ch, r = choice[i['ident']], i['row']
             new = ch['status'] if ch['action'] == 'decline' else ''
-            renewal.write_c(c, r, 'customer_status', new, stamp, done, ref=_ref(q), reason=why)
+            ref = ', '.join(i['booked_in']) or _ref(q)   # logges med den version, der faktisk bookede linjen
+            renewal.write_c(c, r, 'customer_status', new, stamp, done, ref=ref, reason=why)
             for rid in i['recs']:
                 c.execute("UPDATE quote_line_sync SET undone_at=?,undone_by=?,cancel_reason=? WHERE id=? AND undone_at=''",
                           (stamp, str(actor or '')[:120], reason, rid))
+                if rid in refs:
+                    touched.add(refs[rid][0])
             declined += ch['action'] == 'decline'
             reset += ch['action'] == 'reset'
-        # Er der ingen aktive bookinger tilbage fra tilbuddet, er tilbuddet ikke længere booket og kan bookes igen.
+        # Er der ingen aktive bookinger tilbage fra tilbuddet (alle versioner), er det ikke længere booket og kan bookes igen.
         left = len(_cancel_candidates(c, q)[0])
         all_ = left == 0
+        rolled = []
         if all_:
-            prev = ''
-            for (d,) in c.execute("SELECT details FROM quote_events WHERE kind=? AND draft=? AND action='booked' ORDER BY id DESC LIMIT 1",
-                                  (q['kind'], q['draft'])):
-                try:
-                    prev = json.loads(d or '{}').get('previous_status') or ''
-                except ValueError:
-                    prev = ''
-            c.execute("UPDATE quotes SET booked_at='',booked_by='',booking_cancelled_at=?,booking_cancelled_by=?,booking_cancel_reason=? "
-                      "WHERE COALESCE(kind,'renewal')=? AND draft=? AND COALESCE(booked_at,'')<>''",
-                      (stamp, str(actor or '')[:120], reason, q['kind'], q['draft']))
-            c.execute("UPDATE quotes SET booking_cancelled_at=?,booking_cancelled_by=?,booking_cancel_reason=? WHERE id=?",
-                      (stamp, str(actor or '')[:120], reason, q['id']))
-            if prev and (q.get('status') or '') == 'Godkendt':   # bookingen satte Godkendt – annulleringen ruller det tilbage
-                c.execute('UPDATE quotes SET status=? WHERE id=?', (prev, q['id']))
+            booked_versions = [r[0] for r in c.execute("SELECT id FROM quotes WHERE COALESCE(kind,'renewal')=? AND draft=? AND COALESCE(booked_at,'')<>''",
+                                                       (q['kind'], q['draft']))]
+            for vid in sorted(set(booked_versions) | touched | {q['id']}):
+                vq = c.execute('SELECT status,COALESCE(booked_at,\'\') FROM quotes WHERE id=?', (vid,)).fetchone()
+                if not vq:
+                    continue
+                prev = ''
+                for (d,) in c.execute("SELECT details FROM quote_events WHERE quote_id=? AND action='booked' ORDER BY id DESC LIMIT 1", (vid,)):
+                    try:
+                        prev = json.loads(d or '{}').get('previous_status') or ''
+                    except ValueError:
+                        prev = ''
+                c.execute("UPDATE quotes SET booked_at='',booking_cancelled_at=?,booking_cancelled_by=?,booking_cancel_reason=? WHERE id=?",
+                          (stamp, str(actor or '')[:120], reason, vid))
+                # Bookingen satte "Godkendt" på den version, der blev booket – annulleringen ruller netop det tilbage.
+                if (vq[0] or '') == 'Godkendt' and prev:
+                    c.execute('UPDATE quotes SET status=? WHERE id=?', (prev, vid))
+                    rolled.append(vid)
         event(c, q, 'booking_cancelled', actor, {'cancelled': len(items), 'declined': declined, 'reset': reset, 'reason': reason, 'all': all_,
-                                                 'lines': [{'line': i['line'], 'action': CANCEL_ACTIONS[choice[i['ident']]['action']],
+                                                 'versions': sorted({v for i in items for v in i['booked_in']}),
+                                                 'lines': [{'line': i['line'], 'booked_in': i['booked_in'], 'action': CANCEL_ACTIONS[choice[i['ident']]['action']],
                                                             'status': choice[i['ident']]['status'] if choice[i['ident']]['action'] == 'decline' else ''}
                                                            for i in items][:200]})
         ok = True

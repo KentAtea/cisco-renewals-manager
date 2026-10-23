@@ -204,6 +204,68 @@ booked_evs = [e for e in evs if e['new'] in locks.BOOKED and e['old'] not in loc
 check(any(e['cancelled'] for e in booked_evs) and any(not e['cancelled'] for e in booked_evs),
       'Highlights skelner annullerede bookinger (tælles ikke) fra gyldige (tælles)')
 
+print('13) Gennemgang af PR #78: ny import mellem genopbygning og skrivelås – afvises uden ændringer:')
+QD = save('KL-7004', [qline(7), qline(8)])
+book(QD)
+k7 = plan(QD, lines=[ident(7)])['key']
+s3 = snap()
+real_rebuild = quote_sync.renewal.rebuild
+E3 = dict(E2); E3[7] = END[7] + datetime.timedelta(days=365); E3[8] = END[8] + datetime.timedelta(days=365)
+def rebuild_then_import(dbp, force=False):
+    real_rebuild(dbp, force)
+    quote_sync.renewal.rebuild = real_rebuild
+    ccwr(E3)   # en Cisco-import committer netop mellem genopbygningen og skrivelåsen
+quote_sync.renewal.rebuild = rebuild_then_import
+e = err(lambda: cancel(QD, confirm=True, key=k7, lines=[ident(7)], reason='Fejlbooket', action='reset'), quote_sync.Conflict)
+quote_sync.renewal.rebuild = real_rebuild
+check(e is not None and e.data.get('stale') and 'ændret' in str(e), f'Annulleringen afvises (data ændret) ({e})')
+s4 = snap()
+check(s4[0] == s3[0] and s4[1] == s3[1] and s4[3] == s3[3], 'Ingen bookingposter, tilbud eller hændelser er ændret')
+renewal.rebuild(db)
+h7 = q1("SELECT status FROM period_history WHERE kind='line' AND key=?", ident(7))
+h8 = q1("SELECT status FROM period_history WHERE kind='line' AND key=?", ident(8))
+check(h7 == ('Booket',) and h8 == ('Booket',), f'Den tidligere fornyelses Booket er bevaret i periodehistorikken for begge linjer ({h7}, {h8})')
+check(plan(QD)['lines'] == [], 'Efter den nye Cisco-periode er der intet at annullere i den nuværende fornyelse')
+
+print('14) Gennemgang af PR #78: delvis annullering – kun valgte linjer; tom liste annullerer ikke alt:')
+QE = save('KL-7005', [qline(9), qline(10)])
+book(QE)
+e = err(lambda: cancel(QE, confirm=True, key=plan(QE)['key'], lines=[], reason='Fejlbooket', action='reset'))
+check(e is not None and st(9) == st(10) == 'Booket', 'En tom linjeliste afvises – intet annulleres')
+k9 = plan(QE, lines=[ident(9)])['key']
+e = err(lambda: cancel(QE, confirm=True, key=k9, lines=[ident(9), 'I:FINDES-IKKE'], reason='Fejlbooket', action='reset'), quote_sync.Conflict)
+check(e is not None and st(9) == 'Booket', 'En valgt linje, der ikke (længere) kan annulleres: afvist med ny oversigt – intet ændret')
+r = cancel(QE, confirm=True, key=k9, lines=[ident(9)], reason='Fejlbooket', action='reset')
+check(r['cancelled'] == 1 and st(9) == '' and not lock(9) and st(10) == 'Booket' and lock(10)['ref'] == 'KL-7005 v1',
+      'Kun linje 9 er annulleret; linje 10 er stadig Booket og låst')
+check(q1("SELECT undone_at FROM quote_line_sync WHERE ident=? AND action='booked'", ident(10))[0] == '', 'Linje 10s bookingpost er urørt')
+
+print('15) Gennemgang af PR #78: tilbudsversioner – kun nyeste version; log og status følger den version, der bookede:')
+QF1 = save('KL-7006', [qline(4)], status='Sendt til kunden')
+# linje 4 er Fravalgt (afsnit 6) – sæt den tilbage til tom, så v1 kan booke
+renewal.update(db, {'reason': 'Test (opdigtet)', 'rids': [rows()[INST(4)]['rid']], 'field': 'customer_status', 'value': '', 'build': renewal.search(db, {'q': 'TESTKUNDE RHO'})['build']})
+book(QF1)
+quote_sync.reopen(db, QF1, 'Bo')
+QF2 = save('KL-7006', [qline(4), qline(1)], status='Sendt til kunden')
+renewal.update(db, {'reason': 'Test (opdigtet)', 'rids': [rows()[INST(1)]['rid']], 'field': 'customer_status', 'value': '', 'build': renewal.search(db, {'q': 'TESTKUNDE RHO'})['build']})
+book(QF2)
+check(st(4) == 'Booket' and st(1) == 'Booket' and lock(4)['ref'].startswith('KL-7006') and lock(1)['ref'].startswith('KL-7006'), 'v1 bookede linje 4; v2 bookede linje 1')
+with sqlite3.connect(db) as c:
+    c.row_factory = sqlite3.Row
+    check(quote_sync.cancellable(c, quote_sync._quote(c, QF1)) == 0 and quote_sync.cancellable(c, quote_sync._quote(c, QF2)) == 2,
+          'Knappen findes kun på den nyeste version (v1: 0, v2: 2 linjer)')
+e = err(lambda: plan(QF1))
+check(e is not None and 'nyeste version' in str(e), 'Annullering fra v1 afvises – åbn den nyeste version')
+p2 = plan(QF2)
+bi = {l['ident']: l['booked_in'] for l in p2['lines']}
+check(bi == {ident(4): ['KL-7006 v1'], ident(1): ['KL-7006 v2']}, f'Planen viser, hvilken version der bookede hver linje ({bi})')
+r = cancel(QF2, confirm=True, key=p2['key'], reason='Fejlbooket', action='reset')
+v = {qid: q1('SELECT status,booked_at FROM quotes WHERE id=?', qid) for qid in (QF1, QF2)}
+check(r['all'] and v[QF2] == ('Sendt til kunden', '') and v[QF1][1] == '' and v[QF1][0] != 'Godkendt',
+      f'Begge versioner: ingen forældreløs Godkendt og ingen booked_at ({v})')
+lg = {k: q1("SELECT ref FROM activity_log WHERE action='line_status' AND entity_key=? ORDER BY id DESC LIMIT 1", k)[0] for k in (ident(4), ident(1))}
+check(lg == {ident(4): 'KL-7006 v1', ident(1): 'KL-7006 v2'}, f'Linjernes annulleringslog peger på den version, der bookede ({lg})')
+
 with sqlite3.connect(db) as c:
     check(activity.verify(c)['ok'], 'Aktivitetsloggen er intakt')
 print('\nRESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')

@@ -77,10 +77,16 @@ with sync_playwright() as p:
     pg.click('a.nav-item[href="#managePanel"][data-qkind="renewal"]'); pg.wait_for_timeout(900)
     pg.click(f'#history tr[data-qid="{qid}"] button:has-text("Åbn")'); pg.wait_for_timeout(1500)
     check(pg.locator('#qCancelBooking').is_visible(), 'Det bookede tilbud viser knappen "Annullér booking…"')
+    # Gennemgang af PR #78: delvis annullering – vælg 1 af 3 linjer
     pg.click('#qCancelBooking'); pg.wait_for_selector('#qcGo')
     txt = pg.inner_text('#qCancelBody')
-    check('annulleres for 3 linjer' in txt and 'Fejlbooket' in txt and 'Cisco-ordre annulleret' in txt and 'Tilbage til ikke behandlet' in txt,
-          'Dialogen viser antal linjer, årsager og valgene for linjerne')
+    check('aktiv booking på 3 linjer' in txt and 'Fejlbooket' in txt and 'Cisco-ordre annulleret' in txt and 'Tilbage til ikke behandlet' in txt and 'KL-UI-77 v1' in txt,
+          'Dialogen viser antal linjer, hvilken version der bookede, årsager og valgene for linjerne')
+    check('3 af 3 linjer markeret' in pg.inner_text('#qcCount'), 'Alle tre linjer er markeret fra start')
+    pg.uncheck('#qcAll')
+    check(pg.is_disabled('#qcGo') and '0 af 3' in pg.inner_text('#qcCount'), 'Ingen markerede linjer: knappen er inaktiv (intet annulleres)')
+    pg.check(f'[data-qc-pick="I:{INST(1)}"]')
+    check('1 af 3' in pg.inner_text('#qcCount') and 'for 1 linje' in pg.inner_text('#qcGo'), 'Én linje markeret – knappen siger "Annullér booking for 1 linje"')
     pg.click('#qcGo'); pg.wait_for_timeout(300)
     check('årsag' in pg.inner_text('#qcMsg').lower(), 'Uden årsag: besked – intet sker')
     pg.check('input[name="qcR"][value="Cisco-ordre annulleret"]'); pg.click('#qcGo'); pg.wait_for_timeout(300)
@@ -88,19 +94,29 @@ with sync_playwright() as p:
     pg.check('input[name="qcA"][value="decline"]'); pg.click('#qcGo'); pg.wait_for_timeout(300)
     check('fravalgsårsag' in pg.inner_text('#qcMsg'), 'Fravælg uden fravalgsårsag: besked – intet sker')
     check(all(overview()[INST(n)]['customer_status'] == 'Booket' for n in (1, 2, 3)), 'Intet er ændret endnu')
-    pg.select_option('#qcDecl', 'Kunden har fravalgt')
-    pg.select_option(f'[data-qc-line="I:{INST(2)}"]', 'reset')
-    pg.fill('#qcText', 'Kunden trak ordren (opdigtet)')
+    pg.select_option('#qcDecl', 'Kunden har fravalgt'); pg.fill('#qcText', 'Kunden trak én enhed (opdigtet)')
     pg.locator('#qCancelDlg').screenshot(path='shots/cancel_booking_dialog.png')
     pg.click('#qcGo'); pg.wait_for_timeout(2500)
     O = overview()
-    check(O[INST(1)]['customer_status'] == 'Kunden har fravalgt' and O[INST(3)]['customer_status'] == 'Kunden har fravalgt' and O[INST(2)]['customer_status'] == '',
-          'Resultat: linje 1 og 3 Fravalgt (fælles valg), linje 2 tilbage til ikke behandlet (valg pr. linje)')
+    check(O[INST(1)]['customer_status'] == 'Kunden har fravalgt' and not O[INST(1)].get('lock'), 'Kun linje 1 er annulleret (Fravalgt, ingen lås)')
+    check(all(O[INST(n)]['customer_status'] == 'Booket' and (O[INST(n)].get('lock') or {}).get('ref') == 'KL-UI-77 v1' for n in (2, 3)),
+          'Linje 2 og 3 er stadig Booket og låst af KL-UI-77 v1')
+    st, qq = call('GET', f'/api/quotes/{qid}', profile=REN)
+    check(qq.get('cancellable') == 2 and qq.get('booked_at'), 'Tilbuddet er stadig booket; to linjer kan annulleres')
+    check(any('annulleret for 1 linje' in a and '2 linjer er stadig booket' in a for a in alerts), 'Kvitteringen siger, at to linjer stadig er booket')
+    # Resten: fælles valg "Tilbage til ikke behandlet" og linje 3 Fravælg pr. linje
+    pg.wait_for_timeout(600); pg.click('#qCancelBooking'); pg.wait_for_selector('#qcGo')
+    check('aktiv booking på 2 linjer' in pg.inner_text('#qCancelBody'), 'Dialogen viser nu de to resterende linjer')
+    pg.check('input[name="qcR"][value="Fejlbooket"]'); pg.check('input[name="qcA"][value="reset"]')
+    pg.select_option(f'[data-qc-line="I:{INST(3)}"]', 'decline|Anden partner')
+    pg.click('#qcGo'); pg.wait_for_timeout(2500)
+    O = overview()
+    check(O[INST(2)]['customer_status'] == '' and O[INST(3)]['customer_status'] == 'Anden partner' and O[INST(1)]['customer_status'] == 'Kunden har fravalgt',
+          'Linje 2 tilbage til ikke behandlet, linje 3 Fravalgt (valg pr. linje); linje 1 uændret')
     check(not any(O[INST(n)].get('lock') for n in (1, 2, 3)), 'Ingen bookinglås på linjerne')
-    check(any('Bookingen er annulleret for 3 linjer' in a for a in alerts), 'Kvitteringen siger, hvad der er sket')
     pg.wait_for_timeout(800)
     box = pg.inner_text('#qBookBox')
-    check('Booking annulleret' in box and 'Cisco-ordre annulleret: Kunden trak ordren (opdigtet)' in box and pg.locator('#qCancelBooking').count() == 0,
+    check('Booking annulleret' in box and 'Fejlbooket' in box and pg.locator('#qCancelBooking').count() == 0,
           'Tilbuddet viser mærket "Booking annulleret" med årsag – og ingen annullér-knap, når der ikke er noget at annullere')
     check(pg.is_visible('#bookQuote'), 'Tilbuddet kan bookes igen')
     pg.locator('#servicePanel').screenshot(path='shots/cancel_booking_after.png')

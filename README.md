@@ -96,6 +96,10 @@ færdig og godkendt til pakning. Ingen installationspakke.
 - Oversigt før bekræftelse med kontrolnøgle (ændret imens → ny oversigt). Alt i én gemning med aktivitetslog
   ("Booking annulleret" på tilbuddet + statusskift pr. linje med årsag); fejler loggen, gemmes intet. Gentaget kald ændrer intet.
 - Annullerede bookinger tæller ikke som bookinger i Min uges highlights og badges.
+- **Efter gennemgang af PR #78:** (1) overblikkets aktualitet kontrolleres inde i skrivelåsen – kommer der en ny Cisco- eller
+  PMC-import imellem, afvises annulleringen uden ændringer; (2) i dialogen markeres de linjer, hvis booking skal annulleres
+  (umarkerede forbliver Booket og låst; ingen markerede = intet sker); (3) annullering sker kun fra tilbuddets nyeste version,
+  og hver linjes log og tilbagerulning af "Godkendt" følger den version, der faktisk bookede.
 - Beskederne ved låste linjer peger nu på "Annullér booking…".
 
 **Data og migration:** nye kolonner `quote_line_sync.cancel_reason` og `quotes.booking_cancelled_at/_by/booking_cancel_reason`.

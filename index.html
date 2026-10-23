@@ -919,23 +919,31 @@ async function cancelBookingDialog(id){let d=$('qCancelDlg');if(!d){d=document.c
  let plan;try{plan=(await post({})).plan}catch(e){b.innerHTML='<p class="hist-bad">'+esc(e.message)+'</p>';return}
  const show=(p,msg)=>{plan=p;const decl=p.decline_statuses.map(s=>'<option>'+esc(s)+'</option>').join('');
   b.innerHTML=(msg?'<p class="hist-bad" role="alert">'+esc(msg)+'</p>':'')+
-   (p.lines.length?'<p>Bookingen fra <b>'+esc(p.ref)+'</b> annulleres for <b>'+p.lines.length+'</b> '+(p.lines.length===1?'linje':'linjer')+'. Bookingen slettes ikke – den står i historikken som annulleret, og bookinglåsen forsvinder for disse linjer.</p>':'<p>Der er ingen aktiv booking fra dette tilbud at annullere.</p>')+
+   (p.lines.length?'<p>Tilbuddet <b>'+esc(p.ref)+'</b> har en aktiv booking på <b>'+p.lines.length+'</b> '+(p.lines.length===1?'linje':'linjer')+'. Markér de linjer, hvis booking skal annulleres. Bookingen slettes ikke – den står i historikken som annulleret, og bookinglåsen forsvinder kun for de markerede linjer.</p>':'<p>Der er ingen aktiv booking fra dette tilbud at annullere.</p>')+
    ((p.skipped||[]).length?'<details><summary>Kan ikke annulleres her: '+p.skipped.length+'</summary>'+p.skipped.map(x=>'<div class="hint">'+esc(x.line)+': '+esc(x.reason)+'</div>').join('')+'</details>':'')+
    (p.lines.length?'<fieldset class="bk-reason"><legend>Årsag</legend>'+p.reasons.map(r=>'<label><input type="radio" name="qcR" value="'+esc(r)+'"> '+esc(r)+'</label> ').join('')+' <input id="qcText" maxlength="250" placeholder="Uddyb (påkrævet ved Andet)" style="width:260px" aria-label="Årsag – tekst"></fieldset>'+
    '<fieldset class="bk-reason"><legend>Hvad skal der ske med linjerne?</legend><label><input type="radio" name="qcA" value="decline"> Fravælg – årsag <select id="qcDecl"><option value="">Vælg…</option>'+decl+'</select></label><br><label><input type="radio" name="qcA" value="reset"> Tilbage til ikke behandlet</label>'+
    '<p class="hint">Gælder alle linjer – ret enkelte linjer i tabellen. "Tilbage til ikke behandlet" fjerner Booket; derefter afgør de almindelige regler kategorien (fx kan en kurv eller et andet tilbud give I gang). Intet tæller som fravalg, medmindre du vælger Fravælg.</p></fieldset>'+
-   '<div class="tablewrap"><table class="pmc-table"><thead><tr><th>Linje</th><th>Kunde</th><th>Produkt</th><th>Status nu</th><th>Valg for linjen</th></tr></thead><tbody>'+
-   p.lines.map(l=>'<tr><td>'+esc(l.line)+'</td><td>'+esc(l.customer)+'</td><td>'+esc(l.product)+'</td><td>'+esc(l.status)+'</td><td><select data-qc-line="'+esc(l.ident)+'"><option value="">Som valgt ovenfor</option><option value="reset">Tilbage til ikke behandlet</option>'+p.decline_statuses.map(s=>'<option value="decline|'+esc(s)+'">Fravælg – '+esc(s)+'</option>').join('')+'</select></td></tr>').join('')+
-   '</tbody></table></div><p><button type="button" id="qcGo">Annullér booking</button> <span class="hint" id="qcMsg" aria-live="polite"></span></p>':'');
-  if($('qcGo'))$('qcGo').onclick=go};
+   '<div class="tablewrap"><table class="pmc-table"><thead><tr><th><input type="checkbox" id="qcAll" checked title="Markér alle" aria-label="Markér alle linjer"></th><th>Linje</th><th>Kunde</th><th>Produkt</th><th>Booket i</th><th>Status nu</th><th>Valg for linjen</th></tr></thead><tbody>'+
+   p.lines.map(l=>'<tr><td><input type="checkbox" data-qc-pick="'+esc(l.ident)+'" checked aria-label="Annullér bookingen for '+esc(l.line)+'"></td><td>'+esc(l.line)+'</td><td>'+esc(l.customer)+'</td><td>'+esc(l.product)+'</td><td>'+esc((l.booked_in||[]).join(', '))+'</td><td>'+esc(l.status)+'</td><td><select data-qc-line="'+esc(l.ident)+'"><option value="">Som valgt ovenfor</option><option value="reset">Tilbage til ikke behandlet</option>'+p.decline_statuses.map(s=>'<option value="decline|'+esc(s)+'">Fravælg – '+esc(s)+'</option>').join('')+'</select></td></tr>').join('')+
+   '</tbody></table></div><p class="hint">Kun de markerede linjer annulleres. Umarkerede linjer forbliver Booket og låst.</p><p><button type="button" id="qcGo">Annullér booking</button> <span id="qcCount" class="hint"></span> <span class="hint" id="qcMsg" aria-live="polite"></span></p>':'');
+  const picks=()=>[...document.querySelectorAll('[data-qc-pick]')].filter(x=>x.checked).map(x=>x.dataset.qcPick);
+  const count=()=>{if(!$('qcGo'))return;const n=picks().length;$('qcCount').textContent=n+' af '+p.lines.length+' '+(p.lines.length===1?'linje':'linjer')+' markeret';$('qcGo').disabled=!n;
+   $('qcGo').textContent=n&&n<p.lines.length?'Annullér booking for '+n+' '+(n===1?'linje':'linjer'):'Annullér booking';if($('qcAll'))$('qcAll').checked=n===p.lines.length};
+  document.querySelectorAll('[data-qc-pick]').forEach(x=>x.onchange=count);if($('qcAll'))$('qcAll').onchange=e=>{document.querySelectorAll('[data-qc-pick]').forEach(x=>x.checked=e.target.checked);count()};
+  count();if($('qcGo'))$('qcGo').onclick=go};
  let busy=false;
  async function go(){if(busy)return;const r=(document.querySelector('input[name="qcR"]:checked')||{}).value||'',a=(document.querySelector('input[name="qcA"]:checked')||{}).value||'';
-  const per={};document.querySelectorAll('[data-qc-line]').forEach(s=>{if(!s.value)return;const[act,st]=s.value.split('|');per[s.dataset.qcLine]={action:act,status:st||''}});
+  const sel=[...document.querySelectorAll('[data-qc-pick]')].filter(x=>x.checked).map(x=>x.dataset.qcPick);
+  if(!sel.length){$('qcMsg').textContent='Markér mindst én linje.';return}
+  const per={};document.querySelectorAll('[data-qc-line]').forEach(s=>{if(!s.value||!sel.includes(s.dataset.qcLine))return;const[act,st]=s.value.split('|');per[s.dataset.qcLine]={action:act,status:st||''}});
   if(!r){$('qcMsg').textContent='Vælg en årsag.';return}if(r==='Andet'&&!$('qcText').value.trim()){$('qcMsg').textContent='Skriv årsagen.';return}
-  const all=plan.lines.every(l=>per[l.ident]);if(!a&&!all){$('qcMsg').textContent='Vælg, hvad der skal ske med linjerne.';return}
+  const all=sel.every(id=>per[id]);if(!a&&!all){$('qcMsg').textContent='Vælg, hvad der skal ske med linjerne.';return}
   if(a==='decline'&&!$('qcDecl').value&&!all){$('qcMsg').textContent='Vælg en fravalgsårsag.';return}
   busy=true;$('qcGo').disabled=true;
-  try{const x=await post({confirm:true,key:plan.key,reason:r,text:$('qcText').value.trim(),action:a,decline_status:$('qcDecl').value,per_line:per});d.close();alert('✓ '+x.message);
+  try{const sub=(await post({lines:sel})).plan;   /* kontrolnøgle for netop de markerede linjer */
+   if(sub.lines.length!==sel.length){show(sub,'Bookingen er ændret – se den nye oversigt.');return}
+   const x=await post({confirm:true,lines:sel,key:sub.key,reason:r,text:$('qcText').value.trim(),action:a,decline_status:$('qcDecl').value,per_line:per});d.close();alert('✓ '+x.message);
    if(typeof refreshActiveBooking==='function')await refreshActiveBooking();if(typeof quoteHistory==='function')quoteHistory();if(window.rnReload)window.rnReload()}
   catch(e){if(e.status===409&&e.data&&e.data.plan)show(e.data.plan,e.message);else{$('qcMsg').textContent=e.message;$('qcGo').disabled=false}}
   finally{busy=false}}
