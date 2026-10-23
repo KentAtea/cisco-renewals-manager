@@ -149,6 +149,8 @@ def quote_locks(c, q):
         return out
     try:
         for item in quote_sync._lines(q):
+            if quote_sync._is_new(item):
+                continue   # v1.35.1 (gennemgang af PR #81): ny dækning (NEW) er ikke fornyelsen – den er aldrig låst af en booking
             rows = quote_sync._rows(c, item['key'])
             if len(rows) != 1:
                 continue
