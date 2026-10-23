@@ -78,9 +78,10 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# Leverance 4 (#64) – behandlingsfrist, forlængelse og notifikationer v1 (22-10-2026, under gennemgang – versionsplacering foreslået: v1.33.0, ikke godkendt)
+# Leverance 4 (#64) – behandlingsfrist, forlængelse og notifikationer v1 (22-10-2026, under gennemgang – versionsplacering godkendt: v1.34.0)
 **Issue #64, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #64.** Bygger oven på
-leverance 3 (#63, PR #68). `VERSION` er uændret (1.31.0), fordi intet nyt versionsnummer er godkendt. Ingen installationspakke.
+leverance 3 (#63, PR #68). Versionsplan godkendt af ejeren 23-10-2026: v1.32.0 = #63, v1.33.0 = #66 (QS-import),
+v1.34.0 = #64. `VERSION` sættes først, når versionen er færdig og godkendt til pakning. Ingen installationspakke.
 
 **Intern behandlingsfrist – tre kalendermåneder**
 - **Fornyelseskurv:** pr. linje fra lagt-i-datoen. Findes dagen ikke i måneden, bruges månedens sidste dag
@@ -137,9 +138,10 @@ Tag en sikkerhedskopi før opdatering som altid (programmet gør det også ved s
 **Test:** `tests/deadline_test.py` (uden server) og `tests/deadline_ui_test.py` (med server, tom database – testen
 genstarter selv serveren med en simuleret dato via `CRM_TEST_TODAY`, som kun bruges af testene).
 
-# Leverance 3 (#63) – første booking låser (22-10-2026, under gennemgang – versionsplacering foreslået: v1.32.0, ikke godkendt)
-**Issue #63, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #63.** `VERSION` er uændret
-(1.31.0), fordi intet nyt versionsnummer er godkendt. Ingen installationspakke.
+# Leverance 3 (#63) – første booking låser (22-10-2026, under gennemgang – versionsplacering godkendt: v1.32.0)
+**Issue #63, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #63.** Ejeren har
+23-10-2026 godkendt versionsplanen: v1.32.0 = #63, v1.33.0 = #66 (QS-import), v1.34.0 = #64. `VERSION` sættes først,
+når versionen er færdig og godkendt til pakning (1.31.0 indtil da). Ingen installationspakke.
 
 **Bookinglås**
 - **Første booking låser** linjen for dens aktuelle fornyelsesperiode. En anden booking af samme linje i et andet tilbud

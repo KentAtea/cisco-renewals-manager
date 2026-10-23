@@ -47,6 +47,7 @@ CATALOG = {
     'manual_booked_released': 'Manuel Booket ophævet',
     'import_ccwr': 'Cisco-data (CCW-R) importeret',
     'import_pmc': 'PMC-ark importeret',
+    'import_qs': 'QS-fil importeret',   # #66
     'import_subs': 'Subscription-ark importeret',
     'import_ea': 'EA-fil importeret',
     'export': 'Data eksporteret',
