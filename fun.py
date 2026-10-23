@@ -18,8 +18,10 @@ BOOKED = statuses.BOOKED  # v1.24.0: fælles statuskategorier
 
 def _canon_events(c, canon, since):
     try:
-        return [dict(zip(('owner', 'customer', 'old', 'new', 'expiry', 'value', 'changed'), r)) | {'owner': canon(r[0])}
-                for r in c.execute('SELECT owner,customer,old_status,new_status,expiry,opportunity,changed FROM pmc_status_events WHERE changed>=?', (since,))]
+        import quote_sync
+        gone = quote_sync.cancelled_booking_events(c)   # #77: annullerede bookinger tælles ikke som bookinger
+        return [dict(zip(('owner', 'customer', 'old', 'new', 'expiry', 'value', 'changed'), r[1:])) | {'owner': canon(r[1]), 'cancelled': r[0] in gone}
+                for r in c.execute('SELECT id,owner,customer,old_status,new_status,expiry,opportunity,changed FROM pmc_status_events WHERE changed>=?', (since,))]
     except sqlite3.OperationalError:
         return []
 
@@ -120,7 +122,7 @@ def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or
 
     # 6) Ugens highlights – from bookings this week.
     def booked_ev(e):
-        return e['new'] in BOOKED and e['old'] not in BOOKED
+        return e['new'] in BOOKED and e['old'] not in BOOKED and not e.get('cancelled')
     wb = [e for e in week_events if booked_ev(e)]
     biggest = max(wb, key=lambda e: _money(e['value']), default=None)
     rescues = [e for e in wb if (d := _date(e['expiry'])) and d < datetime.date.fromisoformat(e['changed'][:10])]

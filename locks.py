@@ -176,7 +176,7 @@ def guard_status_change(c, r, new_value):
         return ''
     line = r.get('instance') or r.get('serial') or r.get('product') or r['ident']
     if lk['kind'] == 'quote':
-        return f'{line}: linjen er booket i {lk["ref"]} og er låst for denne fornyelse. Bookinglåsen kan ikke ophæves her.'
+        return f'{line}: linjen er booket i {lk["ref"]} og er låst for denne fornyelse. Brug "Annullér booking…" på tilbuddet (kræver årsag).'
     return f'{line}: linjen er manuelt markeret Booket og er låst. Brug "Ophæv manuel Booket" (kræver årsag).'
 
 
@@ -222,7 +222,7 @@ def release_manual(db, data):
                 skipped.append({'line': line, 'reason': 'Ikke markeret Booket i den aktuelle fornyelse'})
                 continue
             if lk['kind'] == 'quote':
-                skipped.append({'line': line, 'reason': f'Booket i {lk["ref"]} – en tilbudsbooking kan ikke ophæves her'})
+                skipped.append({'line': line, 'reason': f'Booket i {lk["ref"]} – en tilbudsbooking kan ikke ophæves her (brug "Annullér booking…" på tilbuddet)'})
                 continue
             done.add(r['ident'])
             if r['pmc_id'] is not None:

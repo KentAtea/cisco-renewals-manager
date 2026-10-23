@@ -78,6 +78,38 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.35.0 – Annullér booking (#77) (23-10-2026, under gennemgang – versionsplacering godkendt: v1.35.0)
+**Issue #77, ejerens beslutninger 23-10-2026.** Bygger på bookinglåsen (#63). `VERSION` sættes først, når versionen er
+færdig og godkendt til pakning. Ingen installationspakke.
+
+- Ny handling **"Annullér booking…"** på et booket tilbud (også efter Genåbn), når tilbuddets booking stadig låser linjer
+  i den nuværende fornyelse. Til fejlbookinger og annullerede Cisco-ordrer. Hele tilbuddet eller udvalgte linjer.
+- **Hvem:** alle med ret til at rette i Renewal-tilbud og Fornyelsesoverblikket (de samme, der må booke). Tjekkes på serveren.
+- **Årsag påkrævet:** "Fejlbooket", "Cisco-ordre annulleret" eller "Andet" (med tekst).
+- **Programmet spørger, hvad der skal ske med linjerne:** *Fravælg* med en fravalgsårsag fra den faste liste
+  (`statuses.py`) eller *Tilbage til ikke behandlet* (Booket fjernes; derefter afgør de almindelige regler kategorien, fx
+  kan tilbuddet, en kurv eller et andet tilbud give I gang). Ét fælles valg, som kan ændres pr. linje. Intet sker automatisk.
+- **Intet slettes:** bookingposten markeres som annulleret med person, tid og årsag. Bookinglåsen forsvinder kun for de
+  annullerede linjer, så de kan bookes i et andet tilbud. Er alle linjer annulleret, er tilbuddet ikke længere booket,
+  får mærket "Booking annulleret" (med årsag), og en status "Godkendt", som bookingen satte, rulles tilbage. Tilbuddet kan bookes igen.
+- **Kun nuværende fornyelse:** en booking fra en tidligere Cisco-periode kan ikke annulleres (vises som sprunget over).
+- Oversigt før bekræftelse med kontrolnøgle (ændret imens → ny oversigt). Alt i én gemning med aktivitetslog
+  ("Booking annulleret" på tilbuddet + statusskift pr. linje med årsag); fejler loggen, gemmes intet. Gentaget kald ændrer intet.
+- Annullerede bookinger tæller ikke som bookinger i Min uges highlights og badges.
+- **Efter gennemgang af PR #78:** (1) overblikkets aktualitet kontrolleres inde i skrivelåsen – kommer der en ny Cisco- eller
+  PMC-import imellem, afvises annulleringen uden ændringer; (2) i dialogen markeres de linjer, hvis booking skal annulleres
+  (umarkerede forbliver Booket og låst; ingen markerede = intet sker); (3) annullering sker kun fra tilbuddets nyeste version,
+  og hver linjes log og tilbagerulning af "Godkendt" følger den version, der faktisk bookede.
+- **Efter anden gennemgang af PR #78:** bekræftelsen er bundet til den booking, brugeren så i dialogen (kontrolnøglen dækker
+  hele bookingen, også ved valg af enkelte linjer). Har en anden annulleret eller booket igen imens, afvises bekræftelsen,
+  og dialogen viser den nye oversigt, som skal bekræftes aktivt.
+- Beskederne ved låste linjer peger nu på "Annullér booking…".
+
+**Data og migration:** nye kolonner `quote_line_sync.cancel_reason` og `quotes.booking_cancelled_at/_by/booking_cancel_reason`.
+Intet slettes eller overskrives.
+
+**Test:** `tests/cancel_booking_test.py` (uden server) og `tests/cancel_booking_ui_test.py` (med server, tom database).
+
 # Leverance 4 (#64) – behandlingsfrist, forlængelse og notifikationer v1 (22-10-2026, under gennemgang – versionsplacering godkendt: v1.34.0)
 **Issue #64, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #64.** Bygger oven på
 leverance 3 (#63, PR #68). Versionsplan godkendt af ejeren 23-10-2026: v1.32.0 = #63, v1.33.0 = #66 (QS-import),

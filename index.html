@@ -862,7 +862,7 @@ function qWarn(v){return v.overlaps&&v.overlaps.length?` <span class="q-warn" ti
 function qBookedTag(v){return v.booked_at?`<span class="q-booked-tag" title="${esc('Booket '+qDate(v.booked_at)+(v.booked_by?' af '+v.booked_by:''))}">✓ Booket ${esc(qDate(v.booked_at).slice(0,10))}</span>`:''}
 function qBookBtn(v){if((v.kind||'renewal')!=='renewal'||v.deleted)return '';if(v.booked_at)return `<button class="secondary" data-reopen="${v.id}" onclick="reopenQuote(${v.id})">Genåbn</button>`;
  return v.latest?`<button class="secondary q-book-btn" data-book="${v.id}" onclick="bookQuote(${v.id})"${qBusy.has(v.id)?' disabled':''}>✓ Booket</button>`:''}
-function qBookFrom(q){window.qDeadline=q.deadline||null;window.qDeadlineId=q.id;window.qDeadlineKind=q.kind||'renewal';window.qLocks=q.locks||[];qBook={booked_at:q.booked_at||'',booked_by:q.booked_by||'',reopened_at:q.reopened_at||'',reopened_by:q.reopened_by||'',latest:q.latest!==false,overlaps:q.overlaps||[]};if(typeof showBooking==='function')showBooking()}
+function qBookFrom(q){window.qDeadline=q.deadline||null;window.qDeadlineId=q.id;window.qDeadlineKind=q.kind||'renewal';window.qLocks=q.locks||[];qBook={booked_at:q.booked_at||'',booked_by:q.booked_by||'',reopened_at:q.reopened_at||'',reopened_by:q.reopened_by||'',latest:q.latest!==false,overlaps:q.overlaps||[],cancellable:q.cancellable||0,cancelled_at:q.booking_cancelled_at||'',cancelled_by:q.booking_cancelled_by||'',cancel_reason:q.booking_cancel_reason||''};if(typeof showBooking==='function')showBooking()}
 async function refreshActiveBooking(){if(activeId===null||activeId===undefined)return;try{const r=await fetch('/api/quotes/'+activeId);if(r.ok){const q=await r.json();qBookFrom(q);$('statusSelect').value=q.status||'Kladde'}}catch(e){}}
 // Leverance 4 (#64): tilbuddets interne behandlingsfrist – hvilken dato den regnes fra, overgangsperiode og aktiv forlængelse.
 function qDlRender(){const box=$('qDeadlineBox');if(!box)return;const d=window.qDeadline;if(activeId===null||activeId===undefined||!d||window.qDeadlineId!==activeId){box.hidden=true;box.innerHTML='';return}
@@ -879,8 +879,9 @@ function qDlTag(v){const d=v.deadline;if(!d||!v.latest||!d.handling)return '';  
  return '<span class="q-lock'+(d.expired?' q-dl-exp':'')+'" title="Intern behandlingsfrist – regnet fra '+(d.start_source==='aktivering'?'aktivering af fristfunktionen (oprettelsesdato ukendt)':'oprettelsesdatoen')+' '+DKd(d.start)+'">'+(d.expired?'Frist udløbet '+DKd(d.effective):d.in_transition?'Overgang til '+DKd(d.transition_until):'Frist '+DKd(d.effective))+'</span>'}
 function showBooking(){qDlRender();const box=$('qBookBox'),btn=$('bookQuote');if(!box||!btn)return;const has=activeId!==null&&activeId!==undefined&&quoteKind()==='renewal';
  if(!has){box.hidden=true;btn.hidden=true;return}
- let h='';if(qBook.booked_at)h+=`<div class="q-booked-box" role="status"><b>✓ Booket</b> ${esc(qDate(qBook.booked_at))}${qBook.booked_by?' af '+esc(qBook.booked_by):''}<div class="hint">De tilvalgte linjer står som Booket i Fornyelsesoverblikket. Tilbuddet kan stadig åbnes og eksporteres. Ændringer kræver bekræftelse og ophæver ikke bookingen.</div><button type="button" class="secondary" onclick="reopenQuote(activeId)">Genåbn tilbud</button></div>`;
- else if(qBook.reopened_at)h+=`<div class="hint q-reopened">Genåbnet ${esc(qDate(qBook.reopened_at))}${qBook.reopened_by?' af '+esc(qBook.reopened_by):''}. Linjerne beholder Booket, indtil status ændres i Fornyelsesoverblikket.</div>`;
+ let h='';if(qBook.booked_at)h+=`<div class="q-booked-box" role="status"><b>✓ Booket</b> ${esc(qDate(qBook.booked_at))}${qBook.booked_by?' af '+esc(qBook.booked_by):''}<div class="hint">De tilvalgte linjer står som Booket i Fornyelsesoverblikket. Tilbuddet kan stadig åbnes og eksporteres. Ændringer kræver bekræftelse og ophæver ikke bookingen.</div><button type="button" class="secondary" onclick="reopenQuote(activeId)">Genåbn tilbud</button>${qBook.cancellable?' <button type="button" class="secondary" id="qCancelBooking" onclick="cancelBookingDialog(activeId)">Annullér booking…</button>':''}</div>`;
+ else if(qBook.reopened_at)h+=`<div class="hint q-reopened">Genåbnet ${esc(qDate(qBook.reopened_at))}${qBook.reopened_by?' af '+esc(qBook.reopened_by):''}. Linjerne beholder Booket og bookinglåsen.${qBook.cancellable?' <button type="button" class="secondary" id="qCancelBooking" onclick="cancelBookingDialog(activeId)">Annullér booking…</button>':''}</div>`;
+ if(qBook.cancelled_at&&!qBook.booked_at)h+=`<div class="hint q-reopened">Booking annulleret ${esc(qDate(qBook.cancelled_at))}${qBook.cancelled_by?' af '+esc(qBook.cancelled_by):''} · Årsag: ${esc(qBook.cancel_reason)}. Tilbuddet kan bookes igen.</div>`;
  if(qBook.overlaps&&qBook.overlaps.length)h+=`<div class="q-overlap" role="note"><b>⚠ Samme linjer findes også i andre tilbud</b><div class="hint">${esc(qOverText(qBook.overlaps)).replace(/\n/g,'<br>')}</div><div class="hint">Ved booking skal du bekræfte, at du har set overlappet. Intet andet tilbud eller dets linjer ændres stiltiende.</div></div>`;
  if(!qBook.latest)h+='<div class="hint">Dette er ikke tilbuddets nyeste version. Kun den nyeste version kan bookes.</div>';
  box.innerHTML=h;box.hidden=!h;
@@ -909,6 +910,44 @@ async function bookQuote(id){if(qBusy.has(id))return;qBusy.add(id);document.quer
   const d=r.x;alert(`✓ Tilbuddet er booket. ${d.booked_now} linjer er sat til Booket.`+(d.already.length?` ${d.already.length} var allerede booket.`:'')+(d.blocked.length?` ${d.blocked.length} linjer er ikke ændret (se listen før bekræftelsen).`:''))}
  catch(e){alert(e.message)}
  finally{qBusy.delete(id);await quoteHistory();if(activeId===id)await refreshActiveBooking();if(window.rnReload)window.rnReload()}}
+// #77 (v1.35.0): "Annullér booking…" – fejlbooket tilbud eller annulleret Cisco-ordre. Programmet spørger, hvad der skal ske
+// med linjerne (Fravælg med årsag eller Tilbage til ikke behandlet). Planen og kontrolnøglen kommer fra serveren.
+async function cancelBookingDialog(id){let d=$('qCancelDlg');if(!d){d=document.createElement('dialog');d.id='qCancelDlg';d.className='bk-dialog';d.setAttribute('aria-labelledby','qCancelTitle');
+  d.innerHTML='<div class="bk-head"><b id="qCancelTitle">Annullér booking</b><button type="button" class="secondary" id="qCancelClose">Luk</button></div><div class="bk-body" id="qCancelBody"></div>';document.body.append(d);$('qCancelClose').onclick=()=>d.close()}
+ const b=$('qCancelBody');if(!d.open)d.showModal();b.innerHTML='<p class="hint">Henter bookingen…</p>';
+ const post=async body=>{const r=await fetch('/api/quotes/cancel-booking',{method:'POST',body:JSON.stringify(Object.assign({quote_id:id},body))});const x=await r.json();if(!r.ok){const e=Error(x.error||'Fejl');e.status=r.status;e.data=x;throw e}return x};
+ let plan;try{plan=(await post({})).plan}catch(e){b.innerHTML='<p class="hist-bad">'+esc(e.message)+'</p>';return}
+ const show=(p,msg)=>{plan=p;const decl=p.decline_statuses.map(s=>'<option>'+esc(s)+'</option>').join('');
+  b.innerHTML=(msg?'<p class="hist-bad" role="alert">'+esc(msg)+'</p>':'')+
+   (p.lines.length?'<p>Tilbuddet <b>'+esc(p.ref)+'</b> har en aktiv booking på <b>'+p.lines.length+'</b> '+(p.lines.length===1?'linje':'linjer')+'. Markér de linjer, hvis booking skal annulleres. Bookingen slettes ikke – den står i historikken som annulleret, og bookinglåsen forsvinder kun for de markerede linjer.</p>':'<p>Der er ingen aktiv booking fra dette tilbud at annullere.</p>')+
+   ((p.skipped||[]).length?'<details><summary>Kan ikke annulleres her: '+p.skipped.length+'</summary>'+p.skipped.map(x=>'<div class="hint">'+esc(x.line)+': '+esc(x.reason)+'</div>').join('')+'</details>':'')+
+   (p.lines.length?'<fieldset class="bk-reason"><legend>Årsag</legend>'+p.reasons.map(r=>'<label><input type="radio" name="qcR" value="'+esc(r)+'"> '+esc(r)+'</label> ').join('')+' <input id="qcText" maxlength="250" placeholder="Uddyb (påkrævet ved Andet)" style="width:260px" aria-label="Årsag – tekst"></fieldset>'+
+   '<fieldset class="bk-reason"><legend>Hvad skal der ske med linjerne?</legend><label><input type="radio" name="qcA" value="decline"> Fravælg – årsag <select id="qcDecl"><option value="">Vælg…</option>'+decl+'</select></label><br><label><input type="radio" name="qcA" value="reset"> Tilbage til ikke behandlet</label>'+
+   '<p class="hint">Gælder alle linjer – ret enkelte linjer i tabellen. "Tilbage til ikke behandlet" fjerner Booket; derefter afgør de almindelige regler kategorien (fx kan en kurv eller et andet tilbud give I gang). Intet tæller som fravalg, medmindre du vælger Fravælg.</p></fieldset>'+
+   '<div class="tablewrap"><table class="pmc-table"><thead><tr><th><input type="checkbox" id="qcAll" checked title="Markér alle" aria-label="Markér alle linjer"></th><th>Linje</th><th>Kunde</th><th>Produkt</th><th>Booket i</th><th>Status nu</th><th>Valg for linjen</th></tr></thead><tbody>'+
+   p.lines.map(l=>'<tr><td><input type="checkbox" data-qc-pick="'+esc(l.ident)+'" checked aria-label="Annullér bookingen for '+esc(l.line)+'"></td><td>'+esc(l.line)+'</td><td>'+esc(l.customer)+'</td><td>'+esc(l.product)+'</td><td>'+esc((l.booked_in||[]).join(', '))+'</td><td>'+esc(l.status)+'</td><td><select data-qc-line="'+esc(l.ident)+'"><option value="">Som valgt ovenfor</option><option value="reset">Tilbage til ikke behandlet</option>'+p.decline_statuses.map(s=>'<option value="decline|'+esc(s)+'">Fravælg – '+esc(s)+'</option>').join('')+'</select></td></tr>').join('')+
+   '</tbody></table></div><p class="hint">Kun de markerede linjer annulleres. Umarkerede linjer forbliver Booket og låst.</p><p><button type="button" id="qcGo">Annullér booking</button> <span id="qcCount" class="hint"></span> <span class="hint" id="qcMsg" aria-live="polite"></span></p>':'');
+  const picks=()=>[...document.querySelectorAll('[data-qc-pick]')].filter(x=>x.checked).map(x=>x.dataset.qcPick);
+  const count=()=>{if(!$('qcGo'))return;const n=picks().length;$('qcCount').textContent=n+' af '+p.lines.length+' '+(p.lines.length===1?'linje':'linjer')+' markeret';$('qcGo').disabled=!n;
+   $('qcGo').textContent=n&&n<p.lines.length?'Annullér booking for '+n+' '+(n===1?'linje':'linjer'):'Annullér booking';if($('qcAll'))$('qcAll').checked=n===p.lines.length};
+  document.querySelectorAll('[data-qc-pick]').forEach(x=>x.onchange=count);if($('qcAll'))$('qcAll').onchange=e=>{document.querySelectorAll('[data-qc-pick]').forEach(x=>x.checked=e.target.checked);count()};
+  count();if($('qcGo'))$('qcGo').onclick=go};
+ let busy=false;
+ async function go(){if(busy)return;const r=(document.querySelector('input[name="qcR"]:checked')||{}).value||'',a=(document.querySelector('input[name="qcA"]:checked')||{}).value||'';
+  const sel=[...document.querySelectorAll('[data-qc-pick]')].filter(x=>x.checked).map(x=>x.dataset.qcPick);
+  if(!sel.length){$('qcMsg').textContent='Markér mindst én linje.';return}
+  const per={};document.querySelectorAll('[data-qc-line]').forEach(s=>{if(!s.value||!sel.includes(s.dataset.qcLine))return;const[act,st]=s.value.split('|');per[s.dataset.qcLine]={action:act,status:st||''}});
+  if(!r){$('qcMsg').textContent='Vælg en årsag.';return}if(r==='Andet'&&!$('qcText').value.trim()){$('qcMsg').textContent='Skriv årsagen.';return}
+  const all=sel.every(id=>per[id]);if(!a&&!all){$('qcMsg').textContent='Vælg, hvad der skal ske med linjerne.';return}
+  if(a==='decline'&&!$('qcDecl').value&&!all){$('qcMsg').textContent='Vælg en fravalgsårsag.';return}
+  busy=true;$('qcGo').disabled=true;
+  try{/* Gennemgang af PR #78: nøglen er den viste plans – aldrig en nyhentet. Er bookingen ændret imens, svarer serveren 409
+   med en ny plan, som vises og skal bekræftes aktivt. */
+   const x=await post({confirm:true,lines:sel,key:plan.key,reason:r,text:$('qcText').value.trim(),action:a,decline_status:$('qcDecl').value,per_line:per});d.close();alert('✓ '+x.message);
+   if(typeof refreshActiveBooking==='function')await refreshActiveBooking();if(typeof quoteHistory==='function')quoteHistory();if(window.rnReload)window.rnReload()}
+  catch(e){if(e.status===409&&e.data&&e.data.plan)show(e.data.plan,e.message);else{$('qcMsg').textContent=e.message;$('qcGo').disabled=false}}
+  finally{busy=false}}
+ show(plan)}
 async function reopenQuote(id){if(!confirm('Genåbn tilbuddet?\n\nLinjerne i Fornyelsesoverblikket beholder status "Booket", og bookinglåsen gælder fortsat for denne fornyelse (genåbning er ikke en annulleret booking). Genåbningen registreres med navn og tidspunkt.'))return;
  const r=await qPost({id,action:'reopen',confirm:true});if(!r.ok)alert(r.x.error||'Kunne ikke genåbne');await quoteHistory();if(activeId===id)await refreshActiveBooking()}
 $('bookQuote').onclick=()=>{if(activeId!==null&&activeId!==undefined)bookQuote(activeId)};
