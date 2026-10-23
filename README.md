@@ -96,6 +96,9 @@ v1.34.0 = #64. `VERSION` sættes først, når versionen er færdig og godkendt t
   genplacering og ved tilføjelse til en anden kurv – også når fristen er udløbet. Ingen af dem giver tre nye måneder; kun
   aktiv Forlæng (årsag + aktivitetslog) gør fristen senere, og forlængelsen følger linjen. **Genåbning forlænger ikke.**
   En ny Cisco-periode er en ny fornyelse og starter forfra.
+- Flyttes en linje til en kurv, hvor den allerede ligger, overføres en senere, allerede registreret frist (fx en aktiv
+  forlængelse) til den eksisterende tilknytning – uden dublet og aldrig kortere. Planen viser overførslen før bekræftelse,
+  og den står i aktivitetsloggen som "Behandlingsfrist overført ved flytning" i samme transaktion.
 - Efter booking bevares Booket og bookinglåsen, også mens Cisco i nogle dage stadig viser den gamle udløbsdato.
 - Den interne frist ændrer aldrig Ciscos kontrakt-/dækningsudløb, prisbeskyttelse eller tilbuddets/Cisco-quotens gyldighed.
 

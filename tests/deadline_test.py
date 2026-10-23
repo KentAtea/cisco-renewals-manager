@@ -278,6 +278,50 @@ check(e is not None, 'En afsluttet kurv kan ikke forlænges (genåbn først)')
 baskets.reopen(db, {'basket_id': bid(A), 'reason': 'Kunden svarede alligevel'}, 'Anna')
 check(cat(11) == 'none' and mdl(A, 11)[0]['deadline'] == '2027-01-22', 'Genåbnet kurv: fristen er stadig udløbet (genåbning forlænger ikke)')
 
+print('8c) Gennemgang af PR #71 (f3d1168): flytning til en kurv, hvor linjen allerede ligger, bevarer en aktiv forlængelse:')
+day('2026-10-22')
+H = move([15], {'new': {'name': 'Lambda – H'}})['target']
+I = move([15], {'new': {'name': 'Lambda – I'}})['target']
+K = move([15], {'new': {'name': 'Lambda – K'}})['target']
+check(mdl(H, 15)[0]['deadline'] == mdl(I, 15)[0]['deadline'] == mdl(K, 15)[0]['deadline'] == '2027-01-22', 'Linje 15 ligger i H, I og K med samme frist 22-01-2027')
+day('2027-01-23')
+check(cat(15) != 'in_progress', 'Dagen efter fristen tæller linjen ikke som I gang')
+baskets.extend(db, {'basket_id': bid(H), 'deadline': '2027-04-22', 'reason': 'Kunden afventer budget (opdigtet)'}, 'Anna')
+check(cat(15) == 'in_progress' and mdl(I, 15)[0]['deadline'] == '2027-01-22', 'H er forlænget aktivt til 22-04-2027 – linjen er I gang (I er uændret)')
+mvd = lambda src, tgt: {'source': 'basket', 'basket_id': bid(src), 'member_ids': [[m for m in mdl(src, 15) if not m['removed_at']][0]['id']], 'target': {'basket_id': bid(tgt)}}
+p8 = baskets.move(db, mvd(H, I), 'Anna')['plan']
+check(p8['already'] == 1 and p8.get('deadline_carry') == 1 and p8['carry'][0]['new'] == '2027-04-22' and p8['carry'][0]['old'] == '2027-01-22' and mdl(I, 15)[0]['deadline'] == '2027-01-22',
+      f"Planen viser fristoverførslen 22-01-2027 → 22-04-2027 (intet gemt endnu) ({p8.get('carry')})")
+n6 = nlog(action='deadline_carried')
+r8 = baskets.move(db, dict(mvd(H, I), confirm=True), 'Anna')
+iact = [m for m in mdl(I, 15) if not m['removed_at']]
+check(r8['already'] == 1 and r8['added_now'] == 0 and r8['removed_now'] == 1 and r8['deadline_carried_now'] == 1 and len(iact) == 1 and iact[0]['deadline'] == '2027-04-22',
+      'Flyttet H → I (hvor linjen lå): I overtager den forlængede frist – ingen dublet, ingen ny tremånedersfrist')
+check(cat(15) == 'in_progress' and mdl(H, 15)[0]['removed_at'], 'Linjen er stadig I gang; H-tilknytningen er fjernet')
+with sqlite3.connect(db) as c:
+    ev = c.execute("SELECT entity_type,entity_key,old_value,new_value,reason FROM activity_log WHERE action='deadline_carried' ORDER BY id DESC LIMIT 1").fetchone()
+check(nlog(action='deadline_carried') == n6 + 1 and ev[:4] == ('basket', I, '2027-01-22', '2027-04-22') and 'Overført fra ' + H in ev[4],
+      f'Overførslen står i aktivitetsloggen som del af flytningen ({ev})')
+n7, snap7 = nlog(), dump('SELECT id,deadline,removed_at FROM basket_lines ORDER BY id')
+r9 = baskets.move(db, {'source': 'overview', 'rids': [rows()[INST(15)]['rid']], 'build': build(), 'target': {'basket_id': bid(I)}, 'confirm': True}, 'Anna')
+check(r9['already'] == 1 and r9['deadline_carried_now'] == 0 and nlog() == n7 and dump('SELECT id,deadline,removed_at FROM basket_lines ORDER BY id') == snap7,
+      'Gentaget kald: ingen ændring og ingen ny hændelse')
+e9 = err(lambda: baskets.move(db, {'source': 'basket', 'basket_id': bid(H), 'member_ids': [mdl(H, 15)[0]['id']], 'target': {'basket_id': bid(I)}, 'confirm': True}, 'Anna'))
+check(e9 is not None and nlog() == n7, 'Samme flytning igen (H-tilknytningen er væk): afvist – intet ændret')
+baskets.extend(db, {'basket_id': bid(I), 'deadline': '2027-07-22', 'reason': 'Ny runde (opdigtet)'}, 'Anna')
+orig_log = activity.log
+def boom2(c, action, *a, **k):
+    if action == 'deadline_carried': raise RuntimeError('logfejl (test)')
+    return orig_log(c, action, *a, **k)
+snap8, n8 = dump('SELECT id,deadline,removed_at FROM basket_lines ORDER BY id'), nlog()
+activity.log = boom2
+e10 = err(lambda: baskets.move(db, dict(mvd(I, K), confirm=True), 'Anna'), RuntimeError)
+activity.log = orig_log
+check(e10 is not None and dump('SELECT id,deadline,removed_at FROM basket_lines ORDER BY id') == snap8 and nlog() == n8,
+      'Logfejl under overførslen: alt rulles tilbage (I ikke fjernet, K-fristen uændret, ingen hændelser)')
+r10 = baskets.move(db, dict(mvd(I, K), confirm=True), 'Anna')
+check(r10['deadline_carried_now'] == 1 and [m for m in mdl(K, 15) if not m['removed_at']][0]['deadline'] == '2027-07-22', 'Uden logfejl: K overtager 22-07-2027')
+
 print('9) Forlængelse af kurv: kun uafsluttede, aktuelle linjer; Booket, Fravalgt og bookinglås urørt:')
 with sqlite3.connect(db) as c:
     c.row_factory = sqlite3.Row

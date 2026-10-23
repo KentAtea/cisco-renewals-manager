@@ -109,10 +109,25 @@ with sync_playwright() as p:
     bx = pg.locator('#qsPreviewBox').bounding_box(); nb_ = pg.locator('#qsPreviewBox tr[data-qs-count="rows"] td').nth(1).bounding_box()
     check(nb_['x'] + nb_['width'] <= bx['x'] + bx['width'] + 1, 'Tallene står inden for forhåndsvisningen, også når eksempler er foldet ud')
     pg.screenshot(path='shots/qs_preview.png', full_page=False)
-    nb = len(glob.glob('backups/*manuel*.db'))
+    # Gennemgang af PR #71: robust over for grænsen på 30 sikkerhedskopier (BACKUP_KEEP) og genbrug af filnavn i samme
+    # sekund – der tælles ikke filer. I stedet: en manuel sikkerhedskopi skrevet EFTER klikket, som er en gyldig database
+    # og har indholdet fra FØR gemningen (ingen QS-linjer endnu).
+    import time, sqlite3 as _sq
+    t_click = time.time() - 1
     pg.click('#qsConfirm'); pg.wait_for_function("document.getElementById('settingsPmcStatus').textContent.includes('QS-data gemt')", timeout=30000)
     check('QS-data gemt' in pg.inner_text('#settingsPmcStatus'), 'Bekræft gemmer QS-data')
-    check(len(glob.glob('backups/*manuel*.db')) == nb + 1, 'Der er lavet en sikkerhedskopi lige før gemning')
+    fresh_bk = [f for f in glob.glob('backups/renewals_*_manuel.db') if os.path.getmtime(f) >= t_click]
+    bk_ok = False
+    if fresh_bk:
+        newest = max(fresh_bk, key=os.path.getmtime)
+        with _sq.connect(f'file:{os.path.abspath(newest)}?mode=ro', uri=True) as bc:
+            valid = bc.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+            try: in_bk = bc.execute('SELECT COUNT(*) FROM qs_lines').fetchone()[0]
+            except _sq.OperationalError: in_bk = 0
+        with _sq.connect(f'file:{os.path.abspath("renewals.db")}?mode=ro', uri=True) as wc:
+            in_db = wc.execute('SELECT COUNT(*) FROM qs_lines').fetchone()[0]
+        bk_ok = valid and in_bk == 0 and in_db > 0
+    check(bk_ok, f'Der er lavet en gyldig sikkerhedskopi lige før gemning – uden QS-linjerne, som nu er i databasen ({len(fresh_bk)} ny(e))')
     pg.wait_for_timeout(600)
     check('Seneste QS-fil' in pg.inner_text('#qsSummary') and '999999911' in pg.inner_text('#qsList') and 'Kun i QS – ikke afstemt' in pg.inner_text('#qsList'),
           'Oversigten viser seneste QS-fil og linjen "Kun i QS – ikke afstemt"')

@@ -2570,9 +2570,10 @@ async function replan(){const my=++seq,box=$('bkDlgPlan'),go=$('bkDlgGo');if(!bo
   lines.push('<div>➕ Tilføjes til '+H(tgt)+': <b>'+N(p.add)+' '+(p.add===1?'linje':'linjer')+'</b></div>');
   for(const[k,v]of Object.entries(p.remove||{}))lines.push('<div>➖ Fjernes fra '+H(k)+': <b>'+N(v)+'</b></div>');
   for(const[k,v]of Object.entries(p.keep||{}))lines.push('<div>＝ Bevares i '+H(k)+': <b>'+N(v)+'</b> <span class="bk-warn" title="Linjen ligger fortsat i flere kurve">⚠</span></div>');
-  if(p.already)lines.push('<div>· Ligger allerede i '+H(tgt)+': <b>'+N(p.already)+'</b> – ingen ændring</div>');
+  if(p.already)lines.push('<div>· Ligger allerede i '+H(tgt)+': <b>'+N(p.already)+'</b>'+(p.deadline_carry?'':' – ingen ændring')+'</div>');
+  if(p.deadline_carry)lines.push('<div>⏱ Behandlingsfrist overføres til '+H(tgt)+': <b>'+N(p.deadline_carry)+'</b> <span class="hint">(den senere, allerede registrerede frist følger linjen – fx en forlængelse; ingen ny frist)</span>'+(p.carry||[]).slice(0,5).map(x=>'<div class="hint">'+H(x.line)+': '+DK(x.old)+' → '+DK(x.new)+'</div>').join('')+'</div>');
   if((p.skipped||[]).length)lines.push('<details><summary>Springes over: '+N(p.skipped.length)+'</summary>'+p.skipped.slice(0,50).map(x=>'<div class="hint">'+H(x.line)+': '+H(x.reason)+'</div>').join('')+'</details>');
-  box.innerHTML='<div class="bk-sum"><b>Før du bekræfter</b>'+lines.join('')+'</div>';go.disabled=!(p.add||Object.keys(p.remove||{}).length)}
+  box.innerHTML='<div class="bk-sum"><b>Før du bekræfter</b>'+lines.join('')+'</div>';go.disabled=!(p.add||Object.keys(p.remove||{}).length||p.deadline_carry)}
  catch(e){if(my!==seq)return;box.innerHTML='<p class="hist-bad">'+H(e.message)+'</p>';if(e.status===409&&e.data&&e.data.stale&&window.rnBasketDone){window.rnBasketDone()}}}
 async function openDialog(c){if(!canEdit()){alert('Din profil har ikke ret til at rette i Fornyelsesoverblikket.');return}
  ctx=Object.assign({token:'bk-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)},c);const d=dlg(),b=$('bkDlgBody');

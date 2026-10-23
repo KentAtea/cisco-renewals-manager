@@ -390,15 +390,26 @@ def move(db, data, actor=''):
             for o in others:
                 e = existing.setdefault(o['basket_id'], {'id': o['basket_id'], 'number': o['number'], 'name': o['bname'], 'n': 0})
                 e['n'] += 1
+            carry = None
             if in_target:
                 plan['already'] += 1
+                # Gennemgang af PR #71 (f3d1168), TODO 47: ligger linjen allerede i målet, overføres en dokumenteret SENERE
+                # frist (fx en aktiv forlængelse i kildekurven) til den eksisterende tilknytning – ingen dublet, aldrig kortere,
+                # aldrig en ny tremånedersfrist (_new_deadline bruger kun eksisterende tilknytningers frister).
+                want = _new_deadline(c, tid, ln, rm, stamp)
+                have = max(line_deadline(m) for m in in_target)
+                if want > have:
+                    carry = {'members': [m['id'] for m in in_target if line_deadline(m) < want], 'old': have, 'new': want}
+                    plan['deadline_carry'] = plan.get('deadline_carry', 0) + 1
+                    plan.setdefault('carry', []).append({'line': ln.get('instance') or ln.get('serial') or ln.get('product') or ln['ident'],
+                                                         'old': have, 'new': want})
             else:
                 plan['add'] += 1
             for o in rm:
                 plan['remove'][o['number']] = plan['remove'].get(o['number'], 0) + 1
             for o in keep:
                 plan['keep'][o['number']] = plan['keep'].get(o['number'], 0) + 1
-            work.append((ln, bool(in_target), rm))
+            work.append((ln, bool(in_target), rm, carry))
         plan['existing'] = sorted(existing.values(), key=lambda e: e['number'])
         if not data.get('confirm'):
             ok = False
@@ -417,9 +428,10 @@ def move(db, data, actor=''):
             created = True
             _log_basket(c, tgt, 'basket_created', new=tgt['name'], details={'navn': tgt['name'], 'ansvarlig': tgt['owner'], 'linjer': len(lines)})
         added = removed = 0
-        for ln, already, rm in work:
+        carried = 0
+        for ln, already, rm, carry in work:
             if created:
-                already = False
+                already, carry = False, None
             for o in rm:
                 c.execute("UPDATE basket_lines SET removed_at=?,removed_by=?,removed_reason=? WHERE id=? AND removed_at=''",
                           (stamp, _s(actor, OWNER_MAX), _s(f"Flyttet til {tgt['number']}", REASON_MAX), o['id']))
@@ -435,12 +447,20 @@ def move(db, data, actor=''):
                 added += 1
                 _log_basket(c, tgt, 'basket_line_added', customer=ln['customer'], reason=(f"Flyttet fra {', '.join(o['number'] for o in rm)}" if rm else ''),
                             details=_line_details(ln))
+            if already and carry:
+                for mid in carry['members']:
+                    c.execute('UPDATE basket_lines SET deadline=? WHERE id=?', (carry['new'], mid))
+                carried += 1
+                src = ', '.join(o['number'] for o in rm) or 'linjens øvrige tilknytninger'
+                _log_basket(c, tgt, 'deadline_carried', field='behandlingsfrist', old=carry['old'], new=carry['new'], customer=ln['customer'],
+                            reason=f'Overført fra {src} ved flytning (eksisterende frist – ikke en ny forlængelse)',
+                            details=_line_details(ln) | {'tidligere frist': carry['old'], 'ny frist': carry['new']})
             if rm:
                 _log_line(c, ln, 'basket_line_moved', old=', '.join(o['number'] for o in rm), new=tgt['number'], ref=tgt['number'],
                           details=_line_details(ln))
             elif not already:
                 _log_line(c, ln, 'basket_line_added', new=tgt['number'], ref=tgt['number'], details=_line_details(ln))
-        plan.update(target=tgt['number'], target_name=tgt['name'], target_id=tid, created=created, added_now=added, removed_now=removed)
+        plan.update(target=tgt['number'], target_name=tgt['name'], target_id=tid, created=created, added_now=added, removed_now=removed, deadline_carried_now=carried)
         ok = True
         return plan
     finally:
