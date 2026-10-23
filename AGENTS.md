@@ -51,7 +51,8 @@ til andres gren uden aftale, og godkend ikke merge – det gør ejeren.
 - **ChatGPT** hjælper ejeren med at afklare krav og opretter og opdaterer issues. ChatGPT kvalitetssikrer også PR'erne.
 - **Claude** gennemgår pipelinen, undersøger afhængigheder, foreslår versionsindhold, udvikler og tester.
 
-**Gennemgang – ved opgavestart og versionsplanlægning (ikke løbende overvågning):**
+**Gennemgang – ved opgavestart og versionsplanlægning (ikke løbende overvågning).** Hvornår en Claude-agent
+kontrollerer GitHub, står i "Kontrol af GitHub ved aktivt arbejde" (afsnittet om kommunikation). Kontrollen sker sådan:
 1. **Alle** åbne issues og PR'er, også når listen fylder flere sider:
    - Hent én side ad gangen, indtil en side er tom: `gh api "repos/<ejer>/<repo>/issues?state=open&per_page=100&page=N"`.
      `--paginate` virker ikke gennem alle forbindelser, så den bruges ikke.
@@ -121,8 +122,9 @@ ejerens beslutninger altid.
 | ChatGPT · CRM · PR-reviewer | Kodegennemgang, kravopfyldelse, regressioner og vurdering af testdækning. **Fast modtager, når en PR er klar til uafhængig gennemgang.** |
 | ChatGPT · CRM · Fejlkoordinator | Indsamling, registrering og opfølgning på fejl i GitHub. |
 | ChatGPT · CRM · EA Beregningsspecialist | Afklaring og validering af EA-beregningsregler. |
-| Den Claude-agent, der ejer opgaven | Implementering, tests og rettelser efter review. |
-| Ejeren | Forretningsbeslutninger og udtrykkelig godkendelse af merge, release og udlevering. |
+| Claude · CRM · Project Manager | Koordinering, afhængigheder og fordeling af opgaver mellem Claude-agenterne. |
+| Den Claude-agent, der ejer opgaven eller PR'en | Implementering, tests og rettelser – også rettelser til en eksisterende implementering. |
+| Ejeren | Forretningsregler, prioritering, versionsplan og godkendelser, herunder udtrykkelig godkendelse af merge, release og udlevering. |
 
 - Listen angiver modtagere. Den beviser ikke, at agenterne er oprettet eller tilgængelige – bekræft det ved behov.
 - Mangler en nødvendig agent, så skriv: "Vi skal oprette en agent hos [ChatGPT/Claude] med navnet [navn], fordi
@@ -130,6 +132,83 @@ ejerens beslutninger altid.
 - Agenter kan ikke tale direkte med hinanden eller læse hinandens samtaler. Brug kun en direkte integration, hvis
   den faktisk findes, og handlingen er godkendt. Påstå aldrig, at en besked er afleveret, hvis der kun er skrevet
   et udkast.
+
+**Kontrol af GitHub ved aktivt arbejde (ejerens beslutning 23-10-2026):**
+
+Hver Claude-agent kontrollerer selv GitHub, så ejeren ikke skal finde næste opgave til hver agent. Det sker:
+- når en session starter eller genoptages,
+- før en ny opgave påbegyndes, og
+- når en opgave er afsluttet, før agenten melder sig færdig.
+
+Agenten læser den aktuelle `AGENTS.md` fra `main` og relevante beslutninger (`TODO.md`, `ROADMAP.md`). Den
+gennemgår åbne issues og PR'er med kommentarer, afhængigheder og igangværende arbejde som beskrevet under
+"Gennemgang" i "Udviklingspipeline".
+
+Det er kontrol, mens agenten arbejder aktivt. Det er **ikke** planlagt overvågning eller en baggrundsproces. Reglen om,
+at der ikke oprettes en planlagt overvågningsopgave uden ejerens beslutning, gælder uændret.
+
+**Find arbejde inden for agentens ansvar.** Kontrollér for hver relevant opgave:
+1. Er kravene besluttede (`krav: besluttet`)?
+2. Er versionsplacering eller anden nødvendig startgodkendelse givet (`version: godkendt` eller ejerens udtrykkelige besked)?
+3. Er opgaven allerede løst, under udvikling eller dækket af en PR?
+4. Ejer en anden agent allerede opgaven (fx `i gang`, en åben gren eller PR)?
+5. Er der afhængigheder, ubesvarede spørgsmål eller reviewfund?
+
+Agenten starter selv på en opgave, når den ligger inden for agentens ansvar og allerede er godkendt til udførelse.
+- Et åbent issue eller et besluttet krav er ikke i sig selv tilladelse til at udvikle. Godkendelserne i "Udviklingspipeline" gælder.
+- Overtag aldrig en anden agents igangværende arbejde uden aftale.
+- Sæt `i gang`, når arbejdet starter, så andre agenter kan se det.
+
+**Hvis en opgave mangler afklaring:** undersøg først selv det tilgængelige materiale (kode, issues, kommentarer,
+`TODO.md`, projektets dokumenter). Stil derefter ét konkret spørgsmål til den rette modtager i tabellen ovenfor:
+- Forretningsregler, prioritering, versionsplan og godkendelser: ejeren.
+- Koordinering, afhængigheder og fordeling: Claude · CRM · Project Manager.
+- Uafhængigt PR-review: ChatGPT · CRM · PR-reviewer.
+- Særskilte fejl: ChatGPT · CRM · Fejlkoordinator.
+- EA-beregningsregler: ChatGPT · CRM · EA Beregningsspecialist.
+- Rettelser til en eksisterende implementering: den Claude-agent, der ejer opgaven eller PR'en.
+
+Kontrollér den faktiske modtager, og brug det præcise agentnavn. Opfind ikke agenter og ikke adgang til andre
+agenters samtaler.
+
+**Registrering og overlevering:**
+- Hold issue eller PR opdateret med status, fund og afklaringsbehov. Opret ikke dubletter.
+- En GitHub-kommentar dokumenterer sagen. Den beviser ikke, at en bestemt agent har modtaget beskeden.
+- Uden en verificeret og godkendt direkte forbindelse skriver agenten til ejeren:
+  **"Kopiér nedenstående til [platform · præcist agentnavn]."** Derefter følger hele overleveringen i én kodeblok.
+- Påstå aldrig, at en besked er sendt eller modtaget, når der kun er lavet en tekst, som ejeren skal kopiere.
+
+```
+Til: [platform · præcist agentnavn]
+Fra: Claude · [præcist agent-/sessionsnavn]
+Returmodtager: Claude · [samme navn]
+Repository:
+Issue-link:
+PR-link og head-SHA (når det vedrører en PR):
+Hvad jeg selv har undersøgt:
+Spørgsmål eller ønsket handling:
+Min anbefaling og begrundelse:
+Hvad er blokeret:
+Uafhængigt, godkendt arbejde, der fortsætter imens:
+```
+
+**Fortsæt relevant arbejde:**
+- Et ubesvaret spørgsmål må ikke standse andre uafhængige opgaver, der allerede er godkendt og ligger inden for
+  agentens ansvar.
+- Findes der ingen opgave, agenten må starte på, så meld kort til ejeren:
+  - hvad der er kontrolleret,
+  - hvad der afventer og hos hvem,
+  - hvilken næste handling der anbefales.
+- Skriv ingen statuskommentarer i GitHub, når intet er ændret.
+- Ingen merge, release eller udlevering uden ejerens udtrykkelige ja.
+
+**Når denne fil ændres:** kørende Claude-sessioner opdager det ikke selv. En session læser `CLAUDE.md`/`AGENTS.md`,
+når den starter, og har derefter den version, den startede med.
+- Den PR, der ændrer `AGENTS.md`, nævner, hvilke regler der er nye.
+- Når ejeren har lagt den sammen, sender ejeren denne linje til hver kørende Claude-session:
+  "AGENTS.md er ændret i main (PR #[nr]). Hent main, læs AGENTS.md igen, og følg de nye regler fra nu af."
+- Agenten henter `main`, læser filen igen og bekræfter kort, hvad der er ændret for dens eget arbejde.
+- En ny session behøver ingen besked.
 
 **Når en PR er klar til gennemgang:**
 1. Læs og følg den aktuelle `AGENTS.md`.
