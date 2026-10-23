@@ -184,7 +184,7 @@ check(R1[INST(12)]['nav'] == '' and R1[INST(12)]['status_cat_key'] == R0[INST(12
 check(all(R1[k]['status_cat_key'] == R0[k]['status_cat_key'] and R1[k]['customer_status'] == R0[k]['customer_status'] for k in R0),
       'Ingen linje skifter status eller statuskategori (QS-tilbudsnr. giver ikke "Tilbud sendt" eller I gang)')
 check(R1[INST(1)]['derived_status'] == '' and R1[INST(1)].get('treatment', '') == R0[INST(1)].get('treatment', ''), 'QS-tilbudsnr. T-1001 giver ingen afledt status eller behandling')
-check(R1[INST(5)]['treatment'] == 'I fornyelseskurv' and [b['number'] for b in R1[INST(5)]['baskets']] == ['FK-00001'], 'Kurven og dens linje er uændrede')
+check(R1[INST(5)]['treatment'] == 'I gentegningskladde' and [b['number'] for b in R1[INST(5)]['baskets']] == ['GK-00001'], 'Kurven og dens linje er uændrede')
 M1 = search()
 OWN = ('owner_konto', 'owner_koncern', 'owner_kartotek', 'unassigned')
 check(M1['total'] == M0['total'] and M1['value'] == M0['value'] and {k: v for k, v in M1['cards'].items() if k not in OWN} == {k: v for k, v in M0['cards'].items() if k not in OWN},

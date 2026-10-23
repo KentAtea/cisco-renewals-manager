@@ -24,7 +24,10 @@ import activity
 import history
 import periods
 
-PREFIX = 'FK-'
+# #73 (ejerens beslutning 23-10-2026): nye gentegningskladder får GK- + fem cifre. Eksisterende FK-numre ændres aldrig.
+# Nummerrækken er fælles: næste nummer fortsætter efter det højeste eksisterende nummer på tværs af FK og GK.
+PREFIX = 'GK-'
+PREFIXES = ('FK-', 'GK-')   # alle præfikser, der indgår i den fælles nummerrække (samme længde)
 MAX_NUMBER = 99999
 MAX_LINES = 2000
 NAME_MAX, OWNER_MAX, NOTE_MAX, REASON_MAX = 200, 120, 3000, 300
@@ -187,16 +190,22 @@ def _end(c, ok):
 def _basket(c, bid, need_open=True):
     b = c.execute('SELECT * FROM baskets WHERE id=?', (int(bid),)).fetchone()
     if not b:
-        raise ValueError('Fornyelseskurven findes ikke')
+        raise ValueError('Gentegningskladden findes ikke')
     if need_open and b['state'] != 'open':
         raise Conflict(f"{b['number']} er ikke åben. Intet er ændret.")
     return dict(b)
 
 
 def _next_number(c):
-    n = c.execute(f"SELECT COALESCE(MAX(CAST(substr(number,{len(PREFIX) + 1}) AS INTEGER)),0) FROM baskets").fetchone()[0] + 1
+    # #73: højeste nummer på tværs af FK- og GK- (kun numre med et kendt præfiks og fem cifre) – intet nummer genbruges
+    assert len({len(p) for p in PREFIXES}) == 1
+    k = len(PREFIX)
+    marks = ','.join('?' * len(PREFIXES))
+    n = c.execute(f"SELECT COALESCE(MAX(CAST(substr(number,{k + 1}) AS INTEGER)),0) FROM baskets "
+                  f"WHERE substr(number,1,{k}) IN ({marks}) AND length(number)={k + 5} AND substr(number,{k + 1}) GLOB '[0-9][0-9][0-9][0-9][0-9]'",
+                  PREFIXES).fetchone()[0] + 1
     if n > MAX_NUMBER:
-        raise Conflict(f'Der kan ikke oprettes flere fornyelseskurve ({fmt(MAX_NUMBER)} er nået). Kontakt administratoren.')
+        raise Conflict(f'Der kan ikke oprettes flere gentegningskladder ({fmt(MAX_NUMBER)} er nået). Kontakt administratoren.')
     return fmt(n)
 
 
@@ -333,14 +342,14 @@ def move(db, data, actor=''):
             for mid in dict.fromkeys(ids):
                 m = c.execute("SELECT * FROM basket_lines WHERE id=? AND basket_id=?", (mid, src['id'])).fetchone()
                 if not m or m['removed_at']:
-                    skipped.append({'line': str(mid), 'reason': 'Ligger ikke længere i kurven'})
+                    skipped.append({'line': str(mid), 'reason': 'Ligger ikke længere i gentegningskladden'})
                     continue
                 m = dict(m)
                 r = _row_for_ident(c, m['ident'])
                 cur = str(r.get('end_iso') or '')[:10] if r else ''
                 ref = cur or _known_newest_c(c, m['ident'])   # samme grundlag som visningen (også ved ukendt Cisco-dato)
                 if ref and m['period'] and periods.is_new(m['period'], ref):
-                    skipped.append({'line': m['instance'] or m['serial'] or m['product'], 'reason': 'Tidligere fornyelse – bevares som historik i kurven'})
+                    skipped.append({'line': m['instance'] or m['serial'] or m['product'], 'reason': 'Tidligere fornyelse – bevares som historik i gentegningskladden'})
                     continue
                 line = _line_from_row(r) if r else {k: m[k] for k in ('ident', 'period', 'customer', 'customer_id', 'gu', 'product', 'serial', 'instance')} | {'gu_name': '', 'cur': ''}
                 line['_from_member'] = m['id']
@@ -355,7 +364,7 @@ def move(db, data, actor=''):
         if target.get('basket_id'):
             tgt = _basket(c, target['basket_id'])
             if source == 'basket' and tgt['id'] == remove_from[0]:
-                raise ValueError('Vælg en anden kurv end den, linjerne ligger i nu')
+                raise ValueError('Vælg en anden gentegningskladde end den, linjerne ligger i nu')
         else:
             if token:
                 ex = c.execute('SELECT * FROM baskets WHERE create_token=?', (token,)).fetchone()
@@ -364,7 +373,7 @@ def move(db, data, actor=''):
                 tgt = None
             if tgt is None:
                 first = lines[0] if lines else {}
-                new_name = _s((target.get('new') or {}).get('name'), NAME_MAX) or _s(first.get('gu_name') or first.get('customer'), NAME_MAX) or 'Ny fornyelseskurv'
+                new_name = _s((target.get('new') or {}).get('name'), NAME_MAX) or _s(first.get('gu_name') or first.get('customer'), NAME_MAX) or 'Ny gentegningskladde'
         tid = tgt['id'] if tgt else None
         if tid in remove_from:
             remove_from = [x for x in remove_from if x != tid]   # målet er aldrig en kilde
@@ -373,7 +382,7 @@ def move(db, data, actor=''):
             sources[bid] = _basket(c, bid)
         # Plan
         plan = {'lines': len(lines), 'add': 0, 'already': 0, 'remove': {}, 'keep': {}, 'skipped': skipped,
-                'target': tgt['number'] if tgt else '(ny kurv)', 'target_name': (tgt['name'] if tgt else new_name), 'existing': []}
+                'target': tgt['number'] if tgt else '(ny gentegningskladde)', 'target_name': (tgt['name'] if tgt else new_name), 'existing': []}
         existing = {}
         work = []
         for ln in lines:
@@ -415,7 +424,7 @@ def move(db, data, actor=''):
             ok = False
             return {'dry_run': True, 'plan': plan}
         if not lines:
-            raise ValueError('Ingen af de valgte linjer kan lægges i en kurv. ' + '; '.join(f"{s['line']}: {s['reason']}" for s in skipped[:5]))
+            raise ValueError('Ingen af de valgte linjer kan lægges i en gentegningskladde. ' + '; '.join(f"{s['line']}: {s['reason']}" for s in skipped[:5]))
         # Udfør (alt eller intet)
         created = False
         if tgt is None:
@@ -504,7 +513,7 @@ def remove(db, data, actor=''):
         if not data.get('confirm'):
             return {'dry_run': True, 'plan': {'remove': len(rows), 'basket': b['number']}}
         stamp = _now()
-        reason = _s(data.get('reason'), REASON_MAX) or 'Fjernet fra kurven'
+        reason = _s(data.get('reason'), REASON_MAX) or 'Fjernet fra gentegningskladden'
         for m in rows:
             c.execute("UPDATE basket_lines SET removed_at=?,removed_by=?,removed_reason=? WHERE id=? AND removed_at=''",
                       (stamp, _s(actor, OWNER_MAX), reason, m['id']))
@@ -529,7 +538,7 @@ def update(db, data, actor=''):
                 if len(v) > n:
                     raise ValueError(f'Teksten er for lang (højst {n} tegn)')
                 if fld == 'name' and not v:
-                    raise ValueError('Kurven skal have et navn')
+                    raise ValueError('Gentegningskladden skal have et navn')
                 if v != (b[fld] or ''):
                     changes.append((fld, b[fld] or '', v))
         for fld, old, new in changes:
@@ -930,15 +939,15 @@ def extend(db, data, actor=''):
     try:
         b = _basket(c, data.get('basket_id'), need_open=False)
         if b['state'] != 'open':
-            raise Conflict(f"{b['number']} er {STATE_LABELS.get(b['state'], b['state']).lower()}. Genåbn kurven først (genåbning forlænger ikke fristen). Intet er ændret.")
+            raise Conflict(f"{b['number']} er {STATE_LABELS.get(b['state'], b['state']).lower()}. Genåbn gentegningskladden først (genåbning forlænger ikke fristen). Intet er ændret.")
         if not _fingerprint_ok(c):
-            raise Conflict('Data er ændret (fx en ny import), siden kurven blev vist. Åbn kurven igen. Intet er ændret.')
+            raise Conflict('Data er ændret (fx en ny import), siden gentegningskladden blev vist. Åbn gentegningskladden igen. Intet er ændret.')
         mem = _open_members(c, b, pmc.links_c(c), renewal)
         if not mem:
-            raise ValueError('Kurven har ingen uafsluttede linjer i den nuværende fornyelse. Intet at forlænge.')
+            raise ValueError('Gentegningskladden har ingen uafsluttede linjer i den nuværende fornyelse. Intet at forlænge.')
         cur = min(line_deadline(m) for m in mem)
         if str(data.get('expected') or cur) != cur:
-            raise Conflict(f'Fristen er ændret i mellemtiden (nu {deadlines.dk(cur)}). Se kurven igen. Intet er ændret.', current=cur)
+            raise Conflict(f'Fristen er ændret i mellemtiden (nu {deadlines.dk(cur)}). Se gentegningskladden igen. Intet er ændret.', current=cur)
         day = deadlines.today()
         new = deadlines._validate_new(data.get('deadline'), cur, day)
         changed = 0

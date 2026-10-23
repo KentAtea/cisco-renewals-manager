@@ -149,6 +149,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Bookinglås og manuel Booket (#63, v1.32.0) | `python tests/booking_lock_test.py` · med server (tom database): `python tests/booking_lock_ui_test.py` |
 | Annullér booking (#77, v1.35.0) | `python tests/cancel_booking_test.py` · med server (tom database): `python tests/cancel_booking_ui_test.py` |
 | Koblingsresultat og Line Type (#80, v1.35.1) | `python tests/link_report_test.py` · `python tests/new_coverage_test.py` · med server (tom database): `python tests/link_report_ui_test.py` |
+| Gentegningskladde, GK-numre og Navision-kladdenummer (#73, v1.35.4) | `python tests/gk_terms_test.py` · med server (tom database): `python tests/gk_terms_ui_test.py` |
 | Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
@@ -201,6 +202,12 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   browserens data. Der må ikke laves nye, parallelle historiktabeller. Ældre tabeller (fx `period_history`) bevares og
   læses ind i historikken. Kundedata minimeres: nøgler og ændrede værdier – ikke hele rækker, filer eller kontaktpersoners
   navn og e-mail.
+- **Gentegningskladde (#73, ejerens beslutning 23-10-2026):** mellemleddet hedder i alle brugerrettede tekster
+  **Gentegningskladde** / **Gentegningskladder** / **Opret gentegningskladde** (Gentegningskladde → Tilbud → Booking).
+  Navisions nummer på Renewal-tilbuddet hedder **Navision-kladdenummer**. Erstatter den tidligere regel om, at
+  "gentegningskladde" kun bruges om Navisions nummer. Nye numre er `GK-` + fem cifre; eksisterende `FK-` bevares, og
+  rækken fortsætter efter det højeste FK/GK (`baskets._next_number`). Tekniske navne (`baskets`, `basket_lines`, API-ruter,
+  kolonner, hændelsestyper) bevares – "kurv" i koden og afsnittet herunder betyder gentegningskladde.
 - **Fornyelseskurve (v1.31.0, #59):** defineres i `baskets.py` (tabellerne `baskets` og `basket_lines`). En kurv skriver
   aldrig en status; den giver kun den afledte behandling `in_basket` (I gang) via `pmc.link_for_row`, så statusforrangen i
   `statuses.classify` gælder uændret. Kurve og tilknytninger slettes aldrig (fjernes med tid, person og årsag). En

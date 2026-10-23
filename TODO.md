@@ -89,6 +89,17 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - **Tilbagevej:** efter hver gemning skrives den effektive adgang også i de gamle kolonner. Efter en nedgradering gælder
   rettighederne fra seneste gemning; nye teams uden moduler og rollestrukturen kendes ikke af ældre versioner.
 
+## Gentegningskladde – #73 (ejerens beslutninger 23-10-2026)
+
+- Mellemleddet ("fornyelseskurv", `baskets.py`) hedder **Gentegningskladde** i alle brugerrettede tekster:
+  "Gentegningskladde", "Gentegningskladder", "Opret gentegningskladde". Arbejdsgang: Gentegningskladde → Tilbud → Booking.
+- Feltet "Navision Gentegningskladde nummer" hedder **Navision-kladdenummer** (kun teksten; felt, data og eksport uændret).
+- Nye kladder får **GK-** + fem cifre. FK-numre ændres aldrig; rækken fortsætter efter det højeste FK/GK, intet genbruges;
+  søgning finder begge.
+- Erstatter reglen om, at "gentegningskladde" kun bruges om Navisions nummer (AGENTS.md, ROADMAP.md).
+- Tekniske navne bevares (`baskets`, `basket_lines`, API-ruter, kolonner, hændelsestyper). EA-teamets tilbudsflow røres ikke.
+- Versionsplacering: v1.35.4 (godkendt), før #74.
+
 ## Fornyelseskurv – leverance 3 og 4 (#63, #64)
 
 | # | Emne | Status / afklaring |
@@ -137,7 +148,7 @@ Alle 10 funktioner er gemt i `ROADMAP.md`. Første fase (retning): 1, 2, 3, 6, 9
 Kun krav. Ingen implementering, datamodel eller version godkendt. Detaljer, genbrug og konflikter: `ROADMAP.md` →
 "Fornyelseskurv før CCWR og tilbud".
 
-- **Navn:** fornyelseskurv (kan omdøbes senere). "Gentegningskladde" = kun Navisions nummer; "Kladde" = kun tilbudsstatus.
+- **Navn:** ~~fornyelseskurv (kan omdøbes senere). "Gentegningskladde" = kun Navisions nummer~~ – erstattet 23-10-2026 (#73, se "Gentegningskladde – #73"); "Kladde" = kun tilbudsstatus.
   Kurven er en ny, selvstændig ting – ikke et tilbud med status Kladde.
 - **Nummer:** `FK-` + fem cifre, fx `FK-12345` (ejerens beslutning 22-10-2026).
 - Kunder findes via enheder med udløb i en valgt periode; på kunden kan perioden udvides og flere enheder vælges.

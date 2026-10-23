@@ -69,14 +69,14 @@ CATALOG = {
     'setting_changed': 'Indstilling ændret',
     'period_closed': 'Periode lukket – Cisco viser en ny periode',
     # v1.31.0 (#59): fornyelseskurve
-    'basket_created': 'Fornyelseskurv oprettet',
-    'basket_updated': 'Fornyelseskurv rettet',
-    'basket_line_added': 'Linje lagt i fornyelseskurv',
-    'basket_line_removed': 'Linje fjernet fra fornyelseskurv',
-    'basket_line_moved': 'Linje flyttet mellem fornyelseskurve',
-    'basket_closed': 'Fornyelseskurv afsluttet',
-    'basket_cancelled': 'Fornyelseskurv annulleret',
-    'basket_reopened': 'Fornyelseskurv genåbnet',
+    'basket_created': 'Gentegningskladde oprettet',
+    'basket_updated': 'Gentegningskladde rettet',
+    'basket_line_added': 'Linje lagt i gentegningskladde',
+    'basket_line_removed': 'Linje fjernet fra gentegningskladde',
+    'basket_line_moved': 'Linje flyttet mellem gentegningskladder',
+    'basket_closed': 'Gentegningskladde afsluttet',
+    'basket_cancelled': 'Gentegningskladde annulleret',
+    'basket_reopened': 'Gentegningskladde genåbnet',
     'deadline_extended': 'Behandlingsfrist forlænget',
     'deadline_carried': 'Behandlingsfrist overført ved flytning',
 }
@@ -85,7 +85,7 @@ SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', '
 ENTITY_FUNC = {'line': 'renewal', 'pmc_line': 'renewal', 'subscription': 'subs', 'quote': None, 'basket': 'renewal'}
 ENTITY_LABELS = {'line': 'Fornyelseslinje', 'pmc_line': 'PMC-linje', 'subscription': 'Subscription', 'quote': 'Tilbud',
                  'import': 'Import', 'export': 'Eksport', 'user': 'Bruger', 'role': 'Rolle', 'team': 'Team', 'customer': 'Kunde', 'koncern': 'Koncern',
-                 'target': 'Kvartalsmål', 'setting': 'Indstilling', 'ea': 'EA', 'basket': 'Fornyelseskurv'}
+                 'target': 'Kvartalsmål', 'setting': 'Indstilling', 'ea': 'EA', 'basket': 'Gentegningskladde'}
 
 _ctx = threading.local()
 # Felternes egne grænser er 3.000 tegn (kommentar, note, status). Før/efter gemmes med hele værdien op til VALUE_MAX;
