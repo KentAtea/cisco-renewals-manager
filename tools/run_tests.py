@@ -58,6 +58,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('booking_lock_test', [], ()), ('cancel_booking_test', [], ()), ('deadline_test', [], ()),
     ('qs_test', [], ()), ('link_report_test', [], ()), ('new_coverage_test', [], ()),
     ('subs_search_test', [], ()), ('home_speed_test', [], ()),
+    ('gk_terms_test', [], ()), ('access_model_test', [], ()),   # #73 (v1.35.4) og #55 (v1.36.0)
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (~2-3 min.): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs
@@ -74,6 +75,8 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (~2-3 min.): import/PMC/subscripti
     ('qs_ui_test', [], (S, F, B)),
     ('deadline_move_ui_test', [], (S, F, B)),
     ('subs_search_ui_test', ['cisco'], (S, F, B)),
+    ('gk_terms_ui_test', [], (S, F, B)),          # #73 (v1.35.4)
+    ('access_model_http_test', [], (S, F)),       # #55 (v1.36.0): rettigheder – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
     # access_test/teams-testene (de giver 403 "Uden valgt profil …"). Derfor starter gruppen altid med frisk database.
     ('fx_test', [], (S, F, B)),

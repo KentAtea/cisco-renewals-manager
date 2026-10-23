@@ -52,8 +52,8 @@ Bevis for at fejl opdages: `--inject-fail` (bevidst fejlende test) og `--inject-
 
 | Suite | Indhold | Tid (Linux, ca.) | Hvor |
 |---|---|---|---|
-| `core` | 33 hurtige tests uden server | ca. 1 min. | lokalt |
-| `ci` (standard) | `core` + 19 udvalgte server-/browsertests | 3 min. lokalt; ca. 2,5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
+| `core` | 35 hurtige tests uden server | ca. 1 min. | lokalt |
+| `ci` (standard) | `core` + 21 udvalgte server-/browsertests | 3 min. lokalt; ca. 2,5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
 | `full` | `ci` + resten af server-/browsertestene | 10–12 min. | lokalt/manuelt |
 | `slow` | `speed_test` (60.000 linjer) og `large_import_test` (120.003 linjer) | 5–6 min. | lokalt/manuelt |
 | `all` | `full` + `slow` | 16–18 min. | lokalt/manuelt |
@@ -64,11 +64,12 @@ Se den præcise rækkefølge med `python tools/run_tests.py --suite <navn> --lis
 `http_test` (frisk) → `renewal_v127_ui_test` (kræver data fra `http_test`) · `ea_test` (frisk) · `v1105_test fresh` (frisk) ·
 `access_test` (frisk) · `quote_booking_ui_test` (frisk) · `basket_close_ui_test` (frisk) · `booking_lock_ui_test` (frisk) ·
 `cancel_booking_ui_test` (frisk) · `link_report_ui_test` (frisk) · `qs_ui_test` (frisk) · `deadline_move_ui_test` (frisk) ·
-`subs_search_ui_test cisco` (frisk) · gruppen `fx_test` (frisk) →
+`subs_search_ui_test cisco` (frisk) · `gk_terms_ui_test` (frisk) · `access_model_http_test` (frisk) · gruppen `fx_test` (frisk) →
 `export_test` → `period_ui_test` → `status_category_ui_test` → `journal_error_ui_test` → `update_ui_test`.
 Det dækker import (CCW-R, PMC, subscriptions), tilbud og booking, rettigheder, fornyelseskurve, valutakurs, periodeskift,
 statuskategorier, Navision-udtræk, eksport og opdatering – og fra v1.32.0–v1.35.3 bookinglås, annullér booking,
-koblingsresultat, QS-import, fristoverførsel og søgning i Subscriptions.
+koblingsresultat, QS-import, fristoverførsel og søgning i Subscriptions – og fra v1.35.4/v1.36.0 gentegningskladde
+(GK-numre) og den nye adgangsmodel (flytning, tilbagekaldelser, afstemning og tilbagerulning).
 
 **Afhængigheder, der ikke stod i AGENTS.md** (fundet ved kortlægningen, håndteret i runneren):
 - `kam_ui_test` kræver data fra `ea_test` (fejler med timeout på tom database).
