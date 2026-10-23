@@ -58,6 +58,7 @@ kontrollerer GitHub, står i "Kontrol af GitHub ved aktivt arbejde" (afsnittet o
      `--paginate` virker ikke gennem alle forbindelser, så den bruges ikke.
    - Listen indeholder også PR'er.
    - Hent desuden kommentarerne på de relevante issues og PR'er: `.../issues/<nr>/comments` og `.../pulls/<nr>/comments`.
+   - En agent uden lokal git eller `gh` (fx ChatGPT med GitHub-connector) læser det samme gennem sin connector.
 2. `ROADMAP.md`, `TODO.md`, `README.md` (seneste versioner) og projektets øvrige dokumentation.
 3. Godkendte, men endnu ikke byggede forretningsregler.
 
@@ -201,8 +202,12 @@ Fra: [platform · præcist agent-/sessionsnavn]
 Returmodtager: [platform · samme navn som afsender]
 Repository:
 Issue-link:
-PR-link og head-SHA (når det vedrører en PR):
+PR-link, gren, head-SHA og basegren/base-SHA (ellers "ikke relevant – ingen PR endnu"):
 Status på forrige AFL-besked:
+Hvad er ændret, tests og resultater (ellers "ikke relevant"):
+Ikke testet (ellers "ikke relevant"):
+Ændringer i database, import, eksport, rettigheder eller brugerflow (ellers "ingen" / "ikke relevant"):
+Ejerens godkendelser:
 Hvad jeg selv har undersøgt:
 Spørgsmål eller ønsket handling:
 Min anbefaling og begrundelse:
@@ -218,14 +223,18 @@ Formålet er, at ejeren altid kan se, hvilke beskeder der er sendt mellem agente
    - Hver besked, som ejeren skal kopiere fra én agent til en anden, får et nummer: `AFL-<PR-nummer>-<løbenummer>`, fx `AFL-83-3`.
    - Findes der endnu ingen PR, bruges issuet: `AFL-I<issue-nummer>-<løbenummer>`, fx `AFL-I82-1`.
    - Nummereringen er fælles for begge retninger i samme PR (Claude → ChatGPT og ChatGPT → Claude) og tæller én op pr. besked.
-   - Næste nummer findes ved at se efter det højeste AFL-nummer i PR'ens kommentarer og i samtalen. Er man i tvivl, så
-     skriv det og spørg ejeren. Gæt ikke.
+   - Næste nummer findes ved at se efter det højeste AFL-nummer i PR'ens kommentarer og i samtalen. Tæl kun beskeder,
+     der faktisk er skrevet – ikke eksempler eller "Næste besked forventes". Er man i tvivl, så skriv det og spørg
+     ejeren. Gæt ikke.
+   - Et nummer er brugt, når beskeden er skrevet, også hvis den afvises eller annulleres. En rettet besked får næste nummer.
+   - **Nummerkollision:** har to beskeder fået samme nummer, gælder den, der først står i PR'ens kommentarer (eller først
+     er kopieret af ejeren). Den anden er annulleret, og afsenderen nævner det i sin næste besked.
 2. **Afsender.**
    - Første linje er: `AFL-83-3 · fra <afsenderagent> · til <modtageragent>`.
    - Brug de faste navne fra modtagertabellen, fx Claude · CRM · Project Manager, Claude · CRM · Fejlretter,
      ChatGPT · CRM · PR-reviewer, ChatGPT · CRM · Fejlkoordinator og ChatGPT · CRM · EA Beregningsspecialist.
-   - Beskeden indeholder altid:
-     - issue- og PR-link, gren, fuld head-SHA og base-SHA
+   - Beskeden indeholder altid (et felt, der ikke passer, skrives som "ikke relevant"):
+     - issue-link; når der findes en PR også PR-link, gren, fuld head-SHA og base-SHA
      - hvad der er ændret, tests og resultater, og hvad der ikke er testet
      - ændringer i database, import, eksport, rettigheder eller brugerflow
      - punkter, modtageren skal kontrollere
@@ -235,12 +244,21 @@ Formålet er, at ejeren altid kan se, hvilke beskeder der er sendt mellem agente
      i første linje.
    - Afsenderen skriver aldrig, at beskeden er sendt eller modtaget. Den er kun skrevet, indtil modtageren har kvitteret.
 3. **Modtager – kvittering.**
-   - Første linje i svaret er: `Kvittering AFL-83-3 · modtaget af <modtageragent> · head <fuld SHA>`.
-   - Modtageren kontrollerer, at SHA'en i beskeden er PR'ens aktuelle head. Er den ikke det, skrives
-     `Kvittering AFL-83-3 · AFVIST · head passer ikke (besked: X, PR: Y)`, og modtageren stopper.
+   - Kvitteringslinjen er: `Kvittering AFL-83-3 · modtaget af <modtageragent> · head <fuld SHA>`. For en issuebesked
+     uden PR: `Kvittering AFL-I82-1 · modtaget af <modtageragent> · issue #82`.
+   - Er svaret selv en nummereret besked, er første linje svarets egen AFL-linje og anden linje kvitteringen. Ellers er
+     kvitteringen første linje.
+   - **Anmodning om handling på en PR** (fx review eller rettelser): modtageren kontrollerer, at SHA'en i beskeden er
+     PR'ens aktuelle head. Er den ikke det, skrives `Kvittering AFL-83-3 · AFVIST · head passer ikke (besked: X, PR: Y)`,
+     og modtageren stopper.
+   - **Resultat om en ældre head** (fx et review, mens udvikleren har skubbet nye commits): beskeden kvitteres med
+     "gennemgået head X, aktuel head Y", og fundene vurderes mod den aktuelle head. Den afvises ikke.
+   - **Issuebesked uden PR:** modtageren kontrollerer, at issuenummeret og sammenhængen passer. Der er ingen SHA at
+     kontrollere.
    - Kvitteringen står både i svaret og i PR-kommentaren, hvis agenten kan skrive på GitHub.
    - Svaret slutter med "Næste besked forventes: AFL-83-4 fra <agent>" eller "Ingen yderligere besked forventet".
    - Et svar, der selv skal kopieres videre, er en ny besked med sit eget AFL-nummer og følger punkt 2.
+   - En ren kvittering uden andet indhold får intet nummer og skal ikke besvares. Der kvitteres ikke for kvitteringer.
 4. **Status til ejeren.**
    - Ved hver ny besked oplyser afsenderen kort status på den forrige: "✅ AFL-83-2 kvitteret (head …)" eller
      "⏳ AFL-83-2 ingen kvittering fundet endnu".
@@ -255,11 +273,12 @@ Formålet er, at ejeren altid kan se, hvilke beskeder der er sendt mellem agente
 kodeblokken står "Kopiér nedenstående til <returmodtager>." Svaret indeholder:
 
 ```
-Kvittering AFL-<PR>-<n> · modtaget af ChatGPT · CRM · PR-reviewer · head <fuld SHA>
 AFL-<PR>-<n+1> · fra ChatGPT · CRM · PR-reviewer · til <den angivne returmodtager>
+Kvittering AFL-<PR>-<n> · modtaget af ChatGPT · CRM · PR-reviewer · head <fuld SHA>
 Til: <den angivne returmodtager>
 PR-link:
 Gennemgået head-SHA og base-SHA:
+Status på forrige AFL-besked:
 Konklusion: Klar til ejerens merge-beslutning / Kræver rettelser / Afvist (head passer ikke)
 Fund (med alvorlighed P1/P2/P3, fil og linje, og hvad der skal rettes):
 Egen verifikation (hvad revieweren selv har kørt eller læst):
