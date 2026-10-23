@@ -83,6 +83,7 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 | 48 | **Teknisk valg (#64): den fælles "Uden ansvarlig"-liste.** | Alle med se-ret til funktionen ser beskederne; kun profiler med redigeringsret kan markere/slette dem (de deles af alle). Klokkens tal = egne ulæste + ulæste på den fælles liste. Modtager = ansvarlig, når navnet/initialerne svarer til en aktiv medarbejder. |
 | 49 | **Teknisk valg (#64): læs/ulæst/slet logges ikke** i aktivitetsloggen (det er beskedens tilstand, ikke forretningsdata). Forlængelser logges. | Kan ændres, hvis ejeren ønsker det. |
 | 50 | **#80 Koblingsresultat: overskrifter og Excel-eksport.** | ✅ Besluttet af ejeren 23-10-2026 (v1.35.1). Ciscos Line Type `NEW` = ny dækning: kobles ikke, ingen advarsel, blokerer ikke booking. Vinduet viser en sektion pr. årsag med forklaring og linjer; "Eksportér til Excel". Ældre tilbud uden Line Type: gem ny version fra en ny Cisco-fil. |
+| 51 | **#82 Søgning i Subscriptions-overblikket finder kun subscriptions i tidsvinduet.** | ✅ **Besluttet af ejeren 23-10-2026:** en søgning i standardvinduet finder subscriptions i alle tidsvinduer (samme regel som Fornyelsesoverblikket), og tal og statuskort følger søgningen. Et bevidst valgt vindue respekteres; Min uge, prognose og konkurrence er uændrede. Versionsplacering godkendt: v1.35.2 (særskilt patch efter v1.35.1). Bygget i særskilt PR. |
 
 ## Fornyelsesarbejdsgang (ejerens roadmap 22-10-2026)
 

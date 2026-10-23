@@ -458,8 +458,11 @@ def search(db,args,_skip=None,_raw=False):
   pool.append(x)
  wcounts={k:sum(x['window']==k for x in pool) for k in ('fyrr','pyrr','pyrr_done','later','history','nodate')}
  wcounts['counts']=wcounts['fyrr']+wcounts['pyrr'];wcounts['all']=len(pool)
+ # #82 (v1.35.2): en søgning i standardvinduet finder subscriptions i ALLE tidsvinduer – samme regel som Fornyelsesoverblikket
+ # (renewal.py: "search finds hidden lines too"). Et bevidst valgt vindue respekteres. Tal og statuskort følger søgningen.
+ search_all=bool(q) and window=='counts'
  for x in pool:
-  if window=='all' or x['window']==window or (window=='counts' and x['window'] in ('fyrr','pyrr')):base.append(x)
+  if search_all or window=='all' or x['window']==window or (window=='counts' and x['window'] in ('fyrr','pyrr')):base.append(x)
  stats={'total':len(base),'booked':sum(status_group(x)=='booked' for x in base),'declined':sum(status_group(x)=='declined' for x in base),'in_progress':sum(status_group(x)=='in_progress' for x in base),'unhandled':sum(status_group(x)=='unhandled' for x in base),'cancelled':sum(status_group(x)=='cancelled' for x in base),'expired':sum(status_group(x)=='expired' for x in base)}
  focus_due=[x for x in base if due(x)]
  focus_expired=sum(x['renewal_iso']<today for x in focus_due)
@@ -485,7 +488,7 @@ def search(db,args,_skip=None,_raw=False):
  # v1.23.0: tidligere perioders status og notice (historik) for de viste subscriptions
  with sqlite3.connect(db) as c:prev=periods.lookup(c,'sub',[x['sub_id'] for x in page])
  page=[dict(x,prev=prev.get(x['sub_id'],[])) for x in page]
- return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts}
+ return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all}
 
 
 def sheet(db,args):
