@@ -615,32 +615,36 @@ def cancel(db, quote_id, data, actor=''):
             raise Conflict('Data er ændret (fx en ny Cisco- eller PMC-import), siden oversigten blev hentet. Åbn annulleringen igen. '
                            'Intet er ændret.', stale=True)
         items, skipped = _cancel_candidates(c, q)
+        # Gennemgang af PR #78 (ad1a139): kontrolnøglen dækker HELE den viste bookingrevision (alle kandidater med deres
+        # bookingposter) – også når kun et udsnit annulleres. Så kan en annullering kun ske mod netop den revision, brugeren
+        # så; er bookingen ændret imens (fx annulleret og genbooket af en anden), afvises den med en ny plan.
+        key = _cancel_key(q, items)
+        refs = _version_refs(c, [rid for i in items for rid in i['recs']])
+        for i in items:
+            i['booked_in'] = sorted({refs[rid][1] for rid in i['recs'] if rid in refs and refs[rid][1]})
+        # Planen viser altid HELE den aktuelle booking (alle linjer, der kan annulleres) – også i et 409-svar – så brugeren
+        # kan vælge sit udsnit igen ud fra det, der faktisk gælder nu.
+        plan = {'lines': [{k: i[k] for k in ('ident', 'line', 'status', 'customer', 'product', 'booked_in')} for i in items], 'skipped': skipped,
+                'key': key, 'reasons': list(CANCEL_REASONS), 'actions': CANCEL_ACTIONS, 'decline_statuses': list(statuses.DECLINED_STATUSES),
+                'booked_at': q.get('booked_at') or '', 'ref': _ref(q)}
         want = data.get('lines') if 'lines' in data else None
+        missing = set()
         if want is not None:
             if not isinstance(want, list) or not want:
                 raise ValueError('Vælg mindst én linje, hvis booking skal annulleres. Intet er ændret.')
             want = {str(x) for x in want}
             missing = want - {i['ident'] for i in items}
             items = [i for i in items if i['ident'] in want]
-        else:
-            missing = set()
-        refs = _version_refs(c, [rid for i in items for rid in i['recs']])
-        for i in items:
-            i['booked_in'] = sorted({refs[rid][1] for rid in i['recs'] if rid in refs and refs[rid][1]})
-        key = _cancel_key(q, items)
-        plan = {'lines': [{k: i[k] for k in ('ident', 'line', 'status', 'customer', 'product', 'booked_in')} for i in items], 'skipped': skipped,
-                'key': key, 'reasons': list(CANCEL_REASONS), 'actions': CANCEL_ACTIONS, 'decline_statuses': list(statuses.DECLINED_STATUSES),
-                'booked_at': q.get('booked_at') or '', 'ref': _ref(q)}
         if not data.get('confirm'):
             return {'dry_run': True, 'plan': plan | ({'missing': len(missing)} if missing else {})}
+        if str(data.get('key') or '') != key:
+            raise Conflict('Bookingen er ændret, siden oversigten blev vist (fx annulleret eller booket igen af en anden). '
+                           'Se den nye oversigt, og bekræft igen. Intet er ændret.', plan=plan)
         if missing:
-            raise Conflict(f'{len(missing)} af de valgte linjer kan ikke længere annulleres (bookingen er ændret). Se den nye oversigt. '
-                           'Intet er ændret.', plan=plan)
+            raise Conflict(f'{len(missing)} af de valgte linjer kan ikke længere annulleres. Se den nye oversigt. Intet er ændret.', plan=plan)
         if not items:
             return {'ok': True, 'unchanged': True, 'cancelled': 0,
                     'message': 'Der er ingen aktiv booking fra dette tilbud at annullere. Intet er ændret.', 'plan': plan}
-        if str(data.get('key') or '') != key:
-            raise Conflict('Bookingen eller linjerne er ændret, siden oversigten blev vist. Se den nye oversigt, og bekræft igen. Intet er ændret.', plan=plan)
         kind = str(data.get('reason') or '').strip()
         if kind not in CANCEL_REASONS:
             raise ValueError('Vælg en årsag: ' + ', '.join(CANCEL_REASONS))

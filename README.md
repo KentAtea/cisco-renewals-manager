@@ -100,6 +100,9 @@ færdig og godkendt til pakning. Ingen installationspakke.
   PMC-import imellem, afvises annulleringen uden ændringer; (2) i dialogen markeres de linjer, hvis booking skal annulleres
   (umarkerede forbliver Booket og låst; ingen markerede = intet sker); (3) annullering sker kun fra tilbuddets nyeste version,
   og hver linjes log og tilbagerulning af "Godkendt" følger den version, der faktisk bookede.
+- **Efter anden gennemgang af PR #78:** bekræftelsen er bundet til den booking, brugeren så i dialogen (kontrolnøglen dækker
+  hele bookingen, også ved valg af enkelte linjer). Har en anden annulleret eller booket igen imens, afvises bekræftelsen,
+  og dialogen viser den nye oversigt, som skal bekræftes aktivt.
 - Beskederne ved låste linjer peger nu på "Annullér booking…".
 
 **Data og migration:** nye kolonner `quote_line_sync.cancel_reason` og `quotes.booking_cancelled_at/_by/booking_cancel_reason`.

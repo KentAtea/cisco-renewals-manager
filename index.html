@@ -941,9 +941,9 @@ async function cancelBookingDialog(id){let d=$('qCancelDlg');if(!d){d=document.c
   const all=sel.every(id=>per[id]);if(!a&&!all){$('qcMsg').textContent='Vælg, hvad der skal ske med linjerne.';return}
   if(a==='decline'&&!$('qcDecl').value&&!all){$('qcMsg').textContent='Vælg en fravalgsårsag.';return}
   busy=true;$('qcGo').disabled=true;
-  try{const sub=(await post({lines:sel})).plan;   /* kontrolnøgle for netop de markerede linjer */
-   if(sub.lines.length!==sel.length){show(sub,'Bookingen er ændret – se den nye oversigt.');return}
-   const x=await post({confirm:true,lines:sel,key:sub.key,reason:r,text:$('qcText').value.trim(),action:a,decline_status:$('qcDecl').value,per_line:per});d.close();alert('✓ '+x.message);
+  try{/* Gennemgang af PR #78: nøglen er den viste plans – aldrig en nyhentet. Er bookingen ændret imens, svarer serveren 409
+   med en ny plan, som vises og skal bekræftes aktivt. */
+   const x=await post({confirm:true,lines:sel,key:plan.key,reason:r,text:$('qcText').value.trim(),action:a,decline_status:$('qcDecl').value,per_line:per});d.close();alert('✓ '+x.message);
    if(typeof refreshActiveBooking==='function')await refreshActiveBooking();if(typeof quoteHistory==='function')quoteHistory();if(window.rnReload)window.rnReload()}
   catch(e){if(e.status===409&&e.data&&e.data.plan)show(e.data.plan,e.message);else{$('qcMsg').textContent=e.message;$('qcGo').disabled=false}}
   finally{busy=false}}

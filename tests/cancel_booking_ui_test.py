@@ -77,6 +77,23 @@ with sync_playwright() as p:
     pg.click('a.nav-item[href="#managePanel"][data-qkind="renewal"]'); pg.wait_for_timeout(900)
     pg.click(f'#history tr[data-qid="{qid}"] button:has-text("Åbn")'); pg.wait_for_timeout(1500)
     check(pg.locator('#qCancelBooking').is_visible(), 'Det bookede tilbud viser knappen "Annullér booking…"')
+    # Gennemgang af PR #78 (ad1a139): en anden annullerer og genbooker, mens dialogen er åben – bekræftelsen afvises,
+    # den nye oversigt vises, og den nye booking er urørt.
+    pg.click('#qCancelBooking'); pg.wait_for_selector('#qcGo')
+    st, pB = call('POST', '/api/quotes/cancel-booking', {'quote_id': qid}, ADMIN)
+    st, _ = call('POST', '/api/quotes/cancel-booking', {'quote_id': qid, 'confirm': True, 'key': pB['plan']['key'], 'reason': 'Fejlbooket', 'action': 'reset'}, ADMIN)
+    st2, _ = call('POST', '/api/quote-action', {'id': qid, 'action': 'book', 'confirm': True, 'ack_overlap': True}, ADMIN)
+    check(st == 200 and st2 == 200 and all(overview()[INST(n)]['customer_status'] == 'Booket' for n in (1, 2, 3)), 'Imens: en anden har annulleret og booket tilbuddet igen')
+    pg.uncheck('#qcAll'); pg.check(f'[data-qc-pick="I:{INST(1)}"]')
+    pg.check('input[name="qcR"][value="Fejlbooket"]'); pg.check('input[name="qcA"][value="reset"]')
+    pg.click('#qcGo'); pg.wait_for_timeout(1500)
+    O = overview()
+    check(pg.locator('#qCancelDlg[open]').count() == 1 and 'ændret' in pg.inner_text('#qCancelBody') and 'aktiv booking på 3 linjer' in pg.inner_text('#qCancelBody'),
+          'Bekræft afvises: dialogen viser, at bookingen er ændret, og den nye oversigt skal bekræftes aktivt')
+    check(all(O[INST(n)]['customer_status'] == 'Booket' and (O[INST(n)].get('lock') or {}).get('ref') == 'KL-UI-77 v1' for n in (1, 2, 3)),
+          'Den nye booking er urørt (alle tre Booket og låst)')
+    pg.click('#qCancelClose'); pg.wait_for_timeout(300)
+    pg.click(f'#history tr[data-qid="{qid}"] button:has-text("Åbn")'); pg.wait_for_timeout(1500)
     # Gennemgang af PR #78: delvis annullering – vælg 1 af 3 linjer
     pg.click('#qCancelBooking'); pg.wait_for_selector('#qcGo')
     txt = pg.inner_text('#qCancelBody')

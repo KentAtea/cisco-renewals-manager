@@ -266,6 +266,22 @@ check(r['all'] and v[QF2] == ('Sendt til kunden', '') and v[QF1][1] == '' and v[
 lg = {k: q1("SELECT ref FROM activity_log WHERE action='line_status' AND entity_key=? ORDER BY id DESC LIMIT 1", k)[0] for k in (ident(4), ident(1))}
 check(lg == {ident(4): 'KL-7006 v1', ident(1): 'KL-7006 v2'}, f'Linjernes annulleringslog peger på den version, der bookede ({lg})')
 
+print('16) Gennemgang af PR #78 (ad1a139): bekræftelsen er bundet til den viste bookingrevision:')
+kA = plan(QE, lines=[ident(10)])['key']   # bruger A ser oversigten (linje 10 booket i KL-7005)
+# bruger B annullerer og genbooker samme tilbud/linje imens
+cancel(QE, 'Anna', confirm=True, key=plan(QE)['key'], reason='Fejlbooket', action='reset')
+book(QE, 'Anna')
+rec_new = q1("SELECT id FROM quote_line_sync WHERE ident=? AND action='booked' AND undone_at='' ORDER BY id DESC LIMIT 1", ident(10))
+check(st(10) == 'Booket' and lock(10)['ref'] == 'KL-7005 v1' and rec_new, 'B har annulleret og booket linje 10 igen (ny bookingpost)')
+s5 = snap()
+e = err(lambda: cancel(QE, confirm=True, key=kA, lines=[ident(10)], reason='Fejlbooket', action='reset'), quote_sync.Conflict)
+check(e is not None and e.data.get('plan') and e.data['plan']['key'] != kA and {l['ident'] for l in e.data['plan']['lines']} == {ident(9), ident(10)},
+      'A bekræfter med den gamle oversigts nøgle: afvist (409) med den nye, fulde oversigt')
+check(snap() == s5 and st(10) == 'Booket' and q1("SELECT undone_at FROM quote_line_sync WHERE id=?", rec_new[0])[0] == '',
+      'Den nye booking er urørt – intet ændret og ingen hændelse')
+r = cancel(QE, confirm=True, key=e.data['plan']['key'], lines=[ident(10)], reason='Fejlbooket', action='reset')
+check(r['cancelled'] == 1 and st(10) == '' and st(9) == 'Booket', 'Efter aktiv bekræftelse af den nye oversigt annulleres kun den valgte linje')
+
 with sqlite3.connect(db) as c:
     check(activity.verify(c)['ok'], 'Aktivitetsloggen er intakt')
 print('\nRESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
