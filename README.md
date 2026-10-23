@@ -78,7 +78,56 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.35.1 – Tydeligere koblingsresultat og eksport til Excel (#80) (23-10-2026, under gennemgang – godkendt af ejeren: v1.35.1)
+# v1.35.3 – samlet pakke (23-10-2026)
+**Testpakke til ejerens afprøvning.** Bygger oven på v1.35.0-pakken og indeholder v1.35.1–v1.35.3. Ejeren afprøver
+pakken på Windows med en kopi af de rigtige data, før den udleveres til teamet.
+
+| Version | Indhold | Issue / PR |
+|---|---|---|
+| v1.35.0 | Samlet pakke med v1.31.0–v1.35.0 (fornyelseskurve, bookinglås, QS-import, frister, annullér booking) – se nedenfor | #79 |
+| v1.35.1 | Tydeligere koblingsresultat i tilbud, "Ny dækning" (Line Type NEW) og eksport til Excel | #80 / #81 |
+| v1.35.2 | Søgning i Subscriptions-overblikket finder subscriptions i alle tidsvinduer (også kun fra Cisco) | #82 / #83 |
+| v1.35.3 | Forsiden (Min side) er hurtigere – samme tal, mindre unødvendigt arbejde | #84 / #86 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Har installationen ikke kørt v1.35.0 før, gemmer første start aktiveringsdatoen for
+  behandlingsfristerne én gang og for altid (se v1.35.0 nedenfor).
+- **Første start hver dag tager længere tid** med en stor database (målt ca. 40 sek. ved 1,7 GB på Linux), fordi
+  programmet tager den daglige sikkerhedskopi, før det svarer. Det er ikke forsiden, der er langsom. Anden start samme
+  dag er hurtig. (Forslag om at tage kopien i baggrunden: issue #84 – ikke en del af denne pakke.)
+- **PMC-siden hentes ved første besøg** i stedet for ved hver opstart. Første besøg på PMC-siden kan derfor tage nogle
+  sekunder med fuld datamængde (målt ca. 9 sek.).
+
+**Hvad ejeren især bør afprøve**
+- Forsiden: tid fra programmet er åbent, til Min side viser tal – første og anden gang. Mål: hovedindhold inden for
+  2 sek. og hele siden inden for 5 sek. (et mål, ikke en garanti).
+- Subscriptions-overblikket: søg på en subscription, der kun findes hos Cisco, og som fornyes om mere end 12 måneder.
+- Tilbud: gem et CCW-R-tilbud med NEW-linjer og se koblingsresultatet og Excel-eksporten.
+
+**Data og migration:** ingen nye tabeller eller kolonner siden v1.35.0. Intet slettes eller overskrives, og
+`renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** de automatiske tests i `AGENTS.md` på Linux, også browsertests, på den samlede `main`. Ikke afprøvet:
+Windows, fysisk Mac og rigtige data – det sker i ejerens afprøvning.
+
+## v1.35.3 – Forsiden hurtigere (#84)
+**Issue #84, ejerens godkendelse 23-10-2026.** Med syntetiske data på størrelse med teamets (830.000 Cisco-linjer) tog
+Min side 54–77 sek. i browseren; efter rettelsen 1,6–2,5 sek. (Linux – ikke ejerens pc). Samme tal før og efter.
+- PMC-arkets liste hentes først, når PMC-siden eller Indstillinger åbnes – ikke ved hver opstart. Fejler hentningen,
+  prøver næste besøg igen.
+- Med Fornyelsesoverblikket springer forsiden PMC-gennemløbet og EA-opslaget over alle Cisco-linjer over (resultatet
+  blev ikke brugt). Med PMC-grundlaget (skiftedato frem i tiden) er beregningen uændret.
+- Linjer uden tilbud og uden kurv slås ikke op mod tilbud og kurve – samme resultat som før.
+- Tests: `tests/home_speed_test.py` · med server: `tests/home_speed_ui_test.py`.
+
+## v1.35.2 – Søgning i Subscriptions-overblikket (#82)
+**Issue #82, ejerens beslutning 23-10-2026.** En søgning i standardvinduet "I tidsvinduet" finder nu subscriptions i
+alle tidsvinduer – også dem, der kun står i Ciscos data og fornyes mere end 12 måneder frem, mangler dato eller ligger
+i historikken (samme regel som Fornyelsesoverblikket). Et bevidst valgt tidsvindue respekteres. Træffere uden for
+tidsvinduet får et mærke ("Senere end 12 mdr.", "Uden dato", "Historik"), og tal og statuskort følger søgningen.
+- Tests: `tests/subs_search_test.py` · med server: `tests/subs_search_ui_test.py cisco` og `… ark`.
+
+## v1.35.1 – Tydeligere koblingsresultat og eksport til Excel (#80) (23-10-2026)
 **Issue #80, ejerens ønske 23-10-2026.** `VERSION` sættes først, når versionen er godkendt til pakning. Ingen installationspakke.
 
 - **Ciscos "Line Type" læses** fra CCW-R-tilbudsfilen (kolonnen findes på overskriften "Line Type"). Linjer med
