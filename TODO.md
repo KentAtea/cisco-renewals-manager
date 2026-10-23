@@ -76,9 +76,9 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 
 | # | Emne | Status / afklaring |
 |---|---|---|
-| 44 | **#63 Bookinglås, manuel Booket med årsag, alle fravalgt.** | Bygget (særskilt PR, foreslået v1.32.0). Beslutning 22-10-2026 har forrang over v1.28.0: en låst linje kan ikke skifte væk fra Booket ad almindelig vej; manuel markering ophæves med "Ophæv manuel Booket" (årsag). Tilbudsbookinger kan ikke frigives (uafklaret – ikke bygget). |
+| 44 | **#63 Bookinglås, manuel Booket med årsag, alle fravalgt.** | Bygget (PR #68). Versionsplacering godkendt 23-10-2026: v1.32.0. Beslutning 22-10-2026 har forrang over v1.28.0: en låst linje kan ikke skifte væk fra Booket ad almindelig vej; manuel markering ophæves med "Ophæv manuel Booket" (årsag). Tilbudsbookinger kan ikke frigives (uafklaret – ikke bygget). |
 | 45 | **Frigivelse af en tilbudsbooking (fx annulleret Cisco-ordre).** | ⚠ Uafklaret. Bygges ikke, før ejeren har besluttet arbejdsgangen (rettighed, årsag, hvad der sker med tilbud og linjer). |
-| 46 | **#64 Frister og notifikationer.** | Startgodkendt. Bygges efter #63 i en særskilt PR (foreslået v1.33.0). |
+| 46 | **#64 Frister og notifikationer.** | Startgodkendt. Bygges efter #63 i en særskilt PR. Versionsplacering godkendt 23-10-2026: v1.34.0 (v1.33.0 = #66 QS-import). |
 
 ## Fornyelsesarbejdsgang (ejerens roadmap 22-10-2026)
 

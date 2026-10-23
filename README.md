@@ -78,9 +78,10 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# Leverance 3 (#63) – første booking låser (22-10-2026, under gennemgang – versionsplacering foreslået: v1.32.0, ikke godkendt)
-**Issue #63, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #63.** `VERSION` er uændret
-(1.31.0), fordi intet nyt versionsnummer er godkendt. Ingen installationspakke.
+# Leverance 3 (#63) – første booking låser (22-10-2026, under gennemgang – versionsplacering godkendt: v1.32.0)
+**Issue #63, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #63.** Ejeren har
+23-10-2026 godkendt versionsplanen: v1.32.0 = #63, v1.33.0 = #66 (QS-import), v1.34.0 = #64. `VERSION` sættes først,
+når versionen er færdig og godkendt til pakning (1.31.0 indtil da). Ingen installationspakke.
 
 **Bookinglås**
 - **Første booking låser** linjen for dens aktuelle fornyelsesperiode. En anden booking af samme linje i et andet tilbud

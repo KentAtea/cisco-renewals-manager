@@ -34,6 +34,7 @@ import periods
 import statuses
 import navstate
 import pmc
+import qs
 import recon
 
 _SHARED = ('category', 'customer', 'customer_id', 'gu', 'gu_name', 'product', 'description', 'contract', 'cisco_status',
@@ -49,7 +50,8 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'customer_status TEXT', 'comment TEXT', 'signal TEXT', 'signal_key TEXT', 'line_key TEXT', 'quantity TEXT',
         'value_est INTEGER', 'inelig TEXT', 'dear_optout INTEGER', 'value_est_amt REAL', 'est_note TEXT',
         'serial_n TEXT', 'instance_n TEXT', 'stext TEXT',  # v1.21.3: normaliserede numre og samlet søgetekst til hurtige opslag
-        'owner_base TEXT', 'owner_base_src TEXT']  # v1.28.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
+        'owner_base TEXT', 'owner_base_src TEXT',  # v1.28.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
+        'qs_id INTEGER']  # #66: den sikkert matchede QS-linje (qs_lines.id), ellers tom
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
 CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', 'description': 'description', 'serial': 'serial',
@@ -78,7 +80,7 @@ def setup(db):
 
 def _fingerprint(c):
     parts = []
-    for sql in ('SELECT MAX(id) FROM ccwr_imports', 'SELECT MAX(id) FROM pmc_imports',
+    for sql in ('SELECT MAX(id) FROM ccwr_imports', 'SELECT MAX(id) FROM pmc_imports', 'SELECT MAX(id) FROM qs_imports',
                 "SELECT COUNT(*)||'-'||COALESCE(MAX(updated),'') FROM cust_groups WHERE owner<>''",
                 'SELECT COUNT(*) FROM employees'):
         try:
@@ -88,7 +90,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v7|' + '|'.join(parts)  # v7 (v1.28.0): ansvarlig fra Renewal-tilbud (owner_base) -> bygges om én gang
+    return 'v8|' + '|'.join(parts)  # v8 (#66): QS-ansvarlig og qs_id -> bygges om én gang
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -631,6 +633,9 @@ def _rebuild(db, force):
                          'customer_status': p['customer_status'] or '', 'comment': p['comment'] or '', 'line_key': '', 'quantity': '',
                          'value_est': 0, 'inelig': '', 'dear_optout': 0, 'value_est_amt': None, 'est_note': ''})
 
+        # #66 (ejerens beslutning 22-10-2026): QS må bestemme den sikkert matchede linjes serviceansvarlige. Sættes efter
+        # PMC-arket og før ansvarlig udledes fra konto/koncern/kundekartotek og tilbud. Tom QS-celle ændrer intet.
+        qs.overlay(c, rows, canon)
         # Responsible for lines not in PMC: most PMC lines on the same account -> koncern -> Kundekartotek (beslutning 1).
         by_acc, by_gu = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
         for r in rows:
