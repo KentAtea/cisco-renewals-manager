@@ -208,7 +208,7 @@ check(r['removed_now'] == 0, 'Gentaget fjernelse ændrer intet')
 
 print('10) Ny Cisco-periode – gamle tilknytninger aktiveres ikke, og deres resultat bevares:')
 # Linje 4: sæt Booket i den nuværende periode. Linje 8 (FK-00002): ingen status. Linje 10 (FK-00003): lille datoændring.
-renewal.update(db, {'rids': rids(4), 'field': 'customer_status', 'value': 'Booket', 'build': build()})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': rids(4), 'field': 'customer_status', 'value': 'Booket', 'build': build()})
 check(status_of(4) == 'Booket', 'Linje 4 er Booket i den nuværende periode')
 NEW = dict(END); NEW[4] = END[4] + datetime.timedelta(days=365); NEW[8] = END[8] + datetime.timedelta(days=365); NEW[10] = END[10] + datetime.timedelta(days=10)
 ccwr(NEW)
@@ -229,11 +229,11 @@ l8 = next(x for x in d2['lines'] if x['instance'] == INST(8))
 check(l8['state'] == 'history' and not l8['history_known'] and l8['history_source'].startswith('Ukendt'),
       'Uden registreret resultat vises "Ukendt – ikke registreret" (næste periodes status bruges ikke)')
 check(d1['counts']['history'] >= 1, 'Kurvens optælling tæller tidligere fornyelser for sig')
-renewal.update(db, {'rids': rids(4), 'field': 'customer_status', 'value': 'Kunden har fravalgt', 'build': build()})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': rids(4), 'field': 'customer_status', 'value': 'Kunden har fravalgt', 'build': build()})
 d1 = baskets.detail(db, bid('FK-00001'))
 l4 = next(x for x in d1['lines'] if x['instance'] == INST(4))
 check(l4['history_status'] == 'Booket', 'En ny status i den nye periode ændrer ikke den gamle periodes resultat')
-renewal.update(db, {'rids': rids(4), 'field': 'customer_status', 'value': '', 'build': build()})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': rids(4), 'field': 'customer_status', 'value': '', 'build': build()})
 r = move([4], {'basket_id': bid('FK-00001')})
 check(r['added_now'] == 1, 'Linjen kan lægges i kurven igen for den nye periode')
 R = rows()
@@ -408,7 +408,8 @@ def mk(name, members):
         c.execute('INSERT INTO baskets(number,name,created_at) VALUES(?,?,?)', (num, name, datetime.datetime.now().isoformat()))
         b = c.execute('SELECT id FROM baskets WHERE number=?', (num,)).fetchone()[0]
         for ident, per, inst in members:
-            c.execute('INSERT INTO basket_lines(basket_id,ident,period,instance,added_at) VALUES(?,?,?,?,?)', (b, ident, per, inst, '2026-01-01T00:00:00'))
+            # #64: lagt-i-datoen er i dag (en fast gammel dato ville give en udløbet behandlingsfrist og skjule periodereglen)
+            c.execute('INSERT INTO basket_lines(basket_id,ident,period,instance,added_at) VALUES(?,?,?,?,?)', (b, ident, per, inst, datetime.datetime.now().isoformat(timespec='seconds')))
     return num
 def periods_in(number, inst):
     with sqlite3.connect(db) as c:

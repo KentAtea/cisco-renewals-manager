@@ -9,6 +9,8 @@ import statuses
 import users, postman, jokes
 import ea_accounts, ea_import, ea_demo
 import pmc
+import deadlines
+import qs
 import pmc_assistant
 import ea_finder
 import subscriptions
@@ -26,7 +28,7 @@ import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.31.0'
+VERSION='1.35.3'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -315,6 +317,7 @@ def init():
  activity.APP_VERSION=VERSION
  with sqlite3.connect(DB) as c:activity.setup(c)   # v1.30.0: fælles aktivitetslog (kan kun tilføjes til)
  pmc.setup(DB)
+ qs.setup(DB)   # #66: QS-import (eget lager)
  ea_finder.setup(DB)
  subscriptions.setup(DB)
  customers.setup(DB)
@@ -348,6 +351,7 @@ def init():
    if col not in columns:c.execute(f'ALTER TABLE quotes ADD COLUMN {col} {kind} DEFAULT {default}')
   quote_sync.setup(c)   # v1.28.0 (#50): booking, genåbning, tilbudshistorik og tilbuddets periode pr. linje
   baskets.setup(c)   # v1.31.0 (#59): fornyelseskurve og kurvtilknytninger (kan ikke slettes)
+  deadlines.setup(c)   # #64: aktiveringsdato (én gang), tilbudsfrister og notifikationer
 
 def employee_list():
  with sqlite3.connect(DB) as c:
@@ -522,13 +526,15 @@ def parse_xlsx(data):
   if header.get('A')!='Product Number' or header.get('Z')!='Extended Net Price':raise ValueError('Ukendt filformat: forventede enten en CCW-R-tilbudsfil (overskrifter på række 27) eller en Cisco CX EA-fil (IB Assessment)')
   # v1.11.7: optional Price Protection column (found by its header text, not guessed by position)
   pp_col=next((k for k,t in header.items() if 'price protection' in str(t).lower()),None)
+  # v1.35.1 (#80): Ciscos "Line Type" (RENEW = fornyelse, NEW = ny dækning) – findes på overskriften, ikke på placering
+  lt_col=next((k for k,t in header.items() if str(t).strip().lower()=='line type'),None)
   result=[]
   for row,v in rows:
    if row<=27 or not v.get('A') or not v.get('Z'):continue
    try: qty=D(v.get('S') or '0');net=D(v['Z'])
    except decimal.InvalidOperation:continue
    if qty<=0:continue
-   result.append({'row':row,'product':v.get('A',''),'description':v.get('B',''),'last_support':excel_date(v.get('C','')),'address':' '.join(part.strip() for part in (v.get('AF',''),v.get('AG','')) if part.strip()),'city':v.get('AH',''),'serial':v.get('D',''),'instance':v.get('E',''),'major_minor':v.get('F',''),'parent_instance':v.get('G',''),'service':v.get('J',''),'start':v.get('Q',''),'end':v.get('R',''),'qty':str(qty),'net_usd':str(net),'end_customer':str(v.get('AE','')).strip(),'price_protection':ccwr_date(v.get(pp_col,'')) if pp_col else ''})
+   result.append({'row':row,'product':v.get('A',''),'description':v.get('B',''),'last_support':excel_date(v.get('C','')),'address':' '.join(part.strip() for part in (v.get('AF',''),v.get('AG','')) if part.strip()),'city':v.get('AH',''),'serial':v.get('D',''),'instance':v.get('E',''),'major_minor':v.get('F',''),'parent_instance':v.get('G',''),'service':v.get('J',''),'start':v.get('Q',''),'end':v.get('R',''),'qty':str(qty),'net_usd':str(net),'end_customer':str(v.get('AE','')).strip(),'price_protection':ccwr_date(v.get(pp_col,'')) if pp_col else '','line_type':str(v.get(lt_col,'') if lt_col else '').strip().upper()})
   if not result:raise ValueError('Ingen servicelinjer fundet')
   return result
 
@@ -664,6 +670,29 @@ def customer_visible_lines(quote):
  """Customer-facing lines: omit zero-value rows without a serial or instance."""
  lines=json.loads(quote['lines'])
  return [x for x in lines if not x.get('excluded') and (money(x.get('sales_currency',x.get('sales_dkk',0)))!=0 or str(x.get('serial') or '').strip() or str(x.get('instance') or '').strip())]
+
+def make_link_report_xlsx(data):
+ """v1.35.1 (#80): koblingsresultatet for et tilbud som Excel – de linjer, resultatvinduet viser (årsag, forklaring,
+ Line Type, numre, produkt, beskrivelse). Kun oplysninger fra tilbuddet; ingen andre kundedata."""
+ import atea_style as A
+ rows=data.get('rows') if isinstance(data.get('rows'),list) else []
+ if not rows:raise ValueError('Der er ingen linjer at eksportere')
+ if len(rows)>5000:raise ValueError('For mange linjer')
+ cut=lambda v,n=300:str(v if v is not None else '')[:n]
+ out=io.BytesIO();wb=A.workbook(out);ws=wb.add_worksheet('Koblingsresultat')
+ head=wb.add_format({'font_name':'Arial','bold':True,'bg_color':A.GREY_50,'font_color':A.GREY_800,'bottom':1,'bottom_color':A.GREY_200})
+ body=wb.add_format({'font_name':'Arial','font_color':A.GREY_600,'valign':'top','text_wrap':True})
+ title=wb.add_format({'font_name':'Arial','bold':True,'font_size':14,'font_color':A.GREY_800})
+ ws.write(0,0,cut(data.get('title') or 'Koblingsresultat',200),title)
+ ws.write(1,0,cut(f"Tilbud: {data.get('ref') or ''} · Kunde: {data.get('customer') or ''} · Udtrukket: {datetime.datetime.now():%d-%m-%Y %H:%M}",300),body)
+ cols=[('section','Årsag',28),('explain','Hvad betyder det',48),('todo','Hvad kan du gøre',44),('line_type','Line Type',11),('instance','Instansnummer',16),
+       ('serial','Serienummer',18),('product','Produkt',22),('description','Beskrivelse',44),('detail','Detaljer',44)]
+ for i,(k,lbl,w) in enumerate(cols):ws.write(3,i,lbl,head);ws.set_column(i,i,w)
+ for n,r in enumerate(rows):
+  r=r if isinstance(r,dict) else {}
+  for i,(k,lbl,w) in enumerate(cols):ws.write_string(4+n,i,cut(r.get(k),500),body)
+ ws.freeze_panes(4,0);ws.autofilter(3,0,3+len(rows),len(cols)-1)
+ wb.close();return out.getvalue()
 
 def make_customer_xlsx(quote):
  """Excel-compatible customer workbook generated with bundled XlsxWriter."""
@@ -959,6 +988,10 @@ class Handler(BaseHTTPRequestHandler):
    self.alog('export','export','fornyelsesoverblik',ref='Fornyelsesoverblik (Excel)',details={'filtre':{k:str(v)[:80] for k,v in args.items() if not str(k).startswith('_') and v}})   # v1.30.0
    name='Fornyelsesoverblik_'+datetime.date.today().isoformat()+'.xlsx'
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+  elif p=='/api/notifications':   # #64: klokken på Min side (egne + "Uden ansvarlig"; kun det profilen må se)
+   try:self.respond(200,deadlines.listing(DB,self.profile_name()))
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
   elif p in ('/api/baskets','/api/baskets/detail','/api/baskets/open'):   # v1.31.0 (#59): fornyelseskurve – se-ret til Fornyelsesoverblikket
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
@@ -967,6 +1000,15 @@ class Handler(BaseHTTPRequestHandler):
     if p=='/api/baskets':self.respond(200,baskets.listing(DB,args));return
     if p=='/api/baskets/open':self.respond(200,{'baskets':baskets.open_for_dialog(DB)});return
     self.respond(200,baskets.detail(DB,int(args.get('id','0') or 0)));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p in ('/api/qs/overview','/api/qs/line'):   # #66: QS-data – se-ret til Fornyelsesoverblikket
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('renewal','view')
+    if p=='/api/qs/line':self.respond(200,qs.line_info(DB,args.get('ident','')));return
+    self.respond(200,qs.overview(DB,args.get('state',''),args.get('q',''),int(args.get('offset','0') or 0)));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p=='/api/renewal/threshold':
@@ -1142,9 +1184,15 @@ class Handler(BaseHTTPRequestHandler):
     except sqlite3.OperationalError:fx_hist=[]
     info=quote_sync.overview_info(c).get(qid,{})   # v1.28.0 (#50): booking, overlap med andre tilbud og historik
     qhist=quote_sync.history(c,qid)
+    import locks
+    qlocks=locks.quote_locks(c,dict(row)|{'kind':(row['kind'] if 'kind' in row.keys() else '') or 'renewal'})   # #63: låste linjer (gråtones)
     latest_id=c.execute("SELECT id FROM quotes WHERE draft=? AND COALESCE(kind,'renewal')=COALESCE(?,'renewal') AND COALESCE(deleted,0)=0 ORDER BY version DESC LIMIT 1",(row['draft'],row['kind'] if 'kind' in row.keys() else 'renewal')).fetchone()
+    qk=(row['kind'] if 'kind' in row.keys() else '') or 'renewal'
+    qdl=deadlines.quote_info(c,qk,row['draft'])   # #64: intern behandlingsfrist og hvilken dato den regnes fra
    self.respond(200,dict(row)|{'lines':json.loads(row['lines']),'owner_events':events,'fx_history':fx_hist,'overlaps':info.get('overlaps',[]),
-                'latest':bool(latest_id and latest_id[0]==qid),'quote_history':qhist});return
+                'latest':bool(latest_id and latest_id[0]==qid),'quote_history':qhist,'locks':qlocks,
+                'cancellable':quote_sync.cancellable(c,dict(row)|{'kind':qk}) if qk=='renewal' else 0,   # #77
+                'deadline':qdl});return
   elif re.fullmatch(r'/api/export/(customer|journal|pdf)/\d+',p):
    kind,qid=p.split('/')[3:5]
    with sqlite3.connect(DB) as c:
@@ -1194,18 +1242,25 @@ class Handler(BaseHTTPRequestHandler):
     info=quote_sync.overview_info(c)   # v1.28.0 (#50): ⚠ ved samme linjer i andre tilbud; kun nyeste version kan bookes
     latest={}
     for x in c.execute("SELECT COALESCE(kind,'renewal'),draft,MAX(version) FROM quotes WHERE COALESCE(deleted,0)=0 GROUP BY 1,2"):latest[(x[0],x[1])]=x[2]
+    dmap=deadlines.quote_map(c);dday=deadlines.today()   # #64
    for x in q:
     x['latest']=not x['deleted'] and latest.get((x['kind'],x['draft']))==x['version']
+    drow=dmap.get((x['kind'],x['draft']))   # #64: intern frist (samme for alle versioner af tilbuddet)
+    if drow:
+     eff=deadlines.effective(drow)
+     x['deadline']={'deadline':drow['deadline'],'effective':eff,'start':drow['start'],'start_source':drow['start_source'],
+                    'transition_until':drow['transition_until'],'expired':deadlines.expired(eff,dday),'in_transition':deadlines.in_transition(drow),
+                    'handling':bool(x['latest']) and deadlines.quote_handling(x)}
     x['overlaps']=info.get(x['id'],{}).get('overlaps',[]) if x['latest'] else []
    self.respond(200,q)
   else:self.respond(404,{'error':'Ikke fundet'})
  # v1.25.0 (issue #6): rettigheder pr. funktion (flueben i Brugeradministration). TESTSIMULERING: profilen kommer fra
  # profilskifteren i browseren og giver ikke reel adgangsbeskyttelse. Før der findes en administrator, er alt åbent som hidtil.
  ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/subscriptions/import',
-             '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/renewal/threshold','/api/fx/markup',
+             '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
- FUNC_POST={'/api/renewal/edit':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
+ FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
             '/api/koncern/move':'koncern',
@@ -1402,11 +1457,26 @@ class Handler(BaseHTTPRequestHandler):
     from urllib.parse import unquote
     filename=unquote(self.headers.get('X-Filename','PMC.xlsx'))[:160]
     if not filename.lower().endswith('.xlsx'):raise ValueError('Vælg en .xlsx-fil')
-    raw=self.rfile.read(length);items,meta=pmc.import_pmc(raw)
+    raw=self.rfile.read(length)
+    # #66: samme felt til PMC-ark og QS-fil. Filtypen genkendes på faner og overskrifter (ikke filnavnet). En QS-fil
+    # giver kun en forhåndsvisning – intet gemmes, før den bekræftes (/api/qs/confirm). PMC-arket læses som hidtil.
+    kind=qs.detect(raw)
+    if kind['kind']=='qs':
+     self.respond(200,qs.preview(DB,raw,filename,self.profile_name(),kind['sheet']));return
+    items,meta=pmc.import_pmc(raw)
     st={}
     iid=pmc.save_import(DB,filename,items,meta,st)
     self.alog('import_pmc','import',filename,source='import',ref=filename,details={'sha256':hashlib.sha256(raw).hexdigest(),'rækker':len(items),'import_id':iid})
     self.respond(200,{'ok':True,'id':iid,'count':len(items),'mapping':meta['mapping'],'edits':st});return
+   if p in ('/api/qs/confirm','/api/qs/cancel'):   # #66
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=2000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    if p=='/api/qs/cancel':self.respond(200,qs.cancel(DB,data.get('token','')));return
+    if not backup_database(force=True):raise ValueError('Importen er stoppet: der kunne ikke laves en sikkerhedskopi af databasen. Intet er ændret.')
+    try:res=qs.confirm(DB,data.get('token',''),self.profile_name())
+    except qs.Stale as e:self.respond(409,{'error':str(e),'stale':True});return
+    self.respond(200,res);return
    if p in ('/api/koncern/save','/api/koncern/link','/api/koncern/move','/api/koncern/contact'):
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>20000:raise ValueError('Ugyldig forespørgsel')
@@ -1458,16 +1528,62 @@ class Handler(BaseHTTPRequestHandler):
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>2000:raise ValueError('Ugyldig ændring')
     data=json.loads(self.rfile.read(length))
+    if str(data.get('field','')) in ('','customer_status'):   # #63: "Følg PMC-arket igen" må ikke frigive en bookinglås
+     import locks
+     with sqlite3.connect(DB) as c0:
+      c0.row_factory=sqlite3.Row
+      rr=c0.execute('SELECT * FROM renewal_rows WHERE pmc_id=? ORDER BY minor, rid LIMIT 1',(int(data['id']),)).fetchone()
+      xl=c0.execute("SELECT COALESCE(xl_status,'') FROM pmc_rows WHERE id=?",(int(data['id']),)).fetchone()
+      msg=locks.guard_status_change(c0,dict(rr),xl[0] if xl else '') if rr and xl and xl[0]!=(rr['customer_status'] or '') else ''
+     if msg:raise ValueError(msg+' Intet er ændret.')
     done=pmc.follow_pmc(DB,int(data['id']),str(data.get('field','')))
     renewal.sync_pmc_row(DB,int(data['id']))
     self.respond(200,{'ok':True,'followed':done});return
-   if p in ('/api/baskets/move','/api/baskets/remove','/api/baskets/update','/api/baskets/close','/api/baskets/reopen'):   # v1.31.0 (#59/#62): rettighed i FUNC_POST; log i samme transaktion
+   if p=='/api/notifications/mark':   # #64: læs/ulæst/slet ændrer kun beskeden
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>2000:raise ValueError('Ugyldig forespørgsel')
+    self.respond(200,deadlines.mark(DB,json.loads(self.rfile.read(length)),self.profile_name()));return
+   if p=='/api/link-report/xlsx':   # v1.35.1 (#80): koblingsresultatet som Excel (det, vinduet viser)
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>3000000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    try:self.need('quotes_renewal','view')
+    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+    payload=make_link_report_xlsx(data)
+    self.alog('export','export','koblingsresultat',ref=str(data.get('ref') or '')[:80],details={'linjer':len(data.get('rows') or [])})
+    name='Koblingsresultat_'+clean_name(data.get('ref') or 'tilbud')+'_'+datetime.date.today().isoformat()+'.xlsx'
+    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+   if p=='/api/quotes/cancel-booking':   # #77: "Annullér booking…" – rettighed, årsag, valg pr. linje, log i samme transaktion
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>400000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    with sqlite3.connect(DB) as c:k0=c.execute("SELECT COALESCE(kind,'renewal') FROM quotes WHERE id=?",(data.get('quote_id'),)).fetchone()
+    if not k0:raise ValueError('Tilbuddet findes ikke')
+    try:self.need('quotes_'+('ea' if k0[0]=='ea' else 'renewal'))
+    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+    try:res=quote_sync.cancel(DB,int(data['quote_id']),data,self.profile_name())
+    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+    except quote_sync.Conflict as e:self.respond(409,{'error':str(e),**getattr(e,'data',{})});return
+    self.respond(200,res);return
+   if p=='/api/quotes/extend':   # #64: forlæng tilbuddets interne behandlingsfrist (årsag påkrævet, log i samme transaktion)
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>4000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    with sqlite3.connect(DB) as c:k0=c.execute("SELECT COALESCE(kind,'renewal') FROM quotes WHERE id=?",(data.get('quote_id'),)).fetchone()
+    if not k0:raise ValueError('Tilbuddet findes ikke')
+    try:self.need('quotes_'+('ea' if k0[0]=='ea' else 'renewal'))
+    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+    try:res=deadlines.extend_quote(DB,data,activity.current()[0])
+    except deadlines.Conflict as e:self.respond(409,{'error':str(e),**getattr(e,'data',{})});return
+    renewal._changed(DB)
+    self.respond(200,res);return
+   if p in ('/api/baskets/move','/api/baskets/remove','/api/baskets/update','/api/baskets/close','/api/baskets/reopen','/api/baskets/extend'):   # v1.31.0 (#59/#62): rettighed i FUNC_POST; log i samme transaktion
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>400000:raise ValueError('Ugyldig forespørgsel')
     data=json.loads(self.rfile.read(length))
     actor=activity.current()[0]
     fn={'/api/baskets/move':baskets.move,'/api/baskets/remove':baskets.remove,'/api/baskets/update':baskets.update,
-        '/api/baskets/close':baskets.close,'/api/baskets/reopen':baskets.reopen}[p]
+        '/api/baskets/close':baskets.close,'/api/baskets/reopen':baskets.reopen,'/api/baskets/extend':baskets.extend}[p]
     try:res=fn(DB,data,actor)
     except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True});return
     except baskets.Conflict as e:self.respond(409,{'error':str(e),**getattr(e,'data',{})});return
@@ -1482,11 +1598,18 @@ class Handler(BaseHTTPRequestHandler):
     try:self.respond(200,renewal.update(DB,data))
     except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True})
     return
+   if p=='/api/renewal/release-booked':   # #63: "Ophæv manuel Booket" – redigeringsret (FUNC_POST), årsag, log i samme transaktion
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>200000:raise ValueError('Ugyldig forespørgsel')
+    import locks
+    try:self.respond(200,locks.release_manual(DB,json.loads(self.rfile.read(length))))
+    except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True})
+    return
    if p=='/api/pmc/edit':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>5000:raise ValueError('Ugyldig ændring')
     data=json.loads(self.rfile.read(length))
-    pmc.update_line(DB,int(data['id']),str(data['field']),str(data.get('value','')))
+    pmc.update_line(DB,int(data['id']),str(data['field']),str(data.get('value','')),str(data.get('reason') or ''),enforce=True)   # #63: årsag + bookinglås
     renewal.sync_pmc_row(DB,int(data['id']))
     self.respond(200,{'ok':True});return
    if p=='/api/preview-import':
@@ -1594,6 +1717,7 @@ class Handler(BaseHTTPRequestHandler):
      log_fx_event(c,saved_id,data['fx'],fx_meta)
      new_cur=c.cursor();new_cur.row_factory=sqlite3.Row
      log_quote(c,'quote_created' if version==1 else 'quote_new_version',saved_id,None,quote_summary(dict(new_cur.execute('SELECT * FROM quotes WHERE id=?',(saved_id,)).fetchone())))   # v1.30.0
+     deadlines.ensure_quotes(c)   # #64: fristen regnes fra oprettelsesdatoen og gemmes én gang (samme transaktion)
     sync=self.quote_sync(saved_id) if qkind=='renewal' else None   # v1.28.0 (#50)
     self.respond(200,{'version':version,'id':saved_id,'message':'Tilbudsversion gemt lokalt','sync':sync});return
    if p=='/api/quote-action':
@@ -1615,7 +1739,7 @@ class Handler(BaseHTTPRequestHandler):
     with sqlite3.connect(DB) as c:
      if action in ('status','owner'):
       value=str(data.get('value','')).strip()[:120]
-      if action=='status' and value not in ('Kladde','Sendt til kunden','Afventer svar','Godkendt','Afvist','Udløbet'):raise ValueError('Ukendt status')
+      if action=='status' and value not in ('Kladde','Sendt til kunden','Afventer svar','Godkendt','Afvist','Fravalgt','Udløbet'):raise ValueError('Ukendt status')
       if action=='owner' and value!=str(old[0] or ''):
        c.execute('INSERT INTO owner_events(quote_id,previous_owner,new_owner,changed_at) VALUES(?,?,?,?)',(qid,str(old[0] or ''),value,datetime.datetime.now().isoformat(timespec='seconds')))
       c.execute(f'UPDATE quotes SET {action}=? WHERE id=?',(value,qid))
@@ -1643,4 +1767,6 @@ if __name__=='__main__':
  try:backup_database()
  except Exception as exc:log_failure('backup',exc)
  threading.Thread(target=_backup_loop,daemon=True).start()
+ try:deadlines.sync_db(DB)   # #64: oversete varsler vises ved start (programmet kører ikke, når det er lukket)
+ except Exception as exc:log_failure('notifikationer',exc)
  print('Cisco Renewals Manager: http://127.0.0.1:8765');threading.Timer(1,lambda:webbrowser.open('http://127.0.0.1:8765')).start();ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()

@@ -92,17 +92,19 @@ def overview(db, args, allow=None):
         mapping, names = _employees(c)
         canon = lambda v: mapping.get(str(v or '').strip().casefold(), str(v or '').strip())
         imp = c.execute('SELECT id,filename,imported FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
-        rows = [dict(r) for r in c.execute('SELECT customer,product,expiry,owner,customer_status,opportunity,selection,instance,serial,service,offer FROM pmc_rows WHERE import_id=?', (imp['id'],))] if imp else []
+        import renewal
+        renewal.setup(db)
+        use_new = renewal.active(c)
+        # #84 (v1.35.3): med Fornyelsesoverblikket (use_new) erstattes PMC-grundlaget længere nede af renewal.work_lines().
+        # PMC-rækkerne og EA-opslaget over alle Cisco-linjer bruges da ikke og hentes ikke – resultatet er det samme.
+        rows = [dict(r) for r in c.execute('SELECT customer,product,expiry,owner,customer_status,opportunity,selection,instance,serial,service,offer FROM pmc_rows WHERE import_id=?', (imp['id'],))] if imp and not use_new else []
         owners = sorted({canon(r['owner']) for r in rows if str(r['owner'] or '').strip()} | set(names), key=str.casefold)
         try:
             quotes = [dict(r) for r in c.execute("SELECT id,name,draft,version,owner,status,created,archived,deleted,COALESCE(kind,'renewal') AS kind FROM quotes ORDER BY id DESC LIMIT 3000")]
         except sqlite3.OperationalError:
             quotes = []
         targets = {r['quarter']: r['amount'] for r in c.execute('SELECT quarter,amount FROM home_targets WHERE owner=?', (me,))}
-        ea_inst, ea_ser = eastate.load(c)
-        import renewal
-        renewal.setup(db)
-        use_new = renewal.active(c)
+        ea_inst, ea_ser = eastate.load(c) if rows else ({}, {})
 
     _lc = {}
     def _links():   # gemte tilbud -> tilbudsbehandling (hentes én gang)

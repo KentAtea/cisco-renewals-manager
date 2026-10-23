@@ -96,13 +96,14 @@ check(R['5011']['minor'] == 1 and R['5011']['counts'] == 0 and R['5011']['rule']
 print('Bookede PYRR-linjer:')
 check(R['5009']['rule'] == 'pyrr_booked' and R['5009']['counts'] == 0, 'PYRR booket i PMC-arket -> "PYRR booket", ikke åben, tæller ikke')
 check(R['5010']['rule'] == 'expired' and R['5010']['counts'] == 1, 'PYRR uden status -> åben mulighed, tæller')
-renewal.update(db, {'build': renewal.current_build(db), 'rids': [R['5010']['rid']], 'field': 'customer_status', 'value': 'Booket'})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': renewal.current_build(db), 'rids': [R['5010']['rid']], 'field': 'customer_status', 'value': 'Booket'})
 with sqlite3.connect(db) as c:
     x = c.execute("SELECT rule,counts FROM renewal_rows WHERE instance='5010'").fetchone()
 check(tuple(x) == ('pyrr_booked', 0), 'Status "Booket" sat i programmet -> straks ude af PYRR')
 renewal.rebuild(db, force=True)
 check(load()['5010']['rule'] == 'pyrr_booked', 'Status gemt i programmet holder efter genopbygning')
-renewal.update(db, {'build': renewal.current_build(db), 'rids': [load()['5010']['rid']], 'field': 'customer_status', 'value': ''})
+import locks   # #63: manuel Booket fjernes med "Ophæv manuel Booket" (årsag) – ikke ved at vælge tom status
+locks.release_manual(db, {'build': renewal.current_build(db), 'rids': [load()['5010']['rid']], 'reason': 'Testårsag (opdigtet)'})
 check(load()['5010']['rule'] == 'expired' and load()['5010']['counts'] == 1, 'Status fjernet igen -> åben PYRR igen')
 pmc.update_line(db, PID['5009'], 'customer_status', 'Tilbud sendt'); renewal.sync_pmc_row(db, PID['5009'])
 check(load()['5009']['rule'] == 'expired', 'Status ændret i PMC-ark-visningen fra Booket -> åben PYRR')

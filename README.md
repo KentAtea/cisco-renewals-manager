@@ -78,7 +78,254 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.31.0 – Fornyelseskurve, første kodeleverance (22-10-2026, under gennemgang – ikke udgivet)
+# v1.35.3 – samlet pakke (23-10-2026)
+**Testpakke til ejerens afprøvning.** Bygger oven på v1.35.0-pakken og indeholder v1.35.1–v1.35.3. Ejeren afprøver
+pakken på Windows med en kopi af de rigtige data, før den udleveres til teamet.
+
+| Version | Indhold | Issue / PR |
+|---|---|---|
+| v1.35.0 | Samlet pakke med v1.31.0–v1.35.0 (fornyelseskurve, bookinglås, QS-import, frister, annullér booking) – se nedenfor | #79 |
+| v1.35.1 | Tydeligere koblingsresultat i tilbud, "Ny dækning" (Line Type NEW) og eksport til Excel | #80 / #81 |
+| v1.35.2 | Søgning i Subscriptions-overblikket finder subscriptions i alle tidsvinduer (også kun fra Cisco) | #82 / #83 |
+| v1.35.3 | Forsiden (Min side) er hurtigere – samme tal, mindre unødvendigt arbejde | #84 / #86 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Har installationen ikke kørt v1.35.0 før, gemmer første start aktiveringsdatoen for
+  behandlingsfristerne én gang og for altid (se v1.35.0 nedenfor).
+- **Første start hver dag tager længere tid** med en stor database (målt ca. 40 sek. ved 1,7 GB på Linux), fordi
+  programmet tager den daglige sikkerhedskopi, før det svarer. Det er ikke forsiden, der er langsom. Anden start samme
+  dag er hurtig. (Forslag om at tage kopien i baggrunden: issue #84 – ikke en del af denne pakke.)
+- **PMC-siden hentes ved første besøg** i stedet for ved hver opstart. Første besøg på PMC-siden kan derfor tage nogle
+  sekunder med fuld datamængde (målt ca. 9 sek.).
+
+**Hvad ejeren især bør afprøve**
+- Forsiden: tid fra programmet er åbent, til Min side viser tal – første og anden gang. Mål: hovedindhold inden for
+  2 sek. og hele siden inden for 5 sek. (et mål, ikke en garanti).
+- Subscriptions-overblikket: søg på en subscription, der kun findes hos Cisco, og som fornyes om mere end 12 måneder.
+- Tilbud: gem et CCW-R-tilbud med NEW-linjer og se koblingsresultatet og Excel-eksporten.
+
+**Data og migration:** ingen nye tabeller eller kolonner siden v1.35.0. Intet slettes eller overskrives, og
+`renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** de automatiske tests i `AGENTS.md` på Linux, også browsertests, på den samlede `main`. Ikke afprøvet:
+Windows, fysisk Mac og rigtige data – det sker i ejerens afprøvning.
+
+## v1.35.3 – Forsiden hurtigere (#84)
+**Issue #84, ejerens godkendelse 23-10-2026.** Med syntetiske data på størrelse med teamets (830.000 Cisco-linjer) tog
+Min side 54–77 sek. i browseren; efter rettelsen 1,6–2,5 sek. (Linux – ikke ejerens pc). Samme tal før og efter.
+- PMC-arkets liste hentes først, når PMC-siden eller Indstillinger åbnes – ikke ved hver opstart. Fejler hentningen,
+  prøver næste besøg igen.
+- Med Fornyelsesoverblikket springer forsiden PMC-gennemløbet og EA-opslaget over alle Cisco-linjer over (resultatet
+  blev ikke brugt). Med PMC-grundlaget (skiftedato frem i tiden) er beregningen uændret.
+- Linjer uden tilbud og uden kurv slås ikke op mod tilbud og kurve – samme resultat som før.
+- Tests: `tests/home_speed_test.py` · med server: `tests/home_speed_ui_test.py`.
+
+## v1.35.2 – Søgning i Subscriptions-overblikket (#82)
+**Issue #82, ejerens beslutning 23-10-2026.** En søgning i standardvinduet "I tidsvinduet" finder nu subscriptions i
+alle tidsvinduer – også dem, der kun står i Ciscos data og fornyes mere end 12 måneder frem, mangler dato eller ligger
+i historikken (samme regel som Fornyelsesoverblikket). Et bevidst valgt tidsvindue respekteres. Træffere uden for
+tidsvinduet får et mærke ("Senere end 12 mdr.", "Uden dato", "Historik"), og tal og statuskort følger søgningen.
+- Tests: `tests/subs_search_test.py` · med server: `tests/subs_search_ui_test.py cisco` og `… ark`.
+
+## v1.35.1 – Tydeligere koblingsresultat og eksport til Excel (#80) (23-10-2026)
+**Issue #80, ejerens ønske 23-10-2026.** `VERSION` sættes først, når versionen er godkendt til pakning. Ingen installationspakke.
+
+- **Ciscos "Line Type" læses** fra CCW-R-tilbudsfilen (kolonnen findes på overskriften "Line Type"). Linjer med
+  `NEW` er ny dækning – de er ikke en fornyelse og findes derfor ikke i Fornyelsesoverblikket. De kobles ikke, giver
+  ingen advarsel og blokerer ikke booking. I tilbudstabellen står der "Ny dækning" ved linjen.
+  En NEW-linje giver heller ikke "I gang", ansvarlig, overlap eller lås på en linje i Fornyelsesoverblikket med samme nummer.
+  Har tilbuddet både en NEW- og en fornyelseslinje med samme nummer, holdes de adskilt: kun fornyelseslinjen afgør
+  tilvalg, fravalg og booking – uanset rækkefølgen i filen.
+- **Nyt vindue i stedet for den gamle pop-up** efter gem og før booking: én overskrift pr. årsag med antal (Ny dækning,
+  Ikke fundet i Fornyelsesoverblikket, Usikker kobling, Tidligere fornyelse, Konflikter, Allerede booket (låst), Kan ikke bookes). Hver
+  sektion forklarer, hvad det betyder, og hvad man kan gøre, og viser linjerne med instansnummer, serienummer, produkt,
+  beskrivelse, Line Type og detaljer. Advarsler er foldet ud; ny dækning (kun til orientering) er foldet sammen.
+- **"Eksportér til Excel"** i vinduet giver en fil med én række pr. linje (årsag, forklaring, hvad man kan gøre, numre
+  og Line Type), så fejlene kan behandles. Kræver se-ret til Renewal-tilbud; eksporten logges i aktivitetsloggen.
+- **Tilbudshistorikken** gemmer kun antal pr. årsag – ikke linjeoplysningerne.
+- **Begrænsning:** Tilbud, der er gemt før v1.35.1, har ikke Line Type. Deres NEW-linjer vises stadig som "ikke fundet",
+  indtil tilbuddet gemmes som ny version fra en ny CCW-R-tilbudsfil.
+- **Låste linjer** (allerede booket) vises i samme vindue under "Allerede booket (låst)" med Excel-eksport. Bookingen er
+  stadig blokeret – vinduet har kun "OK".
+- Tests: `tests/link_report_test.py` · `tests/new_coverage_test.py` · med server (tom database): `tests/link_report_ui_test.py`.
+
+# v1.35.0 – samlet pakke (23-10-2026)
+**Første udleveringspakke siden v1.30.0.** Indeholder v1.31.0–v1.35.0. Ejeren afprøver pakken på Windows, før den
+udleveres til teamet.
+
+| Version | Indhold | Issue |
+|---|---|---|
+| v1.31.0 | Fornyelseskurve: saml linjer i kurve (FK-00001…), flyt/fjern, afslut/annullér/genåbn | #59, #62 |
+| v1.32.0 | Første booking låser linjen; manuel Booket kræver årsag; "Ophæv manuel Booket"; alle linjer fravalgt | #63 |
+| v1.33.0 | QS-import i PMC-feltet (forhåndsvisning, sikker kobling, serviceansvarlig og KAM) – se `QS_IMPORT.md` | #66 |
+| v1.34.0 | Intern behandlingsfrist (tre måneder), forlængelse med årsag og 🔔 notifikationer på Min side | #64 |
+| v1.35.0 | "Annullér booking…" til fejlbookede tilbud og annullerede Cisco-ordrer | #77 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Første start med v1.35.0 gemmer aktiveringsdatoen for behandlingsfristerne én gang og
+  for altid (tilbud uden kendt oprettelsesdato regnes fra den dag; allerede overskredne frister får 21 dages overgang
+  derfra). Afprøves pakken på den rigtige database, bliver testdagen installationens aktiveringsdato.
+- Programmet tager som altid en sikkerhedskopi ved start og før opdateringen.
+
+**Data og migration:** kun nye tabeller og kolonner (fornyelseskurve, frister, notifikationer, QS-data og annullering af
+booking). Intet slettes eller overskrives, og `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** alle automatiske tests i `AGENTS.md` på Linux (også browsertests). Ikke afprøvet: Windows, fysisk Mac og
+rigtige data – det sker i ejerens afprøvning.
+
+**Detaljer pr. version** står herunder.
+
+## v1.35.0 – Annullér booking (#77)
+**Issue #77, ejerens beslutninger 23-10-2026.** Bygger på bookinglåsen (#63). `VERSION` sættes først, når versionen er
+færdig og godkendt til pakning. Ingen installationspakke.
+
+- Ny handling **"Annullér booking…"** på et booket tilbud (også efter Genåbn), når tilbuddets booking stadig låser linjer
+  i den nuværende fornyelse. Til fejlbookinger og annullerede Cisco-ordrer. Hele tilbuddet eller udvalgte linjer.
+- **Hvem:** alle med ret til at rette i Renewal-tilbud og Fornyelsesoverblikket (de samme, der må booke). Tjekkes på serveren.
+- **Årsag påkrævet:** "Fejlbooket", "Cisco-ordre annulleret" eller "Andet" (med tekst).
+- **Programmet spørger, hvad der skal ske med linjerne:** *Fravælg* med en fravalgsårsag fra den faste liste
+  (`statuses.py`) eller *Tilbage til ikke behandlet* (Booket fjernes; derefter afgør de almindelige regler kategorien, fx
+  kan tilbuddet, en kurv eller et andet tilbud give I gang). Ét fælles valg, som kan ændres pr. linje. Intet sker automatisk.
+- **Intet slettes:** bookingposten markeres som annulleret med person, tid og årsag. Bookinglåsen forsvinder kun for de
+  annullerede linjer, så de kan bookes i et andet tilbud. Er alle linjer annulleret, er tilbuddet ikke længere booket,
+  får mærket "Booking annulleret" (med årsag), og en status "Godkendt", som bookingen satte, rulles tilbage. Tilbuddet kan bookes igen.
+- **Kun nuværende fornyelse:** en booking fra en tidligere Cisco-periode kan ikke annulleres (vises som sprunget over).
+- Oversigt før bekræftelse med kontrolnøgle (ændret imens → ny oversigt). Alt i én gemning med aktivitetslog
+  ("Booking annulleret" på tilbuddet + statusskift pr. linje med årsag); fejler loggen, gemmes intet. Gentaget kald ændrer intet.
+- Annullerede bookinger tæller ikke som bookinger i Min uges highlights og badges.
+- **Efter gennemgang af PR #78:** (1) overblikkets aktualitet kontrolleres inde i skrivelåsen – kommer der en ny Cisco- eller
+  PMC-import imellem, afvises annulleringen uden ændringer; (2) i dialogen markeres de linjer, hvis booking skal annulleres
+  (umarkerede forbliver Booket og låst; ingen markerede = intet sker); (3) annullering sker kun fra tilbuddets nyeste version,
+  og hver linjes log og tilbagerulning af "Godkendt" følger den version, der faktisk bookede.
+- **Efter anden gennemgang af PR #78:** bekræftelsen er bundet til den booking, brugeren så i dialogen (kontrolnøglen dækker
+  hele bookingen, også ved valg af enkelte linjer). Har en anden annulleret eller booket igen imens, afvises bekræftelsen,
+  og dialogen viser den nye oversigt, som skal bekræftes aktivt.
+- Beskederne ved låste linjer peger nu på "Annullér booking…".
+
+**Data og migration:** nye kolonner `quote_line_sync.cancel_reason` og `quotes.booking_cancelled_at/_by/booking_cancel_reason`.
+Intet slettes eller overskrives.
+
+**Test:** `tests/cancel_booking_test.py` (uden server) og `tests/cancel_booking_ui_test.py` (med server, tom database).
+
+## v1.34.0 – Behandlingsfrist, forlængelse og notifikationer v1 (#64)
+**Issue #64, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #64.** Bygger oven på
+leverance 3 (#63, PR #68). Versionsplan godkendt af ejeren 23-10-2026: v1.32.0 = #63, v1.33.0 = #66 (QS-import),
+v1.34.0 = #64. `VERSION` sættes først, når versionen er færdig og godkendt til pakning. Ingen installationspakke.
+
+**Intern behandlingsfrist – tre kalendermåneder**
+- **Fornyelseskurv:** pr. linje fra lagt-i-datoen. Findes dagen ikke i måneden, bruges månedens sidste dag
+  (30-11-2026 → 28-02-2027). Fristen gælder til og med fristdagen. Lagt-i-datoen ændres aldrig.
+- **Tilbud:** pr. tilbud (alle versioner) fra den dokumenterede oprettelsesdato (den tidligste af versionernes
+  datoer og aktivitetsloggens "Tilbud oprettet"/"Ny tilbudsversion"). Tilbudssiden og tilbudslisten viser entydigt, hvilken dato fristen regnes fra.
+- **Udløbet frist:** linjen holder op med at tælle som I gang via netop den kurv/det tilbud – ens i overblik, kurvside,
+  dashboard, eksport og Min side (samme `statuses.classify`). Intet skrives som status. Booket, Fravalgt, skrevne
+  statusser, tilbudsnr. i PMC-arket og andre aktive kurve/tilbud gælder som før. Linjer, tilbud og historik bevares.
+  Kurvsiden viser "Behandlingsfristen er udløbet – tæller ikke længere som I gang".
+- **Samme linje i samme fornyelse beholder sin frist** (ejerens beslutning 23-10-2026): ved flytning, ved fjernelse og
+  genplacering og ved tilføjelse til en anden kurv – også når fristen er udløbet. Ingen af dem giver tre nye måneder; kun
+  aktiv Forlæng (årsag + aktivitetslog) gør fristen senere, og forlængelsen følger linjen. **Genåbning forlænger ikke.**
+  En ny Cisco-periode er en ny fornyelse og starter forfra.
+- Flyttes en linje til en kurv, hvor den allerede ligger, overføres en senere, allerede registreret frist (fx en aktiv
+  forlængelse) til den eksisterende tilknytning – uden dublet og aldrig kortere. Planen viser overførslen før bekræftelse,
+  og den står i aktivitetsloggen som "Behandlingsfrist overført ved flytning" i samme transaktion.
+- Efter booking bevares Booket og bookinglåsen, også mens Cisco i nogle dage stadig viser den gamle udløbsdato.
+- Den interne frist ændrer aldrig Ciscos kontrakt-/dækningsudløb, prisbeskyttelse eller tilbuddets/Cisco-quotens gyldighed.
+
+**Eksisterende tilbud ved aktivering (ejerens beslutninger 22-10-2026)**
+- Fristfunktionen aktiveres ved første start af den nye version. Aktiveringsdatoen gemmes én gang (`app_settings`).
+- **Kendt oprettelsesdato:** fristen regnes fra den.
+- **Ukendt oprettelsesdato:** fristen starter på aktiveringsdatoen og er registreret som "start: aktivering af
+  fristfunktionen". Oprettelsesdatoen forbliver ukendt.
+- **Allerede overskredet frist:** engangs-overgangsperiode på 21 dage fra aktiveringen, gemt særskilt. Den oprindelige
+  frist bevares, og overgangen ligner ikke en forlængelse. Den ansvarlige får en tydelig besked (ellers "Uden ansvarlig").
+  Efter overgangen tæller tilbuddet ikke længere som I gang, medmindre fristen aktivt forlænges.
+- Start, kilde og overgang gemmes én gang og kan ikke ændres (databasen afviser det). Genstart, genindlæsning og senere
+  opdateringer giver aldrig nye tre måneder eller en ny overgang.
+
+**Aktiv forlængelse ("Forlæng frist…" på kurvsiden og tilbudssiden)**
+- Forslag: tre kalendermåneder oven i den nuværende frist. Den nye dato skal ligge efter den nuværende frist og i
+  fremtiden; ligger forslaget i fortiden, vælger brugeren selv en dato. Kort årsag er påkrævet. Redigeringsret kræves på
+  serveren (overblikket for kurve, Renewal-/EA-tilbud for tilbud).
+- Kurv: gælder kurvens aktuelle, uafsluttede linjer – ikke bookede, fravalgte eller tidligere perioder. En linje med en
+  senere frist beholder den (en frist gøres aldrig kortere). Afsluttede/annullerede kurve skal genåbnes først.
+- Tidligere og ny frist, årsag, person (sat af serveren) og tid skrives i aktivitetsloggen (`deadline_extended`) i samme
+  transaktion. Fejler loggen, gemmes intet. To samtidige forlængelser: kun den første gennemføres (kontrol af den viste frist).
+
+**Notifikationer – kun disse i første version**
+- 21 dage før den interne frist for kurve og tilbud; 14 dage før Ciscos prisbeskyttelse (tilbuddets felt – udsættes ikke
+  af en intern forlængelse); én besked om overgangsperioden. Én samlet besked pr. kurv/tilbud og dato (ikke pr. linje).
+- Modtager: kurvens/tilbuddets ansvarlige, når navnet/initialerne svarer til en aktiv medarbejder – ellers den fælles
+  "Uden ansvarlig"-liste. Kun beskeder for funktioner, profilen må se. Den fælles liste kan kun markeres/slettes af
+  profiler med redigeringsret.
+- **🔔 på Min side** med antal ulæste (egne + fælles liste). Læs, markér ulæst og slet ændrer kun beskeden – aldrig status,
+  frister, bookinglåse, kurve, tilbud eller aktivitetsloggen. En slettet besked genskabes ikke. Ny frist gør det gamle
+  varsel forældet; afsluttede/annullerede kurve og bookede/afsluttede/slettede tilbud giver ingen behandlingsvarsler.
+- Oversete varsler vises ved næste start (programmet kører ikke, når det er lukket). Ingen mail, Teams, SMS eller push.
+
+**Data og migration:** nye tabeller `quote_deadlines` og `notifications` og ny kolonne `basket_lines.deadline` (tom =
+lagt-i + tre måneder). Intet slettes eller overskrives; eksisterende kurvtilknytninger får deres frist fra lagt-i-datoen.
+Tag en sikkerhedskopi før opdatering som altid (programmet gør det også ved start).
+
+**Kendte begrænsninger**
+- Arkiverede tilbud giver ingen varsler (de tæller fortsat som i dag i statusreglen).
+- Notifikationer beregnes, når programmet starter, og når klokken vises – ikke løbende i baggrunden.
+
+**Test:** `tests/deadline_test.py` (uden server) og `tests/deadline_ui_test.py` (med server, tom database – testen
+genstarter selv serveren med en simuleret dato via `CRM_TEST_TODAY`, som kun bruges af testene). `tests/deadline_move_ui_test.py`
+(med server, tom database) kontrollerer fristoverførslen i flyttedialogen i browseren.
+
+## v1.32.0 – Første booking låser (#63)
+**Issue #63, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #63.** Ejeren har
+23-10-2026 godkendt versionsplanen: v1.32.0 = #63, v1.33.0 = #66 (QS-import), v1.34.0 = #64. `VERSION` sættes først,
+når versionen er færdig og godkendt til pakning (1.31.0 indtil da). Ingen installationspakke.
+
+**Bookinglås**
+- **Første booking låser** linjen for dens aktuelle fornyelsesperiode. En anden booking af samme linje i et andet tilbud
+  afvises på serveren – også med overlap-bekræftelse. Beskeden peger på den oprindelige booking ("Booket i KL-… v1")
+  og forklarer, at linjen skal fjernes eller fravælges i det andet tilbud. Den oprindelige booking ændres ikke.
+- Samtidige bookingforsøg: kun ét lykkes (skrivelås). Samme tilbud kan bookes igen efter **Genåbn** (genåbning er ikke en
+  annulleret booking, og låsen består).
+- En **ny fornyelsesperiode** hos Cisco (mere end 30 dage, v1.23.0) frigiver låsen; den gamle periodes Booket står i
+  periodehistorikken.
+- Låsen vises med 🔒 i Fornyelsesoverblikket, på kurvsiden og som gråtonet linje i tilbudsredigeringen.
+
+**Manuel Booket**
+- Manuel Booket (rullelisten, massehandling, "Bekræft Booket" og PMC-arket) **kræver en årsag**. Den gemmes med person og
+  tidspunkt i aktivitetsloggen og vises som "Manuelt markeret Booket – årsag: …" – uden opfundet tilbudsreference.
+- **Eksisterende** Booket-markeringer (fra programmet eller PMC-arket) låser også. Mangler årsagen, står der "Tidligere
+  manuel Booket – årsag ikke registreret". Årsager og personer opfindes aldrig.
+- **Ophæv manuel Booket…** (ny knap i overblikket): redigeringsret og årsag er påkrævet. Kun en manuel markering kan
+  ophæves – aldrig en tilbudsbooking. Status beregnes igen ud fra øvrige kilder: har PMC-arket en anden (ikke-Booket)
+  status for perioden, følges arket; ellers bliver status tom, og tilbud, kurve og Servicetilstand afgør kategorien.
+
+**Ændret adfærd (ejerens nyeste beslutning har forrang over v1.28.0):** en låst linje kan ikke længere skifte væk fra
+Booket via rullelisten, massehandlingen eller "Følg PMC-arket igen". Før stod der i v1.28.0, at en booket linje rettes i
+overblikket. Nu bruges "Ophæv manuel Booket" for manuelle markeringer; en tilbudsbooking kan ikke frigives i denne
+leverance (uafklaret – bygges ikke). Skift mellem Booket-statusser (fx Booket → Booket til EOS) er tilladt.
+
+**Alle linjer fravalgt:** Booket-handlingen kan gennemføres, når alle tilbuddets linjer er aktivt fravalgt. Tilbuddet får
+slutstatus **Fravalgt** (ny tilbudsstatus), og kvitteringen siger tydeligt, at ingen linjer er booket. Linjerne forbliver
+Fravalgt; ingen bookinglås, ingen bookingpost og ingen bookingomsætning.
+
+**Rettelser efter gennemgang af PR #68**
+- Et tilladt skift mellem Booket-statusser (fx Booket → Booket til EOS) bevarer tilbudsbookingens oprindelse og
+  reference, så længe linjen ikke har forladt Booket siden bookingen. En tilbudsbooking kan derfor ikke ophæves via
+  "Ophæv manuel Booket".
+- Årsag og person til en manuel Booket hentes kun fra den aktuelle registrering i linjens nuværende periode. En årsag
+  fra en tidligere fornyelse vises aldrig; mangler dokumentationen, står årsagen som ikke registreret.
+
+**Data og migration:** ingen ny tabel og ingen datamigrering. Låsen udledes af eksisterende data: linjens Booket-status i
+den aktuelle periode, tilbuddets bookingpost (`quote_line_sync`) og aktivitetsloggen (årsag). Hændelser:
+`manual_booked_released` og `quote_all_declined`.
+
+**Kendte begrænsninger**
+- En markering, der kun står i PMC-arket (uden programmets forrang), følger arket: viser et nyt PMC-ark en anden status,
+  vinder arket som i dag (v1.22.0), og låsen forsvinder. Markeringer sat i programmet beholder deres forrang.
+- Frigivelse af en tilbudsbooking (fx en annulleret Cisco-ordre) er ikke bygget.
+
+**Test:** `tests/booking_lock_test.py` (uden server) og `tests/booking_lock_ui_test.py` (med server, tom database).
+
+## v1.31.0 – Fornyelseskurve (#59, #62)
 **Issue #59.** Versionsplaceringen og denne afgrænsede første leverance er godkendt af ejeren 22-10-2026. Resten af
 v1.31.0 (se nedenfor) kommer i senere leverancer. Ingen udleveringspakke endnu.
 

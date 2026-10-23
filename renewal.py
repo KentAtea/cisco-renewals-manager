@@ -34,6 +34,7 @@ import periods
 import statuses
 import navstate
 import pmc
+import qs
 import recon
 
 _SHARED = ('category', 'customer', 'customer_id', 'gu', 'gu_name', 'product', 'description', 'contract', 'cisco_status',
@@ -49,7 +50,8 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'customer_status TEXT', 'comment TEXT', 'signal TEXT', 'signal_key TEXT', 'line_key TEXT', 'quantity TEXT',
         'value_est INTEGER', 'inelig TEXT', 'dear_optout INTEGER', 'value_est_amt REAL', 'est_note TEXT',
         'serial_n TEXT', 'instance_n TEXT', 'stext TEXT',  # v1.21.3: normaliserede numre og samlet søgetekst til hurtige opslag
-        'owner_base TEXT', 'owner_base_src TEXT']  # v1.28.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
+        'owner_base TEXT', 'owner_base_src TEXT',  # v1.28.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
+        'qs_id INTEGER']  # #66: den sikkert matchede QS-linje (qs_lines.id), ellers tom
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
 CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', 'description': 'description', 'serial': 'serial',
@@ -78,7 +80,7 @@ def setup(db):
 
 def _fingerprint(c):
     parts = []
-    for sql in ('SELECT MAX(id) FROM ccwr_imports', 'SELECT MAX(id) FROM pmc_imports',
+    for sql in ('SELECT MAX(id) FROM ccwr_imports', 'SELECT MAX(id) FROM pmc_imports', 'SELECT MAX(id) FROM qs_imports',
                 "SELECT COUNT(*)||'-'||COALESCE(MAX(updated),'') FROM cust_groups WHERE owner<>''",
                 'SELECT COUNT(*) FROM employees'):
         try:
@@ -88,7 +90,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v7|' + '|'.join(parts)  # v7 (v1.28.0): ansvarlig fra Renewal-tilbud (owner_base) -> bygges om én gang
+    return 'v8|' + '|'.join(parts)  # v8 (#66): QS-ansvarlig og qs_id -> bygges om én gang
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -199,11 +201,34 @@ def _offers(c, pmc_ids):
     return out
 
 
+def _unlinked(r, links):
+    """#84 (v1.35.3): True, når linjen hverken har en tilbudslinje (samme instans- eller serienummer) eller en aktiv
+    kurvtilknytning. Så giver pmc.link_for_row altid 'not_started', og de dyre opslag kan springes over. Findes nøglen,
+    bruges den fulde funktion uændret – genvejen tjekker kun, om der overhovedet er noget at slå op."""
+    inst, ser = history._norm(r.get('instance')), history._norm(r.get('serial'))
+    if (inst and ('I', inst) in links) or (ser and ('S', ser) in links):
+        return False
+    bm = getattr(links, 'baskets', None)
+    if bm:
+        ident = str(r.get('ident') or '')
+        if ident:
+            if bm['ident'].get(ident):
+                return False
+        elif (inst and bm['I'].get(inst)) or (not inst and ser and bm['S'].get(ser)):
+            return False
+    return True
+
+
 def classify_row(r, offers, links):
     """(kategori, afledt status, tilbudsnr., tilbudsbehandling) for én linje i overblikket – samme regel overalt."""
     offer = offers.get(r.get('pmc_id'), '') if r.get('pmc_id') is not None else ''
     # v1.31.0 (#59): basket_ident = linjens overbliks-nøgle til fornyelseskurven (tilbudskoblingen er uændret)
-    treatment = pmc.link_for_row({'instance': r.get('instance'), 'serial': r.get('serial'), 'end_iso': r.get('end_iso'), 'basket_ident': r.get('ident')}, links)['treatment'] if links is not None else ''
+    if links is None:
+        treatment = ''
+    elif _unlinked(r, links):   # #84: samme resultat som link_for_row, uden opslagene
+        treatment = 'not_started'
+    else:
+        treatment = pmc.link_for_row({'instance': r.get('instance'), 'serial': r.get('serial'), 'end_iso': r.get('end_iso'), 'basket_ident': r.get('ident')}, links)['treatment']
     cat, derived = statuses.classify(r.get('customer_status'), statuses.is_optout(r.get('nav')), offer, treatment)
     return cat, derived, offer, treatment
 
@@ -631,6 +656,9 @@ def _rebuild(db, force):
                          'customer_status': p['customer_status'] or '', 'comment': p['comment'] or '', 'line_key': '', 'quantity': '',
                          'value_est': 0, 'inelig': '', 'dear_optout': 0, 'value_est_amt': None, 'est_note': ''})
 
+        # #66 (ejerens beslutning 22-10-2026): QS må bestemme den sikkert matchede linjes serviceansvarlige. Sættes efter
+        # PMC-arket og før ansvarlig udledes fra konto/koncern/kundekartotek og tilbud. Tom QS-celle ændrer intet.
+        qs.overlay(c, rows, canon)
         # Responsible for lines not in PMC: most PMC lines on the same account -> koncern -> Kundekartotek (beslutning 1).
         by_acc, by_gu = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
         for r in rows:
@@ -958,6 +986,11 @@ def search(db, args):
                 r['prev'] = prev[r['ident']]
     with sqlite3.connect(db) as c3:
         offers = _offers(c3, [r.get('pmc_id') for r in rows])
+        import locks   # #63: bookinglås på de viste linjer (reference eller årsag)
+        lk = locks.locks_for(c3, [r for r in rows if (r.get('customer_status') or '') in BOOKED])
+    for r in rows:
+        if r.get('ident') in lk:
+            r['lock'] = {k: lk[r['ident']][k] for k in ('kind', 'label', 'ref', 'reason', 'by', 'at') if k in lk[r['ident']]}
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r.pop('stext', None)
@@ -1088,8 +1121,20 @@ def update(db, data):
         for k in range(0, len(rids), 500):
             part = rids[k:k + 500]
             rows += [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE rid IN ({",".join("?" for _ in part)})', part)]
-        followed = skipped = 0
+        followed = skipped = locked = 0
         batch = {'n': len(rows), 'ref': f'Massehandling {stamp} ({len(rows)} linjer)'}
+        # Leverance 3 (#63): manuel Booket kræver en ikke-tom årsag, og en låst linje (bookinglås) kan ikke skifte væk fra
+        # Booket ad denne vej (manuel: "Ophæv manuel Booket"; tilbudsbooking: kan ikke frigives her). Alt eller intet.
+        import locks
+        reason = str(data.get('reason') or '').strip()
+        if len(reason) > 1000:
+            raise ValueError('Årsagen er for lang (højst 1000 tegn)')
+        if field == 'customer_status' and action not in ('follow_pmc', 'dismiss'):
+            if value in BOOKED and not reason and any((r['customer_status'] or '') != value for r in rows):
+                raise ValueError('Skriv en årsag til den manuelle Booket-markering. Intet er gemt.')
+            blocked = [m for m in (locks.guard_status_change(c, r, value) for r in rows if (r['customer_status'] or '') != value) if m]
+            if blocked:
+                raise ValueError('Bookinglås – intet er gemt. ' + ' '.join(blocked[:5]) + (f' (+{len(blocked) - 5} flere)' if len(blocked) > 5 else ''))
         for r in rows:
             if action == 'follow_pmc':
                 if r['pmc_id'] is None:
@@ -1097,6 +1142,11 @@ def update(db, data):
                     continue
                 if r['pmc_id'] in done:
                     continue
+                if field in ('', 'customer_status'):
+                    xl = c.execute("SELECT COALESCE(xl_status,'') FROM pmc_rows WHERE id=?", (r['pmc_id'],)).fetchone()
+                    if xl and xl[0] != (r['customer_status'] or '') and locks.guard_status_change(c, r, xl[0]):
+                        locked += 1   # #63: "Følg PMC-arket igen" frigiver ikke en bookinglås
+                        continue
                 done.add(r['pmc_id'])
                 followed += follow_pmc_row_c(c, r, field, batch=batch)
                 continue
@@ -1113,7 +1163,7 @@ def update(db, data):
                 _mark(c, 'ident', r['ident'])
                 _alog(c, r, 'line_dismiss', '', r.get('signal') or '', '', batch)
                 continue
-            write_c(c, r, field, value, stamp, done, batch=batch)
+            write_c(c, r, field, value, stamp, done, batch=batch, reason=reason if field == 'customer_status' else '')
         c.execute('COMMIT')
     except BaseException:
         if c.in_transaction:
@@ -1123,7 +1173,7 @@ def update(db, data):
         c.close()
     _changed(db)
     if action == 'follow_pmc':
-        return {'ok': True, 'updated': followed, 'skipped': skipped}
+        return {'ok': True, 'updated': followed, 'skipped': skipped, 'locked': locked}
     return {'ok': True, 'updated': len(rows)}
 
 

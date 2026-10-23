@@ -151,6 +151,13 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Mac-version, pakke og opdatering på Mac/Linux (v1.29.0) | `python tests/mac_compat_test.py` (finder selv python3.9/3.10, hvis de findes) · med server: `python tests/export_test.py` (Excel og PDF) |
 | Aktivitetslog (v1.30.0) | `python tests/activity_test.py` · `python tests/activity_quote_test.py` (tilbud, booking, genvalg) · med server (tom database): `python tests/activity_ui_test.py` |
 | Fornyelseskurve (v1.31.0) | `python tests/basket_test.py` · `python tests/basket_close_test.py` (afslut/annullér/genåbn) · med server (tom database): `python tests/basket_ui_test.py` · `python tests/basket_close_ui_test.py` |
+| Bookinglås og manuel Booket (#63, v1.32.0) | `python tests/booking_lock_test.py` · med server (tom database): `python tests/booking_lock_ui_test.py` |
+| Annullér booking (#77, v1.35.0) | `python tests/cancel_booking_test.py` · med server (tom database): `python tests/cancel_booking_ui_test.py` |
+| Koblingsresultat og Line Type (#80, v1.35.1) | `python tests/link_report_test.py` · `python tests/new_coverage_test.py` · med server (tom database): `python tests/link_report_ui_test.py` |
+| QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
+| Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
+| Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
+| Forsidens hastighed (#84, v1.35.3) | `python tests/home_speed_test.py` (stor: `python tests/home_speed_test.py 300000`) · med server: `python tests/home_speed_ui_test.py` |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -200,6 +207,28 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   en status eller et fravalg. Efter-optællingen beregnes med `renewal.classify_row`, som om kurven ikke bidrager, og
   bekræftelsen kontrolleres med en kontrolnøgle inde i skrivelåsen. Lukkede kurve kan ikke ændres.
   Ændringer og hændelser i aktivitetsloggen skrives i samme transaktion.
+- **Bookinglås (#63):** defineres i `locks.py` – ingen egen tabel. Låst = linjens status er en Booket-status
+  (`statuses.BOOKED`) i dens nuværende periode; oprindelsen er en aktiv tilbudsbooking (`quote_line_sync`, kontrolleret
+  med `quote_sync._still_ours`) eller manuel (årsag fra aktivitetsloggen; mangler den, opfindes den ikke). En anden
+  booking af en låst linje afvises; manuel Booket kræver årsag; en låst linje kan ikke skifte væk fra Booket ad almindelig
+  vej (`locks.guard_status_change`) – kun "Ophæv manuel Booket" (`locks.release_manual`) for manuelle markeringer.
+  En tilbudsbooking frigives kun med "Annullér booking…" (#77, `quote_sync.cancel`: årsag, valg pr. linje Fravælg/Tilbage til
+  ikke behandlet, bookingposten markeres annulleret – intet slettes, kun nuværende fornyelse). Skift mellem Booket-statusser bevarer tilbudsbookingens oprindelse
+  (`locks._booked_since`). Manuel årsag kun fra den aktuelle registrering i linjens nuværende periode (`locks._manual_source`).
+- **QS-import (#66):** defineres i `qs.py` (tabellerne `qs_imports`, `qs_lines`, `qs_field_log`, `qs_stage`). QS-filen
+  lægges i PMC-feltet og genkendes på faner og overskrifter (`qs.detect`). Den rører aldrig PMC-snapshottet, status,
+  kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme
+  fornyelse – aldrig kundenavn. QS må sætte serviceansvarlig (`qs.overlay` i `renewal.build`) og KAM (`qs.kam_map`);
+  QS-tilbudsnr. er kun en reference; Servicetilstand: PMC-arket gælder i testfasen. Feltmapping: `QS_IMPORT.md`.
+- **Behandlingsfrist og notifikationer (#64):** defineres i `deadlines.py` (tabellerne `quote_deadlines` og
+  `notifications`, aktiveringsdatoen i `app_settings`) og `basket_lines.deadline` (`baskets.line_deadline`). Tre
+  kalendermåneder (`deadlines.add_months`, månedsslut); fristen gælder til og med fristdagen. En udløbet frist fjerner kun
+  kurvens/tilbuddets afledte I gang (`baskets.active_map`, `pmc.quote_links_c`) – intet skrives som status. Start, kilde
+  og overgangsperiode gemmes én gang og kan ikke ændres; en frist kan kun gøres senere (aktiv forlængelse med årsag, log
+  `deadline_extended` i samme transaktion). Samme linje i samme fornyelse beholder sin frist ved flytning, fjernelse/
+  genplacering og tilføjelse til en anden kurv (`baskets._new_deadline`, ejerens beslutning 23-10-2026); genåbning forlænger ikke.
+  Interne frister ændrer aldrig Ciscos datoer eller prisbeskyttelse. Notifikationer: kun de tre typer i `deadlines.KIND_LABELS`;
+  læs/ulæst/slet ændrer kun beskeden, og en slettet besked genskabes aldrig. `CRM_TEST_TODAY` er kun til test.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

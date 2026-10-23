@@ -66,6 +66,13 @@ def setup(c):
     except sqlite3.OperationalError:
         pass
     c.execute('CREATE INDEX IF NOT EXISTS quote_line_sync_ident ON quote_line_sync(ident)')
+    # #77 (v1.35.0): annulleret booking – bookingposten slettes ikke; den markeres som fortrudt (undone_at) med årsag.
+    if 'cancel_reason' not in {r[1] for r in c.execute('PRAGMA table_info(quote_line_sync)')}:
+        c.execute("ALTER TABLE quote_line_sync ADD COLUMN cancel_reason TEXT NOT NULL DEFAULT ''")
+    qcols = {r[1] for r in c.execute('PRAGMA table_info(quotes)')}
+    for col in ('booking_cancelled_at', 'booking_cancelled_by', 'booking_cancel_reason'):
+        if qcols and col not in qcols:
+            c.execute(f"ALTER TABLE quotes ADD COLUMN {col} TEXT DEFAULT ''")
     # Tilbudshistorik (gemt, booket, genåbnet …) – kan kun tilføjes til, som kurshistorikken (v1.22.0).
     c.execute("CREATE TABLE IF NOT EXISTS quote_events (id INTEGER PRIMARY KEY, quote_id INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT '', "
               "draft TEXT NOT NULL DEFAULT '', version INTEGER, action TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, "
@@ -84,10 +91,11 @@ def event(c, q, action, actor, details=None):
                json.dumps(details or {}, ensure_ascii=False)))
     # v1.30.0: booking og genåbning står også i den fælles aktivitetslog (samme transaktion). "Gemt" logges allerede af
     # /api/save som "Tilbud oprettet/opdateret" – derfor ikke her (ingen dobbeltregistrering). Aktøren sættes af serveren.
-    if action in ('booked', 'reopened'):
+    if action in ('booked', 'reopened', 'all_declined', 'booking_cancelled'):
         activity.log(c, 'quote_' + action, 'quote', f"{q.get('kind') or 'renewal'}:{q.get('draft') or ''}", customer=q.get('name') or '',
                      ref=_ref(q), details={'quote_id': q['id'], 'type': 'Renewal', **{k: v for k, v in (details or {}).items()
-                                                                                     if k in ('booked_now', 'already', 'ack_overlap', 'booked_at', 'booked_by', 'previous_status')}})
+                                                                                     if k in ('booked_now', 'already', 'ack_overlap', 'booked_at', 'booked_by', 'previous_status', 'excluded', 'lines',
+                                                                                              'cancelled', 'declined', 'reset', 'reason', 'all', 'versions')}})
 
 
 def _ref(q):
@@ -131,13 +139,18 @@ def _lines(q):
         if not key:
             continue
         excluded = line.get('excluded') is True
-        if key in seen:   # samme nummer to gange: tilvalgt vinder
+        line_type = str(line.get('line_type') or '').strip().upper()   # v1.35.1 (#80): RENEW / NEW fra Ciscos fil
+        # Gennemgang af PR #81 (P1): NEW (ny dækning) holdes adskilt fra fornyelseslinjen med samme nummer, FØR dubletter
+        # samles – ellers afgør filens rækkefølge, om en fravalgt fornyelse bliver booket, eller om en tilvalgt forsvinder.
+        dkey = (key, line_type == 'NEW')
+        if dkey in seen:   # samme nummer to gange (samme slags linje): tilvalgt vinder
             if not excluded:
-                seen[key]['excluded'] = False
+                seen[dkey]['excluded'] = False
             continue
         item = {'key': key, 'excluded': excluded, 'instance': str(line.get('instance') or ''), 'serial': str(line.get('serial') or ''),
-                'product': str(line.get('product') or '')}
-        seen[key] = item
+                'product': str(line.get('product') or ''), 'description': str(line.get('description') or '')[:200],
+                'line_type': line_type}
+        seen[dkey] = item
         out.append(item)
     return out
 
@@ -267,7 +280,24 @@ def _match(c, q, item, summary):
 
 def _empty():
     return {'lines': 0, 'selected': 0, 'excluded': 0, 'declined_now': 0, 'reverted': 0, 'already_declined': 0, 'navision': 0,
-            'unmatched': [], 'ambiguous': [], 'old_period': [], 'conflicts': [], 'overlaps': [], 'no_access': 0, 'kept': 0}
+            'unmatched': [], 'ambiguous': [], 'old_period': [], 'conflicts': [], 'overlaps': [], 'no_access': 0, 'kept': 0,
+            'new_coverage': [], 'line_info': {}}
+
+
+def _info(s, item):
+    """v1.35.1 (#80): oplysninger om en tilbudslinje til resultatvinduet og Excel-eksporten (kun det, der står i tilbuddet)."""
+    d = {k: item.get(k, '') for k in ('instance', 'serial', 'product', 'description', 'line_type')}
+    label = _label(item)
+    if _is_new(item):   # gennemgang af PR #81: NEW og en fornyelseslinje med samme nummer må ikke overskrive hinanden
+        s['line_info']['NEW|' + label] = d
+        s['line_info'].setdefault(label, d)
+    else:
+        s['line_info'][label] = d
+
+
+def _is_new(item):
+    """Ny dækning (Ciscos Line Type NEW): ikke en fornyelse – kobles ikke til Fornyelsesoverblikket og giver ingen advarsel."""
+    return item.get('line_type') == 'NEW'
 
 
 def sync_saved(db, quote_id, actor=''):
@@ -292,6 +322,10 @@ def sync_saved(db, quote_id, actor=''):
         for item in _lines(q):
             s['lines'] += 1
             s['excluded' if item['excluded'] else 'selected'] += 1
+            _info(s, item)
+            if _is_new(item):
+                s['new_coverage'].append(_label(item))
+                continue
             m = _match(c, q, item, s)
             if not m:
                 continue
@@ -358,7 +392,8 @@ def sync_saved(db, quote_id, actor=''):
             if any(o['excluded'] for o in other):
                 drafts = ', '.join(sorted({o['draft'] for o in other if o['excluded']}))
                 s['conflicts'].append({'line': _label(item), 'reason': f'Fravalgt i et andet tilbud ({drafts}).'})
-        event(c, q, 'saved', actor, {k: (len(v) if isinstance(v, list) else v) for k, v in s.items()})
+        # Kun antal i historikken. line_info tælles som antal tilbudslinjer (ikke opslagsnøgler – NEW har sin egen nøgle).
+        event(c, q, 'saved', actor, {k: (s['lines'] if k == 'line_info' else len(v) if isinstance(v, (list, dict)) else v) for k, v in s.items()})
         ok = True
         return s
     finally:
@@ -367,15 +402,20 @@ def sync_saved(db, quote_id, actor=''):
 
 def _plan(c, q, can):
     """Bookingplan for tilbuddets nyeste version: hvilke linjer bliver Booket, og hvilke kan ikke."""
+    import locks
     s = _empty()
-    s.update(to_book=[], already=[], blocked=[])
+    s.update(to_book=[], already=[], blocked=[], locked=[])
     others = _others(c, q)
     for item in _lines(q):
         s['lines'] += 1
+        _info(s, item)
         if item['excluded']:
             s['excluded'] += 1
             continue
         s['selected'] += 1
+        if _is_new(item):   # v1.35.1 (#80): ny dækning – ingen fornyelseslinje at booke; vises kun til orientering
+            s['new_coverage'].append(_label(item))
+            continue
         m = _match(c, q, item, s)
         if not m:
             continue
@@ -388,7 +428,15 @@ def _plan(c, q, can):
         if statuses.is_optout(r['nav']):
             s['blocked'].append({'line': _label(item), 'reason': 'Fravalgt i Navision (Servicetilstand) – bookes ikke'})
         elif st in statuses.BOOKED:
-            s['already'].append({'line': _label(item), 'status': st})
+            # Leverance 3 (#63): første booking låser linjen for perioden. Kun en booking fra DETTE tilbud (samme kladdenummer,
+            # fx efter Genåbn) tæller som "allerede booket"; en anden tilbudsbooking eller en manuel Booket blokerer.
+            lk = locks.lock_for(c, r)
+            if lk and lk['kind'] == 'quote' and lk['draft'] == q['draft'] and lk['quote_kind'] == q['kind']:
+                s['already'].append({'line': _label(item), 'status': st})
+            else:
+                s['locked'].append({'line': _label(item), 'kind': (lk or {}).get('kind', 'manual'), 'ref': (lk or {}).get('ref', ''),
+                                    'label': (lk or {}).get('label', f'Status "{st}"'),
+                                    'reason': ((lk or {}).get('label', f'Status "{st}"')) + ' – fjern linjen fra dette tilbud (eller fravælg den), før tilbuddet kan bookes'})
         elif st in statuses.DECLINED_SET:
             s['blocked'].append({'line': _label(item), 'reason': f'Status "{st}" (Fravalgt) – ret status i Fornyelsesoverblikket først'})
         else:
@@ -432,8 +480,24 @@ def book(db, quote_id, actor='', confirm=False, ack_overlap=False):
             import users
             users.require(c, actor, 'renewal', users.EDIT)   # samme besked som overalt (svar 403)
         plan = _plan(c, q, can)
+        # Leverance 3 (#63): alle relevante linjer er aktivt fravalgt -> handlingen kan gennemføres; tilbuddets slutstatus er
+        # Fravalgt. Ingen linje bliver Booket, ingen bookinglås og ingen bookingomsætning (der skrives ingen linjestatus).
+        all_declined = plan['selected'] == 0 and plan['excluded'] > 0
         if not confirm:
-            return {'dry_run': True, 'plan': _public(plan)}
+            return {'dry_run': True, 'plan': _public(plan) | {'all_declined': all_declined}}
+        if plan['locked']:
+            raise Conflict(f"{len(plan['locked'])} linje(r) er allerede booket for denne fornyelse – en anden booking af samme linje er "
+                           'ikke tilladt (heller ikke med overlap-bekræftelse). Fjern eller fravælg linjerne i dette tilbud. Intet er ændret.',
+                           locked=plan['locked'], plan=_public(plan))
+        if all_declined:
+            n = plan['excluded']
+            msg = f'Ingen linjer er booket. Alle {n} linjer i tilbuddet er fravalgt, og tilbuddet har status Fravalgt.'
+            if (q.get('status') or '') == 'Fravalgt':
+                return {'ok': True, 'unchanged': True, 'all_declined': True, 'booked_now': 0, 'message': msg + ' (Allerede registreret – intet ændret.)'}
+            c.execute("UPDATE quotes SET status='Fravalgt' WHERE id=?", (q['id'],))
+            event(c, q, 'all_declined', actor, {'excluded': n, 'lines': plan['lines'], 'previous_status': q.get('status') or ''})
+            ok = True
+            return {'ok': True, 'all_declined': True, 'booked_now': 0, 'status': 'Fravalgt', 'message': msg}
         if plan['overlaps'] and not ack_overlap:
             raise Conflict('Linjer i tilbuddet findes også i andre tilbud. Bekræft, at du har set overlappet.', need_ack=True, plan=_public(plan))
         if not plan['to_book'] and not plan['already']:
@@ -476,6 +540,221 @@ def reopen(db, quote_id, actor=''):
         return {'ok': True, 'reopened_at': stamp, 'reopened_by': actor}
     finally:
         _finish(db, c, ok)
+
+
+# ---------------------------------------------------------------- #77 (v1.35.0): Annullér booking
+CANCEL_REASONS = ('Fejlbooket', 'Cisco-ordre annulleret', 'Andet')
+CANCEL_ACTIONS = {'decline': 'Fravælg', 'reset': 'Tilbage til ikke behandlet'}
+
+
+def _cancel_candidates(c, q):
+    """Linjer, hvor tilbuddets (kladdenummerets) booking stadig er den aktive bookinglås i linjens nuværende fornyelse.
+    -> (kan annulleres [{'ident','line','status','row','recs'}], springes over [{'line','reason'}])."""
+    import locks
+    items, skipped = [], []
+    idents = [r[0] for r in c.execute("SELECT DISTINCT ident FROM quote_line_sync WHERE kind=? AND draft=? AND action='booked' AND undone_at='' "
+                                      'ORDER BY ident', (q['kind'], q['draft']))]
+    cur = c.cursor()
+    cur.row_factory = sqlite3.Row
+    for ident in idents:
+        rr = cur.execute('SELECT * FROM renewal_rows WHERE ident=? ORDER BY minor, rid LIMIT 1', (ident,)).fetchone()
+        if not rr:
+            skipped.append({'line': ident.split(':', 1)[-1], 'reason': 'Findes ikke længere i Fornyelsesoverblikket'})
+            continue
+        r = dict(rr)
+        line = r.get('instance') or r.get('serial') or r.get('product') or ident
+        lk = locks.lock_for(c, r)
+        if not lk or lk['kind'] != 'quote' or lk['draft'] != q['draft'] or lk['quote_kind'] != q['kind']:
+            why = ('Booket i en anden registrering (' + lk['label'] + ')') if lk else (
+                'Ikke længere Booket i den aktuelle fornyelse' if (r.get('customer_status') or '') not in statuses.BOOKED else 'Ikke længere tilbuddets booking')
+            skipped.append({'line': line, 'reason': why})
+            continue
+        cur_end = str(r.get('end_iso') or '')[:10]
+        recs = [x[0] for x in c.execute("SELECT id,period FROM quote_line_sync WHERE kind=? AND draft=? AND ident=? AND action='booked' AND undone_at=''",
+                                        (q['kind'], q['draft'], ident)) if _same_period(x[1], cur_end)]
+        items.append({'ident': ident, 'line': line, 'status': r.get('customer_status') or '', 'customer': r.get('customer') or '',
+                      'product': r.get('product') or '', 'row': r, 'recs': recs})
+    return items, skipped
+
+
+def _cancel_key(q, items):
+    import hashlib
+    raw = json.dumps([q['kind'], q['draft'], [[i['ident'], i['recs'], i['status'], str(i['row'].get('end_iso') or '')[:10]] for i in items]],
+                     ensure_ascii=False)
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
+def cancellable(c, q):
+    """Antal linjer, hvor tilbuddets booking kan annulleres (til knappen i tilbuddet). Kun på tilbuddets NYESTE version
+    (gennemgang af PR #78: en ældre version må ikke annullere bookinger fra en nyere)."""
+    try:
+        if _latest(c, q) != q['id']:
+            return 0
+        return len(_cancel_candidates(c, q)[0])
+    except sqlite3.OperationalError:
+        return 0
+
+
+def _fresh(c):
+    """Gennemgang af PR #78: overblikket er bygget af de nuværende kilder – kontrolleres INDE i skrivelåsen, så en Cisco-
+    eller PMC-import mellem genopbygning og skrivelås ikke kan få en ændring til at ramme en forkert fornyelse."""
+    try:
+        have = c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone()
+        return bool(have) and have[0] == renewal._fingerprint(c)
+    except sqlite3.OperationalError:
+        return False
+
+
+def _version_refs(c, rec_ids):
+    """{bookingpost-id: (quote_id, 'KL-… vN')} – den version, der faktisk bookede linjen."""
+    out = {}
+    for rid in rec_ids:
+        r = c.execute('SELECT s.quote_id,q.draft,q.version FROM quote_line_sync s LEFT JOIN quotes q ON q.id=s.quote_id WHERE s.id=?', (rid,)).fetchone()
+        if r:
+            out[rid] = (r[0], f'{r[1]} v{r[2]}' if r[1] is not None else '')
+    return out
+
+
+def cancel(db, quote_id, data, actor=''):
+    """"Annullér booking…" (#77, ejerens beslutninger 23-10-2026). Uden confirm: kun plan (intet gemmes).
+    data: {lines (valgfri – idents; mangler den, gælder alle; en TOM liste er en fejl), reason ('Fejlbooket'|
+           'Cisco-ordre annulleret'|'Andet'), text, action ('decline'|'reset'), decline_status,
+           per_line {ident: {'action', 'status'}}, key, confirm}.
+    * Programmet spørger, hvad der skal ske med linjerne: Fravælg (fravalgsårsag fra statuses.py) eller Tilbage til ikke
+      behandlet (status tom – de almindelige regler afgør derefter kategorien). Intet sker automatisk.
+    * Bookingposten slettes ikke: den markeres som fortrudt med årsag; låsen forsvinder for netop de linjer.
+    * Kun bookinger i linjens nuværende fornyelse og kun fra tilbuddets NYESTE version (gennemgang af PR #78); hver linjes
+      log og tilbagerulning af "Godkendt" følger den version, der faktisk bookede.
+    * Overblikkets aktualitet og kontrolnøglen kontrolleres inde i skrivelåsen. Alt i én transaktion med aktivitetslog."""
+    renewal.rebuild(db)
+    c = _begin(db)
+    ok = False
+    try:
+        q = _quote(c, quote_id)
+        if q['kind'] != 'renewal':
+            raise ValueError('Kun Renewal-tilbud kan annulleres her')
+        if q.get('deleted'):
+            raise ValueError('Tilbuddet ligger i papirkurven')
+        eff = _latest(c, q)
+        if eff != q['id']:
+            v = c.execute('SELECT version FROM quotes WHERE id=?', (eff,)).fetchone()[0]
+            raise ValueError(f'Bookingen annulleres fra tilbuddets nyeste version (version {v}). Åbn den nyeste version. Intet er ændret.')
+        if not _can_write(c, actor):
+            import users
+            users.require(c, actor, 'renewal', users.EDIT)
+        if not _fresh(c):
+            raise Conflict('Data er ændret (fx en ny Cisco- eller PMC-import), siden oversigten blev hentet. Åbn annulleringen igen. '
+                           'Intet er ændret.', stale=True)
+        items, skipped = _cancel_candidates(c, q)
+        # Gennemgang af PR #78 (ad1a139): kontrolnøglen dækker HELE den viste bookingrevision (alle kandidater med deres
+        # bookingposter) – også når kun et udsnit annulleres. Så kan en annullering kun ske mod netop den revision, brugeren
+        # så; er bookingen ændret imens (fx annulleret og genbooket af en anden), afvises den med en ny plan.
+        key = _cancel_key(q, items)
+        refs = _version_refs(c, [rid for i in items for rid in i['recs']])
+        for i in items:
+            i['booked_in'] = sorted({refs[rid][1] for rid in i['recs'] if rid in refs and refs[rid][1]})
+        # Planen viser altid HELE den aktuelle booking (alle linjer, der kan annulleres) – også i et 409-svar – så brugeren
+        # kan vælge sit udsnit igen ud fra det, der faktisk gælder nu.
+        plan = {'lines': [{k: i[k] for k in ('ident', 'line', 'status', 'customer', 'product', 'booked_in')} for i in items], 'skipped': skipped,
+                'key': key, 'reasons': list(CANCEL_REASONS), 'actions': CANCEL_ACTIONS, 'decline_statuses': list(statuses.DECLINED_STATUSES),
+                'booked_at': q.get('booked_at') or '', 'ref': _ref(q)}
+        want = data.get('lines') if 'lines' in data else None
+        missing = set()
+        if want is not None:
+            if not isinstance(want, list) or not want:
+                raise ValueError('Vælg mindst én linje, hvis booking skal annulleres. Intet er ændret.')
+            want = {str(x) for x in want}
+            missing = want - {i['ident'] for i in items}
+            items = [i for i in items if i['ident'] in want]
+        if not data.get('confirm'):
+            return {'dry_run': True, 'plan': plan | ({'missing': len(missing)} if missing else {})}
+        if str(data.get('key') or '') != key:
+            raise Conflict('Bookingen er ændret, siden oversigten blev vist (fx annulleret eller booket igen af en anden). '
+                           'Se den nye oversigt, og bekræft igen. Intet er ændret.', plan=plan)
+        if missing:
+            raise Conflict(f'{len(missing)} af de valgte linjer kan ikke længere annulleres. Se den nye oversigt. Intet er ændret.', plan=plan)
+        if not items:
+            return {'ok': True, 'unchanged': True, 'cancelled': 0,
+                    'message': 'Der er ingen aktiv booking fra dette tilbud at annullere. Intet er ændret.', 'plan': plan}
+        kind = str(data.get('reason') or '').strip()
+        if kind not in CANCEL_REASONS:
+            raise ValueError('Vælg en årsag: ' + ', '.join(CANCEL_REASONS))
+        text = str(data.get('text') or '').strip()
+        if kind == 'Andet' and not text:
+            raise ValueError('Skriv årsagen (Andet)')
+        reason = kind + (f': {text}' if text else '')
+        if len(reason) > 300:
+            raise ValueError('Årsagen er for lang (højst 300 tegn)')
+        default = {'action': str(data.get('action') or ''), 'status': str(data.get('decline_status') or '')}
+        per = data.get('per_line') or {}
+        choice = {}
+        for i in items:
+            ch = dict(default)
+            ch.update({k: str(v) for k, v in (per.get(i['ident']) or {}).items() if k in ('action', 'status')})
+            if ch['action'] not in CANCEL_ACTIONS:
+                raise ValueError(f"Vælg, hvad der skal ske med linjen {i['line']}: Fravælg eller Tilbage til ikke behandlet")
+            if ch['action'] == 'decline' and ch['status'] not in statuses.DECLINED_STATUSES:
+                raise ValueError(f"Vælg en fravalgsårsag for linjen {i['line']}")
+            choice[i['ident']] = ch
+        stamp, done = _now(), set()
+        declined = reset = 0
+        why = f'Booking annulleret – {reason}'
+        touched = set()   # versioner (quote_id), hvis bookinger annulleres
+        for i in items:
+            ch, r = choice[i['ident']], i['row']
+            new = ch['status'] if ch['action'] == 'decline' else ''
+            ref = ', '.join(i['booked_in']) or _ref(q)   # logges med den version, der faktisk bookede linjen
+            renewal.write_c(c, r, 'customer_status', new, stamp, done, ref=ref, reason=why)
+            for rid in i['recs']:
+                c.execute("UPDATE quote_line_sync SET undone_at=?,undone_by=?,cancel_reason=? WHERE id=? AND undone_at=''",
+                          (stamp, str(actor or '')[:120], reason, rid))
+                if rid in refs:
+                    touched.add(refs[rid][0])
+            declined += ch['action'] == 'decline'
+            reset += ch['action'] == 'reset'
+        # Er der ingen aktive bookinger tilbage fra tilbuddet (alle versioner), er det ikke længere booket og kan bookes igen.
+        left = len(_cancel_candidates(c, q)[0])
+        all_ = left == 0
+        rolled = []
+        if all_:
+            booked_versions = [r[0] for r in c.execute("SELECT id FROM quotes WHERE COALESCE(kind,'renewal')=? AND draft=? AND COALESCE(booked_at,'')<>''",
+                                                       (q['kind'], q['draft']))]
+            for vid in sorted(set(booked_versions) | touched | {q['id']}):
+                vq = c.execute('SELECT status,COALESCE(booked_at,\'\') FROM quotes WHERE id=?', (vid,)).fetchone()
+                if not vq:
+                    continue
+                prev = ''
+                for (d,) in c.execute("SELECT details FROM quote_events WHERE quote_id=? AND action='booked' ORDER BY id DESC LIMIT 1", (vid,)):
+                    try:
+                        prev = json.loads(d or '{}').get('previous_status') or ''
+                    except ValueError:
+                        prev = ''
+                c.execute("UPDATE quotes SET booked_at='',booking_cancelled_at=?,booking_cancelled_by=?,booking_cancel_reason=? WHERE id=?",
+                          (stamp, str(actor or '')[:120], reason, vid))
+                # Bookingen satte "Godkendt" på den version, der blev booket – annulleringen ruller netop det tilbage.
+                if (vq[0] or '') == 'Godkendt' and prev:
+                    c.execute('UPDATE quotes SET status=? WHERE id=?', (prev, vid))
+                    rolled.append(vid)
+        event(c, q, 'booking_cancelled', actor, {'cancelled': len(items), 'declined': declined, 'reset': reset, 'reason': reason, 'all': all_,
+                                                 'versions': sorted({v for i in items for v in i['booked_in']}),
+                                                 'lines': [{'line': i['line'], 'booked_in': i['booked_in'], 'action': CANCEL_ACTIONS[choice[i['ident']]['action']],
+                                                            'status': choice[i['ident']]['status'] if choice[i['ident']]['action'] == 'decline' else ''}
+                                                           for i in items][:200]})
+        ok = True
+        return {'ok': True, 'cancelled': len(items), 'declined': declined, 'reset': reset, 'all': all_, 'remaining': left, 'reason': reason,
+                'message': f'Bookingen er annulleret for {len(items)} {"linje" if len(items) == 1 else "linjer"}'
+                           f' ({declined} fravalgt, {reset} tilbage til ikke behandlet).' + ('' if all_ else f' {left} linjer er stadig booket.')}
+    finally:
+        _finish(db, c, ok)
+
+
+def cancelled_booking_events(c):
+    """Statushændelser (pmc_status_events.id) fra bookinger, der senere er annulleret – tælles ikke som bookinger i
+    Min uges highlights (#77)."""
+    try:
+        return {r[0] for r in c.execute("SELECT ref_event FROM quote_line_sync WHERE action='booked' AND cancel_reason<>'' AND ref_event IS NOT NULL")}
+    except sqlite3.OperationalError:
+        return set()
 
 
 def draft_booked(c, kind, draft):

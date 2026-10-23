@@ -51,9 +51,9 @@ with sqlite3.connect(db) as c:
     R = {r['instance']: dict(r) for r in c.execute('SELECT * FROM renewal_rows')}
 check(R['6003']['rule'] == 'pyrr_lost' and R['6003']['counts'] == 0, 'PYRR med status "Anden partner" -> "PYRR tabt", tæller ikke')
 check(R['6004']['rule'] == 'expired' and R['6004']['counts'] == 1, 'PYRR uden status tæller stadig')
-renewal.update(db, {'build': renewal.current_build(db), 'rids': [R['6004']['rid']], 'field': 'customer_status', 'value': 'Kunden har fravalgt'})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': renewal.current_build(db), 'rids': [R['6004']['rid']], 'field': 'customer_status', 'value': 'Kunden har fravalgt'})
 check(renewal.search(db, {'view': 'pyrr_lost'})['total'] == 2, 'Tabt status sat i programmet -> straks "PYRR tabt"')
-renewal.update(db, {'build': renewal.current_build(db), 'rids': [R['6004']['rid']], 'field': 'customer_status', 'value': ''})
+renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': renewal.current_build(db), 'rids': [R['6004']['rid']], 'field': 'customer_status', 'value': ''})
 cards = renewal.search(db, {})['cards']
 check(cards['dq_noprice'] == 1, f"Datakvalitet: 1 service-linje uden listepris (6005 – ingen sammenlignelig PMC-pris) ({cards['dq_noprice']})")
 check(cards['unassigned'] == 0, 'Datakvalitet: ingen linjer uden ansvarlig (ansvarlig fundet via samme Cisco-konto)')
@@ -168,7 +168,7 @@ check(t12['booked'] == t1['booked'] + t2['booked'] and t12['missing_lines'] == t
       and t12['booked_value'] == t1['booked_value'] + t2['booked_value'], 'To kvartaler = summen af hvert kvartal (ingen linje tælles to gange)')
 check(in_q(q1, 'booked') + in_q(q2, 'booked') >= 1, 'Testdata har mindst én booket linje i fokus')
 try:  # 6002 udløber om 40 dage (FYRR) – status på en FYRR-linje gav fejl før v1.21.2
-    renewal.update(db, {'build': renewal.current_build(db), 'rids': [R['6002']['rid']], 'field': 'customer_status', 'value': 'Booket'}); check(True, 'Status på en FYRR-linje gemmes uden fejl')
+    renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'build': renewal.current_build(db), 'rids': [R['6002']['rid']], 'field': 'customer_status', 'value': 'Booket'}); check(True, 'Status på en FYRR-linje gemmes uden fejl')
 except Exception as exc:
     check(False, f'Status på en FYRR-linje gemmes uden fejl ({exc!r})')
 fb = home.overview(db, {'focus': q1 + ',' + q2})['fun']
@@ -177,7 +177,8 @@ check(fb['basis'] == 'pipeline' and bk['available'] is False and bk['reason'] ==
       'Faktiske bookinger: "Afventer verificeret datagrundlag" – selv med bookede linjer og statusskift i dag')
 check(not any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in bk.values()), 'Faktiske bookinger indeholder ingen tal (ingen gæt ud fra udløbsdato eller status)')
 check(set(bookings.REQUIRED) >= {'booking_ref', 'booking_date', 'amount', 'currency', 'owner'}, 'Krav til en bookingkilde: reference, dato, beløb, valuta, medarbejder')
-renewal.update(db, {'build': renewal.current_build(db), 'rids': [R['6002']['rid']], 'field': 'customer_status', 'value': ''})
+import locks   # #63: manuel Booket fjernes med "Ophæv manuel Booket" (årsag)
+locks.release_manual(db, {'build': renewal.current_build(db), 'rids': [R['6002']['rid']], 'reason': 'Testårsag (opdigtet)'})
 with sqlite3.connect(db) as c:
     after = keep()
 check(before[0] == after[0], 'Kvartalsmål er uændrede efter alle visninger')

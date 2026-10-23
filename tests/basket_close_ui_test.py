@@ -50,7 +50,7 @@ st, r = call('POST', '/api/baskets/move', {'source': 'overview', 'rids': [O[INST
                                            'target': {'new': {'name': 'Omega – UI'}}, 'confirm': True}, REN)
 check(st == 200 and r.get('target') == 'FK-00001', f'Kurv FK-00001 oprettet med 3 linjer ({st})')
 bid = r['target_id']
-st, r = call('POST', '/api/renewal/edit', {'rids': [O[INST(2)]['rid']], 'field': 'customer_status', 'value': 'Booket', 'build': build}, REN)
+st, r = call('POST', '/api/renewal/edit', {'rids': [O[INST(2)]['rid']], 'field': 'customer_status', 'value': 'Booket', 'reason': 'Testårsag (opdigtet)', 'build': build}, REN)
 check(st == 200, 'Linje 2 er Booket')
 
 print('1) Rettigheder på serveren:')
@@ -86,7 +86,7 @@ with sync_playwright() as p:
     check('Skriv en årsag' in pg.inner_text('#bkCRMsg') and pg.locator('#bkCloseDlg').is_visible(), '"Andet" uden tekst: dialogen bliver åben med en besked')
     pg.locator('#basketPanel').page.screenshot(path='shots/basket_close_dialog.png')
     # Noget ændres imens (linje 3 Booket) – bekræftelsen viser den nye optælling
-    st, r = call('POST', '/api/renewal/edit', {'rids': [O[INST(3)]['rid']], 'field': 'customer_status', 'value': 'Booket',
+    st, r = call('POST', '/api/renewal/edit', {'rids': [O[INST(3)]['rid']], 'field': 'customer_status', 'value': 'Booket', 'reason': 'Testårsag (opdigtet)',
                                                'build': call('GET', '/api/renewal?q=TESTKUNDE+OMEGA', profile=REN)[1]['build']}, REN)
     pg.fill('#bkCRText', 'Overgået til tilbud'); pg.click('#bkCRGo'); pg.wait_for_timeout(1200)
     txt = pg.inner_text('#bkCDBody')

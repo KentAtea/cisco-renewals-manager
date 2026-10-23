@@ -215,16 +215,28 @@ def save_import(db,filename,items,meta,stats=None):
 
 CUSTOMER_STATUSES=['Afventer kunden','Anden partner','AP’er fravalgt','Afventer salg','Booket','Booket til EOS','Cisco Case','Cisco Case Tabt','Cisco Case Vundet','Kunden har fravalgt','Kvalificeret','Linje annulleret','SFC/SEA','Sendt Til Riga','Take Over','Tilbud sendt','Tech refresh','Udbud','Ingen svar fra kunden']
 BOOKED=statuses.BOOKED   # v1.24.0: fælles statuskategorier (statuses.py)
-def update_line(db,line_id,field,value):
+def update_line(db,line_id,field,value,reason='',enforce=False):
+ """enforce=True (brugerens rute /api/pmc/edit, leverance 3 #63): manuel Booket kræver en ikke-tom årsag, og en låst
+ linje (bookinglås) kan ikke skifte væk fra Booket her."""
  if field not in ('customer_status','comment'):raise ValueError('Ugyldigt felt')
  if field=='customer_status' and value and value not in CUSTOMER_STATUSES:raise ValueError('Ukendt kundestatus')
  if len(value)>3000:raise ValueError('Teksten er for lang')
+ reason=str(reason or '').strip()
  with sqlite3.connect(db) as c:
   o=c.execute(f'SELECT COALESCE({field},\'\'),customer FROM pmc_rows WHERE id=?',(line_id,)).fetchone()
+  if enforce and field=='customer_status' and o and (o[0] or '')!=value:
+   import locks
+   if value in statuses.BOOKED and not reason:raise ValueError('Skriv en årsag til den manuelle Booket-markering. Intet er gemt.')
+   try:
+    cur=c.cursor();cur.row_factory=sqlite3.Row
+    rr=cur.execute('SELECT * FROM renewal_rows WHERE pmc_id=? ORDER BY minor, rid LIMIT 1',(line_id,)).fetchone()
+   except sqlite3.OperationalError:rr=None
+   msg=locks.guard_status_change(c,dict(rr),value) if rr else ''
+   if msg:raise ValueError(msg+' Intet er gemt.')
   update_line_c(c,line_id,field,value)
   if o and (o[0] or '')!=value:   # v1.30.0: aktivitetslog i samme transaktion
    activity.log(c,'line_status' if field=='customer_status' else 'line_comment','pmc_line',_line_key(c,line_id),field=field,old=o[0] or '',new=value,
-                period=current_period(c,line_id) or '',customer=o[1] or '',details={'pmc_id':line_id})
+                period=current_period(c,line_id) or '',customer=o[1] or '',reason=reason if field=='customer_status' else '',details={'pmc_id':line_id})
 
 def current_period(c,line_id):
  """v1.23.0: linjens nuværende periode = Ciscos slutdato i overblikket, ellers arkets udløbsdato."""
@@ -343,6 +355,11 @@ def quote_links_c(c):
  for q in quotes:
   k=(q['kind'] or 'renewal',q['draft'])
   if k not in latest or (q['version'] or 0)>latest[k]:latest[k]=q['version'] or 0
+ # #64: tilbuddets interne behandlingsfrist (tre kalendermåneder). Udløbet = tilbuddet giver ikke længere tilbudsbehandling
+ # (I gang). Booket/Fravalgt følger fortsat status. Mangler fristen (tilbud gemt for et øjeblik siden), er den ikke udløbet.
+ import deadlines
+ dmap=deadlines.quote_map(c);day=deadlines.today()
+ expired={k for k,row in dmap.items() if deadlines.expired(deadlines.effective(row),day)}
  anchors={}
  try:
   for qid,key,per in c.execute('SELECT quote_id,key,period FROM quote_periods'):anchors[(qid,key)]=per
@@ -356,6 +373,9 @@ def quote_links_c(c):
    if not isinstance(line,dict):continue
    key=quote_key(line)
    if not key:continue
+   # v1.35.1 (#80, gennemgang af PR #81): Ciscos Line Type NEW (ny dækning) er ikke en fornyelse og kobles ikke – ingen
+   # afledt I gang, ansvarlig, overlap eller lås. Springes over FØR dubletreglen. Linjer uden Line Type kobles som hidtil.
+   if str(line.get('line_type') or '').strip().upper()=='NEW':continue
    excluded=line.get('excluded') is True
    if key in seen:   # samme nummer to gange i ét tilbud: tilvalgt vinder
     if not excluded:
@@ -366,7 +386,8 @@ def quote_links_c(c):
    links.setdefault(('I' if key[0]=='I' else 'S',key[2:]),[]).append({'id':q['id'],'draft':q['draft'],'name':q['name'],'version':q['version'],
      'status':q['status'] or 'Kladde','kind':q['kind'] or 'renewal','owner':q['owner'] or '','booked':bool(q['booked_at']),
      'excluded':excluded,'latest':(q['version'] or 0)==latest[(q['kind'] or 'renewal',q['draft'])],'period':anchors.get((q['id'],key),''),
-     'archived':bool(q['archived']),'minor':str(line.get('major_minor') or '').strip().casefold().startswith('minor')})
+     'archived':bool(q['archived']),'minor':str(line.get('major_minor') or '').strip().casefold().startswith('minor'),
+     'deadline_expired':(q['kind'] or 'renewal',q['draft']) in expired and not q['booked_at'] and str(q['status'] or 'Kladde').strip().casefold() in deadlines.HANDLING})
  annotate(links,db_resolver(c))
  return links
 
@@ -415,12 +436,15 @@ class Links(dict):
  """v1.31.0 (#59): tilbudskoblinger + aktive fornyelseskurve (attributten baskets). Opfører sig som før som en dict."""
  baskets=None
 
+def links_c(c):
+ links=Links(quote_links_c(c))
+ try:links.baskets=baskets_mod.active_map(c)   # v1.31.0: kurvtilknytninger giver afledt "I fornyelseskurv"
+ except sqlite3.OperationalError:links.baskets=None
+ return links
+
 def quote_links(db):
  with sqlite3.connect(db) as c:
-  links=Links(quote_links_c(c))
-  try:links.baskets=baskets_mod.active_map(c)   # v1.31.0: kurvtilknytninger giver afledt "I fornyelseskurv"
-  except sqlite3.OperationalError:links.baskets=None
-  return links
+  return links_c(c)
 
 def quote_key(line):
  """v1.28.0: 'I:<instans>' – eller 'S:<serie>', når tilbudslinjen ikke har et instansnummer (samme forsigtige regel som før)."""
@@ -473,7 +497,7 @@ def _quote_link_for_row(row,links):
  per=row_period(row)
  matches=[m for m in matches_for_row(row,links) if m.get('latest',True) and not link_is_old(m,per)]
  shown=sorted(matches,key=lambda m:-m['id'])[:8]
- active=[m for m in matches if not m.get('excluded')]
+ active=[m for m in matches if not m.get('excluded') and not m.get('deadline_expired')]   # #64: udløbet frist = ingen behandling
  drafts={(m.get('kind'),m['draft']) for m in matches}
  if not active:return {'treatment':'not_started','quote_links':shown,'quote_conflict':len(drafts)>1}
  quote_statuses=[str(q['status']).lower() for q in active]   # v1.24.0: må ikke hedde 'statuses' (modulet)
