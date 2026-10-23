@@ -78,7 +78,55 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.35.0 – Annullér booking (#77) (23-10-2026, under gennemgang – versionsplacering godkendt: v1.35.0)
+# v1.35.1 – Tydeligere koblingsresultat og eksport til Excel (#80) (23-10-2026, under gennemgang – godkendt af ejeren: v1.35.1)
+**Issue #80, ejerens ønske 23-10-2026.** `VERSION` sættes først, når versionen er godkendt til pakning. Ingen installationspakke.
+
+- **Ciscos "Line Type" læses** fra CCW-R-tilbudsfilen (kolonnen findes på overskriften "Line Type"). Linjer med
+  `NEW` er ny dækning – de er ikke en fornyelse og findes derfor ikke i Fornyelsesoverblikket. De kobles ikke, giver
+  ingen advarsel og blokerer ikke booking. I tilbudstabellen står der "Ny dækning" ved linjen.
+  En NEW-linje giver heller ikke "I gang", ansvarlig, overlap eller lås på en linje i Fornyelsesoverblikket med samme nummer.
+  Har tilbuddet både en NEW- og en fornyelseslinje med samme nummer, holdes de adskilt: kun fornyelseslinjen afgør
+  tilvalg, fravalg og booking – uanset rækkefølgen i filen.
+- **Nyt vindue i stedet for den gamle pop-up** efter gem og før booking: én overskrift pr. årsag med antal (Ny dækning,
+  Ikke fundet i Fornyelsesoverblikket, Usikker kobling, Tidligere fornyelse, Konflikter, Allerede booket (låst), Kan ikke bookes). Hver
+  sektion forklarer, hvad det betyder, og hvad man kan gøre, og viser linjerne med instansnummer, serienummer, produkt,
+  beskrivelse, Line Type og detaljer. Advarsler er foldet ud; ny dækning (kun til orientering) er foldet sammen.
+- **"Eksportér til Excel"** i vinduet giver en fil med én række pr. linje (årsag, forklaring, hvad man kan gøre, numre
+  og Line Type), så fejlene kan behandles. Kræver se-ret til Renewal-tilbud; eksporten logges i aktivitetsloggen.
+- **Tilbudshistorikken** gemmer kun antal pr. årsag – ikke linjeoplysningerne.
+- **Begrænsning:** Tilbud, der er gemt før v1.35.1, har ikke Line Type. Deres NEW-linjer vises stadig som "ikke fundet",
+  indtil tilbuddet gemmes som ny version fra en ny CCW-R-tilbudsfil.
+- **Låste linjer** (allerede booket) vises i samme vindue under "Allerede booket (låst)" med Excel-eksport. Bookingen er
+  stadig blokeret – vinduet har kun "OK".
+- Tests: `tests/link_report_test.py` · `tests/new_coverage_test.py` · med server (tom database): `tests/link_report_ui_test.py`.
+
+# v1.35.0 – samlet pakke (23-10-2026)
+**Første udleveringspakke siden v1.30.0.** Indeholder v1.31.0–v1.35.0. Ejeren afprøver pakken på Windows, før den
+udleveres til teamet.
+
+| Version | Indhold | Issue |
+|---|---|---|
+| v1.31.0 | Fornyelseskurve: saml linjer i kurve (FK-00001…), flyt/fjern, afslut/annullér/genåbn | #59, #62 |
+| v1.32.0 | Første booking låser linjen; manuel Booket kræver årsag; "Ophæv manuel Booket"; alle linjer fravalgt | #63 |
+| v1.33.0 | QS-import i PMC-feltet (forhåndsvisning, sikker kobling, serviceansvarlig og KAM) – se `QS_IMPORT.md` | #66 |
+| v1.34.0 | Intern behandlingsfrist (tre måneder), forlængelse med årsag og 🔔 notifikationer på Min side | #64 |
+| v1.35.0 | "Annullér booking…" til fejlbookede tilbud og annullerede Cisco-ordrer | #77 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Første start med v1.35.0 gemmer aktiveringsdatoen for behandlingsfristerne én gang og
+  for altid (tilbud uden kendt oprettelsesdato regnes fra den dag; allerede overskredne frister får 21 dages overgang
+  derfra). Afprøves pakken på den rigtige database, bliver testdagen installationens aktiveringsdato.
+- Programmet tager som altid en sikkerhedskopi ved start og før opdateringen.
+
+**Data og migration:** kun nye tabeller og kolonner (fornyelseskurve, frister, notifikationer, QS-data og annullering af
+booking). Intet slettes eller overskrives, og `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** alle automatiske tests i `AGENTS.md` på Linux (også browsertests). Ikke afprøvet: Windows, fysisk Mac og
+rigtige data – det sker i ejerens afprøvning.
+
+**Detaljer pr. version** står herunder.
+
+## v1.35.0 – Annullér booking (#77)
 **Issue #77, ejerens beslutninger 23-10-2026.** Bygger på bookinglåsen (#63). `VERSION` sættes først, når versionen er
 færdig og godkendt til pakning. Ingen installationspakke.
 
@@ -110,7 +158,7 @@ Intet slettes eller overskrives.
 
 **Test:** `tests/cancel_booking_test.py` (uden server) og `tests/cancel_booking_ui_test.py` (med server, tom database).
 
-# Leverance 4 (#64) – behandlingsfrist, forlængelse og notifikationer v1 (22-10-2026, under gennemgang – versionsplacering godkendt: v1.34.0)
+## v1.34.0 – Behandlingsfrist, forlængelse og notifikationer v1 (#64)
 **Issue #64, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #64.** Bygger oven på
 leverance 3 (#63, PR #68). Versionsplan godkendt af ejeren 23-10-2026: v1.32.0 = #63, v1.33.0 = #66 (QS-import),
 v1.34.0 = #64. `VERSION` sættes først, når versionen er færdig og godkendt til pakning. Ingen installationspakke.
@@ -177,7 +225,7 @@ Tag en sikkerhedskopi før opdatering som altid (programmet gør det også ved s
 genstarter selv serveren med en simuleret dato via `CRM_TEST_TODAY`, som kun bruges af testene). `tests/deadline_move_ui_test.py`
 (med server, tom database) kontrollerer fristoverførslen i flyttedialogen i browseren.
 
-# Leverance 3 (#63) – første booking låser (22-10-2026, under gennemgang – versionsplacering godkendt: v1.32.0)
+## v1.32.0 – Første booking låser (#63)
 **Issue #63, startgodkendt af ejeren 22-10-2026 (PR #61) med ejerens beslutninger øverst i #63.** Ejeren har
 23-10-2026 godkendt versionsplanen: v1.32.0 = #63, v1.33.0 = #66 (QS-import), v1.34.0 = #64. `VERSION` sættes først,
 når versionen er færdig og godkendt til pakning (1.31.0 indtil da). Ingen installationspakke.
@@ -228,7 +276,7 @@ den aktuelle periode, tilbuddets bookingpost (`quote_line_sync`) og aktivitetslo
 
 **Test:** `tests/booking_lock_test.py` (uden server) og `tests/booking_lock_ui_test.py` (med server, tom database).
 
-# v1.31.0 – Fornyelseskurve, første kodeleverance (22-10-2026, under gennemgang – ikke udgivet)
+## v1.31.0 – Fornyelseskurve (#59, #62)
 **Issue #59.** Versionsplaceringen og denne afgrænsede første leverance er godkendt af ejeren 22-10-2026. Resten af
 v1.31.0 (se nedenfor) kommer i senere leverancer. Ingen udleveringspakke endnu.
 
