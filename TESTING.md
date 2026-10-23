@@ -18,14 +18,23 @@ python -m playwright install chromium          (Linux/CI: python -m playwright i
 ```
 
 Testkørslen skal ske fra en git-checkout af repoet (runneren bruger `git ls-files` til at vælge sikre filer).
+En ny testfil kommer først med, når den er tilføjet med `git add` (lokale filer, git ikke kender, kopieres aldrig).
 
 ## Hvad runneren gør – og ikke gør
 
-- **Egen, midlertidig testmappe.** Kun filer, git kender og ikke ignorerer, kopieres. Databaser (`renewals.db`), backups,
-  logs, eksporter og hemmeligheder kopieres aldrig – de er ignoreret i `.gitignore`, og runneren kontrollerer kopien en
-  ekstra gang. Kun de opdigtede testfiler i `testdata/` kommer med. Mappen slettes til sidst (behold den med `--keep`).
-- **Eget program.** Runneren starter programmet i testmappen og stopper **kun** den proces, den selv har startet – også ved
-  fejl, timeout og afbrydelse. `tests/stop_server.py` bruges ikke, fordi den stopper alle `app.py`-processer på maskinen.
+- **Egen, midlertidig testmappe.** Kun **versionsstyrede** filer kopieres. En lokal fil, git ikke kender (fx en eksport,
+  et regneark eller en JSON-fil, der ligger i mappen), kommer aldrig med – heller ikke hvis den mangler i `.gitignore`.
+  Links og stier uden for repoet afvises (også versionsstyrede links). Databaser (`renewals.db`), backups, logs, eksporter
+  og hemmeligheder kopieres aldrig, og runneren kontrollerer kopien en ekstra gang. Kun de opdigtede testfiler i
+  `testdata/` kommer med. Mappen slettes til sidst (behold den med `--keep`).
+- **Eget program.** Runneren starter programmet og hver test i sin egen procesgruppe og stopper **kun** den gruppe – også
+  ved fejl, timeout og afbrydelse, og også når testen selv er afsluttet, men har efterladt en underproces. En proces, der
+  ignorerer et almindeligt stop, stoppes hårdt efter 5 sek. `tests/stop_server.py` bruges ikke, fordi den stopper alle
+  `app.py`-processer på maskinen.
+  **Windows:** her stoppes processen med alle sine underprocesser (`taskkill /T`), så længe den selv kører. Er den allerede
+  afsluttet, kan Windows ikke finde dens efterladte underprocesser, og runneren leder ikke efter dem blandt andre
+  programmer. Port 8765 kontrolleres efter kørslen og meldes, hvis den stadig er optaget. Oprydningen er afprøvet på
+  Linux (`tests/run_tests_tool_test.py`), ikke på Windows.
 - **Port 8765 optaget?** (fx kører det rigtige program) → runneren stopper straks med exitkode 2 og rører ingenting.
   Hurtige tests uden server kan stadig køres: `python tools/run_tests.py --suite core`.
 - **Tom database, når en test kræver det.** Runneren stopper sit program, sletter testmappens database og starter igen.
@@ -43,8 +52,8 @@ Bevis for at fejl opdages: `--inject-fail` (bevidst fejlende test) og `--inject-
 
 | Suite | Indhold | Tid (Linux, ca.) | Hvor |
 |---|---|---|---|
-| `core` | 24 hurtige tests uden server | 45 sek. | lokalt |
-| `ci` (standard) | `core` + 13 udvalgte server-/browsertests | 3 min. lokalt; ca. 2,5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
+| `core` | 33 hurtige tests uden server | ca. 1 min. | lokalt |
+| `ci` (standard) | `core` + 19 udvalgte server-/browsertests | 3 min. lokalt; ca. 2,5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
 | `full` | `ci` + resten af server-/browsertestene | 10–12 min. | lokalt/manuelt |
 | `slow` | `speed_test` (60.000 linjer) og `large_import_test` (120.003 linjer) | 5–6 min. | lokalt/manuelt |
 | `all` | `full` + `slow` | 16–18 min. | lokalt/manuelt |
@@ -53,10 +62,13 @@ Se den præcise rækkefølge med `python tools/run_tests.py --suite <navn> --lis
 
 **Udvalget i `ci`** (server, i denne rækkefølge – *frisk* = tom database først):
 `http_test` (frisk) → `renewal_v127_ui_test` (kræver data fra `http_test`) · `ea_test` (frisk) · `v1105_test fresh` (frisk) ·
-`access_test` (frisk) · `quote_booking_ui_test` (frisk) · `basket_close_ui_test` (frisk) · gruppen `fx_test` (frisk) →
+`access_test` (frisk) · `quote_booking_ui_test` (frisk) · `basket_close_ui_test` (frisk) · `booking_lock_ui_test` (frisk) ·
+`cancel_booking_ui_test` (frisk) · `link_report_ui_test` (frisk) · `qs_ui_test` (frisk) · `deadline_move_ui_test` (frisk) ·
+`subs_search_ui_test cisco` (frisk) · gruppen `fx_test` (frisk) →
 `export_test` → `period_ui_test` → `status_category_ui_test` → `journal_error_ui_test` → `update_ui_test`.
 Det dækker import (CCW-R, PMC, subscriptions), tilbud og booking, rettigheder, fornyelseskurve, valutakurs, periodeskift,
-statuskategorier, Navision-udtræk, eksport og opdatering.
+statuskategorier, Navision-udtræk, eksport og opdatering – og fra v1.32.0–v1.35.3 bookinglås, annullér booking,
+koblingsresultat, QS-import, fristoverførsel og søgning i Subscriptions.
 
 **Afhængigheder, der ikke stod i AGENTS.md** (fundet ved kortlægningen, håndteret i runneren):
 - `kam_ui_test` kræver data fra `ea_test` (fejler med timeout på tom database).
@@ -68,7 +80,10 @@ statuskategorier, Navision-udtræk, eksport og opdatering.
 
 | Test/område | Hvorfor | Hvordan det køres |
 |---|---|---|
-| `activity_ui_test` | **Ustabil:** fejler ca. 1 af 3 gange (historikvinduet når ikke at åbne inden for testens faste ventetid). Se fund nedenfor. | I `full` |
+| `activity_ui_test` | **Ustabil:** fejler ca. 1 af 3 gange (historikvinduet når ikke at åbne inden for testens faste ventetid). Påvirker ikke `ci`, fordi den ikke er med dér. | I `full` |
+| `home_speed_ui_test` | **Ustabil:** fejler ind imellem ved "Profil og bruger kan ikke hentes ved opstart" (30 sek. ventetid) – også på main. | I `full` |
+| `deadline_ui_test` | Genstarter selv programmet med simuleret dato og kalder `stop_server.py`, som stopper **alle** `app.py`-processer. | Kun manuelt, når intet andet program kører |
+| `subs_search_ui_test ark` | Anden rækkefølge af samme test; `cisco` er i `ci`. | I `full` |
 | Øvrige servertests (`teams_ui_test`, `home_access_test`, `ea_accounts_ui_test`, `ea_fy27_ui_test`, `basket_ui_test`, `postman_ui_test`, `speed_ui_test`, `wait_ui_test`, `kam_ui_test`, `renewal_ui`, `recon_ui`, `ui_test`, `sidebar_test`, `cf_ui_test2`) | Holder GitHub-tiden nede (ca. 7 min. ekstra pr. kørsel). | I `full` |
 | `renewal_ui`, `recon_ui`, `ui_test`, `sidebar_test`, `cf_ui_test2`, `kam_ui_test` | Kontrollerer ikke selv resultater – kun programfejl/undtagelser opdages. Markeres "kun programfejl kontrolleres". | I `full` |
 | `speed_test`, `large_import_test`, `speed_test.py 830000`, `http_test.py --big` | Store datamængder/lang tid. `--big` kræver en datafil, der ikke ligger i repoet. | `slow` / manuelt |

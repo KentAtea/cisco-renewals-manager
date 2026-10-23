@@ -10,9 +10,10 @@ Brug (fra repo-roden):
 Se TESTING.md for suiternes indhold, afhængigheder og hvad der ikke er dækket.
 
 Sikkerhed og isolation:
-- Testene kører i en NY midlertidig mappe. Kun filer, git kender og ikke ignorerer, kopieres (git ls-files).
-  Databaser, backups, logs, eksporter og hemmeligheder er ignoreret i .gitignore og kopieres derfor aldrig.
-  Kopien kontrolleres desuden for forbudte filtyper (*.db, *.log, backups/ …), før noget køres.
+- Testene kører i en NY midlertidig mappe. KUN versionsstyrede filer kopieres (git ls-files --cached). Lokale filer,
+  git ikke kender (fx en eksport eller et regneark, der ligger i mappen), kommer aldrig med – heller ikke når de ikke
+  er nævnt i .gitignore. Links og stier uden for repoet afvises. En ny testfil skal derfor være tilføjet med `git add`.
+  Kopien kontrolleres desuden for forbudte filtyper (*.db, *.log, backups/ …) og links, før noget køres.
 - Runneren starter selv programmet i den midlertidige mappe og stopper KUN den proces, den selv har startet –
   også ved fejl, timeout og afbrydelse. tests/stop_server.py bruges ikke (den stopper alle app.py-processer).
 - Er port 8765 optaget (fx af det rigtige program), stopper runneren med det samme uden at røre noget.
@@ -36,8 +37,12 @@ FEJL_LINE = re.compile(r'^\s*FEJL\b', re.M)   # testenes faste format: "  FEJL <
 #   'browser'  – kræver Playwright + Chromium
 #   'after:X'  – skal køre efter X i samme database. Er X ikke bestået, køres testen ikke ("ikke kørt" = fejlet kørsel).
 #   'kunfejl'  – testen kontrollerer ikke selv resultater; kun programfejl/undtagelser opdages (markeres i rapporten)
-# Ikke i runneren: tests/stop_server.py (stopper ALLE app.py-processer på maskinen) og tests/mac_compat_test.py
-# (kan starte START_MAC.command og kalde stop_server.py, når python3.10 findes) – se TESTING.md.
+# Ikke i runneren: tests/stop_server.py (stopper ALLE app.py-processer på maskinen), tests/mac_compat_test.py
+# (kan starte START_MAC.command og kalde stop_server.py, når python3.10 findes), tests/deadline_ui_test.py
+# (genstarter selv programmet og kalder stop_server.py) og tests/sub_edit_test.py / sub_order_test.py
+# (sammenligningsværktøjer, der tager en kodemappe som argument og ikke kontrollerer noget) – se TESTING.md.
+# Samme test kan stå flere gange med forskellige argumenter (fx subs_search_ui_test cisco/ark); den vises som
+# "navn argument".
 # ---------------------------------------------------------------------------------------------
 S, F, B = 'server', 'fresh', 'browser'
 CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database i tdb/.
@@ -49,6 +54,11 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('activity_test', [], ()), ('activity_quote_test', [], ()), ('basket_test', [], ()),
     ('basket_close_test', [], ()), ('ccwr_view_test', [], ()), ('minor_rules_test', [], ()),
     ('modules_switch_test', [], ()), ('renewal_rules_test', [], ()), ('update_runner_test', [], ()),
+    # Tilføjet efter main v1.35.3 (#63, #64, #66, #77, #80, #82, #84)
+    ('booking_lock_test', [], ()), ('cancel_booking_test', [], ()), ('deadline_test', [], ()),
+    ('qs_test', [], ()), ('link_report_test', [], ()), ('new_coverage_test', [], ()),
+    ('subs_search_test', [], ()), ('home_speed_test', [], ()),
+    ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (~2-3 min.): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs
     ('http_test', [], (S, F)),
@@ -58,6 +68,12 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (~2-3 min.): import/PMC/subscripti
     ('access_test', [], (S, F)),
     ('quote_booking_ui_test', [], (S, F, B)),
     ('basket_close_ui_test', [], (S, F, B)),
+    ('booking_lock_ui_test', [], (S, F, B)),
+    ('cancel_booking_ui_test', [], (S, F, B)),
+    ('link_report_ui_test', [], (S, F, B)),
+    ('qs_ui_test', [], (S, F, B)),
+    ('deadline_move_ui_test', [], (S, F, B)),
+    ('subs_search_ui_test', ['cisco'], (S, F, B)),
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
     # access_test/teams-testene (de giver 403 "Uden valgt profil …"). Derfor starter gruppen altid med frisk database.
     ('fx_test', [], (S, F, B)),
@@ -80,6 +96,10 @@ REST_SERVER = [  # resten af servertestene (~6-7 min.) – kun lokalt/manuelt (s
     ('ea_fy27_ui_test', [], (S, F, B)),
     ('basket_ui_test', [], (S, F, B)),
     ('postman_ui_test', [], (S, F, B)),
+    ('subs_search_ui_test', ['ark'], (S, F, B)),
+    # Ustabil (som activity_ui_test): fejler ind imellem ved "Profil og bruger kan ikke hentes ved opstart"
+    # (30 sek. ventetid) – også på main. Ikke i ci, før den er gjort stabil i en særskilt opgave.
+    ('home_speed_ui_test', [], (S, F, B)),
     # Fælles gruppe fra tom database (ellers skjuler rettigheder fra testene ovenfor menupunkterne → timeout)
     ('speed_ui_test', [], (S, F, B)),
     ('wait_ui_test', [], (S, B)),
@@ -94,25 +114,30 @@ SLOW = [  # store datamængder (~5-6 min.) – kun lokalt/manuelt
 SUITES = {}
 
 
+def tid(test):
+    """Testens nøgle: navnet, plus argumenterne når den har nogen (fx "subs_search_ui_test ark")."""
+    return ' '.join([test[0], *test[1]])
+
+
 def dep_of(test):
     return next((r[6:] for r in test[2] if r.startswith('after:')), None)
 
 
 def ordered(tests):
     """Kæder (X → testen efter X → …) placeres samlet lige efter X, så de kører i samme database."""
-    deps = {t[0]: dep_of(t) for t in tests}
+    deps = {tid(t): dep_of(t) for t in tests}
     children = {}
     for t in tests:
-        if deps[t[0]]:
-            children.setdefault(deps[t[0]], []).append(t)
+        if deps[tid(t)]:
+            children.setdefault(deps[tid(t)], []).append(t)
     out = []
 
     def add(t):
         out.append(t)
-        for c in children.get(t[0], []):
+        for c in children.get(tid(t), []):
             add(c)
     for t in tests:
-        if not deps[t[0]] or deps[t[0]] not in deps:
+        if not deps[tid(t)] or deps[tid(t)] not in deps:
             add(t)
     return out
 
@@ -131,20 +156,55 @@ FORBIDDEN_SUFFIX = ('.db', '.db-wal', '.db-shm', '.db-journal', '.sqlite', '.sql
 FORBIDDEN_DIRS = {'backups', 'logs', 'exports', 'uploads', 'files_in', 'kamtest', 'mail_bilag', 'release', '.git'}
 
 
-def tracked_files():
-    """Filer git kender + nye filer, der ikke er ignoreret. Ignorerede filer (databaser, logs, eksporter) kommer aldrig med."""
+def _inside_repo(rel):
+    """Sand, når stien er en almindelig fil inde i repoet: ingen link i stien og intet, der peger uden for repoet."""
+    root = REPO.resolve()
+    p = REPO
+    for part in Path(rel).parts:
+        if part in ('', '.', '..'):
+            return False
+        p = p / part
+        if p.is_symlink():
+            return False
     try:
-        out = subprocess.run(['git', '-C', str(REPO), 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+        p.resolve().relative_to(root)
+    except (ValueError, OSError):
+        return False
+    return p.is_file()
+
+
+def tracked_files():
+    """KUN versionsstyrede filer (git ls-files --cached). Lokale filer, git ikke kender (fx en eksport, der ligger i
+    mappen), kommer aldrig med – heller ikke når de ikke er nævnt i .gitignore. Links (også versionsstyrede, mode
+    120000) og stier uden for repoet afvises. Returnerer (tilladte, afviste)."""
+    try:
+        out = subprocess.run(['git', '-C', str(REPO), 'ls-files', '-z', '--cached', '--stage'],
                              capture_output=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         raise SystemExit('STOP: runneren skal køres fra en git-checkout (git ls-files bruges til at vælge sikre filer).')
-    return sorted({p for p in out.decode('utf-8').split('\0') if p and (REPO / p).is_file()})
+    ok, rejected = set(), set()
+    for entry in out.decode('utf-8').split('\0'):
+        if not entry:
+            continue
+        meta, _, rel = entry.partition('\t')
+        mode = meta.split(' ', 1)[0]
+        if mode == '160000':          # undermodul – ikke en fil
+            continue
+        if mode == '120000' or not _inside_repo(rel):
+            if (REPO / rel).exists() or (REPO / rel).is_symlink():
+                rejected.add(rel)
+            continue
+        ok.add(rel)
+    return sorted(ok), sorted(rejected)
 
 
 def make_workdir():
     work = Path(tempfile.mkdtemp(prefix='crm-test-'))
     n = 0
-    for rel in tracked_files():
+    files, rejected = tracked_files()
+    if rejected:
+        print(f'Springer over (link eller sti uden for repoet): {", ".join(rejected)}', flush=True)
+    for rel in files:
         parts = Path(rel).parts
         if any(p in FORBIDDEN_DIRS for p in parts[:-1]) or rel.lower().endswith(FORBIDDEN_SUFFIX):
             continue  # dobbelt sikring – .gitignore dækker det allerede
@@ -152,10 +212,10 @@ def make_workdir():
             continue  # kun syntetiske testfiler
         dst = work / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(REPO / rel, dst)
+        shutil.copy2(REPO / rel, dst, follow_symlinks=False)
         n += 1
     bad = [str(p.relative_to(work)) for p in work.rglob('*')
-           if p.is_file() and (p.name.lower().endswith(FORBIDDEN_SUFFIX) or p.name.startswith('renewals.db'))]
+           if p.is_symlink() or (p.is_file() and (p.name.lower().endswith(FORBIDDEN_SUFFIX) or p.name.startswith('renewals.db')))]
     if bad:
         shutil.rmtree(work, ignore_errors=True)
         raise SystemExit(f'STOP: forbudte filer ville komme med i testmappen: {bad}')
@@ -194,28 +254,68 @@ def _popen_kwargs():
     return {'start_new_session': True}
 
 
-def kill_tree(proc, grace=5):
-    """Stop netop denne proces (og dens egne underprocesser i samme gruppe). Rører ikke andre programmer."""
-    if proc is None or proc.poll() is not None:
-        return
-    try:
-        if os.name == 'nt':
-            subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'], capture_output=True)
-        else:
-            os.killpg(proc.pid, signal.SIGTERM)
+def _group_alive(pgid):
+    """Lever der en (ikke-zombie) proces i runnerens egen procesgruppe? Kun denne gruppe undersøges."""
+    proc_dir = Path('/proc')
+    if proc_dir.is_dir():   # Linux: læs gruppe og tilstand direkte, så zombier (afsluttede, ikke indsamlede) ikke tæller
+        for d in proc_dir.iterdir():
+            if not d.name.isdigit():
+                continue
+            try:
+                rest = (d / 'stat').read_text().rsplit(')', 1)[1].split()
+            except (OSError, IndexError):
+                continue
+            if len(rest) > 2 and rest[2] == str(pgid) and rest[0] != 'Z':
+                return True
+        return False
+    try:             # Mac m.fl.: signal 0 til gruppen (zombier kan tælle med – så venter vi blot til fristen)
+        os.killpg(pgid, 0)
+        return True
     except (ProcessLookupError, PermissionError, OSError):
-        pass
+        return False
+
+
+def kill_tree(proc, grace=5):
+    """Stop netop den proces, runneren selv har startet, OG alle processer i dens egen procesgruppe – også når
+    hovedprocessen allerede er afsluttet, og børn, der ignorerer SIGTERM (SIGKILL efter fristen). Rører ikke andre
+    programmer: hver test og serveren startes i sin egen nye gruppe (start_new_session), og kun den gruppe signaleres.
+
+    Windows: processen startes i en ny procesgruppe (CREATE_NEW_PROCESS_GROUP), og `taskkill /T /F` stopper den med
+    alle børn, mens hovedprocessen lever. Er hovedprocessen allerede afsluttet, kan Windows ikke længere finde dens
+    børn ud fra procestræet (der findes ingen procesgruppe at signalere). Det er en kendt begrænsning: runneren rører
+    ikke andre programmer for at finde dem. Port 8765 kontrolleres efter kørslen og meldes, hvis den stadig er optaget."""
+    if proc is None:
+        return
+    if os.name == 'nt':
+        if proc.poll() is None:
+            subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'], capture_output=True)
+        try:
+            proc.wait(grace)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(grace)
+        return
+    pgid = proc.pid   # start_new_session=True → gruppens id er hovedprocessens pid
+    if proc.poll() is None or _group_alive(pgid):
+        try:
+            os.killpg(pgid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+        deadline = time.time() + grace
+        while time.time() < deadline and (proc.poll() is None or _group_alive(pgid)):
+            time.sleep(0.05)
+        if proc.poll() is None or _group_alive(pgid):
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+            deadline = time.time() + grace
+            while time.time() < deadline and (proc.poll() is None or _group_alive(pgid)):
+                time.sleep(0.05)
     try:
         proc.wait(grace)
     except subprocess.TimeoutExpired:
-        try:
-            if os.name == 'nt':
-                proc.kill()
-            else:
-                os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, OSError):
-            pass
-        proc.wait(grace)
+        pass
 
 
 class Server:
@@ -264,8 +364,8 @@ def have_playwright():
         return False
 
 
-def run_one(work, logdir, name, args, timeout):
-    log = logdir / f'{name}.log'
+def run_one(work, logdir, name, args, timeout, key=None):
+    log = logdir / (re.sub(r'[^\w.-]+', '_', key or name) + '.log')
     t0 = time.time()
     with open(log, 'wb') as fh:
         proc = subprocess.Popen([sys.executable, f'tests/{name}.py', *args], cwd=work, stdout=fh,
@@ -311,16 +411,18 @@ def main():
 
     plan = list(SUITES[a.suite])
     if a.only:
-        every = {t[0]: t for t in SUITES['all']}
-        want = {x.strip() for x in a.only.split(',') if x.strip()}
-        unknown = want - set(every)
+        every = {tid(t): t for t in SUITES['all']}
+        asked = {x.strip() for x in a.only.split(',') if x.strip()}
+        # Et navn uden argument vælger alle varianter (fx subs_search_ui_test → cisco og ark)
+        want = {k for k, t in every.items() if k in asked or t[0] in asked}
+        unknown = {x for x in asked if x not in every and not any(t[0] == x for t in every.values())}
         if unknown:
             print('Ukendte testnavne:', ', '.join(sorted(unknown))); return 2
         for name in list(want):   # tag afhængigheder med (fx renewal_v127_ui_test kræver http_test)
             d = dep_of(every[name])
             while d:
                 want.add(d); d = dep_of(every[d])
-        plan = [t for t in SUITES['all'] if t[0] in want]
+        plan = [t for t in SUITES['all'] if tid(t) in want]
     if a.inject_fail:
         plan.append(('_injiceret_fejl', [], (S,)))
     if a.inject_hang:
@@ -328,8 +430,9 @@ def main():
 
     if a.list:
         print(f'Suite "{a.suite}" – {len(plan)} tests i denne rækkefølge:')
-        for i, (n, args, req) in enumerate(plan, 1):
-            print(f'  {i:2}. {n} {" ".join(args)}'.rstrip() + (f'   [{", ".join(req)}]' if req else ''))
+        for i, t in enumerate(plan, 1):
+            req = t[2]
+            print(f'  {i:2}. {tid(t)}' + (f'   [{", ".join(req)}]' if req else ''))
         return 0
 
     print(f'Python {sys.version.split()[0]} · {sys.platform} · ' + (f'udvalg (--only)' if a.only else f'suite "{a.suite}"') + f' · {len(plan)} tests · timeout {a.timeout} sek./test')
@@ -363,14 +466,16 @@ def main():
         if sig is not None:
             signal.signal(sig, on_signal)
     try:
-        for name, args, req in plan:
+        for t in plan:
+            name, args, req = t
+            key = tid(t)
             dep = next((r[6:] for r in req if r.startswith('after:')), None)
             if dep and results.get(dep, ('',))[0] != 'BESTÅET':
-                results[name] = ('IKKE KØRT', f'afhænger af {dep}, som ikke bestod', 0.0, None, req)
-                print(f'  IKKE KØRT {name:27} afhænger af {dep}'); continue
+                results[key] = ('IKKE KØRT', f'afhænger af {dep}, som ikke bestod', 0.0, None, req)
+                print(f'  IKKE KØRT {key:27} afhænger af {dep}'); continue
             if B in req and not browser_ok:
-                results[name] = ('FEJLET', 'Playwright/Chromium mangler', 0.0, None, req)
-                print(f'  FEJLET   {name:28} Playwright/Chromium mangler'); continue
+                results[key] = ('FEJLET', 'Playwright/Chromium mangler', 0.0, None, req)
+                print(f'  FEJLET   {key:28} Playwright/Chromium mangler'); continue
             try:
                 if F in req:
                     server.start(fresh=True)
@@ -378,13 +483,13 @@ def main():
                     server.start(fresh=False)
             except RuntimeError as e:
                 server.stop()
-                results[name] = ('FEJLET', 'server: ' + str(e), 0.0, None, req)
-                print(f'  FEJLET   {name:28} server: {e}'); continue
-            status, detail, secs, log = run_one(work, logdir, name, args, a.timeout)
+                results[key] = ('FEJLET', 'server: ' + str(e), 0.0, None, req)
+                print(f'  FEJLET   {key:28} server: {e}'); continue
+            status, detail, secs, log = run_one(work, logdir, name, args, a.timeout, key)
             if 'kunfejl' in req and status == 'BESTÅET':
                 detail = 'kun programfejl kontrolleres'
-            results[name] = (status, detail, secs, log, req)
-            print(f'  {status:8} {name:28} {secs:6.1f} s  {detail}', flush=True)
+            results[key] = (status, detail, secs, log, req)
+            print(f'  {status:8} {key:28} {secs:6.1f} s  {detail}', flush=True)
             if status != 'BESTÅET':
                 print(tail(log), flush=True)
             if S in req and not server.running():
@@ -395,7 +500,7 @@ def main():
     finally:
         server.stop()
 
-    not_run = [n for n, _, _ in plan if n not in results or results[n][0] == 'IKKE KØRT']
+    not_run = [tid(t) for t in plan if tid(t) not in results or results[tid(t)][0] == 'IKKE KØRT']
     failed = [(n, r) for n, r in results.items() if r[0] == 'FEJLET']
     passed = [(n, r) for n, r in results.items() if r[0] == 'BESTÅET']
     print()
@@ -418,7 +523,8 @@ def main():
                  f'**{len(passed)} bestået · {len(failed)} fejlet · {len(not_run)} ikke kørt** '
                  f'(Python {sys.version.split()[0]}, {sys.platform})', '',
                  '| # | Test | Resultat | Tid | Bemærkning |', '|---|---|---|---|---|']
-        for i, (n, _, _) in enumerate(plan, 1):
+        for i, t in enumerate(plan, 1):
+            n = tid(t)
             r = results.get(n, ('IKKE KØRT', 'afbrudt', 0.0, None, ()))
             lines.append(f'| {i} | {n} | {r[0]} | {r[2]:.1f} s | {r[1]} |')
         Path(a.report).write_text('\n'.join(lines) + '\n', encoding='utf-8')
