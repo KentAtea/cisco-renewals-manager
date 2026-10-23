@@ -902,7 +902,7 @@ function lrSections(s){const out=[],seen=new Set();const add=(k,lst,detail)=>{co
  add('blocked',(s.blocked||[]).filter(b=>!seen.has(b.line)));return out}
 function linkReport(o){return new Promise(res=>{let d=$('lrDlg');if(!d){d=document.createElement('dialog');d.id='lrDlg';d.className='bk-dialog lr-dialog';d.setAttribute('aria-labelledby','lrTitle');
   d.innerHTML='<div class="bk-head"><b id="lrTitle"></b><button type="button" class="secondary" id="lrX">Luk</button></div><div class="bk-body" id="lrBody"></div><div class="bk-actions" id="lrActs"></div>';document.body.append(d)}
- const info=o.info||{},secs=o.sections||[];const row=(sec,r)=>{const i=info[r.line]||{};return {section:sec.title,explain:sec.explain,todo:sec.todo,line_type:i.line_type||'',instance:i.instance||(/^\d/.test(r.line)?r.line:''),serial:i.serial||'',product:i.product||'',description:i.description||'',detail:r.detail||''}};
+ const info=o.info||{},secs=o.sections||[];const row=(sec,r)=>{const i=(sec.key==='new_coverage'&&info['NEW|'+r.line])||info[r.line]||{};return {section:sec.title,explain:sec.explain,todo:sec.todo,line_type:i.line_type||'',instance:i.instance||(/^\d/.test(r.line)?r.line:''),serial:i.serial||'',product:i.product||'',description:i.description||'',detail:r.detail||''}};
  const all=secs.flatMap(sec=>sec.rows.map(r=>row(sec,r)));
  $('lrTitle').textContent=o.title||'Koblingsresultat';
  $('lrBody').innerHTML=(o.intro?'<p>'+esc(o.intro).replace(/\n/g,'<br>')+'</p>':'')+(o.counts?'<p class="hint">'+esc(o.counts)+'</p>':'')+
@@ -930,14 +930,18 @@ async function bookQuote(id){if(qBusy.has(id))return;qBusy.add(id);document.quer
  try{if(activeId===id&&quoteChanged){alert('Gem tilbuddet, før det bookes.');return}
   let r=await qPost({id,action:'book'});if(!r.ok){alert(r.x.error||'Kunne ikke booke');return}const p=r.x.plan;
   const lst=(a,f)=>a.slice(0,12).map(f).join('\n')+(a.length>12?`\n… og ${a.length-12} mere`:'');
-  // #63: låste linjer (booket i et andet tilbud eller manuelt) – bookingen kan ikke gennemføres, før de er fjernet/fravalgt her
-  if((p.locked||[]).length){alert('🔒 '+p.locked.length+' linje(r) er allerede booket for denne fornyelse og kan ikke bookes igen – heller ikke med overlap-bekræftelse:\n'+lst(p.locked,b=>'• '+b.line+': '+b.label)+'\n\nFjern linjerne fra dette tilbud (eller fravælg dem), og gem, før tilbuddet bookes. Den oprindelige booking ændres ikke.');return}
+  const qv=(allQuotes||[]).find(x=>x.id===id)||{};const lrBase={ref:(qv.draft||'')+(qv.version?' v'+qv.version:''),customer:qv.name||'',info:p.line_info};
+  // #63: låste linjer (booket i et andet tilbud eller manuelt) – bookingen kan ikke gennemføres, før de er fjernet/fravalgt her.
+  // Gennemgang af PR #81: samme resultatvindue (med Excel) som øvrige årsager – men UDEN knap til at booke (blokeringen bevares).
+  if((p.locked||[]).length){await linkReport(Object.assign({},lrBase,{title:'Tilbuddet kan ikke bookes – '+p.locked.length+' linje(r) er allerede booket',
+   intro:'Linjerne under "Allerede booket (låst)" er booket for denne fornyelse i et andet tilbud eller manuelt og kan ikke bookes igen – heller ikke med overlap-bekræftelse.\nFjern linjerne fra dette tilbud (eller fravælg dem), og gem, før tilbuddet bookes. Den oprindelige booking ændres ikke.',
+   sections:lrSections({locked:p.locked,new_coverage:p.new_coverage,unmatched:p.unmatched,ambiguous:p.ambiguous,old_period:p.old_period,blocked:p.blocked})}));return}
   // #63: alle linjer er aktivt fravalgt – handlingen afslutter tilbuddet som Fravalgt uden at booke noget
   if(p.all_declined){if(!confirm('Alle '+p.excluded+' linjer i tilbuddet er fravalgt.\n\nTilbuddet får status "Fravalgt". Ingen linjer bliver booket, og der oprettes ingen bookinglås eller bookingomsætning. Linjerne forbliver Fravalgt.\n\nVil du afslutte tilbuddet som Fravalgt?'))return;
    r=await qPost({id,action:'book',confirm:true});if(!r.ok){alert(r.x.error||'Kunne ikke afslutte');return}alert('✓ '+r.x.message);return}
   let msg=`Booket: ${p.to_book.length} tilvalgte linjer får status "Booket" i Fornyelsesoverblikket.`;if(p.already.length)msg+=`\n${p.already.length} linjer står allerede som Booket.`;
   if(p.excluded)msg+=`\n${p.excluded} fravalgte linjer forbliver Fravalgt.`;if(p.blocked.length)msg+=`\n${p.blocked.length} linjer kan ikke bookes og ændres ikke (se listen).`;
-  const qv=(allQuotes||[]).find(x=>x.id===id)||{};const lrOpts={ref:(qv.draft||'')+(qv.version?' v'+qv.version:''),customer:qv.name||'',info:p.line_info,sections:lrSections({new_coverage:p.new_coverage,unmatched:p.unmatched,ambiguous:p.ambiguous,old_period:p.old_period,blocked:p.blocked})};
+  const lrOpts={...lrBase,sections:lrSections({new_coverage:p.new_coverage,unmatched:p.unmatched,ambiguous:p.ambiguous,old_period:p.old_period,blocked:p.blocked})};
   if((p.new_coverage||[]).length)msg+=`\n${p.new_coverage.length} linjer er ny dækning (NEW) og bookes ikke i Fornyelsesoverblikket.`;
   if(!p.to_book.length&&!p.already.length){if(lrOpts.sections.length)await linkReport(Object.assign(lrOpts,{title:'Ingen linjer kan bookes',intro:msg}));else alert('Ingen linjer kan bookes.\n\n'+msg);return}
   if(lrOpts.sections.length){if(!await linkReport(Object.assign(lrOpts,{title:'Book tilbuddet',intro:msg,confirmLabel:'Book tilbuddet'})))return}

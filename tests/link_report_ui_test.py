@@ -102,6 +102,40 @@ with sync_playwright() as p:
     st, qq = call('GET', f"/api/quotes/{q2['id']}", profile=REN)
     O = {r['instance']: r for r in call('GET', '/api/renewal?' + urllib.parse.urlencode({'q': 'TESTKUNDE CHI'}), profile=REN)[1]['rows']}
     check(qq.get('booked_at') and all(O[INST(n)]['customer_status'] == 'Booket' for n in (1, 2, 3)), '"Book tilbuddet" i vinduet booker de tre RENEW-linjer')
+
+    print('3) Låste linjer (gennemgang af PR #81): samme vindue med "Allerede booket" og Excel – og bookingen er stadig blokeret:')
+    # Linje 1 er booket af KL-UI-80. Et andet tilbud med linje 1 (RENEW) + linje 1 som NEW + en ukendt linje 9.
+    st, q3 = call('POST', '/api/save', {'kind': 'renewal', 'save_mode': 'new_version', 'lines': [line(1, 'RENEW'), line(1, 'NEW'), line(9, 'RENEW')],
+                                        'name': 'TESTKUNDE CHI A/S', 'draft': 'KL-UI-81', 'owner': REN, 'status': 'Sendt til kunden', 'dg': '20', 'fx': '6.9',
+                                        'fx_date': T.isoformat(), 'fx_meta': {'mode': 'manual', 'reason': 'Test'}, 'currency': 'DKK', 'language': 'da'}, REN)
+    qid3 = q3['id']
+    alerts.clear()
+    pg.reload(); pg.wait_for_timeout(1500)
+    pg.click('a.nav-item[href="#managePanel"][data-qkind="renewal"]'); pg.wait_for_timeout(900)
+    pg.click(f'#history [data-book="{qid3}"]'); pg.wait_for_selector('#lrDlg[open]', timeout=20000)
+    body = pg.inner_text('#lrBody'); title = pg.inner_text('#lrTitle')
+    check('kan ikke bookes' in title and '1 linje(r) er allerede booket' in title, f'Titel: tilbuddet kan ikke bookes ({title})')
+    check(pg.locator('#lrDlg details[data-lr="locked"][open]').count() == 1 and 'Allerede booket (låst) (1)' in body and 'Booket i KL-UI-80' in body,
+          'Sektionen "Allerede booket (låst)" med den låste linje og den anden booking')
+    check('Ikke fundet i Fornyelsesoverblikket (1)' in body and 'Ny dækning (NEW) (1)' in body, 'Øvrige årsager står i samme vindue')
+    lt_lock = pg.locator('#lrDlg details[data-lr="locked"] tbody tr td').nth(4).inner_text().strip()
+    lt_new = (pg.locator('#lrDlg details[data-lr="new_coverage"] tbody tr td').nth(4).text_content() or '').strip()   # sektionen er foldet sammen
+    check(lt_lock == 'RENEW' and lt_new == 'NEW', f'Samme nummer: den låste linje vises som RENEW og ny dækning som NEW ({lt_lock}/{lt_new})')
+    check(pg.locator('#lrYes').count() == 0 and pg.locator('#lrOk').count() == 1, 'Ingen knap til at booke – kun OK (blokeringen bevares)')
+    check(not alerts, f'Ingen gammel pop-up med låste linjer ({alerts[:1]})')
+    with pg.expect_download() as dl3:
+        pg.click('#lrXlsx')
+    path3 = os.path.abspath('tdb/link_report_locked.xlsx'); dl3.value.save_as(path3)
+    v3 = [[c.value for c in r] for r in openpyxl.load_workbook(path3).active.iter_rows()]
+    secs3 = [v[0] for v in v3[4:]]
+    check(secs3.count('Allerede booket (låst)') == 1 and 'Ikke fundet i Fornyelsesoverblikket' in secs3 and 'Ny dækning (NEW)' in secs3 and len(v3) == 7,
+          f'Excel: alle linjer inkl. den låste ({secs3})')
+    pg.click('#lrOk'); pg.wait_for_timeout(800)
+    st, qq3 = call('GET', f'/api/quotes/{qid3}', profile=REN)
+    O = {r['instance']: r for r in call('GET', '/api/renewal?' + urllib.parse.urlencode({'q': 'TESTKUNDE CHI'}), profile=REN)[1]['rows']}
+    check(not qq3.get('booked_at') and O[INST(1)]['customer_status'] == 'Booket', 'Intet er booket af KL-UI-81; den oprindelige booking er uændret')
+    st, rb = call('POST', '/api/quote-action', {'id': qid3, 'action': 'book', 'confirm': True, 'ack_overlap': True}, REN)
+    check(st == 409 and (rb.get('locked') or []), f'Serveren afviser stadig booking med låste linjer ({st})')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     br.close()
 st, v = call('GET', '/api/activity/verify', profile=ADMIN)

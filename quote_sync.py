@@ -139,14 +139,18 @@ def _lines(q):
         if not key:
             continue
         excluded = line.get('excluded') is True
-        if key in seen:   # samme nummer to gange: tilvalgt vinder
+        line_type = str(line.get('line_type') or '').strip().upper()   # v1.35.1 (#80): RENEW / NEW fra Ciscos fil
+        # Gennemgang af PR #81 (P1): NEW (ny dækning) holdes adskilt fra fornyelseslinjen med samme nummer, FØR dubletter
+        # samles – ellers afgør filens rækkefølge, om en fravalgt fornyelse bliver booket, eller om en tilvalgt forsvinder.
+        dkey = (key, line_type == 'NEW')
+        if dkey in seen:   # samme nummer to gange (samme slags linje): tilvalgt vinder
             if not excluded:
-                seen[key]['excluded'] = False
+                seen[dkey]['excluded'] = False
             continue
         item = {'key': key, 'excluded': excluded, 'instance': str(line.get('instance') or ''), 'serial': str(line.get('serial') or ''),
                 'product': str(line.get('product') or ''), 'description': str(line.get('description') or '')[:200],
-                'line_type': str(line.get('line_type') or '').strip().upper()}   # v1.35.1 (#80): RENEW / NEW fra Ciscos fil
-        seen[key] = item
+                'line_type': line_type}
+        seen[dkey] = item
         out.append(item)
     return out
 
@@ -282,7 +286,13 @@ def _empty():
 
 def _info(s, item):
     """v1.35.1 (#80): oplysninger om en tilbudslinje til resultatvinduet og Excel-eksporten (kun det, der står i tilbuddet)."""
-    s['line_info'][_label(item)] = {k: item.get(k, '') for k in ('instance', 'serial', 'product', 'description', 'line_type')}
+    d = {k: item.get(k, '') for k in ('instance', 'serial', 'product', 'description', 'line_type')}
+    label = _label(item)
+    if _is_new(item):   # gennemgang af PR #81: NEW og en fornyelseslinje med samme nummer må ikke overskrive hinanden
+        s['line_info']['NEW|' + label] = d
+        s['line_info'].setdefault(label, d)
+    else:
+        s['line_info'][label] = d
 
 
 def _is_new(item):
@@ -382,7 +392,8 @@ def sync_saved(db, quote_id, actor=''):
             if any(o['excluded'] for o in other):
                 drafts = ', '.join(sorted({o['draft'] for o in other if o['excluded']}))
                 s['conflicts'].append({'line': _label(item), 'reason': f'Fravalgt i et andet tilbud ({drafts}).'})
-        event(c, q, 'saved', actor, {k: (len(v) if isinstance(v, (list, dict)) else v) for k, v in s.items()})
+        # Kun antal i historikken. line_info tælles som antal tilbudslinjer (ikke opslagsnøgler – NEW har sin egen nøgle).
+        event(c, q, 'saved', actor, {k: (s['lines'] if k == 'line_info' else len(v) if isinstance(v, (list, dict)) else v) for k, v in s.items()})
         ok = True
         return s
     finally:
