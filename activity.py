@@ -53,6 +53,9 @@ CATALOG = {
     'import_ea': 'EA-fil importeret',
     'export': 'Data eksporteret',
     'user_access': 'Teams og rettigheder ændret',
+    'access_role_changed': 'Rolle oprettet eller ændret',      # v1.36.0 (#55)
+    'access_team_changed': 'Team oprettet eller ændret',       # v1.36.0 (#55)
+    'access_migrated': 'Adgangsmodel overført (teams, roller og undtagelser)',   # v1.36.0 (#55)
     'employee_saved': 'Medarbejder gemt',
     'customer_saved': 'Kundekort gemt',
     'contact_saved': 'Kontaktperson gemt',
@@ -81,7 +84,7 @@ SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', '
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.
 ENTITY_FUNC = {'line': 'renewal', 'pmc_line': 'renewal', 'subscription': 'subs', 'quote': None, 'basket': 'renewal'}
 ENTITY_LABELS = {'line': 'Fornyelseslinje', 'pmc_line': 'PMC-linje', 'subscription': 'Subscription', 'quote': 'Tilbud',
-                 'import': 'Import', 'export': 'Eksport', 'user': 'Bruger', 'customer': 'Kunde', 'koncern': 'Koncern',
+                 'import': 'Import', 'export': 'Eksport', 'user': 'Bruger', 'role': 'Rolle', 'team': 'Team', 'customer': 'Kunde', 'koncern': 'Koncern',
                  'target': 'Kvartalsmål', 'setting': 'Indstilling', 'ea': 'EA', 'basket': 'Gentegningskladde'}
 
 _ctx = threading.local()

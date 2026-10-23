@@ -72,6 +72,23 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Brugere, teams, roller og adgang – #55 (ejerens beslutninger 23-10-2026)
+
+- **Version:** #55 = **v1.36.0** (to PR'er: A model og server, B brugerflade; udgives samlet). #74 → v1.37.0, #75 → v1.38.0.
+  Ikke med i uge 44-pakken, medmindre begge PR'er er gennemgået og lagt sammen før.
+- **Team ≠ rolle ≠ undtagelse.** Medlemskab giver ingen adgang. Adgang = højeste niveau fra rollerne; en personlig undtagelse
+  kan give og fjerne adgang til én funktion, vinder over rollerne og vises altid som undtagelse.
+- **Undtagelser kræver altid en årsag** (kontrolleres på serveren).
+- **Teamansvarlig** (første udgave): samme rettigheder som medarbejderrollen; ingen administration, ingen ret til at ændre andres roller.
+- **Import, eksport og sletning** vises med den nuværende regel og kan ikke tildeles i første udgave. Tildelbar importret = særskilt opgave.
+- **Migration:** eksisterende brugere får rollen for deres nuværende team; afvigelser bliver personlige undtagelser – ingen får mere
+  eller mindre adgang. Kontrolleres for hver bruger før gem; ellers rulles alt tilbage.
+- **Administratoren må oprette og rette roller** ud fra eksisterende funktioner; før Gem vises de brugere, der får mere eller mindre adgang.
+- **Begge teams er normalt.** Én Min side ad gangen, valgt i hjørnet (teamskifteren bevares). "Tilføj medlemskab" er standard og
+  fjerner aldrig det første team. "Flyt medlemskab" foreslår rolleskiftet med før/efter – intet skifter tavst.
+- **Tilbagevej:** efter hver gemning skrives den effektive adgang også i de gamle kolonner. Efter en nedgradering gælder
+  rettighederne fra seneste gemning; nye teams uden moduler og rollestrukturen kendes ikke af ældre versioner.
+
 ## Gentegningskladde – #73 (ejerens beslutninger 23-10-2026)
 
 - Mellemleddet ("fornyelseskurv", `baskets.py`) hedder **Gentegningskladde** i alle brugerrettede tekster:
