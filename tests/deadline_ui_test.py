@@ -60,7 +60,7 @@ O = overview()
 build = call('GET', '/api/renewal?q=TESTKUNDE+MY', profile=REN)[1]['build']
 st, r = call('POST', '/api/baskets/move', {'source': 'overview', 'rids': [O[INST(n)]['rid'] for n in (1, 2)], 'build': build,
                                            'target': {'new': {'name': 'My – frist'}}, 'confirm': True}, REN)
-check(st == 200 and r.get('target') == 'FK-00001', f'Kurv FK-00001 oprettet af Bo med 2 linjer ({st})')
+check(st == 200 and r.get('target') == 'GK-00001', f'Kurv GK-00001 oprettet af Bo med 2 linjer ({st})')
 bid = r['target_id']
 def line(n):
     return {'product': 'C9300-24P', 'serial': 'FOCM%04d' % n, 'instance': INST(n), 'qty': '1', 'net_usd': '100', 'service': 'C4P', 'major_minor': 'Major',
@@ -125,7 +125,7 @@ with sync_playwright() as p:
     check(pg.locator('#crmBell').is_visible() and bell() == 4, f'Min side: klokken viser 4 ulæste (3 egne + 1 uden ansvarlig) ({bell()})')
     pg.click('#crmBell'); pg.wait_for_selector('#ntBody .nt-list')
     txt = pg.inner_text('#ntBody')
-    check('Mine (3)' in txt and 'Uden ansvarlig (1)' in txt and 'TESTKUNDE MY' in txt and 'FK-00001' in txt and DK(PP) in txt, 'Listen viser kunde, reference og frist – egne og "Uden ansvarlig"')
+    check('Mine (3)' in txt and 'Uden ansvarlig (1)' in txt and 'TESTKUNDE MY' in txt and 'GK-00001' in txt and DK(PP) in txt, 'Listen viser kunde, reference og frist – egne og "Uden ansvarlig"')
     pg.screenshot(path='shots/deadline_bell.png')
     pid = [i for i in n['mine'] if i['kind'] == 'price_protection'][0]['id']
     pg.click(f'[data-nt-act="read"][data-id="{pid}"]'); pg.wait_for_timeout(600)
@@ -141,7 +141,7 @@ with sync_playwright() as p:
     # Link til kurven, frist og forlængelse
     home(); pg.click('#crmBell'); pg.wait_for_selector('#ntBody .nt-list')
     pg.click(f'[data-nt-open="{bnote["id"]}"]'); pg.wait_for_selector('#bkDetail h3')
-    check('FK-00001' in pg.inner_text('#bkDetail h3') and call('GET', '/api/notifications', profile=REN)[1]['unread'] == 2, 'Åbn kurv fra beskeden: kurvsiden åbnes, og beskeden er læst')
+    check('GK-00001' in pg.inner_text('#bkDetail h3') and call('GET', '/api/notifications', profile=REN)[1]['unread'] == 2, 'Åbn kurv fra beskeden: kurvsiden åbnes, og beskeden er læst')
     dl = pg.inner_text('#bkDetail .bk-dl')
     check(f'Behandlingsfrist {DK(D)}' in dl and '2 uafsluttede' in dl, f'Kurvsiden viser fristen ({dl[:90]})')
     check(pg.locator('#bkDetail td >> text=' + DK(D)).count() >= 2, 'Hver linje viser sin frist')

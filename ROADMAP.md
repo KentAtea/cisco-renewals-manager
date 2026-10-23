@@ -113,7 +113,10 @@ Fotogrenen `assets/ugens-postmand` (kollegers billeder) slettes først efter eje
 Arbejdsgangen beskriver teamets måde at arbejde på. Den er ikke en beslutning om direkte integration eller automatisk
 overførsel til CCWR.
 
-**Navn (ejerens beslutning 22-10-2026):** mellemleddet mellem udvalgte linjer og det prissatte tilbud hedder
+**Navn – ændret 23-10-2026 (#73):** mellemleddet hedder nu **Gentegningskladde** (nye numre GK-, eksisterende FK- bevares),
+og Navisions nummer på tilbuddet hedder **Navision-kladdenummer**. Den oprindelige beslutning nedenfor er erstattet på dette punkt.
+
+**Navn (ejerens beslutning 22-10-2026, erstattet af #73):** mellemleddet mellem udvalgte linjer og det prissatte tilbud hedder
 **fornyelseskurv**. Ordet "gentegningskladde" bruges fortsat kun om Navisions nummer på tilbuddet, og "Kladde" fortsat kun
 om tilbudsstatussen. Navnet kan ændres senere. Fornyelseskurven er en **ny, selvstændig ting** – ikke det samme som et
 Renewal-tilbud med status Kladde og ikke den udvælgelse, der findes i dag.
@@ -167,7 +170,7 @@ Renewal-tilbud med status Kladde og ikke den udvælgelse, der findes i dag.
 | Afsluttet fornyelse | Én fornyelse ad gangen (v1.23.0, `period_history`), tilbuddets periode og booking (v1.28.0), aktivitetslog (v1.30.0, PR #57) | Kurven skal høre til samme periode og bevares, når en ny periode starter |
 
 **Mulige konflikter med eksisterende regler (skal afgøres, før der bygges):**
-- **Navne:** løst med "fornyelseskurv" (gentegningskladde = Navisions nummer; Kladde = tilbudsstatus).
+- **Navne:** løst med "fornyelseskurv" (gentegningskladde = Navisions nummer; Kladde = tilbudsstatus). **Erstattet 23-10-2026 (#73):** Gentegningskladde / Navision-kladdenummer.
 - **Fravalg ved gem (v1.28.0):** et gemt tilbud skriver "Kunden har fravalgt" på fravalgte linjer. En linje, der tages ud
   af en kurv eller flyttes til en anden kurv, er ikke et fravalg fra kunden og må ikke skrive Fravalgt.
 - **Flere tilbud på samme linje (v1.28.0):** giver ⚠ og kræver bekræftelse ved booking. En flytning mellem kurve skal

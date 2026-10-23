@@ -48,7 +48,7 @@ O = overview()
 build = call('GET', '/api/renewal?q=TESTKUNDE+OMEGA', profile=REN)[1]['build']
 st, r = call('POST', '/api/baskets/move', {'source': 'overview', 'rids': [O[INST(n)]['rid'] for n in (1, 2, 3)], 'build': build,
                                            'target': {'new': {'name': 'Omega – UI'}}, 'confirm': True}, REN)
-check(st == 200 and r.get('target') == 'FK-00001', f'Kurv FK-00001 oprettet med 3 linjer ({st})')
+check(st == 200 and r.get('target') == 'GK-00001', f'Kurv GK-00001 oprettet med 3 linjer ({st})')
 bid = r['target_id']
 st, r = call('POST', '/api/renewal/edit', {'rids': [O[INST(2)]['rid']], 'field': 'customer_status', 'value': 'Booket', 'reason': 'Testårsag (opdigtet)', 'build': build}, REN)
 check(st == 200, 'Linje 2 er Booket')
@@ -75,7 +75,7 @@ with sync_playwright() as p:
         pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(profile)})"); pg.reload(); pg.wait_for_timeout(1500)
     pg.goto(B + '/'); use(REN)
     pg.click('a.nav-item[href="#basketPanel"]'); pg.wait_for_timeout(1500)
-    pg.click('#bkList tr[data-bk] >> text=FK-00001'); pg.wait_for_selector('#bkDetail h3')
+    pg.click('#bkList tr[data-bk] >> text=GK-00001'); pg.wait_for_selector('#bkDetail h3')
     check(pg.locator('#bkClose').is_visible() and pg.locator('#bkCancel').is_visible() and pg.locator('#bkReopen').count() == 0,
           'Åben kurv: knapperne "Afslut kurv…" og "Annullér…" vises (ikke "Genåbn")')
     pg.click('#bkClose'); pg.wait_for_selector('#bkCRGo')
@@ -119,29 +119,29 @@ with sync_playwright() as p:
     bid2 = r['target_id']
     st, x = call('POST', '/api/baskets/close', {'basket_id': bid2, 'action': 'cancel'}, REN)
     st, x = call('POST', '/api/baskets/close', {'basket_id': bid2, 'action': 'cancel', 'confirm': True, 'key': x['plan']['key'], 'ack_unfinished': True}, REN)
-    check(st == 200 and x.get('state') == 'cancelled', 'FK-00002 er annulleret (ved siden af den åbne FK-00001)')
+    check(st == 200 and x.get('state') == 'cancelled', 'GK-00002 er annulleret (ved siden af den åbne GK-00001)')
     sent = []
     pg.on('request', lambda rq: sent.append(rq.url) if '/api/baskets?' in rq.url else None)
     pg.select_option('#bkState', label='Alle kurve'); pg.wait_for_timeout(1000)   # som brugeren vælger det (teksten)
     q = urllib.parse.parse_qs(urllib.parse.urlparse(sent[-1]).query, keep_blank_values=True) if sent else {}
     check(q.get('state') == ['all'], f'Filtret "Alle kurve" sender state=all til serveren ({q.get("state")})')
     shown = pg.inner_text('#bkList')
-    check(pg.locator('#bkList tr[data-bk]').count() == 2 and 'FK-00001' in shown and 'FK-00002' in shown and 'Annulleret' in shown,
+    check(pg.locator('#bkList tr[data-bk]').count() == 2 and 'GK-00001' in shown and 'GK-00002' in shown and 'Annulleret' in shown,
           f'Listen viser begge kurve – den åbne og den annullerede med mærke ({pg.locator("#bkList tr[data-bk]").count()})')
     pg.select_option('#bkState', 'open'); pg.wait_for_timeout(900)
-    check(pg.locator('#bkList tr[data-bk]').count() == 1 and 'FK-00001' in pg.inner_text('#bkList'), '"Åbne kurve" viser kun den åbne')
+    check(pg.locator('#bkList tr[data-bk]').count() == 1 and 'GK-00001' in pg.inner_text('#bkList'), '"Åbne kurve" viser kun den åbne')
     pg.select_option('#bkState', 'cancelled'); pg.wait_for_timeout(900)
-    check(pg.locator('#bkList tr[data-bk]').count() == 1 and 'FK-00002' in pg.inner_text('#bkList'), '"Annullerede kurve" viser kun den annullerede')
+    check(pg.locator('#bkList tr[data-bk]').count() == 1 and 'GK-00002' in pg.inner_text('#bkList'), '"Annullerede kurve" viser kun den annullerede')
     st, a = call('GET', '/api/baskets?state=all', profile=REN)
     st2, o = call('GET', '/api/baskets', profile=REN)
-    check(len(a['baskets']) == 2 and [b['number'] for b in o['baskets']] == ['FK-00001'], 'Serveren: state=all giver alle; uden state er standarden åbne kurve (uændret)')
+    check(len(a['baskets']) == 2 and [b['number'] for b in o['baskets']] == ['GK-00001'], 'Serveren: state=all giver alle; uden state er standarden åbne kurve (uændret)')
     use(EA)
     check(pg.locator('a.nav-item[href="#basketPanel"]').is_hidden(), 'Profil uden adgang til overblikket (EA): siden Fornyelseskurve vises ikke')
     # Carl får KUN se-ret til Fornyelsesoverblikket: kan se kurven, men ikke afslutte eller genåbne
     st, _ = call('POST', '/api/users/access', {'id': emps[EA], 'teams': ['ea'], 'is_admin': False, 'perms': {'home': 'view', 'renewal': 'view'}}, ADMIN)
     use(EA)
     pg.click('a.nav-item[href="#basketPanel"]'); pg.wait_for_timeout(1200)
-    pg.click('#bkList tr[data-bk] >> text=FK-00001'); pg.wait_for_selector('#bkDetail h3')
+    pg.click('#bkList tr[data-bk] >> text=GK-00001'); pg.wait_for_selector('#bkDetail h3')
     check(st == 200 and pg.locator('#bkClose').count() == 0 and pg.locator('#bkCancel').count() == 0 and pg.locator('#bkReopen').count() == 0,
           'Profil med se-ret: kurven kan ses, men der er ingen afslut-/annullér-/genåbn-knapper')
     st, x = call('POST', '/api/baskets/close', {'basket_id': bid, 'action': 'close'}, EA)
