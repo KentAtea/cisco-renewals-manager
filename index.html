@@ -1019,11 +1019,14 @@ const pmcEl=id=>document.getElementById(id);const pmcStatuses=['Afventer kunden'
 const pmcDate=v=>{const t=String(v??'').trim();if(/^\d{5}(\.\d+)?$/.test(t)){const n=Math.floor(Number(t));if(n>20000&&n<80000){const d=new Date(Date.UTC(1899,11,30)+n*864e5);return String(d.getUTCDate()).padStart(2,'0')+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+d.getUTCFullYear()}}return t};
 const pmcEsc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // #84 (v1.35.3): PMC-arkets liste hentes først, når PMC-siden eller Indstillinger åbnes – ikke ved hver opstart
-function pmcEnsureLoaded(){if(!window.pmcLoadedOnce)pmcLoad()}
-async function pmcLoad(){
- window.pmcLoadedOnce=true;
+// Gennemgang AFL-86-2: listen regnes først som hentet, når hentningen er lykkedes. Fejler den, prøver næste besøg igen;
+// mens en hentning er i gang, starter et nyt besøg ikke endnu en.
+function pmcEnsureLoaded(){if(window.pmcLoadedOnce||window.pmcLoadPending>0)return;pmcLoad()}
+// Tæller hentninger i gang – gælder alle veje til pmcLoad (menu, genveje, filtre), så pmcEnsureLoaded ikke starter en ekstra.
+async function pmcLoad(){window.pmcLoadPending=(window.pmcLoadPending||0)+1;try{return await pmcLoadInner()}finally{window.pmcLoadPending--}}
+async function pmcLoadInner(){
  const q=new URLSearchParams({q:pmcEl('pmcSearch').value,owner:pmcEl('pmcOwner').value,expiry:pmcEl('pmcExpiry').value,ea:pmcEl('pmcEa').value,from:pmcEl('pmcDateFrom').value,to:pmcEl('pmcDateTo').value,offset:pmcOffset,...pmcExtraParams()});
- try{const r=await fetch('/api/pmc?'+q),d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke hente PMC-data');
+ try{const r=await fetch('/api/pmc?'+q),d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke hente PMC-data');window.pmcLoadedOnce=true;
  pmcTotal=d.total;pmcCurrentRows=d.rows;const imported=d.import;
  pmcEl('pmcImportStatus').textContent=imported?`${imported.filename} · ${imported.row_count.toLocaleString('da-DK')} linjer · importeret ${imported.imported}`:'Ingen PMC-fil indlæst endnu';
  pmcEl('pmcStats').innerHTML=imported?`<div class="pmc-stat"><small>PMC-linjer</small><b>${imported.row_count.toLocaleString('da-DK')}</b></div><div class="pmc-stat"><small>Kunder</small><b>${d.customers.toLocaleString('da-DK')}</b></div><div class="pmc-stat"><small>Fundet med filtre</small><b>${d.total.toLocaleString('da-DK')}</b></div>${d.ea_total?`<div class="pmc-stat" title="Linjer under en Cisco EA (EA-subscription, Related Subscription ID, EAEMB eller True Forward). Vælg ‘Vis også linjer under EA’ for at se dem."><small>Under EA${pmcEl('pmcEa').value===''?' (skjult)':''}</small><b>${d.ea_total.toLocaleString('da-DK')}</b></div>`:''}`:'';
