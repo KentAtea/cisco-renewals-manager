@@ -66,7 +66,7 @@ class Forbidden(Exception):
     """Handlingen kræver en anden profil (svar 403)."""
 
 
-def setup(c):
+def _legacy_setup(c):
     cols = {r[1] for r in c.execute('PRAGMA table_info(employees)')}
     if 'teams' not in cols:
         # Eksisterende medarbejdere er Renewal-teamets (programmet har hidtil kun været til Renewal-teamet).
@@ -100,7 +100,7 @@ def has_admin(c):
     return bool(c.execute('SELECT 1 FROM employees WHERE active=1 AND is_admin=1 LIMIT 1').fetchone())
 
 
-def profile(c, name):
+def _legacy_profile(c, name):
     """{'id','name','teams','is_admin','team'} for en aktiv medarbejder med dette navn/initialer/alias, ellers None."""
     key = str(name or '').strip().casefold()
     if not key:
@@ -181,7 +181,7 @@ def set_team(c, name, team):
     return team
 
 
-def set_access(c, actor_name, employee_id, teams, is_admin, perms=None, reset=False):
+def _legacy_set_access(c, actor_name, employee_id, teams, is_admin, perms=None, reset=False):
     """Administrator sætter teams og administratorret for én medarbejder. Den sidste aktive administrator kan ikke
     fjernes. Køres i én skrivetransaktion, så to samtidige ændringer ikke kan fjerne den sidste administrator."""
     teams = [t for t in TEAMS if t in (teams or [])]
@@ -201,7 +201,7 @@ def set_access(c, actor_name, employee_id, teams, is_admin, perms=None, reset=Fa
     return {'id': row[0], 'teams': teams, 'is_admin': bool(is_admin)}
 
 
-def access_list(c):
+def _legacy_access_list(c):
     """Til Brugeradministration: alle medarbejdere med teams, administrator og flueben."""
     out = []
     for r in c.execute('SELECT id,display_name,initials,active,teams,is_admin,perms FROM employees ORDER BY display_name COLLATE NOCASE'):
@@ -234,3 +234,701 @@ def home_allow(c, name):
     if not p or not p['perms'].get('home'):
         require(c, name, 'home', VIEW)
     return set(p['perms'])
+
+
+# =====================================================================================================================
+# v1.36.0 (#55, ejerens beslutninger 23-10-2026): teams, roller, medlemskaber og personlige undtagelser.
+#
+# * Team = tilhørsforhold. Medlemskab giver INGEN adgang i sig selv.
+# * Rolle = genbrugelig pakke af rettigheder ({funktion: view/edit}). Startroller = de hidtidige forvalg (TEAM_DEFAULTS).
+# * Undtagelse = én funktion for én bruger (edit/view/none) med en påkrævet årsag. Vinder over rollerne (giver og fjerner).
+# * Effektiv adgang: administrator -> alt; ellers højeste niveau fra brugerens roller; derefter undtagelser; "rette" kun
+#   hvor funktionen kan rettes. Beregnes KUN her (effective/_compute).
+# * Flytning (migration) pr. medarbejder: medlemskab = nuværende teams, roller = medarbejderrollen for hvert team,
+#   undtagelser = forskellen mellem de tilpassede flueben og rollerne. Før noget gemmes, kontrolleres det for hver
+#   medarbejder, at den effektive adgang er præcis den samme (med og uden administratorret) – ellers rulles alt tilbage.
+#   En medarbejder, der endnu ikke er flyttet (fx oprettet efter opstart), følger de gamle regler uændret.
+# * Tilbagevej: efter hver gemning skrives den effektive adgang også i de gamle kolonner employees.teams/perms (den gamle
+#   model kan udtrykke enhver effektiv adgang nøjagtigt som tilpassede flueben). En ældre version læser derfor adgangen,
+#   som den var ved seneste gemning. Nye teams uden moduler og rollestrukturen kendes ikke af ældre versioner.
+# =====================================================================================================================
+import datetime
+
+NONE = 'none'
+LEVELS = (EDIT, VIEW, NONE)
+MODEL_KEY, REV_KEY, REPORT_KEY, ERROR_KEY = 'access_model', 'access_rev', 'access_migration_report', 'access_migration_error'
+MODULE_TEAMS = TEAMS   # teams med egne visninger i programmet (teamskifter og forside)
+TEAM_COLORS = {'renewal': '#2e7d5b', 'ea': '#3b6ea8'}
+BUILTIN_ROLES = (   # (nøgle, navn, team, teamansvarlig)
+    ('renewal_member', 'Renewal-medarbejder', 'renewal', 0),
+    ('ea_member', 'EA-medarbejder', 'ea', 0),
+    ('renewal_lead', 'Teamansvarlig – Renewal', 'renewal', 1),
+    ('ea_lead', 'Teamansvarlig – EA', 'ea', 1),
+)
+MIGRATION_REASON = 'Overført fra tilpassede flueben ved v1.36.0'
+OLD_PAGE_REASON = 'Sat med flueben i Brugeradministration'
+REASON_MAX, LABEL_MAX, MAX_OPS = 300, 80, 500
+# Vises i adgangsmatrixen – kan IKKE tildeles i første udgave (ejerens beslutning 4) og håndhæves med den nuværende regel.
+NOT_ASSIGNABLE = (
+    {'key': 'import', 'label': 'Importere', 'rule': 'Kun administrator'},
+    {'key': 'export', 'label': 'Eksportere', 'rule': 'Følger "se" på funktionen'},
+    {'key': 'delete', 'label': 'Slette', 'rule': 'Tilbud: ansvarlig og administrator; endelig sletning kun administrator'},
+    {'key': 'admin', 'label': 'Administration', 'rule': 'Kun administrator (brugere, teams, roller og indstillinger)'},
+)
+NOT_ENFORCED_NOTE = ('"Se" kontrolleres på serveren på Min side og ved handlinger, der ændrer data. Mange lister og søgninger '
+                     'skjules kun i menuen og kontrolleres endnu ikke af serveren (#27).')
+
+
+class Stale(Exception):
+    """Redigeringsgrundlaget er forældet – en anden har gemt imens (svar 409). Intet er ændret."""
+    def __init__(self, msg, **data):
+        super().__init__(msg)
+        self.data = data
+
+
+def _now():
+    return datetime.datetime.now().isoformat(timespec='seconds')
+
+
+def _has_table(c, name):
+    return bool(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+
+
+def _get(c, key, default=''):
+    if not _has_table(c, 'app_settings'):
+        return default
+    r = c.execute('SELECT value FROM app_settings WHERE key=?', (key,)).fetchone()
+    return r[0] if r else default
+
+
+def _put(c, key, value):
+    c.execute('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', (key, str(value)))
+
+
+def setup(c):
+    _legacy_setup(c)
+    c.execute('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    c.execute("CREATE TABLE IF NOT EXISTS access_teams (key TEXT PRIMARY KEY, label TEXT NOT NULL, color TEXT NOT NULL DEFAULT '', "
+              "sort INTEGER NOT NULL DEFAULT 100, has_module INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, "
+              "created_at TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '')")
+    c.execute("CREATE TABLE IF NOT EXISTS access_roles (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, label TEXT NOT NULL, "
+              "team_key TEXT NOT NULL DEFAULT '', perms TEXT NOT NULL DEFAULT '{}', is_lead INTEGER NOT NULL DEFAULT 0, "
+              "builtin INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '', "
+              "created_by TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '')")
+    for t, col in (('access_members', 'team_key TEXT NOT NULL'), ('access_user_roles', 'role_id INTEGER NOT NULL')):
+        c.execute(f"CREATE TABLE IF NOT EXISTS {t} (id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL, {col}, "
+                  "added_at TEXT NOT NULL DEFAULT '', added_by TEXT NOT NULL DEFAULT '', removed_at TEXT NOT NULL DEFAULT '', "
+                  "removed_by TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '')")
+        c.execute(f'CREATE INDEX IF NOT EXISTS {t}_emp ON {t}(employee_id)')
+    c.execute("CREATE TABLE IF NOT EXISTS access_exceptions (id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL, func TEXT NOT NULL, "
+              "level TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '', "
+              "removed_at TEXT NOT NULL DEFAULT '', removed_by TEXT NOT NULL DEFAULT '')")
+    c.execute('CREATE INDEX IF NOT EXISTS access_exceptions_emp ON access_exceptions(employee_id)')
+    # Hvilke medarbejdere der er flyttet til den nye model (resten følger de gamle regler uændret)
+    c.execute("CREATE TABLE IF NOT EXISTS access_users (employee_id INTEGER PRIMARY KEY, migrated_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT '')")
+    for t in ('access_members', 'access_user_roles', 'access_exceptions', 'access_users'):
+        c.execute(f"CREATE TRIGGER IF NOT EXISTS {t}_no_delete BEFORE DELETE ON {t} BEGIN SELECT RAISE(ABORT,'Adgangshistorik kan ikke slettes'); END")
+    migrate(c)
+
+
+# --------------------------------------------------------------------------------------------------- opslag
+def _role_map(c):
+    out = {}
+    for r in c.execute('SELECT id,key,label,team_key,perms,is_lead,builtin,archived FROM access_roles'):
+        try:
+            perms = clean_perms(json.loads(r[4] or '{}'))
+        except ValueError:
+            perms = {}
+        out[r[0]] = {'id': r[0], 'key': r[1], 'label': r[2], 'team': r[3], 'perms': perms, 'is_lead': bool(r[5]),
+                     'builtin': bool(r[6]), 'archived': bool(r[7])}
+    return out
+
+
+def _team_map(c):
+    return {r[0]: {'key': r[0], 'label': r[1], 'color': r[2], 'sort': r[3], 'has_module': bool(r[4]), 'active': bool(r[5])}
+            for r in c.execute('SELECT key,label,color,sort,has_module,active FROM access_teams ORDER BY sort,label')}
+
+
+def _migrated(c, eid):
+    return bool(c.execute('SELECT 1 FROM access_users WHERE employee_id=?', (int(eid),)).fetchone())
+
+
+def _state(c, eid):
+    """Medlemskaber, roller og undtagelser for en flyttet medarbejder (kun aktive)."""
+    members = [r[0] for r in c.execute("SELECT team_key FROM access_members WHERE employee_id=? AND removed_at='' ORDER BY id", (eid,))]
+    roles = [r[0] for r in c.execute("SELECT role_id FROM access_user_roles WHERE employee_id=? AND removed_at='' ORDER BY id", (eid,))]
+    exc = {r[0]: {'level': r[1], 'reason': r[2], 'at': r[3], 'by': r[4]} for r in
+           c.execute("SELECT func,level,reason,created_at,created_by FROM access_exceptions WHERE employee_id=? AND removed_at='' ORDER BY id", (eid,))}
+    return {'teams': members, 'roles': roles, 'exceptions': exc}
+
+
+def _compute(role_list, exceptions):
+    """Effektiv adgang (uden administratorret) og forklaring pr. funktion. role_list: [{'label','perms'}]."""
+    perms, explain = {}, {}
+    for f in FUNC_KEYS:
+        best, srcs = '', []
+        for r in role_list:
+            lv = r['perms'].get(f, '')
+            if _RANK[lv] > _RANK[best]:
+                best, srcs = lv, [r['label']]
+            elif lv and lv == best:
+                srcs.append(r['label'])
+        level, info = best, {'roles': srcs, 'role_level': best, 'source': 'role' if best else 'none'}
+        e = exceptions.get(f)
+        if e:
+            level = '' if e['level'] == NONE else e['level']
+            info.update(source='exception', reason=e['reason'], exception=e['level'])
+        if level == EDIT and f not in EDITABLE:
+            level = VIEW
+        if level:
+            perms[f] = level
+        explain[f] = dict(info, level=level or NONE)
+    return perms, explain
+
+
+def _legacy_nonadmin(teams_raw, perms_raw):
+    """Den gamle models effektive adgang uden administratorret: (perms, status) – status 'default'/'custom'/'invalid'."""
+    teams = _teams(teams_raw)
+    if perms_raw is None:
+        return team_defaults(teams), 'default'
+    try:
+        return clean_perms(json.loads(perms_raw)), 'custom'
+    except (ValueError, TypeError, AttributeError):
+        return team_defaults(teams), 'invalid'
+
+
+def effective(c, eid, roles=None):
+    """{'perms','explain','is_admin','migrated', ...} for én medarbejder. perms er UDEN administratorret (administratoren må
+    alt – det lægges på i profile())."""
+    row = c.execute('SELECT id,teams,is_admin,perms FROM employees WHERE id=?', (int(eid),)).fetchone()
+    if not row:
+        return None
+    if not _migrated(c, eid):
+        perms, status = _legacy_nonadmin(row[1], row[3])
+        return {'perms': perms, 'explain': {f: {'level': perms.get(f, NONE), 'source': 'legacy', 'roles': []} for f in FUNC_KEYS},
+                'is_admin': bool(row[2]), 'migrated': False, 'teams': _teams(row[1]), 'roles': [], 'exceptions': {}, 'legacy_status': status}
+    roles = roles if roles is not None else _role_map(c)
+    st = _state(c, eid)
+    rl = [roles[r] for r in st['roles'] if r in roles and not roles[r]['archived']]
+    perms, explain = _compute(rl, st['exceptions'])
+    return {'perms': perms, 'explain': explain, 'is_admin': bool(row[2]), 'migrated': True, 'teams': st['teams'],
+            'roles': [r['id'] for r in rl], 'exceptions': st['exceptions']}
+
+
+# --------------------------------------------------------------------------------------------------- flytning
+def _member_role(roles, team, lead=False):
+    return next((r['id'] for r in roles.values() if r['team'] == team and r['is_lead'] == lead and r['builtin'] and not r['archived']), None)
+
+
+def _diff_exceptions(target, role_perms):
+    """Undtagelser, der får rollernes adgang til at blive præcis target."""
+    out = {}
+    for f in FUNC_KEYS:
+        want, got = target.get(f, ''), role_perms.get(f, '')
+        if want != got:
+            out[f] = want or NONE
+    return out
+
+
+def migrate(c, actor='system'):
+    """Flyt medarbejdere, der endnu ikke er flyttet. Idempotent. Kontrol før gem; ved forskel rulles alt tilbage."""
+    if not _has_table(c, 'employees'):
+        return {'migrated': 0}
+    pending = [r for r in c.execute('SELECT id,teams,is_admin,perms,active FROM employees WHERE id NOT IN (SELECT employee_id FROM access_users) ORDER BY id')]
+    first = _get(c, MODEL_KEY) != '2'
+    if not pending and not first:
+        return {'migrated': 0}
+    stamp = _now()
+    c.execute('SAVEPOINT access_migration')
+    try:
+        for i, (key, label) in enumerate((('renewal', 'Renewal'), ('ea', 'EA'))):
+            c.execute('INSERT OR IGNORE INTO access_teams(key,label,color,sort,has_module,active,created_at,created_by) VALUES(?,?,?,?,1,1,?,?)',
+                      (key, label, TEAM_COLORS[key], 10 * (i + 1), stamp, actor))
+        for key, label, team, lead in BUILTIN_ROLES:
+            c.execute('INSERT OR IGNORE INTO access_roles(key,label,team_key,perms,is_lead,builtin,created_at,created_by) VALUES(?,?,?,?,?,1,?,?)',
+                      (key, label, team, json.dumps(TEAM_DEFAULTS[team], sort_keys=True), lead, stamp, actor))
+        roles = _role_map(c)
+        report, bad = [], []
+        for eid, teams_raw, is_admin, perms_raw, act in pending:
+            teams = _teams(teams_raw)
+            target, status = _legacy_nonadmin(teams_raw, perms_raw)
+            try:
+                raw_list = json.loads(teams_raw or '[]')
+                unknown = [str(t) for t in raw_list if t not in TEAMS] if isinstance(raw_list, list) else ['(ulæselig)']
+            except ValueError:
+                unknown = ['(ulæselig)']
+            role_ids = [_member_role(roles, t) for t in teams]
+            role_perms = team_defaults(teams)
+            exc = _diff_exceptions(target, role_perms)
+            c.execute('INSERT INTO access_users(employee_id,migrated_at,source) VALUES(?,?,?)', (eid, stamp, 'v1.36.0'))
+            for t in teams:
+                c.execute('INSERT INTO access_members(employee_id,team_key,added_at,added_by,reason) VALUES(?,?,?,?,?)', (eid, t, stamp, actor, 'Overført'))
+            for rid in role_ids:
+                c.execute('INSERT INTO access_user_roles(employee_id,role_id,added_at,added_by,reason) VALUES(?,?,?,?,?)', (eid, rid, stamp, actor, 'Overført'))
+            for f, lv in exc.items():
+                c.execute('INSERT INTO access_exceptions(employee_id,func,level,reason,created_at,created_by) VALUES(?,?,?,?,?,?)',
+                          (eid, f, lv, MIGRATION_REASON, stamp, actor))
+            # Kontrol før gem: præcis samme effektive adgang (uden administratorret – med administratorret er den altid "alt")
+            new = effective(c, eid, roles)
+            if new['perms'] != target or new['is_admin'] != bool(is_admin):
+                bad.append(eid)
+            kinds = []
+            if status == 'custom':
+                kinds.append('custom' if exc else 'custom_equal')
+            if status == 'invalid':
+                kinds.append('invalid')
+            if not teams:
+                kinds.append('no_team')
+            if is_admin:
+                kinds.append('admin')
+            if unknown:
+                kinds.append('unknown_team')
+            if kinds:
+                report.append({'employee_id': eid, 'active': bool(act), 'kinds': kinds, 'teams': teams, 'unknown_teams': unknown,
+                               'exceptions': exc, 'role_perms': role_perms, 'target': target})
+        if bad:
+            raise RuntimeError('Kontrollen af den effektive adgang fejlede for medarbejder-ID ' + ', '.join(map(str, bad)))
+        old = json.loads(_get(c, REPORT_KEY) or '{}') if not first else {}
+        rep = {'migrated_at': old.get('migrated_at', stamp), 'runs': (old.get('runs') or []) + [{'at': stamp, 'migrated': len(pending)}],
+               'items': (old.get('items') or []) + report}
+        _put(c, REPORT_KEY, json.dumps(rep, ensure_ascii=False))
+        _put(c, MODEL_KEY, '2')
+        if not _get(c, REV_KEY):
+            _put(c, REV_KEY, '1')
+        c.execute("DELETE FROM app_settings WHERE key=?", (ERROR_KEY,))
+        if pending and _has_table(c, 'activity_log'):
+            import activity
+            activity.log(c, 'access_migrated', 'user', '', customer='', details={
+                'medarbejdere': len(pending), 'undtagelser': sum(len(r['exceptions']) for r in report),
+                'afvigelser': len(report)}, source='system', actor='', actor_kind='system')
+        c.execute('RELEASE access_migration')
+        return {'migrated': len(pending), 'report': report}
+    except Exception as e:
+        c.execute('ROLLBACK TO access_migration')
+        c.execute('RELEASE access_migration')
+        _put(c, ERROR_KEY, f'{_now()}: {e}'[:500])
+        return {'migrated': 0, 'error': str(e)}
+
+
+# --------------------------------------------------------------------------------------------------- profil (alle kald)
+def profile(c, name):
+    """{'id','name','teams','is_admin','team','perms','custom_perms', 'all_teams'} for en aktiv medarbejder med dette
+    navn/initialer/alias, ellers None. 'teams' = teams med egne visninger (teamskifteren); 'all_teams' = alle medlemskaber."""
+    key = str(name or '').strip().casefold()
+    if not key:
+        return None
+    for r in c.execute('SELECT id,display_name,initials,aliases,is_admin FROM employees WHERE active=1'):
+        tokens = [r[1], r[2], *(json.loads(r[3] or '[]') if r[3] else [])]
+        if not any(str(t or '').strip().casefold() == key for t in tokens):
+            continue
+        if not _has_table(c, 'access_users'):
+            return _legacy_profile(c, name)
+        e = effective(c, r[0])
+        teams = [t for t in MODULE_TEAMS if t in e['teams']]
+        pref = c.execute("SELECT value FROM user_prefs WHERE employee_id=? AND key='team'", (r[0],)).fetchone()
+        team = pref[0] if pref and pref[0] in teams else (teams[0] if teams else '')
+        perms = {k: (EDIT if k in EDITABLE else VIEW) for k in FUNC_KEYS} if r[4] else e['perms']   # administrator må alt
+        custom = bool(e['exceptions']) if e['migrated'] else e.get('legacy_status') == 'custom'
+        return {'id': r[0], 'name': r[1], 'teams': teams, 'all_teams': list(e['teams']), 'is_admin': bool(r[4]), 'team': team,
+                'perms': perms, 'custom_perms': custom}
+    return None
+
+
+# --------------------------------------------------------------------------------------------------- tilbagevej
+def _sync_legacy(c, eids=None):
+    """Skriv den effektive adgang i de gamle kolonner, så en ældre version (nedgradering/gendannelse) læser adgangen, som
+    den er nu. Den gamle model kan udtrykke enhver effektiv adgang nøjagtigt: forvalg (NULL) eller tilpassede flueben."""
+    ids = eids if eids is not None else [r[0] for r in c.execute('SELECT employee_id FROM access_users')]
+    roles = _role_map(c)
+    for eid in ids:
+        if not _migrated(c, eid):
+            continue
+        e = effective(c, eid, roles)
+        module = [t for t in MODULE_TEAMS if t in e['teams']]
+        perms = None if e['perms'] == team_defaults(module) else json.dumps(e['perms'], sort_keys=True)
+        c.execute('UPDATE employees SET teams=?,perms=? WHERE id=?', (json.dumps(module), perms, eid))
+
+
+def _rev(c):
+    try:
+        return int(_get(c, REV_KEY) or '1')
+    except ValueError:
+        return 1
+
+
+def _bump(c):
+    n = _rev(c) + 1
+    _put(c, REV_KEY, n)
+    return n
+
+
+# --------------------------------------------------------------------------------------------------- skrivninger
+def _emp(c, eid):
+    r = c.execute('SELECT id,display_name,active,is_admin FROM employees WHERE id=?', (int(eid),)).fetchone()
+    if not r:
+        raise ValueError('Medarbejder findes ikke')
+    return r
+
+
+def _ensure(c, eid, actor):
+    if not _migrated(c, eid):
+        res = migrate(c, actor)
+        if res.get('error') or not _migrated(c, eid):
+            raise ValueError('Medarbejderens rettigheder kunne ikke overføres til den nye model. Intet er ændret.')
+
+
+def _add_member(c, eid, team, actor, reason=''):
+    if not c.execute("SELECT 1 FROM access_members WHERE employee_id=? AND team_key=? AND removed_at=''", (eid, team)).fetchone():
+        c.execute('INSERT INTO access_members(employee_id,team_key,added_at,added_by,reason) VALUES(?,?,?,?,?)', (eid, team, _now(), actor, reason))
+
+
+def _remove_member(c, eid, team, actor, reason=''):
+    c.execute("UPDATE access_members SET removed_at=?,removed_by=?,reason=? WHERE employee_id=? AND team_key=? AND removed_at=''",
+              (_now(), actor, reason, eid, team))
+
+
+def _add_role(c, eid, rid, actor, reason=''):
+    if not c.execute("SELECT 1 FROM access_user_roles WHERE employee_id=? AND role_id=? AND removed_at=''", (eid, rid)).fetchone():
+        c.execute('INSERT INTO access_user_roles(employee_id,role_id,added_at,added_by,reason) VALUES(?,?,?,?,?)', (eid, rid, _now(), actor, reason))
+
+
+def _remove_role(c, eid, rid, actor, reason=''):
+    c.execute("UPDATE access_user_roles SET removed_at=?,removed_by=?,reason=? WHERE employee_id=? AND role_id=? AND removed_at=''",
+              (_now(), actor, reason, eid, rid))
+
+
+def _set_exception(c, eid, func, level, reason, actor):
+    cur = c.execute("SELECT level,reason FROM access_exceptions WHERE employee_id=? AND func=? AND removed_at=''", (eid, func)).fetchone()
+    if cur and cur[0] == level and cur[1] == reason:
+        return
+    _remove_exception(c, eid, func, actor)
+    c.execute('INSERT INTO access_exceptions(employee_id,func,level,reason,created_at,created_by) VALUES(?,?,?,?,?,?)',
+              (eid, func, level, reason, _now(), actor))
+
+
+def _remove_exception(c, eid, func, actor):
+    c.execute("UPDATE access_exceptions SET removed_at=?,removed_by=? WHERE employee_id=? AND func=? AND removed_at=''", (_now(), actor, eid, func))
+
+
+def _reset_to(c, eid, target, actor, reason):
+    """Sæt undtagelserne, så den effektive adgang bliver præcis target. Uændrede undtagelser (samme niveau) bevares."""
+    roles = _role_map(c)
+    st = _state(c, eid)
+    role_perms, _ = _compute([roles[r] for r in st['roles'] if r in roles and not roles[r]['archived']], {})
+    want = _diff_exceptions(target, role_perms)
+    for f in FUNC_KEYS:
+        cur = st['exceptions'].get(f)
+        if f in want:
+            if not cur or cur['level'] != want[f]:
+                _set_exception(c, eid, f, want[f], reason, actor)
+        elif cur:
+            _remove_exception(c, eid, f, actor)
+
+
+def _reason(v):
+    r = str(v or '').strip()[:REASON_MAX]
+    if not r:
+        raise ValueError('En personlig undtagelse kræver en årsag.')
+    return r
+
+
+# --------------------------------------------------------------------------------------------------- den gamle side
+def set_access(c, actor_name, employee_id, teams, is_admin, perms=None, reset=False):
+    """Brugeradministrationens hidtidige side (flueben pr. bruger). Fra v1.36.0 omsættes den til den nye model:
+    teams -> medlemskab + medarbejderrolle; flueben -> undtagelser i forhold til rollerne; "nulstil" -> ingen undtagelser.
+    Den sidste aktive administrator kan ikke fjernes. Køres i én skrivetransaktion."""
+    if not _has_table(c, 'access_users'):
+        return _legacy_set_access(c, actor_name, employee_id, teams, is_admin, perms, reset)
+    teams = [t for t in TEAMS if t in (teams or [])]
+    c.execute('BEGIN IMMEDIATE') if not c.in_transaction else None
+    require_admin(c, actor_name)
+    row = _emp(c, employee_id)
+    eid = row[0]
+    if row[3] and not is_admin:
+        others = c.execute('SELECT COUNT(*) FROM employees WHERE active=1 AND is_admin=1 AND id<>?', (eid,)).fetchone()[0]
+        if row[2] and not others:
+            raise ValueError('Den sidste aktive administrator kan ikke fjernes. Gør en anden til administrator først.')
+    actor = str(actor_name or '')[:120]
+    _ensure(c, eid, actor)
+    before = effective(c, eid)
+    had_exceptions = bool(before['exceptions'])
+    roles = _role_map(c)
+    for t in TEAMS:
+        rid = _member_role(roles, t)
+        if t in teams and t not in before['teams']:
+            _add_member(c, eid, t, actor, 'Brugeradministration')
+            if rid:
+                _add_role(c, eid, rid, actor, 'Brugeradministration')
+        elif t not in teams and t in before['teams']:
+            _remove_member(c, eid, t, actor, 'Brugeradministration')
+            for r in roles.values():
+                if r['team'] == t:
+                    _remove_role(c, eid, r['id'], actor, 'Brugeradministration')
+    if reset:
+        for f in list(_state(c, eid)['exceptions']):
+            _remove_exception(c, eid, f, actor)
+    elif perms is not None:
+        _reset_to(c, eid, clean_perms(perms), actor, OLD_PAGE_REASON)
+    elif had_exceptions:   # kun teams/administrator ændret: behold de tilpassede flueben (som før v1.36.0)
+        _reset_to(c, eid, before['perms'], actor, OLD_PAGE_REASON)
+    c.execute('UPDATE employees SET is_admin=? WHERE id=?', (int(bool(is_admin)), eid))
+    _sync_legacy(c, [eid])
+    _bump(c)
+    return {'id': eid, 'teams': teams, 'is_admin': bool(is_admin)}
+
+
+def access_list(c):
+    """Til den hidtidige Brugeradministration: alle medarbejdere med teams, administrator og flueben (samme svar som før)."""
+    if not _has_table(c, 'access_users'):
+        return _legacy_access_list(c)
+    roles = _role_map(c)
+    out = []
+    for r in c.execute('SELECT id,display_name,initials,active,is_admin FROM employees ORDER BY display_name COLLATE NOCASE'):
+        e = effective(c, r[0], roles)
+        custom = bool(e['exceptions']) if e['migrated'] else e.get('legacy_status') == 'custom'
+        out.append({'id': r[0], 'name': r[1], 'initials': r[2], 'active': bool(r[3]), 'teams': [t for t in TEAMS if t in e['teams']],
+                    'is_admin': bool(r[4]), 'perms': e['perms'], 'custom_perms': custom})
+    tdef = {t: (roles[_member_role(roles, t)]['perms'] if _member_role(roles, t) else TEAM_DEFAULTS[t]) for t in TEAMS}
+    return {'users': out, 'functions': [{'key': f[0], 'label': f[1], 'editable': f[2], 'special': f[3]} for f in FUNCTIONS],
+            'team_defaults': tdef, 'teams': [{'key': t, 'label': TEAM_LABELS[t]} for t in TEAMS], 'active': has_admin(c)}
+
+
+# --------------------------------------------------------------------------------------------------- den nye side (API)
+def _snapshot(c):
+    roles, teams = _role_map(c), _team_map(c)
+    out = {}
+    for r in c.execute('SELECT id,display_name,initials,active,is_admin FROM employees ORDER BY display_name COLLATE NOCASE'):
+        e = effective(c, r[0], roles)
+        out[r[0]] = {'id': r[0], 'name': r[1], 'initials': r[2], 'active': bool(r[3]), 'is_admin': bool(r[4]), 'migrated': e['migrated'],
+                     'teams': e['teams'], 'roles': e['roles'], 'exceptions': e['exceptions'], 'perms': e['perms'], 'explain': e['explain']}
+    return {'users': out, 'roles': roles, 'teams': teams}
+
+
+def overview(c, actor_name):
+    """GET /api/access – kun administrator. Alt, de tre visninger skal bruge (samme data)."""
+    require_admin(c, actor_name)
+    snap = _snapshot(c)
+    rep = _get(c, REPORT_KEY)
+    try:
+        report = json.loads(rep) if rep else {}
+    except ValueError:
+        report = {}
+    return {'rev': _rev(c), 'users': list(snap['users'].values()), 'roles': list(snap['roles'].values()), 'teams': list(snap['teams'].values()),
+            'functions': [{'key': f[0], 'label': f[1], 'editable': f[2], 'special': f[3]} for f in FUNCTIONS],
+            'not_assignable': NOT_ASSIGNABLE, 'not_enforced': NOT_ENFORCED_NOTE, 'migration': report,
+            'migration_error': _get(c, ERROR_KEY), 'active': has_admin(c), 'simulation': True}
+
+
+def _slug(c, label, table, prefix):
+    base = ''.join(ch if ch.isalnum() else '_' for ch in label.casefold().replace('æ', 'ae').replace('ø', 'oe').replace('å', 'aa')).strip('_')[:30] or prefix
+    key, n = f'{prefix}_{base}', 1
+    while c.execute(f'SELECT 1 FROM {table} WHERE key=?', (key,)).fetchone():
+        n += 1
+        key = f'{prefix}_{base}_{n}'
+    return key
+
+
+def _apply(c, actor, ops):
+    """Udfør en kladde (liste af ændringer) i den igangværende transaktion. Returnerer (berørte brugere, rolle-, teamlog)."""
+    if not isinstance(ops, list) or not ops:
+        raise ValueError('Ingen ændringer')
+    if len(ops) > MAX_OPS:
+        raise ValueError(f'For mange ændringer på én gang (højst {MAX_OPS}). Del dem op. Intet er ændret.')
+    touched, role_log, team_log = set(), [], []
+    for op in ops:
+        if not isinstance(op, dict):
+            raise ValueError('Ugyldig ændring')
+        kind = str(op.get('op') or '')
+        teams, roles = _team_map(c), _role_map(c)
+        if kind == 'save_team':
+            t = op.get('team') or {}
+            label = str(t.get('label') or '').strip()[:LABEL_MAX]
+            if not label:
+                raise ValueError('Teamet skal have et navn')
+            color = str(t.get('color') or '')[:20]
+            if t.get('key'):
+                old = teams.get(t['key'])
+                if not old:
+                    raise ValueError('Teamet findes ikke')
+                c.execute('UPDATE access_teams SET label=?,color=? WHERE key=?', (label, color or old['color'], t['key']))
+                team_log.append((t['key'], old, dict(old, label=label, color=color or old['color'])))
+            else:
+                key = _slug(c, label, 'access_teams', 'team')
+                c.execute('INSERT INTO access_teams(key,label,color,sort,has_module,active,created_at,created_by) VALUES(?,?,?,?,0,1,?,?)',
+                          (key, label, color, 100 + len(teams), _now(), actor))
+                team_log.append((key, {}, {'key': key, 'label': label, 'color': color, 'has_module': False}))
+            continue
+        if kind == 'save_role':
+            r = op.get('role') or {}
+            label = str(r.get('label') or '').strip()[:LABEL_MAX]
+            if not label:
+                raise ValueError('Rollen skal have et navn')
+            team = str(r.get('team') or '')
+            if team and team not in teams:
+                raise ValueError('Ukendt team')
+            perms = clean_perms(r.get('perms') or {})
+            lead = 1 if r.get('is_lead') else 0
+            if r.get('id'):
+                old = roles.get(int(r['id']))
+                if not old or old['archived']:
+                    raise ValueError('Rollen findes ikke')
+                c.execute('UPDATE access_roles SET label=?,team_key=?,perms=?,is_lead=?,updated_at=?,updated_by=? WHERE id=?',
+                          (label, team, json.dumps(perms, sort_keys=True), lead, _now(), actor, old['id']))
+                role_log.append((old['key'], old, dict(old, label=label, team=team, perms=perms, is_lead=bool(lead))))
+                touched |= {e for (e,) in c.execute("SELECT employee_id FROM access_user_roles WHERE role_id=? AND removed_at=''", (old['id'],))}
+            else:
+                key = _slug(c, label, 'access_roles', 'role')
+                c.execute('INSERT INTO access_roles(key,label,team_key,perms,is_lead,builtin,created_at,created_by) VALUES(?,?,?,?,?,0,?,?)',
+                          (key, label, team, json.dumps(perms, sort_keys=True), lead, _now(), actor))
+                role_log.append((key, {}, {'key': key, 'label': label, 'team': team, 'perms': perms, 'is_lead': bool(lead)}))
+            continue
+        if kind == 'archive_role':
+            old = roles.get(int(op.get('role_id') or 0))
+            if not old or old['archived']:
+                raise ValueError('Rollen findes ikke')
+            n = c.execute("SELECT COUNT(*) FROM access_user_roles WHERE role_id=? AND removed_at=''", (old['id'],)).fetchone()[0]
+            if n:
+                raise ValueError(f'Rollen "{old["label"]}" er tildelt {n} brugere. Fjern den fra brugerne først.')
+            c.execute('UPDATE access_roles SET archived=1,updated_at=?,updated_by=? WHERE id=?', (_now(), actor, old['id']))
+            role_log.append((old['key'], old, dict(old, archived=True)))
+            continue
+        eid = _emp(c, op.get('employee_id'))[0]
+        _ensure(c, eid, actor)
+        touched.add(eid)
+        st = _state(c, eid)
+        if kind in ('add_member', 'remove_member', 'move_member'):
+            team = str(op.get('team') or op.get('to') or '')
+            if kind == 'move_member':
+                src = str(op.get('from') or '')
+                if src not in st['teams']:
+                    raise ValueError('Brugeren er ikke i det team, der flyttes fra')
+                if team not in teams or not teams[team]['active']:
+                    raise ValueError('Ukendt team')
+                mode = op.get('roles')
+                if mode not in ('swap', 'keep'):
+                    raise ValueError('Vælg, om rollerne skal skiftes eller beholdes ved flytning')
+                _remove_member(c, eid, src, actor, f'Flyttet til {teams[team]["label"]}')
+                _add_member(c, eid, team, actor, f'Flyttet fra {teams.get(src, {}).get("label", src)}')
+                if mode == 'swap':
+                    for rid in st['roles']:
+                        r = roles.get(rid)
+                        if r and r['team'] == src:
+                            _remove_role(c, eid, rid, actor, 'Teamflytning')
+                            new = _member_role(roles, team, r['is_lead']) or _member_role(roles, team)
+                            if new:
+                                _add_role(c, eid, new, actor, 'Teamflytning')
+                continue
+            if team not in teams or (kind == 'add_member' and not teams[team]['active']):
+                raise ValueError('Ukendt team')
+            if kind == 'add_member':
+                _add_member(c, eid, team, actor, str(op.get('reason') or '')[:REASON_MAX])
+            else:
+                mode = op.get('roles')
+                if mode not in ('keep', 'remove'):
+                    raise ValueError('Vælg, om teamets roller skal beholdes eller fjernes')
+                _remove_member(c, eid, team, actor, str(op.get('reason') or '')[:REASON_MAX])
+                if mode == 'remove':
+                    for rid in st['roles']:
+                        if roles.get(rid, {}).get('team') == team:
+                            _remove_role(c, eid, rid, actor, 'Fjernet fra teamet')
+        elif kind in ('add_role', 'remove_role'):
+            rid = int(op.get('role_id') or 0)
+            if rid not in roles or roles[rid]['archived']:
+                raise ValueError('Rollen findes ikke')
+            (_add_role if kind == 'add_role' else _remove_role)(c, eid, rid, actor, str(op.get('reason') or '')[:REASON_MAX])
+        elif kind == 'set_exception':
+            func, level = str(op.get('func') or ''), str(op.get('level') or '')
+            if func not in FUNC_KEYS or level not in LEVELS:
+                raise ValueError('Ugyldig undtagelse')
+            if level == EDIT and func not in EDITABLE:
+                raise ValueError('Funktionen kan ikke rettes – vælg "se" eller "ingen"')
+            _set_exception(c, eid, func, level, _reason(op.get('reason')), actor)
+        elif kind == 'remove_exception':
+            _remove_exception(c, eid, str(op.get('func') or ''), actor)
+        elif kind == 'set_admin':
+            c.execute('UPDATE employees SET is_admin=? WHERE id=?', (int(bool(op.get('is_admin'))), eid))
+        else:
+            raise ValueError('Ukendt ændring: ' + kind[:40])
+    return touched, role_log, team_log
+
+
+def _labels(snap_user, roles, teams):
+    return {'teams': [teams.get(t, {}).get('label', t) for t in snap_user['teams']],
+            'roller': [roles[r]['label'] for r in snap_user['roles'] if r in roles],
+            'undtagelser': {f: e['level'] for f, e in snap_user['exceptions'].items()},
+            'administrator': snap_user['is_admin'],
+            # den faktiske adgang (administrator = alt); adgang uden administratorret vises kun for ikke-administratorer
+            'rettigheder': 'alt (administrator)' if snap_user['is_admin'] else snap_user['perms']}
+
+
+def _diff(before, after):
+    """Før/efter pr. bruger: adgang tilføjet/fjernet pr. funktion (effektiv, med administratorret) og ændret struktur."""
+    out = []
+    for eid, b in before['users'].items():
+        a = after['users'].get(eid)
+        if not a:
+            continue
+        def eff(u):
+            return {k: (EDIT if k in EDITABLE else VIEW) for k in FUNC_KEYS} if u['is_admin'] else u['perms']
+        pb, pa = eff(b), eff(a)
+        added = {f: pa[f] for f in FUNC_KEYS if _RANK[pa.get(f, '')] > _RANK[pb.get(f, '')]}
+        removed = {f: pa.get(f, NONE) for f in FUNC_KEYS if _RANK[pa.get(f, '')] < _RANK[pb.get(f, '')]}
+        lb, la = _labels(b, before['roles'], before['teams']), _labels(a, after['roles'], after['teams'])
+        if added or removed or lb != la:
+            out.append({'id': eid, 'name': a['name'], 'active': a['active'], 'added': added, 'removed': removed,
+                        'before': lb, 'after': la})
+    return out
+
+
+def _check_admin(c, had_admin):
+    if had_admin and not c.execute('SELECT 1 FROM employees WHERE active=1 AND is_admin=1').fetchone():
+        raise ValueError('Den sidste aktive administrator kan ikke fjernes. Gør en anden til administrator først.')
+
+
+def preview(c, actor_name, rev, ops):
+    """POST /api/access/preview – før/efter uden at gemme. Køres og rulles tilbage i samme kode som gem."""
+    require_admin(c, actor_name)
+    actor = str(actor_name or '')[:120]
+    before, had_admin = _snapshot(c), has_admin(c)
+    c.execute('SAVEPOINT access_preview')
+    try:
+        _apply(c, actor, ops)
+        _check_admin(c, had_admin)
+        after = _snapshot(c)
+    finally:
+        c.execute('ROLLBACK TO access_preview')
+        c.execute('RELEASE access_preview')
+    return {'rev': _rev(c), 'stale': str(rev) != str(_rev(c)), 'changes': _diff(before, after)}
+
+
+def save(c, actor_name, rev, ops):
+    """POST /api/access/save – alt eller intet i den igangværende skrivetransaktion (BEGIN IMMEDIATE hos kalderen).
+    Forældet rev -> Stale (409). Logger før/efter i samme transaktion. Skriver den effektive adgang i de gamle kolonner."""
+    require_admin(c, actor_name)
+    if str(rev) != str(_rev(c)):
+        raise Stale('Rettighederne er ændret af en anden, siden siden blev hentet. Genindlæs, før du gemmer. Intet er ændret.', rev=_rev(c))
+    actor = str(actor_name or '')[:120]
+    before, had_admin = _snapshot(c), has_admin(c)
+    touched, role_log, team_log = _apply(c, actor, ops)
+    _check_admin(c, had_admin)
+    after = _snapshot(c)
+    changes = _diff(before, after)
+    import activity
+    for key, old, new in team_log:
+        activity.log(c, 'access_team_changed', 'team', key, old=json.dumps(old, ensure_ascii=False, sort_keys=True) if old else '',
+                     new=json.dumps(new, ensure_ascii=False, sort_keys=True), customer='', ref=new.get('label', ''))
+    for key, old, new in role_log:
+        affected = [ch['name'] for ch in changes if ch['added'] or ch['removed']]
+        activity.log(c, 'access_role_changed', 'role', key, old=json.dumps(old, ensure_ascii=False, sort_keys=True) if old else '',
+                     new=json.dumps(new, ensure_ascii=False, sort_keys=True), customer='', ref=new.get('label', ''),
+                     details={'berørte_brugere': len(affected)})
+    reasons = {}
+    for op in ops:
+        if isinstance(op, dict) and op.get('op') == 'set_exception':
+            reasons.setdefault(int(op.get('employee_id') or 0), []).append(f"{op.get('func')}: {str(op.get('reason') or '').strip()[:REASON_MAX]}")
+    for ch in changes:
+        activity.log(c, 'user_access', 'user', str(ch['id']), old=json.dumps(ch['before'], ensure_ascii=False, sort_keys=True),
+                     new=json.dumps(ch['after'], ensure_ascii=False, sort_keys=True), customer='', ref=ch['name'],
+                     reason='; '.join(reasons.get(ch['id'], []))[:REASON_MAX * 3])
+    _sync_legacy(c, None if role_log else sorted(touched))
+    return {'ok': True, 'rev': _bump(c), 'changes': changes}

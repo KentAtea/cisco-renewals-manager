@@ -149,6 +149,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Bookinglås og manuel Booket (#63, v1.32.0) | `python tests/booking_lock_test.py` · med server (tom database): `python tests/booking_lock_ui_test.py` |
 | Annullér booking (#77, v1.35.0) | `python tests/cancel_booking_test.py` · med server (tom database): `python tests/cancel_booking_ui_test.py` |
 | Koblingsresultat og Line Type (#80, v1.35.1) | `python tests/link_report_test.py` · `python tests/new_coverage_test.py` · med server (tom database): `python tests/link_report_ui_test.py` |
+| Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
@@ -181,6 +182,14 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
 - **Teams og rettigheder (v1.25.0):** defineres kun i `users.py` (funktioner, se/rette, teamenes forvalg). Nye
   handlinger, der ændrer data, skal have en rettighedskontrol på serveren (`ADMIN_POST`/`FUNC_POST` eller `need()` i
   `app.py`). Profilen fra profilskifteren er en testsimulering – ikke et login.
+  **v1.36.0 (#55):** team, rolle og undtagelse er adskilt (`access_teams`, `access_roles`, `access_members`,
+  `access_user_roles`, `access_exceptions`; ændringsnummer `access_rev` i `app_settings`). Medlemskab giver ingen adgang.
+  Effektiv adgang beregnes kun i `users.effective`/`users._compute`: administrator → højeste niveau fra rollerne →
+  undtagelse (giver/fjerner, kræver årsag). `users.can/require/profile` har samme navne og svar. Flytningen
+  (`users.migrate`) sker pr. medarbejder med kontrol før gem; en medarbejder, der ikke er flyttet, følger de gamle regler.
+  Efter hver gemning skrives den effektive adgang i `employees.teams/perms` (tilbagevej). Nye ændringer går gennem
+  `/api/access/preview` og `/api/access/save` (kun administrator, alt eller intet, 409 ved forældet `rev`, log i samme
+  transaktion). Import, eksport og sletning kan ikke tildeles endnu.
 - **EA-test (v1.26.0):** EA-kunder, muligheder, opgaver og EA-aftaler ligger i egne `eaa_`-tabeller (`ea_accounts.py`) med
   datasæt `real`/`demo`. EA-import (`ea_import.py`) skriver aldrig i fælles Cisco-/Renewal-tabeller og afvikler aldrig
   formler eller makroer. Uafklarede EA-beregningsregler bygges ikke, før EA-teamet har svaret.

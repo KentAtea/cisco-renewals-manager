@@ -78,6 +78,28 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.36.0 – Brugere, teams, roller og adgang, del A: model og server (#55) (23-10-2026, under gennemgang – versionsplacering godkendt: v1.36.0)
+**Issue #55, ejerens beslutninger 23-10-2026.** Del A af to (del B er den nye side "Brugere og adgang"). `VERSION` sættes
+først, når begge dele er godkendt til pakning.
+- **Team, rolle og undtagelse er adskilt.** At være med i et team giver ingen adgang i sig selv. Adgang kommer fra roller
+  (pakker af rettigheder) og personlige undtagelser (én funktion for én person, altid med årsag). Administrator må alt.
+- **Startroller** = de hidtidige forvalg: Renewal-medarbejder, EA-medarbejder og Teamansvarlig (Renewal/EA – samme
+  rettigheder som medarbejderrollen, kun en markering).
+- **Alle beholder præcis samme adgang.** Ved første start flyttes hver medarbejder: teams bliver medlemskaber, teamets
+  rolle gives, og tilpassede flueben bliver synlige undtagelser. Programmet kontrollerer for hver medarbejder, at
+  adgangen er den samme, før noget gemmes – ellers ændres intet, og de gamle regler bruges videre. En medarbejder, der
+  oprettes senere, følger de gamle regler (som i dag: Renewal), indtil næste start eller ændring.
+- **Den nuværende side under Indstillinger → Brugeradministration virker som før** – den skriver nu i den nye model.
+- **Nyt på serveren** (bruges af del B): oversigt, forhåndsvisning (før/efter pr. bruger, gemmer intet) og gem (alt eller
+  intet; "ændret af en anden – genindlæs", hvis en anden har gemt imens; undtagelse uden årsag afvises; den sidste
+  administrator kan ikke fjernes; alt logges med før/efter i aktivitetsloggen).
+- **Ikke tildelbart endnu:** import (kun administrator), eksport (følger "se") og sletning (ansvarlig/administrator).
+  Mange lister og søgninger kontrolleres stadig kun i menuen (#27).
+- **Efter en nedgradering** (gendannelse af en ældre pakke) gælder rettighederne fra seneste gemning: den effektive adgang
+  skrives også i de gamle felter, så en ældre version giver præcis samme adgang. Den ældre version kender ikke nye teams uden
+  moduler eller rollerne og viser en bruger, hvis rolle er rettet, som "tilpassede flueben".
+- Tests: `tests/access_model_test.py` · med server (tom database): `tests/access_model_http_test.py`.
+
 # v1.35.1 – Tydeligere koblingsresultat og eksport til Excel (#80) (23-10-2026, under gennemgang – godkendt af ejeren: v1.35.1)
 **Issue #80, ejerens ønske 23-10-2026.** `VERSION` sættes først, når versionen er godkendt til pakning. Ingen installationspakke.
 
