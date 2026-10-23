@@ -111,7 +111,8 @@ users._compute = lambda rl, ex: ({**orig(rl, ex)[0], 'home': 'edit'}, orig(rl, e
 k1 = counts(); c.execute('BEGIN'); res = users.migrate(c); c.execute('COMMIT')
 users._compute = orig
 check(res.get('error') and counts() == k1 and not users._migrated(c, ID['Testprofil M']), 'Fejlet kontrol: intet gemt, medarbejderen følger fortsat de gamle regler')
-check('Testprofil' not in users._get(c, users.ERROR_KEY) and str(ID['Testprofil M']) in users._get(c, users.ERROR_KEY), 'Fejlen nævner medarbejder-ID, ikke navn')
+err = users._get(c, users.ERROR_KEY)
+check('medarbejder-ID' in err and not any(n in err for n in ID), f'Fejlen nævner medarbejder-ID, ikke navn ({err[20:90]})')
 check(users.profile(c, 'Testprofil M')['perms'] == users.TEAM_DEFAULTS[E], 'Adgangen er uændret')
 c.execute('BEGIN'); users.migrate(c); c.execute('COMMIT')
 check(users._migrated(c, ID['Testprofil M']) and not users._get(c, users.ERROR_KEY), 'Med korrekt regel lykkes næste forsøg, og fejlen forsvinder')
@@ -241,6 +242,79 @@ uC = next(u for u in ov['users'] if u['name'] == 'Carl')
 check(uC['explain']['renewal']['source'] == 'exception' and uC['explain']['ea_finder']['roles'] == ['EA-medarbejder'], 'Forklaring pr. funktion (rolle/undtagelse)')
 check(c.execute("SELECT COUNT(*) FROM access_exceptions WHERE removed_at<>''").fetchone()[0] > 0 and
       raises(lambda: c.execute('DELETE FROM access_exceptions'), sqlite3.DatabaseError) != '', 'Fjernede undtagelser bevares som historik og kan ikke slettes')
+
+print('15) [P1 fra review] Ny → gammel version → ændret adgang → ny igen: ændringerne fra den gamle version bevares:')
+# Den gamle version (v1.35.3) læser og skriver kun employees.teams/is_admin/perms. _legacy_set_access er den uændrede kode derfra.
+c.execute("UPDATE employees SET is_admin=1 WHERE display_name='Anna'")
+for who, teams, adm, perms in (('Bo', [R], False, {'home': 'view'}), ('Carl', [], False, None), ('Gustav', [R], True, None)):
+    c.execute('BEGIN IMMEDIATE'); users._legacy_set_access(c, 'Anna', ID[who], teams, adm, perms, perms is None); c.execute('COMMIT')
+old_view = {n: users._legacy_profile(c, n) for n in ('Bo', 'Carl', 'Gustav')}
+n_ua = c.execute("SELECT COUNT(*) FROM activity_log WHERE action='user_access'").fetchone()[0]
+c.execute('BEGIN'); users.setup(c); c.execute('COMMIT')   # genopgradering
+for n in ('Bo', 'Carl', 'Gustav'):
+    p, o = users.profile(c, n), old_view[n]
+    check(p['perms'] == o['perms'] and p['teams'] == o['teams'] and p['is_admin'] == o['is_admin'],
+          f'{n}: adgangen fra den gamle version gælder efter genopgradering ({p["perms"] if not p["is_admin"] else "administrator"})')
+check(users.profile(c, 'Bo')['perms'] == {'home': 'view'} and 'renewal' not in users.profile(c, 'Bo')['perms'], 'Bo: den tilbagekaldte rettighed kommer ikke igen')
+check(users._state(c, ID['Carl'])['teams'] == [] and not users._state(c, ID['Carl'])['roles'], 'Carl: fjernet fra EA i den gamle version – også fjernet her (medlemskab og rolle)')
+ua = c.execute("SELECT entity_key,reason FROM activity_log WHERE action='user_access' AND id>(SELECT MAX(id) FROM activity_log WHERE action='user_access')-10 ORDER BY id").fetchall()
+new_ua = c.execute("SELECT COUNT(*) FROM activity_log WHERE action='user_access'").fetchone()[0] - n_ua
+check(new_ua == 3 and all('ældre version' in r for _, r in ua[-3:]), f'Afstemningen logges for hver ændret bruger med årsag ({new_ua})')
+ops_save([{'op': 'add_member', 'employee_id': ID['Frida'], 'team': R}])   # en senere gemning i den nye model
+check(users.profile(c, 'Bo')['perms'] == {'home': 'view'} and users._legacy_nonadmin(*c.execute('SELECT teams,perms FROM employees WHERE id=?', (ID['Bo'],)).fetchone())[0] == {'home': 'view'},
+      'En senere gemning skriver ikke den gamle adgang tilbage i de gamle kolonner')
+k2 = counts(); c.execute('BEGIN'); users.setup(c); c.execute('COMMIT')
+check(counts() == k2, 'Næste opstart uden ændringer i den gamle version: ingen afstemning')
+
+print('16) [P2 fra review] Rettet standardrolle → ny medarbejder flyttes og kan administreres:')
+rm = users._role_map(c)[RID['renewal_member']]; perms = dict(rm['perms']); perms['renewal'] = 'view'
+ops_save([{'op': 'save_role', 'role': {'id': RID['renewal_member'], 'label': rm['label'], 'team': R, 'perms': perms}}])
+c.execute("INSERT INTO employees(display_name,initials,aliases,active) VALUES('Testprofil N','TPN','[]',1)")   # kolonnens standard: Renewal
+ID['Testprofil N'] = c.execute("SELECT id FROM employees WHERE display_name='Testprofil N'").fetchone()[0]
+legacyN = users.profile(c, 'Testprofil N')['perms']
+c.execute('BEGIN'); res = users.migrate(c); c.execute('COMMIT')
+check(not res.get('error') and users._migrated(c, ID['Testprofil N']), f'Flytningen lykkes ({res.get("error", "")[:80]})')
+eN = users.effective(c, ID['Testprofil N'])
+check(eN['perms'] == legacyN and eN['perms']['renewal'] == 'edit' and eN['exceptions'].get('renewal', {}).get('level') == 'edit',
+      'Samme adgang som før flytningen; forskellen til den rettede rolle er en synlig undtagelse')
+c.execute('BEGIN IMMEDIATE'); users.set_access(c, 'Anna', ID['Testprofil N'], [R, E], False); c.execute('COMMIT')
+check(users.profile(c, 'Testprofil N')['teams'] == [R, E], 'Den nye medarbejder kan administreres bagefter')
+c.execute("UPDATE access_roles SET archived=1 WHERE key='ea_member'")   # arkiveret/manglende standardrolle
+c.execute("INSERT INTO employees(display_name,initials,aliases,active,teams) VALUES('Testprofil O','TPO','[]',1,'[\"ea\"]')")
+ID['Testprofil O'] = c.execute("SELECT id FROM employees WHERE display_name='Testprofil O'").fetchone()[0]
+c.execute('BEGIN'); res = users.migrate(c); c.execute('COMMIT')
+eO = users.effective(c, ID['Testprofil O'])
+check(not res.get('error') and eO['perms'] == users.TEAM_DEFAULTS[E] and not eO['roles'], 'Uden standardrolle: flyttes alligevel med samme adgang (som undtagelser) – ingen blokering')
+c.execute("UPDATE access_roles SET archived=0 WHERE key='ea_member'")
+
+print('17) [P2 fra review] Kun årsagen ændres: vises i forhåndsvisning og logges med gammel/ny årsag:')
+ops_save([{'op': 'set_exception', 'employee_id': ID['Erik'], 'func': 'renewal', 'level': 'view', 'reason': 'Årsag A'}])
+op_b = [{'op': 'set_exception', 'employee_id': ID['Erik'], 'func': 'renewal', 'level': 'view', 'reason': 'Årsag B'}]
+pv = ops_preview(op_b)
+ch = next((x for x in pv['changes'] if x['id'] == ID['Erik']), None)
+check(ch and not ch['added'] and not ch['removed'] and 'Årsag A' in json.dumps(ch['before'], ensure_ascii=False) and 'Årsag B' in json.dumps(ch['after'], ensure_ascii=False),
+      'Forhåndsvisning: ændringen vises med gammel og ny årsag (adgangen er uændret)')
+n_ua = c.execute("SELECT COUNT(*) FROM activity_log WHERE action='user_access'").fetchone()[0]
+activity.set_context('Anna', 'testprofil')   # som serveren gør pr. forespørgsel
+sv = ops_save(op_b)
+activity.clear_context()
+last = c.execute("SELECT old_value,new_value,actor FROM activity_log WHERE action='user_access' ORDER BY id DESC LIMIT 1").fetchone()
+check(len(sv['changes']) == 1 and c.execute("SELECT COUNT(*) FROM activity_log WHERE action='user_access'").fetchone()[0] == n_ua + 1 and
+      'Årsag A' in last[0] and 'Årsag B' in last[1] and last[2] == 'Anna', 'Gem: én hændelse med gammel/ny årsag og bruger')
+st_e = users._state(c, ID['Erik'])['exceptions']['renewal']
+check(st_e['reason'] == 'Årsag B' and st_e['by'] == 'Anna' and st_e['at'], 'Undtagelsen har ny årsag, person og tidspunkt; den gamle er bevaret som historik')
+
+print('18) Fejl i logningen under gem: intet gemmes (alt eller intet):')
+k3, rev3 = counts(), users._rev(c)
+orig_log = activity.log
+def broken(*a, **k): raise RuntimeError('fremprovokeret logfejl')
+activity.log = broken
+try:
+    msg = raises(lambda: ops_save([{'op': 'set_exception', 'employee_id': ID['Erik'], 'func': 'renewal', 'level': 'none', 'reason': 'Årsag C'}]), RuntimeError)
+finally:
+    activity.log = orig_log
+check(msg and counts() == k3 and users._rev(c) == rev3 and users._state(c, ID['Erik'])['exceptions']['renewal']['reason'] == 'Årsag B',
+      'Logfejl: ændringen er rullet tilbage, årsagen er stadig B')
 
 c.close()
 print('\nRESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')

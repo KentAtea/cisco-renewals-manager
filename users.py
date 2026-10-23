@@ -436,11 +436,10 @@ def migrate(c, actor='system'):
         return {'migrated': 0}
     pending = [r for r in c.execute('SELECT id,teams,is_admin,perms,active FROM employees WHERE id NOT IN (SELECT employee_id FROM access_users) ORDER BY id')]
     first = _get(c, MODEL_KEY) != '2'
-    if not pending and not first:
-        return {'migrated': 0}
     stamp = _now()
     c.execute('SAVEPOINT access_migration')
     try:
+        reconciled = _reconcile_legacy(c, actor) if not first else []
         for i, (key, label) in enumerate((('renewal', 'Renewal'), ('ea', 'EA'))):
             c.execute('INSERT OR IGNORE INTO access_teams(key,label,color,sort,has_module,active,created_at,created_by) VALUES(?,?,?,?,1,1,?,?)',
                       (key, label, TEAM_COLORS[key], 10 * (i + 1), stamp, actor))
@@ -457,8 +456,11 @@ def migrate(c, actor='system'):
                 unknown = [str(t) for t in raw_list if t not in TEAMS] if isinstance(raw_list, list) else ['(ulæselig)']
             except ValueError:
                 unknown = ['(ulæselig)']
-            role_ids = [_member_role(roles, t) for t in teams]
-            role_perms = team_defaults(teams)
+            # Gennemgang AFL-92-2 (P2): undtagelserne beregnes mod de roller, der FAKTISK tildeles (databasens indhold –
+            # kan være rettet af administratoren). Mangler eller er en standardrolle arkiveret, gives ingen rolle, og
+            # undtagelserne dækker hele adgangen (ingen blokering).
+            role_ids = [rid for rid in (_member_role(roles, t) for t in teams) if rid]
+            role_perms, _ = _compute([roles[r] for r in role_ids], {})
             exc = _diff_exceptions(target, role_perms)
             c.execute('INSERT INTO access_users(employee_id,migrated_at,source) VALUES(?,?,?)', (eid, stamp, 'v1.36.0'))
             for t in teams:
@@ -488,6 +490,11 @@ def migrate(c, actor='system'):
                                'exceptions': exc, 'role_perms': role_perms, 'target': target})
         if bad:
             raise RuntimeError('Kontrollen af den effektive adgang fejlede for medarbejder-ID ' + ', '.join(map(str, bad)))
+        if not pending and not first:
+            if _get(c, ERROR_KEY):
+                c.execute("DELETE FROM app_settings WHERE key=?", (ERROR_KEY,))
+            c.execute('RELEASE access_migration')
+            return {'migrated': 0, 'reconciled': reconciled}
         old = json.loads(_get(c, REPORT_KEY) or '{}') if not first else {}
         rep = {'migrated_at': old.get('migrated_at', stamp), 'runs': (old.get('runs') or []) + [{'at': stamp, 'migrated': len(pending)}],
                'items': (old.get('items') or []) + report}
@@ -502,12 +509,63 @@ def migrate(c, actor='system'):
                 'medarbejdere': len(pending), 'undtagelser': sum(len(r['exceptions']) for r in report),
                 'afvigelser': len(report)}, source='system', actor='', actor_kind='system')
         c.execute('RELEASE access_migration')
-        return {'migrated': len(pending), 'report': report}
+        return {'migrated': len(pending), 'report': report, 'reconciled': reconciled}
     except Exception as e:
         c.execute('ROLLBACK TO access_migration')
         c.execute('RELEASE access_migration')
         _put(c, ERROR_KEY, f'{_now()}: {e}'[:500])
         return {'migrated': 0, 'error': str(e)}
+
+
+RECONCILE_REASON = 'Ændret i en ældre version af programmet (nedgradering) – afstemt ved opstart'
+
+
+def _reconcile_legacy(c, actor='system'):
+    """Gennemgang AFL-92-2 (P1): efter hver gemning skriver den nye model den effektive adgang i employees.teams/perms.
+    Afviger de gamle felter for en flyttet medarbejder, er de derfor ændret af en ældre version (nedgradering). Den ændring
+    er gyldig og skal gælde – ellers kunne en tilbagekaldt rettighed komme igen. Medlemskab (Renewal/EA), roller og
+    undtagelser afstemmes, så den effektive adgang bliver præcis den gamle versions, og ændringen logges pr. bruger.
+    Teams uden moduler kender den ældre version ikke – de bevares. Administratorret ligger i employees.is_admin (fælles)."""
+    roles, teams = _role_map(c), _team_map(c)
+    done = []
+    rows = c.execute('SELECT e.id,e.display_name,e.teams,e.is_admin,e.perms FROM employees e JOIN access_users a ON a.employee_id=e.id ORDER BY e.id').fetchall()
+    for eid, name, teams_raw, is_admin, perms_raw in rows:
+        legacy, _ = _legacy_nonadmin(teams_raw, perms_raw)
+        lteams = _teams(teams_raw)
+        e = effective(c, eid, roles)
+        module_now = [t for t in MODULE_TEAMS if t in e['teams']]
+        if legacy == e['perms'] and lteams == module_now:
+            continue
+        before = _labels(_snap_user(c, eid, roles), roles, teams)
+        for t in MODULE_TEAMS:
+            if t in lteams and t not in module_now:
+                _add_member(c, eid, t, actor, RECONCILE_REASON)
+                rid = _member_role(roles, t)
+                if rid:
+                    _add_role(c, eid, rid, actor, RECONCILE_REASON)
+            elif t not in lteams and t in module_now:
+                _remove_member(c, eid, t, actor, RECONCILE_REASON)
+                for rid in e['roles']:
+                    if roles.get(rid, {}).get('team') == t:
+                        _remove_role(c, eid, rid, actor, RECONCILE_REASON)
+        _reset_to(c, eid, legacy, actor, RECONCILE_REASON)
+        if effective(c, eid)['perms'] != legacy:
+            raise RuntimeError(f'Afstemningen med den ældre version fejlede for medarbejder-ID {eid}')
+        after = _labels(_snap_user(c, eid, roles), roles, teams)
+        if _has_table(c, 'activity_log'):
+            import activity
+            activity.log(c, 'user_access', 'user', str(eid), old=json.dumps(before, ensure_ascii=False, sort_keys=True),
+                         new=json.dumps(after, ensure_ascii=False, sort_keys=True), customer='', ref=name, reason=RECONCILE_REASON,
+                         source='system', actor='', actor_kind='system')
+        done.append(eid)
+    return done
+
+
+def _snap_user(c, eid, roles=None):
+    r = c.execute('SELECT id,display_name,initials,active,is_admin FROM employees WHERE id=?', (eid,)).fetchone()
+    e = effective(c, eid, roles)
+    return {'id': r[0], 'name': r[1], 'initials': r[2], 'active': bool(r[3]), 'is_admin': bool(r[4]), 'migrated': e['migrated'],
+            'teams': e['teams'], 'roles': e['roles'], 'exceptions': e['exceptions'], 'perms': e['perms'], 'explain': e['explain']}
 
 
 # --------------------------------------------------------------------------------------------------- profil (alle kald)
@@ -697,10 +755,8 @@ def access_list(c):
 def _snapshot(c):
     roles, teams = _role_map(c), _team_map(c)
     out = {}
-    for r in c.execute('SELECT id,display_name,initials,active,is_admin FROM employees ORDER BY display_name COLLATE NOCASE'):
-        e = effective(c, r[0], roles)
-        out[r[0]] = {'id': r[0], 'name': r[1], 'initials': r[2], 'active': bool(r[3]), 'is_admin': bool(r[4]), 'migrated': e['migrated'],
-                     'teams': e['teams'], 'roles': e['roles'], 'exceptions': e['exceptions'], 'perms': e['perms'], 'explain': e['explain']}
+    for (eid,) in c.execute('SELECT id FROM employees ORDER BY display_name COLLATE NOCASE').fetchall():
+        out[eid] = _snap_user(c, eid, roles)
     return {'users': out, 'roles': roles, 'teams': teams}
 
 
@@ -855,7 +911,8 @@ def _apply(c, actor, ops):
 def _labels(snap_user, roles, teams):
     return {'teams': [teams.get(t, {}).get('label', t) for t in snap_user['teams']],
             'roller': [roles[r]['label'] for r in snap_user['roles'] if r in roles],
-            'undtagelser': {f: e['level'] for f, e in snap_user['exceptions'].items()},
+            # Gennemgang AFL-92-2 (P3): årsagen er en del af før/efter – en ændret årsag vises og logges
+            'undtagelser': {f: {'niveau': e['level'], 'årsag': e['reason']} for f, e in snap_user['exceptions'].items()},
             'administrator': snap_user['is_admin'],
             # den faktiske adgang (administrator = alt); adgang uden administratorret vises kun for ikke-administratorer
             'rettigheder': 'alt (administrator)' if snap_user['is_admin'] else snap_user['perms']}
