@@ -97,7 +97,7 @@ with sync_playwright() as p:
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     br.close()
 
-st, a = call('GET', '/api/activity?' + urllib.parse.urlencode({'limit': 20}), profile=ADMIN)
+st, a = call('GET', '/api/activity/log?' + urllib.parse.urlencode({'limit': 20}), profile=ADMIN)
 labels = json.dumps(a, ensure_ascii=False) if st == 200 else ''
 check(st == 200 and 'Gentegningskladde oprettet' in labels, f'Aktivitetsloggen viser "Gentegningskladde oprettet" ({st})')
 print('\nRESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')

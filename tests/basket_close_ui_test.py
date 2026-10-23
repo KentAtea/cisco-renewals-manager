@@ -104,7 +104,7 @@ with sync_playwright() as p:
     check(pg.locator('#bkList tr[data-bk]').count() == 0, 'Filtret "Åbne kurve" viser den ikke')
     pg.click('#bkDetail [data-hist-type="basket"]'); pg.wait_for_timeout(900)
     h = pg.inner_text('#histBody')
-    check('Fornyelseskurv afsluttet' in h and 'Bo · testprofil' in h, 'Historikken viser afslutningen med person')
+    check('Gentegningskladde afsluttet' in h and 'Bo · testprofil' in h, 'Historikken viser afslutningen med person')
     pg.click('#histClose')
     pg.click('#bkReopen'); pg.wait_for_selector('#bkROGo'); pg.click('#bkROGo'); pg.wait_for_timeout(400)
     check('Skriv en kort årsag' in pg.inner_text('#bkROMsg'), 'Genåbn uden årsag: besked, intet sker')
@@ -122,7 +122,7 @@ with sync_playwright() as p:
     check(st == 200 and x.get('state') == 'cancelled', 'GK-00002 er annulleret (ved siden af den åbne GK-00001)')
     sent = []
     pg.on('request', lambda rq: sent.append(rq.url) if '/api/baskets?' in rq.url else None)
-    pg.select_option('#bkState', label='Alle kurve'); pg.wait_for_timeout(1000)   # som brugeren vælger det (teksten)
+    pg.select_option('#bkState', label='Alle gentegningskladder'); pg.wait_for_timeout(1000)   # som brugeren vælger det (teksten)
     q = urllib.parse.parse_qs(urllib.parse.urlparse(sent[-1]).query, keep_blank_values=True) if sent else {}
     check(q.get('state') == ['all'], f'Filtret "Alle kurve" sender state=all til serveren ({q.get("state")})')
     shown = pg.inner_text('#bkList')

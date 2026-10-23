@@ -117,7 +117,7 @@ with sync_playwright() as p:
     check(any('lagt i GK-00002' in d for d in dialogs), 'GK-00002 oprettet')
     to_overview()
     row3 = pg.locator(f'#rnRows tr[data-rid="{overview()[INST(3)]["rid"]}"]')
-    check(row3.locator('.bk-warn').count() == 1 and row3.locator('.bk-warn').get_attribute('title') == 'Linjen ligger i fornyelseskurv GK-00001 og GK-00002',
+    check(row3.locator('.bk-warn').count() == 1 and row3.locator('.bk-warn').get_attribute('title') == 'Linjen ligger i gentegningskladde GK-00001 og GK-00002',
           'Gul ⚠ med kurvnumrene ved musen over')
     check(row3.locator('.rn-blink').all_inner_texts() == ['GK-00001', 'GK-00002'], 'Linjen viser begge kurvnumre')
     os.makedirs('shots', exist_ok=True); row3.locator('.bk-warn').hover(); pg.wait_for_timeout(300)
@@ -166,7 +166,7 @@ with sync_playwright() as p:
     check(pg.locator('#bkDetail [data-bkm]:checked').count() == 2 and 'kundekonto 995' in pg.inner_text('#bkMsg'), 'Markér kundekonto markerer kontoens 2 linjer')
     pg.locator('#basketPanel').screenshot(path='shots/basket_kurv.png')
     pg.click('#bkMove'); pg.wait_for_selector('#bkDialog[open]')
-    check('fjernes kun fra denne kurv' in pg.inner_text('#bkDlgBody') and pg.locator('#bkDlgSrc [data-bk-rm]').count() == 0,
+    check('fjernes kun fra denne gentegningskladde' in pg.inner_text('#bkDlgBody') and pg.locator('#bkDlgSrc [data-bk-rm]').count() == 0,
           'Fra en kurv: linjerne fjernes kun fra denne kurv (ingen andre kildekurve at vælge)')
     t = plan_text()
     check('Fjernes fra GK-00001: 2' in t and 'Tilføjes til (ny gentegningskladde): 2' in t, f'Opsummering ved flytning fra kurven ({t[:160]!r})')
@@ -177,7 +177,7 @@ with sync_playwright() as p:
     check(b3 and b3['lines'] == 2 and b3['name'] == 'TESTKUNDE PHI DRIFT', 'Kundekontoen har fået sin egen kurv GK-00003')
     pg.click('#bkDetail [data-hist-type="basket"]'); pg.wait_for_selector('#histDialog[open]'); pg.wait_for_timeout(1200)
     h = pg.inner_text('#histBody')
-    check('Linje lagt i fornyelseskurv' in h and 'Linje fjernet fra fornyelseskurv' in h and 'Bo' in h, '🕘 Historik på kurven viser hændelser med person')
+    check('Linje lagt i gentegningskladde' in h and 'Linje fjernet fra gentegningskladde' in h and 'Bo' in h, '🕘 Historik på kurven viser hændelser med person')
     pg.click('#histClose')
 
     print('6) Uden redigeringsret: kun visning:')
