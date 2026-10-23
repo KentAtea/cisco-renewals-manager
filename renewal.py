@@ -201,11 +201,34 @@ def _offers(c, pmc_ids):
     return out
 
 
+def _unlinked(r, links):
+    """#84 (v1.35.3): True, når linjen hverken har en tilbudslinje (samme instans- eller serienummer) eller en aktiv
+    kurvtilknytning. Så giver pmc.link_for_row altid 'not_started', og de dyre opslag kan springes over. Findes nøglen,
+    bruges den fulde funktion uændret – genvejen tjekker kun, om der overhovedet er noget at slå op."""
+    inst, ser = history._norm(r.get('instance')), history._norm(r.get('serial'))
+    if (inst and ('I', inst) in links) or (ser and ('S', ser) in links):
+        return False
+    bm = getattr(links, 'baskets', None)
+    if bm:
+        ident = str(r.get('ident') or '')
+        if ident:
+            if bm['ident'].get(ident):
+                return False
+        elif (inst and bm['I'].get(inst)) or (not inst and ser and bm['S'].get(ser)):
+            return False
+    return True
+
+
 def classify_row(r, offers, links):
     """(kategori, afledt status, tilbudsnr., tilbudsbehandling) for én linje i overblikket – samme regel overalt."""
     offer = offers.get(r.get('pmc_id'), '') if r.get('pmc_id') is not None else ''
     # v1.31.0 (#59): basket_ident = linjens overbliks-nøgle til fornyelseskurven (tilbudskoblingen er uændret)
-    treatment = pmc.link_for_row({'instance': r.get('instance'), 'serial': r.get('serial'), 'end_iso': r.get('end_iso'), 'basket_ident': r.get('ident')}, links)['treatment'] if links is not None else ''
+    if links is None:
+        treatment = ''
+    elif _unlinked(r, links):   # #84: samme resultat som link_for_row, uden opslagene
+        treatment = 'not_started'
+    else:
+        treatment = pmc.link_for_row({'instance': r.get('instance'), 'serial': r.get('serial'), 'end_iso': r.get('end_iso'), 'basket_ident': r.get('ident')}, links)['treatment']
     cat, derived = statuses.classify(r.get('customer_status'), statuses.is_optout(r.get('nav')), offer, treatment)
     return cat, derived, offer, treatment
 

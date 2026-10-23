@@ -373,6 +373,9 @@ def quote_links_c(c):
    if not isinstance(line,dict):continue
    key=quote_key(line)
    if not key:continue
+   # v1.35.1 (#80, gennemgang af PR #81): Ciscos Line Type NEW (ny dækning) er ikke en fornyelse og kobles ikke – ingen
+   # afledt I gang, ansvarlig, overlap eller lås. Springes over FØR dubletreglen. Linjer uden Line Type kobles som hidtil.
+   if str(line.get('line_type') or '').strip().upper()=='NEW':continue
    excluded=line.get('excluded') is True
    if key in seen:   # samme nummer to gange i ét tilbud: tilvalgt vinder
     if not excluded:
