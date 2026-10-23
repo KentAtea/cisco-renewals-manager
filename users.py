@@ -576,7 +576,9 @@ def _reconcile_legacy(c, actor='system'):
         module_now = [t for t in MODULE_TEAMS if t in e['teams']]
         if legacy == e['perms'] and lteams == module_now:
             continue
-        before = _labels(_snap_user(c, eid, roles), roles, teams)
+        # Gennemgang AFL-92-6: loggen viser modellens faktiske før/efter (roller, undtagelser, årsager) – også når reserven
+        # (de gamle kolonner) håndhæves, fordi en tidligere afstemning fejlede. Reserven fjernes først efter vellykket afslutning.
+        before = _labels(_snap_user(c, eid, roles, model=True), roles, teams)
         for t in MODULE_TEAMS:
             if t in lteams and t not in module_now:
                 _add_member(c, eid, t, actor, RECONCILE_REASON)
@@ -591,7 +593,7 @@ def _reconcile_legacy(c, actor='system'):
         _reset_to(c, eid, legacy, actor, RECONCILE_REASON)
         if effective(c, eid, model=True)['perms'] != legacy:
             raise RuntimeError(f'Afstemningen med den ældre version fejlede for medarbejder-ID {eid}')
-        after = _labels(_snap_user(c, eid, roles), roles, teams)
+        after = _labels(_snap_user(c, eid, roles, model=True), roles, teams)
         if _has_table(c, 'activity_log'):
             import activity
             activity.log(c, 'user_access', 'user', str(eid), old=json.dumps(before, ensure_ascii=False, sort_keys=True),
@@ -601,9 +603,10 @@ def _reconcile_legacy(c, actor='system'):
     return done
 
 
-def _snap_user(c, eid, roles=None):
+def _snap_user(c, eid, roles=None, model=False):
+    """model=True: den nye models faktiske struktur og adgang, også mens reserven gælder (bruges af afstemningens log)."""
     r = c.execute('SELECT id,display_name,initials,active,is_admin FROM employees WHERE id=?', (eid,)).fetchone()
-    e = effective(c, eid, roles)
+    e = effective(c, eid, roles, model=model)
     return {'id': r[0], 'name': r[1], 'initials': r[2], 'active': bool(r[3]), 'is_admin': bool(r[4]), 'migrated': e['migrated'],
             'teams': e['teams'], 'roles': e['roles'], 'exceptions': e['exceptions'], 'perms': e['perms'], 'explain': e['explain']}
 

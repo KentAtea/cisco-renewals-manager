@@ -394,8 +394,24 @@ check(ov['reconcile_failed'] and 'ældre version' in ov['migration_error'], 'Ove
 c.execute('BEGIN'); users.setup(c); c.execute('COMMIT')
 check(not users.reconcile_failed(c) and users.profile(c, 'Dorthe')['perms'] == {'home': 'view'} and users._migrated(c, nid),
       'Næste opstart: afstemningen lykkes, Dorthe har stadig kun forsiden, nye medarbejdere flyttes')
-check(c.execute("SELECT COUNT(*) FROM activity_log WHERE action='user_access' AND entity_key=? AND reason LIKE '%ældre version%'", (str(ID['Dorthe']),)).fetchone()[0] >= 1,
-      'Afstemningen er logget for Dorthe')
+rows = c.execute("SELECT old_value,new_value,reason FROM activity_log WHERE action='user_access' AND entity_key=? AND reason LIKE '%ældre version%' ORDER BY id", (str(ID['Dorthe']),)).fetchall()
+check(len(rows) == 1, f'Afstemningen er logget én gang for Dorthe (kun den vellykkede opstart) ({len(rows)})')
+if rows:
+    old_l, new_l = json.loads(rows[-1][0]), json.loads(rows[-1][1])
+    # Gennemgang AFL-92-6: loggen viser modellens faktiske struktur – ikke reservens gamle kolonner
+    check(old_l != new_l, 'Loggens før og efter er forskellige')
+    check(set(old_l['roller']) == {'Renewal-medarbejder', 'EA-medarbejder'} and old_l['rettigheder'] != {'home': 'view'} and
+          old_l['undtagelser'].get('renewal', {}).get('niveau') == 'none' and old_l['undtagelser']['renewal']['årsag'] == 'Test 1: ingen adgang',
+          f'Før: modellens roller, adgang og undtagelser med årsag ({old_l["roller"]}, {sorted(old_l["undtagelser"])})')
+    added_exc = {f: u for f, u in new_l['undtagelser'].items() if f not in old_l['undtagelser']}
+    check(set(new_l['roller']) == set(old_l['roller']) and new_l['rettigheder'] == {'home': 'view'} and 'EA' in new_l['teams'],
+          'Efter: rollerne er bevaret, EA-medlemskabet fra den ældre version er tilføjet, adgangen er kun forsiden')
+    check(set(added_exc) == set(old_l['rettigheder']) - {'home'} and
+          all(u == {'niveau': 'none', 'årsag': users.RECONCILE_REASON} for u in added_exc.values()),
+          f'Efter: nye undtagelser "ingen" med afstemningens årsag for netop den fjernede adgang ({sorted(added_exc)})')
+    check(all(new_l['undtagelser'][f] == u for f, u in old_l['undtagelser'].items()),
+          'Efter: de eksisterende undtagelser står med deres oprindelige årsag')
+    check(rows[-1][2] == users.RECONCILE_REASON, 'Hændelsens årsag er afstemningen')
 check(ops_save([{'op': 'add_member', 'employee_id': ID['Bo'], 'team': E}])['ok'], 'Ændringer kan gemmes igen')
 
 print('21) Fejl i opstartens afstemning ved første flytning af nye medarbejdere rører ikke de flyttede:')
