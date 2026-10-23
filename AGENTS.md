@@ -148,6 +148,7 @@ Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig
 | Fornyelseskurve (v1.31.0) | `python tests/basket_test.py` · `python tests/basket_close_test.py` (afslut/annullér/genåbn) · med server (tom database): `python tests/basket_ui_test.py` · `python tests/basket_close_ui_test.py` |
 | Bookinglås og manuel Booket (#63, v1.32.0) | `python tests/booking_lock_test.py` · med server (tom database): `python tests/booking_lock_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
+| Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
@@ -209,6 +210,15 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme
   fornyelse – aldrig kundenavn. QS må sætte serviceansvarlig (`qs.overlay` i `renewal.build`) og KAM (`qs.kam_map`);
   QS-tilbudsnr. er kun en reference; Servicetilstand: PMC-arket gælder i testfasen. Feltmapping: `QS_IMPORT.md`.
+- **Behandlingsfrist og notifikationer (#64):** defineres i `deadlines.py` (tabellerne `quote_deadlines` og
+  `notifications`, aktiveringsdatoen i `app_settings`) og `basket_lines.deadline` (`baskets.line_deadline`). Tre
+  kalendermåneder (`deadlines.add_months`, månedsslut); fristen gælder til og med fristdagen. En udløbet frist fjerner kun
+  kurvens/tilbuddets afledte I gang (`baskets.active_map`, `pmc.quote_links_c`) – intet skrives som status. Start, kilde
+  og overgangsperiode gemmes én gang og kan ikke ændres; en frist kan kun gøres senere (aktiv forlængelse med årsag, log
+  `deadline_extended` i samme transaktion). Samme linje i samme fornyelse beholder sin frist ved flytning, fjernelse/
+  genplacering og tilføjelse til en anden kurv (`baskets._new_deadline`, ejerens beslutning 23-10-2026); genåbning forlænger ikke.
+  Interne frister ændrer aldrig Ciscos datoer eller prisbeskyttelse. Notifikationer: kun de tre typer i `deadlines.KIND_LABELS`;
+  læs/ulæst/slet ændrer kun beskeden, og en slettet besked genskabes aldrig. `CRM_TEST_TODAY` er kun til test.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.
