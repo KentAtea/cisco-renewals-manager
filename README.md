@@ -100,7 +100,7 @@ først, når begge dele er godkendt til pakning.
   moduler eller rollerne og viser en bruger, hvis rolle er rettet, som "tilpassede flueben".
 - **Tilbage til den nye version igen:** ændringer, der er lavet i den ældre version, gælder. De afstemmes én gang ved
   opstart og logges. Lykkes afstemningen ikke, gælder den ældre versions adgang for alle, og rettigheder kan ikke ændres,
-  før en senere opstart lykkes. Fejlen vises i Brugeradministration.
+  før en senere opstart lykkes. Et forsøg på at gemme viser forklaringen (og oversigten `/api/access` viser fejlen).
 - Tests: `tests/access_model_test.py` · med server (tom database): `tests/access_model_http_test.py`.
 
 # v1.35.3 – samlet pakke (23-10-2026)
