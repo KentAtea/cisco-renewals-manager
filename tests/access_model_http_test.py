@@ -67,5 +67,16 @@ print('4) Sidste administrator:')
 rev = call('GET', '/api/access', profile=ADMIN)[1]['rev']
 st, x = call('POST', '/api/access/save', {'rev': rev, 'changes': [{'op': 'set_admin', 'employee_id': emps[ADMIN], 'is_admin': False}]}, ADMIN)
 check(st == 400 and 'sidste aktive administrator' in x.get('error', '') and call('GET', '/api/me', profile=ADMIN)[1]['profile']['is_admin'], 'Kan ikke fjernes (400) – intet ændret')
+print('5) [AFL-92-4] Blandet ændringsliste via serveren: tilbagekaldelse for en flyttet bruger + rolle til en ny medarbejder:')
+st, x = call('POST', '/api/employees/save', {'display_name': 'Testprofil N', 'initials': 'TPN', 'active': True}, ADMIN)
+emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['employees']}
+check(st == 200 and 'Testprofil N' in emps, 'Ny medarbejder oprettet (endnu ikke flyttet)')
+rev = call('GET', '/api/access', profile=ADMIN)[1]['rev']
+mixed = [{'op': 'set_exception', 'employee_id': emps[REN], 'func': 'renewal', 'level': 'none', 'reason': 'Test: ingen fornyelser'},
+         {'op': 'add_role', 'employee_id': emps['Testprofil N'], 'role_id': RID['ea_member']}]
+st, sv = call('POST', '/api/access/save', {'rev': rev, 'changes': mixed}, ADMIN)
+bo = call('GET', '/api/me', profile=REN)[1]['profile']
+check(st == 200 and 'renewal' not in bo['perms'] and {emps[REN], emps['Testprofil N']} <= {c['id'] for c in sv.get('changes', [])},
+      'Bo har ikke længere Renewal (tilbagekaldelsen er ikke ophævet), og svaret omfatter begge')
 print('\nRESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

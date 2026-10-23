@@ -98,6 +98,9 @@ først, når begge dele er godkendt til pakning.
 - **Efter en nedgradering** (gendannelse af en ældre pakke) gælder rettighederne fra seneste gemning: den effektive adgang
   skrives også i de gamle felter, så en ældre version giver præcis samme adgang. Den ældre version kender ikke nye teams uden
   moduler eller rollerne og viser en bruger, hvis rolle er rettet, som "tilpassede flueben".
+- **Tilbage til den nye version igen:** ændringer, der er lavet i den ældre version, gælder. De afstemmes én gang ved
+  opstart og logges. Lykkes afstemningen ikke, gælder den ældre versions adgang for alle, og rettigheder kan ikke ændres,
+  før en senere opstart lykkes. Fejlen vises i Brugeradministration.
 - Tests: `tests/access_model_test.py` · med server (tom database): `tests/access_model_http_test.py`.
 
 # v1.35.3 – samlet pakke (23-10-2026)

@@ -316,6 +316,93 @@ finally:
 check(msg and counts() == k3 and users._rev(c) == rev3 and users._state(c, ID['Erik'])['exceptions']['renewal']['reason'] == 'Årsag B',
       'Logfejl: ændringen er rullet tilbage, årsagen er stadig B')
 
+print('19) [P1 fra review AFL-92-4] Blandet ændringsliste – flyttet og endnu ikke flyttet medarbejder, begge rækkefølger:')
+def new_emp(name, ini, teams='["renewal"]'):
+    c.execute('INSERT INTO employees(display_name,initials,aliases,active,teams) VALUES(?,?,?,1,?)', (name, ini, '[]', teams))
+    ID[name] = c.execute('SELECT id FROM employees WHERE display_name=?', (name,)).fetchone()[0]
+    return ID[name]
+def legacy_cols(eid):
+    return users._legacy_nonadmin(*c.execute('SELECT teams,perms FROM employees WHERE id=?', (eid,)).fetchone())[0]
+for order, func, who_new in ((1, 'renewal', 'Testprofil P'), (2, 'subs', 'Testprofil Q')):
+    nid = new_emp(who_new, who_new[-1] * 3)
+    check(not users._migrated(c, nid), f'Rækkefølge {order}: {who_new} er endnu ikke flyttet')
+    restrict = {'op': 'set_exception', 'employee_id': ID['Dorthe'], 'func': func, 'level': 'none', 'reason': f'Test {order}: ingen adgang'}
+    grant = {'op': 'add_role', 'employee_id': nid, 'role_id': RID['ea_member']}
+    ops = [restrict, grant] if order == 1 else [grant, restrict]
+    pv = ops_preview(ops)
+    check({ID['Dorthe'], nid} <= {x['id'] for x in pv['changes']} and
+          next(x for x in pv['changes'] if x['id'] == ID['Dorthe'])['removed'].get(func) == 'none',
+          f'Rækkefølge {order}: forhåndsvisningen viser begge brugere og den fjernede adgang')
+    sv = ops_save(ops)
+    pD = users.profile(c, 'Dorthe')
+    check(func not in pD['perms'] and users._state(c, ID['Dorthe'])['exceptions'].get(func, {}).get('level') == 'none',
+          f'Rækkefølge {order}: Dorthes tilbagekaldte {func} er gemt (ikke ophævet af flytningen)')
+    check({ID['Dorthe'], nid} <= {x['id'] for x in sv['changes']}, f'Rækkefølge {order}: svaret omfatter begge brugere')
+    check(func not in legacy_cols(ID['Dorthe']) and users._migrated(c, nid) and RID['ea_member'] in users._state(c, nid)['roles']
+          and legacy_cols(nid) == users.effective(c, nid)['perms'],
+          f'Rækkefølge {order}: de gamle kolonner har den nye adgang; {who_new} er flyttet og har EA-rollen')
+    k = counts(); c.execute('BEGIN'); users.setup(c); c.execute('COMMIT')
+    check(counts() == k and func not in users.profile(c, 'Dorthe')['perms'], f'Rækkefølge {order}: næste opstart afstemmer intet og ændrer intet')
+# Rolleændring før flytning i samme liste
+rm = users._role_map(c)[RID['renewal_member']]; perms = dict(rm['perms']); perms['customers'] = 'view'
+nid = new_emp('Testprofil R', 'RRR')
+legacyR = users.profile(c, 'Testprofil R')['perms']
+holders = [e for (e,) in c.execute("SELECT employee_id FROM access_user_roles WHERE role_id=? AND removed_at=''", (RID['renewal_member'],))]
+exp_holders = {e: users.effective(c, e) for e in holders}
+ops_save([{'op': 'save_role', 'role': {'id': RID['renewal_member'], 'label': rm['label'], 'team': R, 'perms': perms}},
+          {'op': 'add_member', 'employee_id': nid, 'team': E}])
+eR = users.effective(c, nid)
+check(users._migrated(c, nid) and eR['perms'] == legacyR, 'Rolleændring før flytning: den nye medarbejder flyttes med sin hidtidige adgang')
+ok = all(users.effective(c, e)['perms'] == users._compute([users._role_map(c)[r] for r in users._state(c, e)['roles']], users._state(c, e)['exceptions'])[0]
+         and users.effective(c, e)['perms'] == legacy_cols(e) for e in holders)
+check(ok, 'Rolleændring før flytning: rollens nye rettigheder gælder for rollens brugere og står i de gamle kolonner (ikke ophævet)')
+k = counts(); c.execute('BEGIN'); users.setup(c); c.execute('COMMIT')
+check(counts() == k, 'Næste opstart: ingen afstemning efter rolleændringen')
+
+print('20) [P1 fra review AFL-92-4] Fejl i logningen under opstartens afstemning: den ældre versions begrænsning gælder:')
+# Ny → gammel: Dorthe begrænses til kun forsiden i den gamle version (uændret kode fra v1.35.3)
+c.execute('BEGIN IMMEDIATE'); users._legacy_set_access(c, 'Anna', ID['Dorthe'], [R, E], False, {'home': 'view'}); c.execute('COMMIT')
+cols_before = c.execute('SELECT teams,perms,is_admin FROM employees ORDER BY id').fetchall()
+k4, rev4 = counts(), users._rev(c)
+nid = new_emp('Testprofil S', 'SSS')
+orig_log = activity.log
+def broken(*a, **k): raise RuntimeError('fremprovokeret logfejl under afstemning')
+activity.log = broken
+try:
+    c.execute('BEGIN'); res = users.setup(c); c.execute('COMMIT')   # opstart: må ikke stoppe programmet
+finally:
+    activity.log = orig_log
+check(users.reconcile_failed(c), 'Afstemningen fejlede og er markeret (ingen stille fortsættelse med den nye models adgang)')
+pD = users.profile(c, 'Dorthe')
+check(pD['perms'] == {'home': 'view'} and not users.can(c, 'Dorthe', 'renewal', 'edit') and not users.can(c, 'Dorthe', 'renewal'),
+      'Dorthe: kun forsiden – den tilbagekaldte adgang kommer IKKE igen (users.can = False)')
+check(users.profile(c, 'Bo')['perms'] == users._legacy_profile(c, 'Bo')['perms'] and
+      all(users.profile(c, n)['perms'] == users._legacy_profile(c, n)['perms'] for n in ('Anna', 'Carl', 'Erik', 'Frida')),
+      'Alle følger den ældre versions adgang, så længe afstemningen mangler')
+check(c.execute('SELECT teams,perms,is_admin FROM employees ORDER BY id').fetchall()[:len(cols_before)] == cols_before and
+      counts()[:4] == k4[:4] and users._rev(c) == rev4, 'Intet er ændret eller skrevet tilbage i de gamle kolonner')
+check(not users._migrated(c, nid), 'Ingen flytning af nye medarbejdere imens')
+for what, fn in (('gem', lambda: ops_save([{'op': 'add_member', 'employee_id': ID['Bo'], 'team': E}])),
+                 ('forhåndsvisning', lambda: ops_preview([{'op': 'add_member', 'employee_id': ID['Bo'], 'team': E}])),
+                 ('den hidtidige side', lambda: txn(lambda: users.set_access(c, 'Anna', ID['Dorthe'], [R], False)))):
+    check('ældre version' in raises(fn, ValueError), f'Ændringer afvises med forklaring ({what})')
+check(c.execute('SELECT teams,perms FROM employees WHERE id=?', (ID['Dorthe'],)).fetchone() == cols_before[[r[0] for r in c.execute('SELECT id FROM employees ORDER BY id')].index(ID['Dorthe'])][:2],
+      'Dorthes gamle kolonner er uændrede efter de afviste forsøg')
+ov = users.overview(c, 'Anna')
+check(ov['reconcile_failed'] and 'ældre version' in ov['migration_error'], 'Oversigten viser fejlen')
+# Næste opstart uden logfejl: afstemningen lykkes, og begrænsningen bevares
+c.execute('BEGIN'); users.setup(c); c.execute('COMMIT')
+check(not users.reconcile_failed(c) and users.profile(c, 'Dorthe')['perms'] == {'home': 'view'} and users._migrated(c, nid),
+      'Næste opstart: afstemningen lykkes, Dorthe har stadig kun forsiden, nye medarbejdere flyttes')
+check(c.execute("SELECT COUNT(*) FROM activity_log WHERE action='user_access' AND entity_key=? AND reason LIKE '%ældre version%'", (str(ID['Dorthe']),)).fetchone()[0] >= 1,
+      'Afstemningen er logget for Dorthe')
+check(ops_save([{'op': 'add_member', 'employee_id': ID['Bo'], 'team': E}])['ok'], 'Ændringer kan gemmes igen')
+
+print('21) Fejl i opstartens afstemning ved første flytning af nye medarbejdere rører ikke de flyttede:')
+nid = new_emp('Testprofil T', 'TTT')
+c.execute('BEGIN'); r21 = users.setup(c); c.execute('COMMIT')
+check(users._migrated(c, nid) and not users.reconcile_failed(c), 'Almindelig opstart uden ældre ændringer: kun flytning, ingen fejl')
+
 c.close()
 print('\nRESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

@@ -257,6 +257,11 @@ import datetime
 NONE = 'none'
 LEVELS = (EDIT, VIEW, NONE)
 MODEL_KEY, REV_KEY, REPORT_KEY, ERROR_KEY = 'access_model', 'access_rev', 'access_migration_report', 'access_migration_error'
+# Gennemgang AFL-92-4 (P1 nr. 2): sat, når afstemningen med en ældre version fejlede ved opstart. Så længe den står, følger ALLE
+# medarbejdere de gamle kolonner (den ældre versions gyldige adgang), og adgang kan ikke ændres – intet skrives tilbage.
+RECONCILE_FAIL_KEY = 'access_reconcile_failed'
+RECONCILE_BLOCKED = ('Adgangen kunne ikke afstemmes med en ældre version af programmet ved opstart. Indtil det lykkes, gælder '
+                     'adgangen fra den ældre version, og rettigheder kan ikke ændres. Genstart programmet. Intet er ændret.')
 MODULE_TEAMS = TEAMS   # teams med egne visninger i programmet (teamskifter og forside)
 TEAM_COLORS = {'renewal': '#2e7d5b', 'ea': '#3b6ea8'}
 BUILTIN_ROLES = (   # (nøgle, navn, team, teamansvarlig)
@@ -328,7 +333,40 @@ def setup(c):
     c.execute("CREATE TABLE IF NOT EXISTS access_users (employee_id INTEGER PRIMARY KEY, migrated_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT '')")
     for t in ('access_members', 'access_user_roles', 'access_exceptions', 'access_users'):
         c.execute(f"CREATE TRIGGER IF NOT EXISTS {t}_no_delete BEFORE DELETE ON {t} BEGIN SELECT RAISE(ABORT,'Adgangshistorik kan ikke slettes'); END")
+    # Gennemgang AFL-92-4 (P1 nr. 1): afstemningen med en ældre version sker KUN her ved opstart – aldrig midt i en ændringsliste
+    reconcile(c)
     migrate(c)
+
+
+def reconcile_failed(c):
+    return bool(_has_table(c, 'app_settings') and _get(c, RECONCILE_FAIL_KEY))
+
+
+def _guard_writable(c):
+    if reconcile_failed(c):
+        raise ValueError(RECONCILE_BLOCKED)
+
+
+def reconcile(c, actor='system'):
+    """Opstart: afstem flyttede medarbejdere med ændringer fra en ældre version (se _reconcile_legacy). Alt eller intet.
+    Fejler den (også i logningen), rulles den tilbage, og RECONCILE_FAIL_KEY sættes: så gælder de gamle kolonner for alle
+    (effective), og ændringer afvises (_guard_writable), indtil en senere opstart lykkes. En ældre versions tilbagekaldte
+    adgang kan derfor aldrig komme igen ad den vej."""
+    if not _has_table(c, 'employees') or _get(c, MODEL_KEY) != '2':
+        return {'reconciled': []}
+    c.execute('SAVEPOINT access_reconcile')
+    try:
+        done = _reconcile_legacy(c, actor)
+    except Exception as e:
+        c.execute('ROLLBACK TO access_reconcile')
+        c.execute('RELEASE access_reconcile')
+        msg = f'{_now()}: Afstemning med en ældre version fejlede – adgangen fra den ældre version gælder indtil videre: {e}'[:500]
+        _put(c, RECONCILE_FAIL_KEY, msg)
+        _put(c, ERROR_KEY, msg)
+        return {'reconciled': [], 'error': str(e)}
+    c.execute("DELETE FROM app_settings WHERE key=?", (RECONCILE_FAIL_KEY,))
+    c.execute('RELEASE access_reconcile')
+    return {'reconciled': done}
 
 
 # --------------------------------------------------------------------------------------------------- opslag
@@ -397,13 +435,14 @@ def _legacy_nonadmin(teams_raw, perms_raw):
         return team_defaults(teams), 'invalid'
 
 
-def effective(c, eid, roles=None):
+def effective(c, eid, roles=None, model=False):
     """{'perms','explain','is_admin','migrated', ...} for én medarbejder. perms er UDEN administratorret (administratoren må
-    alt – det lægges på i profile())."""
+    alt – det lægges på i profile()). model=True: altid den nye models beregning for en flyttet medarbejder (bruges af
+    afstemning, flytning og tilbagevej) – ellers gælder de gamle kolonner, mens en afstemning mangler (reserve)."""
     row = c.execute('SELECT id,teams,is_admin,perms FROM employees WHERE id=?', (int(eid),)).fetchone()
     if not row:
         return None
-    if not _migrated(c, eid):
+    if not _migrated(c, eid) or (not model and reconcile_failed(c)):
         perms, status = _legacy_nonadmin(row[1], row[3])
         return {'perms': perms, 'explain': {f: {'level': perms.get(f, NONE), 'source': 'legacy', 'roles': []} for f in FUNC_KEYS},
                 'is_admin': bool(row[2]), 'migrated': False, 'teams': _teams(row[1]), 'roles': [], 'exceptions': {}, 'legacy_status': status}
@@ -436,10 +475,11 @@ def migrate(c, actor='system'):
         return {'migrated': 0}
     pending = [r for r in c.execute('SELECT id,teams,is_admin,perms,active FROM employees WHERE id NOT IN (SELECT employee_id FROM access_users) ORDER BY id')]
     first = _get(c, MODEL_KEY) != '2'
+    if reconcile_failed(c):   # ingen flytning, mens afstemningen mangler – nye medarbejdere følger de gamle regler som alle andre
+        return {'migrated': 0, 'error': RECONCILE_BLOCKED}
     stamp = _now()
     c.execute('SAVEPOINT access_migration')
     try:
-        reconciled = _reconcile_legacy(c, actor) if not first else []
         for i, (key, label) in enumerate((('renewal', 'Renewal'), ('ea', 'EA'))):
             c.execute('INSERT OR IGNORE INTO access_teams(key,label,color,sort,has_module,active,created_at,created_by) VALUES(?,?,?,?,1,1,?,?)',
                       (key, label, TEAM_COLORS[key], 10 * (i + 1), stamp, actor))
@@ -471,7 +511,7 @@ def migrate(c, actor='system'):
                 c.execute('INSERT INTO access_exceptions(employee_id,func,level,reason,created_at,created_by) VALUES(?,?,?,?,?,?)',
                           (eid, f, lv, MIGRATION_REASON, stamp, actor))
             # Kontrol før gem: præcis samme effektive adgang (uden administratorret – med administratorret er den altid "alt")
-            new = effective(c, eid, roles)
+            new = effective(c, eid, roles, model=True)
             if new['perms'] != target or new['is_admin'] != bool(is_admin):
                 bad.append(eid)
             kinds = []
@@ -494,7 +534,7 @@ def migrate(c, actor='system'):
             if _get(c, ERROR_KEY):
                 c.execute("DELETE FROM app_settings WHERE key=?", (ERROR_KEY,))
             c.execute('RELEASE access_migration')
-            return {'migrated': 0, 'reconciled': reconciled}
+            return {'migrated': 0}
         old = json.loads(_get(c, REPORT_KEY) or '{}') if not first else {}
         rep = {'migrated_at': old.get('migrated_at', stamp), 'runs': (old.get('runs') or []) + [{'at': stamp, 'migrated': len(pending)}],
                'items': (old.get('items') or []) + report}
@@ -509,7 +549,7 @@ def migrate(c, actor='system'):
                 'medarbejdere': len(pending), 'undtagelser': sum(len(r['exceptions']) for r in report),
                 'afvigelser': len(report)}, source='system', actor='', actor_kind='system')
         c.execute('RELEASE access_migration')
-        return {'migrated': len(pending), 'report': report, 'reconciled': reconciled}
+        return {'migrated': len(pending), 'report': report}
     except Exception as e:
         c.execute('ROLLBACK TO access_migration')
         c.execute('RELEASE access_migration')
@@ -532,7 +572,7 @@ def _reconcile_legacy(c, actor='system'):
     for eid, name, teams_raw, is_admin, perms_raw in rows:
         legacy, _ = _legacy_nonadmin(teams_raw, perms_raw)
         lteams = _teams(teams_raw)
-        e = effective(c, eid, roles)
+        e = effective(c, eid, roles, model=True)
         module_now = [t for t in MODULE_TEAMS if t in e['teams']]
         if legacy == e['perms'] and lteams == module_now:
             continue
@@ -549,7 +589,7 @@ def _reconcile_legacy(c, actor='system'):
                     if roles.get(rid, {}).get('team') == t:
                         _remove_role(c, eid, rid, actor, RECONCILE_REASON)
         _reset_to(c, eid, legacy, actor, RECONCILE_REASON)
-        if effective(c, eid)['perms'] != legacy:
+        if effective(c, eid, model=True)['perms'] != legacy:
             raise RuntimeError(f'Afstemningen med den ældre version fejlede for medarbejder-ID {eid}')
         after = _labels(_snap_user(c, eid, roles), roles, teams)
         if _has_table(c, 'activity_log'):
@@ -596,12 +636,14 @@ def profile(c, name):
 def _sync_legacy(c, eids=None):
     """Skriv den effektive adgang i de gamle kolonner, så en ældre version (nedgradering/gendannelse) læser adgangen, som
     den er nu. Den gamle model kan udtrykke enhver effektiv adgang nøjagtigt: forvalg (NULL) eller tilpassede flueben."""
+    if reconcile_failed(c):   # skriv aldrig den nye models (muligvis forældede) adgang over den ældre versions
+        return
     ids = eids if eids is not None else [r[0] for r in c.execute('SELECT employee_id FROM access_users')]
     roles = _role_map(c)
     for eid in ids:
         if not _migrated(c, eid):
             continue
-        e = effective(c, eid, roles)
+        e = effective(c, eid, roles, model=True)
         module = [t for t in MODULE_TEAMS if t in e['teams']]
         perms = None if e['perms'] == team_defaults(module) else json.dumps(e['perms'], sort_keys=True)
         c.execute('UPDATE employees SET teams=?,perms=? WHERE id=?', (json.dumps(module), perms, eid))
@@ -629,6 +671,9 @@ def _emp(c, eid):
 
 
 def _ensure(c, eid, actor):
+    """Flyt en medarbejder, der endnu ikke er flyttet – UDEN afstemning (den sker kun ved opstart). Midt i en ændringsliste
+    er de gamle kolonner for andre medarbejdere endnu ikke opdateret, så en afstemning her ville ophæve ændringerne."""
+    _guard_writable(c)
     if not _migrated(c, eid):
         res = migrate(c, actor)
         if res.get('error') or not _migrated(c, eid):
@@ -700,6 +745,7 @@ def set_access(c, actor_name, employee_id, teams, is_admin, perms=None, reset=Fa
     teams = [t for t in TEAMS if t in (teams or [])]
     c.execute('BEGIN IMMEDIATE') if not c.in_transaction else None
     require_admin(c, actor_name)
+    _guard_writable(c)
     row = _emp(c, employee_id)
     eid = row[0]
     if row[3] and not is_admin:
@@ -772,7 +818,8 @@ def overview(c, actor_name):
     return {'rev': _rev(c), 'users': list(snap['users'].values()), 'roles': list(snap['roles'].values()), 'teams': list(snap['teams'].values()),
             'functions': [{'key': f[0], 'label': f[1], 'editable': f[2], 'special': f[3]} for f in FUNCTIONS],
             'not_assignable': NOT_ASSIGNABLE, 'not_enforced': NOT_ENFORCED_NOTE, 'migration': report,
-            'migration_error': _get(c, ERROR_KEY), 'active': has_admin(c), 'simulation': True}
+            'migration_error': _get(c, RECONCILE_FAIL_KEY) or _get(c, ERROR_KEY), 'reconcile_failed': reconcile_failed(c),
+            'active': has_admin(c), 'simulation': True}
 
 
 def _slug(c, label, table, prefix):
@@ -945,6 +992,7 @@ def _check_admin(c, had_admin):
 def preview(c, actor_name, rev, ops):
     """POST /api/access/preview – før/efter uden at gemme. Køres og rulles tilbage i samme kode som gem."""
     require_admin(c, actor_name)
+    _guard_writable(c)
     actor = str(actor_name or '')[:120]
     before, had_admin = _snapshot(c), has_admin(c)
     c.execute('SAVEPOINT access_preview')
@@ -962,6 +1010,7 @@ def save(c, actor_name, rev, ops):
     """POST /api/access/save – alt eller intet i den igangværende skrivetransaktion (BEGIN IMMEDIATE hos kalderen).
     Forældet rev -> Stale (409). Logger før/efter i samme transaktion. Skriver den effektive adgang i de gamle kolonner."""
     require_admin(c, actor_name)
+    _guard_writable(c)
     if str(rev) != str(_rev(c)):
         raise Stale('Rettighederne er ændret af en anden, siden siden blev hentet. Genindlæs, før du gemmer. Intet er ændret.', rev=_rev(c))
     actor = str(actor_name or '')[:120]

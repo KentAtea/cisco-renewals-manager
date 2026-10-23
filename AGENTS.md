@@ -187,7 +187,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   Effektiv adgang beregnes kun i `users.effective`/`users._compute`: administrator → højeste niveau fra rollerne →
   undtagelse (giver/fjerner, kræver årsag). `users.can/require/profile` har samme navne og svar. Flytningen
   (`users.migrate`) sker pr. medarbejder med kontrol før gem; en medarbejder, der ikke er flyttet, følger de gamle regler.
-  Efter hver gemning skrives den effektive adgang i `employees.teams/perms` (tilbagevej). Nye ændringer går gennem
+  Efter hver gemning skrives den effektive adgang i `employees.teams/perms` (tilbagevej). Ændringer fra en ældre version
+  afstemmes KUN ved opstart (`users.reconcile`), aldrig midt i en ændringsliste; fejler afstemningen, gælder de gamle
+  kolonner for alle (`users.reconcile_failed`), og ændringer afvises, indtil en opstart lykkes. Nye ændringer går gennem
   `/api/access/preview` og `/api/access/save` (kun administrator, alt eller intet, 409 ved forældet `rev`, log i samme
   transaktion). Import, eksport og sletning kan ikke tildeles endnu.
 - **EA-test (v1.26.0):** EA-kunder, muligheder, opgaver og EA-aftaler ligger i egne `eaa_`-tabeller (`ea_accounts.py`) med
