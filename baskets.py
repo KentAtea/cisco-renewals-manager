@@ -448,16 +448,16 @@ def move(db, data, actor=''):
 
 
 def _new_deadline(c, tid, ln, rm, stamp):
-    """#64: behandlingsfristen for en ny tilknytning.
-    * Flyttet fra en anden kurv: fristen følger med (en flytning giver aldrig en ny frist – heller ikke efter udløb).
-    * Lagt i samme kurv igen i samme fornyelse (efter fjernelse): den tidligere tilknytnings frist bruges ("Læg i igen" er
-      ikke godkendt – forlængelse er vejen).
-    * Ellers: lagt-i-dato + tre kalendermåneder."""
+    """#64 – ejerens beslutning 23-10-2026 (TODO 47): samme linje i samme fornyelsesperiode BEHOLDER sin interne
+    behandlingsfrist – ved flytning, ved fjernelse og genplacering og ved tilføjelse til en anden kurv. Ingen af disse
+    handlinger giver tre nye måneder; kun aktiv "Forlæng" (årsag + aktivitetslog) gør fristen senere.
+    Fristen er den seneste blandt ALLE linjens tilknytninger i den nuværende fornyelse (alle kurve, også fjernede/flyttede
+    og i lukkede kurve) – så en aktiv forlængelse følger linjen. Findes ingen: lagt-i-dato + tre kalendermåneder.
+    En ny Cisco-periode (v1.23.0) er en ny fornyelse og starter forfra."""
     import deadlines
-    if rm:
-        return max(line_deadline(o) for o in rm)
     cur, known = ln.get('cur') or '', ln.get('period') or ''
-    prior = _current([dict(r) for r in c.execute('SELECT * FROM basket_lines WHERE basket_id=? AND ident=?', (tid, ln['ident']))], cur, known)
+    prior = _current([dict(r) for r in c.execute('SELECT * FROM basket_lines WHERE ident=?', (ln['ident'],))], cur, known)
+    prior += [o for o in rm if o['id'] not in {p['id'] for p in prior}]
     if prior:
         return max(line_deadline(o) for o in prior)
     return deadlines.add_months(deadlines.today())   # = lagt-i-datoen (deadlines.today() er dagens dato; testene kan simulere en anden)

@@ -289,6 +289,11 @@ renewal.rebuild(db)
 set_status([15], 'Booket', reason='Ny fornyelse bekræftet (opdigtet)', actor='Bo')
 check(lock(15)['reason'] == 'Ny fornyelse bekræftet (opdigtet)' and lock(15)['by'] == 'Bo', 'Ny registrering i den nye fornyelse: dens egen årsag og person vises')
 
+print('13b) Ejerens beslutning 23-10-2026: Booket og bookinglås bevares, mens Cisco stadig viser den gamle udløbsdato:')
+before14 = (st(14), lock(14)['kind'], lock(14)['ref'])
+ccwr(E4)   # ny Cisco-import med UÆNDRET slutdato for linje 14 (Cisco har endnu ikke registreret fornyelsen)
+renewal.rebuild(db)
+check((st(14), lock(14)['kind'], lock(14)['ref']) == before14, f'Linje 14 er stadig {before14[0]} og låst af {before14[2]} efter genimport med samme dato')
 print('14) Gennemgang af PR #68 (8a83412): manglende periodedato giver ikke en dokumenteret årsag:')
 check(locks._period_ok('', '') is False and locks._period_ok('', '2027-01-01') is False and locks._period_ok('2027-01-01', '') is False
       and locks._period_ok('2027-01-01', '2027-01-10') is True, 'Periodekontrollen: én eller begge datoer mangler = ikke dokumenteret')

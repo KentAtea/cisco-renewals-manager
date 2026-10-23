@@ -92,8 +92,11 @@ v1.34.0 = #64. `VERSION` sættes først, når versionen er færdig og godkendt t
   dashboard, eksport og Min side (samme `statuses.classify`). Intet skrives som status. Booket, Fravalgt, skrevne
   statusser, tilbudsnr. i PMC-arket og andre aktive kurve/tilbud gælder som før. Linjer, tilbud og historik bevares.
   Kurvsiden viser "Behandlingsfristen er udløbet – tæller ikke længere som I gang".
-- **En flytning eller "læg i igen" giver ingen ny frist:** en flyttet linje tager sin frist med (også en udløbet), og en
-  linje, der lægges i samme kurv igen i samme fornyelse, får den tidligere tilknytnings frist. **Genåbning forlænger ikke.**
+- **Samme linje i samme fornyelse beholder sin frist** (ejerens beslutning 23-10-2026): ved flytning, ved fjernelse og
+  genplacering og ved tilføjelse til en anden kurv – også når fristen er udløbet. Ingen af dem giver tre nye måneder; kun
+  aktiv Forlæng (årsag + aktivitetslog) gør fristen senere, og forlængelsen følger linjen. **Genåbning forlænger ikke.**
+  En ny Cisco-periode er en ny fornyelse og starter forfra.
+- Efter booking bevares Booket og bookinglåsen, også mens Cisco i nogle dage stadig viser den gamle udløbsdato.
 - Den interne frist ændrer aldrig Ciscos kontrakt-/dækningsudløb, prisbeskyttelse eller tilbuddets/Cisco-quotens gyldighed.
 
 **Eksisterende tilbud ved aktivering (ejerens beslutninger 22-10-2026)**

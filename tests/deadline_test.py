@@ -245,6 +245,31 @@ baskets.remove(db, {'basket_id': bid(B), 'member_ids': [mdl(B, 17)[0]['id']], 'c
 day('2027-03-15')
 move([17], {'basket_id': bid(B)})
 check(mdl(B, 17)[-1]['deadline'] == '2027-04-23' and len(mdl(B, 17)) == 2, 'Lagt i samme kurv igen: den tidligere tilknytnings frist bruges (ikke ny tre måneder)')
+
+print('8b) Ejerens beslutning 23-10-2026 (TODO 47): samme linje i samme fornyelse beholder sin frist – også i andre kurve:')
+day('2027-02-01')
+C = move([18], {'new': {'name': 'Lambda – C'}})['target']
+check(mdl(C, 18)[0]['deadline'] == '2027-05-01', 'Linje 18 lagt i C 01-02-2027 → frist 01-05-2027')
+day('2027-03-01')
+D = move([18], {'new': {'name': 'Lambda – D'}})['target']   # tilføjet til en ANDEN kurv – ikke fjernet fra C
+check(mdl(D, 18)[0]['deadline'] == '2027-05-01' and len(mdl(C, 18)) == 1 and not mdl(C, 18)[0]['removed_at'],
+      'Flere kurve: tilføjet til D (uden at fjerne fra C) – samme frist 01-05-2027, ikke tre nye måneder')
+baskets.remove(db, {'basket_id': bid(C), 'member_ids': [mdl(C, 18)[0]['id']], 'confirm': True}, 'Anna')
+baskets.remove(db, {'basket_id': bid(D), 'member_ids': [mdl(D, 18)[0]['id']], 'confirm': True}, 'Anna')
+day('2027-06-10')
+E = move([18], {'new': {'name': 'Lambda – E'}})['target']   # fjernet overalt og genplaceret i en ny kurv efter udløb
+check(mdl(E, 18)[0]['deadline'] == '2027-05-01' and cat(18) != 'in_progress',
+      'Fjern og genplacér efter udløb (ny kurv): fristen er stadig 01-05-2027 og udløbet – linjen tæller ikke som I gang via kurven')
+move([18], {'basket_id': bid(C)})
+check(mdl(C, 18)[-1]['deadline'] == '2027-05-01', 'Genplaceret i den oprindelige kurv: samme (udløbne) frist')
+F = baskets.move(db, {'source': 'basket', 'basket_id': bid(E), 'member_ids': [mdl(E, 18)[0]['id']], 'target': {'new': {'name': 'Lambda – F'}}, 'confirm': True}, 'Anna')['target']
+check(mdl(F, 18)[0]['deadline'] == '2027-05-01' and cat(18) != 'in_progress', 'Flytning til en ny kurv efter udløb: samme udløbne frist')
+n5 = nlog(action='deadline_extended')
+baskets.extend(db, {'basket_id': bid(F), 'deadline': '2027-08-01', 'reason': 'Kunden har bedt om mere tid (opdigtet)'}, 'Anna')
+check(cat(18) == 'in_progress' and nlog(action='deadline_extended') == n5 + 1, 'Kun aktiv Forlæng (årsag + aktivitetslog) giver linjen I gang igen')
+G = move([18], {'new': {'name': 'Lambda – G'}})['target']
+check(mdl(G, 18)[0]['deadline'] == '2027-08-01', 'En aktiv forlængelse følger linjen til en anden kurv (ingen ny frist, ingen forkortelse)')
+check(rows()[INST(18)]['end_iso'] == END[18].isoformat(), 'Ciscos udløbsdato for linjen er uændret af den interne frist')
 day('2027-01-23')
 pl = baskets.close(db, {'basket_id': bid(A), 'action': 'close'}, 'Anna')['plan']
 baskets.close(db, {'basket_id': bid(A), 'action': 'close', 'confirm': True, 'reason': 'Færdig', 'key': pl['key'], 'ack_unfinished': True}, 'Anna')

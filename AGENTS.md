@@ -215,7 +215,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   kalendermåneder (`deadlines.add_months`, månedsslut); fristen gælder til og med fristdagen. En udløbet frist fjerner kun
   kurvens/tilbuddets afledte I gang (`baskets.active_map`, `pmc.quote_links_c`) – intet skrives som status. Start, kilde
   og overgangsperiode gemmes én gang og kan ikke ændres; en frist kan kun gøres senere (aktiv forlængelse med årsag, log
-  `deadline_extended` i samme transaktion). Flytning og "læg i igen" giver ingen ny frist; genåbning forlænger ikke.
+  `deadline_extended` i samme transaktion). Samme linje i samme fornyelse beholder sin frist ved flytning, fjernelse/
+  genplacering og tilføjelse til en anden kurv (`baskets._new_deadline`, ejerens beslutning 23-10-2026); genåbning forlænger ikke.
   Interne frister ændrer aldrig Ciscos datoer eller prisbeskyttelse. Notifikationer: kun de tre typer i `deadlines.KIND_LABELS`;
   læs/ulæst/slet ændrer kun beskeden, og en slettet besked genskabes aldrig. `CRM_TEST_TODAY` er kun til test.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
