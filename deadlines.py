@@ -34,7 +34,7 @@ SETTING = 'deadlines_activated_at'
 HANDLING = ('kladde', 'sendt til kunden', 'afventer svar', 'godkendt')   # tilbudsstatusser, der giver behandling
 SRC_CREATED, SRC_ACTIVATION = 'oprettet', 'aktivering'
 SRC_LABELS = {SRC_CREATED: 'oprettelsesdatoen', SRC_ACTIVATION: 'aktivering af fristfunktionen (oprettelsesdato ukendt)'}
-KIND_LABELS = {'basket_deadline': 'Behandlingsfrist – fornyelseskurv', 'quote_deadline': 'Behandlingsfrist – tilbud',
+KIND_LABELS = {'basket_deadline': 'Behandlingsfrist – gentegningskladde', 'quote_deadline': 'Behandlingsfrist – tilbud',
                'quote_transition': 'Overgangsperiode – tilbud', 'price_protection': 'Prisbeskyttelse udløber'}
 
 

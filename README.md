@@ -78,6 +78,45 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.36.0 – Brugere, teams, roller og adgang, del A: model og server (#55) (23-10-2026, under gennemgang – versionsplacering godkendt: v1.36.0)
+**Issue #55, ejerens beslutninger 23-10-2026.** Del A af to (del B er den nye side "Brugere og adgang"). `VERSION` sættes
+først, når begge dele er godkendt til pakning.
+- **Team, rolle og undtagelse er adskilt.** At være med i et team giver ingen adgang i sig selv. Adgang kommer fra roller
+  (pakker af rettigheder) og personlige undtagelser (én funktion for én person, altid med årsag). Administrator må alt.
+- **Startroller** = de hidtidige forvalg: Renewal-medarbejder, EA-medarbejder og Teamansvarlig (Renewal/EA – samme
+  rettigheder som medarbejderrollen, kun en markering).
+- **Alle beholder præcis samme adgang.** Ved første start flyttes hver medarbejder: teams bliver medlemskaber, teamets
+  rolle gives, og tilpassede flueben bliver synlige undtagelser. Programmet kontrollerer for hver medarbejder, at
+  adgangen er den samme, før noget gemmes – ellers ændres intet, og de gamle regler bruges videre. En medarbejder, der
+  oprettes senere, følger de gamle regler (som i dag: Renewal), indtil næste start eller ændring.
+- **Den nuværende side under Indstillinger → Brugeradministration virker som før** – den skriver nu i den nye model.
+- **Nyt på serveren** (bruges af del B): oversigt, forhåndsvisning (før/efter pr. bruger, gemmer intet) og gem (alt eller
+  intet; "ændret af en anden – genindlæs", hvis en anden har gemt imens; undtagelse uden årsag afvises; den sidste
+  administrator kan ikke fjernes; alt logges med før/efter i aktivitetsloggen).
+- **Ikke tildelbart endnu:** import (kun administrator), eksport (følger "se") og sletning (ansvarlig/administrator).
+  Mange lister og søgninger kontrolleres stadig kun i menuen (#27).
+- **Efter en nedgradering** (gendannelse af en ældre pakke) gælder rettighederne fra seneste gemning: den effektive adgang
+  skrives også i de gamle felter, så en ældre version giver præcis samme adgang. Den ældre version kender ikke nye teams uden
+  moduler eller rollerne og viser en bruger, hvis rolle er rettet, som "tilpassede flueben".
+- **Tilbage til den nye version igen:** ændringer, der er lavet i den ældre version, gælder. De afstemmes én gang ved
+  opstart og logges. Lykkes afstemningen ikke, gælder den ældre versions adgang for alle, og rettigheder kan ikke ændres,
+  før en senere opstart lykkes. Et forsøg på at gemme viser forklaringen (og oversigten `/api/access` viser fejlen).
+- Tests: `tests/access_model_test.py` · med server (tom database): `tests/access_model_http_test.py`.
+
+# v1.35.4 – Gentegningskladde i stedet for fornyelseskurv (#73) (23-10-2026, under gennemgang – versionsplacering godkendt: v1.35.4)
+**Issue #73, ejerens beslutninger 23-10-2026.** Kun navne og tekster – ingen ændring af regler, data eller Navision-eksport.
+`VERSION` sættes først, når versionen er godkendt til udlevering.
+- **Gentegningskladde:** mellemleddet, der hed "fornyelseskurv", hedder nu **Gentegningskladde** i hele brugerfladen
+  (menu, siden "Gentegningskladder", dialogen "Flyt til gentegningskladde", knapperne, fejlbeskeder, notifikationer,
+  aktivitetsloggen og Excel-kolonnen). Arbejdsgangen er Gentegningskladde → Tilbud → Booking.
+- **Navision-kladdenummer:** feltet "Navision Gentegningskladde nummer" på Renewal-tilbuddet hedder nu
+  **Navision-kladdenummer**. Kun teksten er ændret – feltet, data og Navision-eksporten er de samme.
+- **Nye numre: GK-** + fem cifre. Eksisterende FK-numre ændres aldrig. Nummerrækken er fælles: et nyt GK-nummer
+  fortsætter efter det højeste eksisterende FK- eller GK-nummer, og intet nummer genbruges. Søgning finder begge.
+- **Bevaret af hensyn til bagudkompatibilitet:** tekniske navne (`baskets`, `basket_lines`, `/api/baskets…`, kolonner,
+  hændelsestyper som `basket_created` og behandlingen `in_basket`) og de faste beskeder i databasens beskyttelsesregler.
+- Tests: `tests/gk_terms_test.py` · med server (tom database): `tests/gk_terms_ui_test.py`.
+
 # v1.35.3 – samlet pakke (23-10-2026)
 **Testpakke til ejerens afprøvning.** Bygger oven på v1.35.0-pakken og indeholder v1.35.1–v1.35.3. Ejeren afprøver
 pakken på Windows med en kopi af de rigtige data, før den udleveres til teamet.

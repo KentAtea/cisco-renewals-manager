@@ -1299,7 +1299,7 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
                ('Servicetilstand (E)', 'nav'), ('Tilbudsnr. (PMC)', 'quote_no'), ('Afledt status', 'derived_status'), ('Tilbudsbehandling', 'treatment'),
                ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
                ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig'),
-               ('Tilbud i programmet', 'quote_refs'), ('Fornyelseskurv', 'basket_refs')]   # v1.28.0 (#50), v1.31.0 (#59)
+               ('Tilbud i programmet', 'quote_refs'), ('Gentegningskladde', 'basket_refs')]   # v1.28.0 (#50), v1.31.0 (#59)
 
 
 def export_xlsx(db, args):

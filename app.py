@@ -590,7 +590,7 @@ def preview_xlsx(data):
           'customer':resolved['customer'],'navision_draft':'',
           'price_protection':ccwr_date(fields.get('price protection','')) or min([x['price_protection'] for x in lines if x.get('price_protection')] or ['']),
           'price_protection_by_customer':{c:min([x['price_protection'] for x in lines if x.get('end_customer')==c and x.get('price_protection')] or ['']) for c in customers_found},
-          'notes':['Kundenavn aflæses fra End Customer Name (kolonne AE). Kontrollér kunden og udfyld Navision Gentegningskladde nummer manuelt.']}
+          'notes':['Kundenavn aflæses fra End Customer Name (kolonne AE). Kontrollér kunden og udfyld Navision-kladdenummer manuelt.']}
 
 def calculate(lines,dg,fx,currency='DKK',currency_rate=None):
  dg=D(str(dg));fx=D(str(fx));currency=str(currency or 'DKK').upper()
@@ -1101,6 +1101,11 @@ class Handler(BaseHTTPRequestHandler):
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    with sqlite3.connect(DB) as c:self.respond(200,users.access_list(c))
    return
+  elif p=='/api/access':   # v1.36.0 (#55): brugere, teams, roller og undtagelser med effektiv adgang – kun administrator
+   try:
+    with sqlite3.connect(DB) as c:self.respond(200,users.overview(c,self.profile_name()))
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True})
+   return
   elif p=='/api/employees':
    self.respond(200,{'employees':employee_list(),'discovered':employee_discovery()});return
   elif p=='/api/subscriptions/lines':
@@ -1256,7 +1261,7 @@ class Handler(BaseHTTPRequestHandler):
   else:self.respond(404,{'error':'Ikke fundet'})
  # v1.25.0 (issue #6): rettigheder pr. funktion (flueben i Brugeradministration). TESTSIMULERING: profilen kommer fra
  # profilskifteren i browseren og giver ikke reel adgangsbeskyttelse. Før der findes en administrator, er alt åbent som hidtil.
- ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/subscriptions/import',
+ ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/access/preview','/api/access/save','/api/subscriptions/import',
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
@@ -1357,6 +1362,21 @@ class Handler(BaseHTTPRequestHandler):
     finally:c.close()
     with sqlite3.connect(DB) as c:self.respond(200,users.access_list(c))
     return
+   if p in ('/api/access/preview','/api/access/save'):   # v1.36.0 (#55): kladde -> før/efter -> gem (alt eller intet)
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>200000:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length))
+    c=sqlite3.connect(DB,timeout=30,isolation_level=None)
+    try:
+     c.execute('BEGIN IMMEDIATE')
+     fn=users.preview if p=='/api/access/preview' else users.save
+     res=fn(c,self.profile_name(),d.get('rev'),d.get('changes'))
+     c.execute('COMMIT' if p=='/api/access/save' else 'ROLLBACK')
+    except BaseException:
+     if c.in_transaction:c.execute('ROLLBACK')
+     raise
+    finally:c.close()
+    self.respond(200,res);return
    if p=='/api/update':
     if self.client_address[0] not in ('127.0.0.1','::1'):raise ValueError('Opdatering kun tilladt lokalt')
     if not mac_update_allowed(self.headers):raise ValueError(MAC_UPDATE_UNTESTED_MSG)   # v1.29.0: før noget læses eller ændres
@@ -1663,12 +1683,12 @@ class Handler(BaseHTTPRequestHandler):
      if k0:self.need('quotes_'+('ea' if (k0[0] or '')=='ea' else 'renewal'))
     if qkind=='ea':debtor=''  # v1.17.0: Cisco EA Team – no Navision debtor/journal
     if qkind=='ea' and not draft:raise ValueError('Tilbudsreference mangler. Importér Cisco EA-filen igen.')
-    if not name or not draft:raise ValueError('Kunde og Navision Gentegningskladde nummer er påkrævet')
+    if not name or not draft:raise ValueError('Kunde og Navision-kladdenummer er påkrævet')
     if not str(data.get('owner','')).strip():raise ValueError('Ansvarlig medarbejder skal vælges')
     if not str(data.get('fx_date','')).strip():raise ValueError('Kursdato skal udfyldes')
 
     if len(debtor)>50:raise ValueError('Debitornummer er for langt')
-    if len(name)>160 or len(draft)>80:raise ValueError('Kunde eller gentegningskladdenummer er for langt')
+    if len(name)>160 or len(draft)>80:raise ValueError('Kunde eller Navision-kladdenummer er for langt')
     language=str(data.get('language','da')).lower()
     if language not in ('da','en'):raise ValueError('Ugyldigt tilbudssprog')
     pp=str(data.get('price_protection') or '').strip()
@@ -1755,6 +1775,8 @@ class Handler(BaseHTTPRequestHandler):
    self.respond(404,{'error':'Ikke fundet'})
   except users.Forbidden as e:
    self.respond(403,{'error':str(e),'forbidden':True})
+  except users.Stale as e:   # v1.36.0 (#55): rettighederne er ændret af en anden – intet er ændret
+   self.respond(409,{'error':str(e),'stale':True,**e.data})
   except quote_sync.Conflict as e:   # v1.28.0 (#50): kræver bekræftelse eller allerede udført – intet er ændret
    self.respond(409,{'error':str(e),**e.data})
   except Exception as e:

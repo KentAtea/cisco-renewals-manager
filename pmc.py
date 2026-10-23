@@ -508,7 +508,7 @@ def _quote_link_for_row(row,links):
  return {'treatment':treatment,'quote_links':shown,'quote_conflict':len(drafts)>1}
 
 COLUMN_EXPR={'customer':'customer','product':'product','serial':'serial','instance':'instance','service':'service','selection':'selection','source_table':'source_table','expiry':'ISODATE(expiry)','d_item_end':'ISODATE(d_item_end)','n_item_end':'ISODATE(n_item_end)','owner':'OWNERMAP(owner)','kam':'kam','status':'status','customer_status':'customer_status','treatment':'TREATMENT(instance,serial,expiry)','comment':'comment','offer':'offer'}
-TREATMENT_LABELS={'not_started':'Ikke startet','in_quote':'I tilbud','sent':'Sendt til kunde','approved':'Godkendt','closed':'Afsluttet','in_basket':'I fornyelseskurv'}
+TREATMENT_LABELS={'not_started':'Ikke startet','in_quote':'I tilbud','sent':'Sendt til kunde','approved':'Godkendt','closed':'Afsluttet','in_basket':'I gentegningskladde'}
 def _per(value):
  """v1.23.0: en dato som 'YYYY-MM-DD' (periode), ellers ''."""
  x=iso_date(value)[:10]
