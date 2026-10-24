@@ -157,6 +157,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Gentegningskladde, GK-numre og Navision-kladdenummer (#73, v1.35.4) | `python tests/gk_terms_test.py` · med server (tom database): `python tests/gk_terms_ui_test.py` |
 | Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` · `python tests/access_ui_test.py` (siden Brugere og adgang) |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
+| Kundeportal, model og kunde-API (#95 fase B1, v1.39.0) | `python tests/portal_scope_test.py` · med server (tom database): `python tests/portal_http_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
 | Forsidens hastighed (#84, v1.35.3) | `python tests/home_speed_test.py` (stor: `python tests/home_speed_test.py 300000`) · med server: `python tests/home_speed_ui_test.py` |
@@ -247,6 +248,14 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   genplacering og tilføjelse til en anden kurv (`baskets._new_deadline`, ejerens beslutning 23-10-2026); genåbning forlænger ikke.
   Interne frister ændrer aldrig Ciscos datoer eller prisbeskyttelse. Notifikationer: kun de tre typer i `deadlines.KIND_LABELS`;
   læs/ulæst/slet ændrer kun beskeden, og en slettet besked genskabes aldrig. `CRM_TEST_TODAY` er kun til test.
+- **Kundeportal (#95 fase B, v1.39.0):** defineres i `portal.py` (tabellerne `portal_users` og `portal_grants`) og
+  ruterne `/api/portal/*` i `app.py` (kun POST, ret `portal` i `users.py`). Kunden ser kun Ciscos data (CCW-R) for de
+  konti, en medarbejder har tildelt aktivt; `portal.allowed_accounts` er den eneste afgrænsning. GU'en giver aldrig adgang,
+  og nye konti tilføjes ikke af sig selv. En tildelt konto under en anden eller flere GU'er giver ingen adgang ("i bero").
+  Ingen navnekobling og ingen brug af `koncern.scope` eller kundekartotekets kode. EA kun `scope='real'` via
+  subscription-ID på en tildelt konto. Kontakten er en fælles teamadresse, aldrig en navngiven medarbejder. Interne
+  medarbejdere ser kundevisningen kun via "Vis som kunde" i kundekartoteket. Kun opdigtede kundebrugere i test; loggen
+  gemmer kun ID'er. Tildelinger og kundebrugere slettes aldrig (markeres fjernet/tilbagekaldt med årsag).
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

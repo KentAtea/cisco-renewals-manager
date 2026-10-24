@@ -40,6 +40,7 @@ CONTACT_KEY = 'portal_contact'
 EMAIL = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 TYPE_LABELS = {'service': 'Service', 'license': 'Licens'}
 WINDOWS = (30, 60, 90, 180)
+PREVIEW_LOG_MINUTES = 10
 # Fase B: kun opdigtede kundebrugere (RFC 2606/6761-domæner, der aldrig kan være rigtige postkasser).
 DEMO_EMAIL = re.compile(r'^[^@\s]+@(?:[a-z0-9-]+\.)*(?:example\.(?:com|org|net)|example|test|invalid)$', re.I)
 
@@ -290,7 +291,12 @@ def device(c, user_id, device_id):
 def preview_as_customer(c, actor, user_id, args=None, today=None):
     """"Vis som kunde" fra kundekartoteket: logger forhåndsvisningen (kun ID) og returnerer PRÆCIS kundesvaret."""
     u = _user(c, user_id)
-    activity.log(c, 'portal_preview', 'portal_user', str(u['id']), actor=actor)
+    # Logges højst én gang pr. medarbejder og kundebruger pr. PREVIEW_LOG_MINUTES (søgning og filtre giver ikke nye hændelser).
+    since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=PREVIEW_LOG_MINUTES)).isoformat(timespec='seconds').replace('+00:00', 'Z')
+    who = activity.current()[0] if actor is None else str(actor)
+    if not c.execute("SELECT 1 FROM activity_log WHERE action='portal_preview' AND entity_key=? AND actor=? AND ts>=? LIMIT 1",
+                     (str(u['id']), who, since)).fetchone():
+        activity.log(c, 'portal_preview', 'portal_user', str(u['id']), actor=actor)
     return view(c, u['id'], args, today)
 
 
@@ -325,6 +331,18 @@ def _reason(v):
     if not r:
         raise ValueError('Angiv en årsag')
     return r[:300]
+
+
+def list_users(c, gu=''):
+    """Medarbejderens oversigt (intern): kundebrugere – evt. kun under én GU – med tildelinger og deres status."""
+    gu = str(gu or '').strip()
+    sql = 'SELECT id,name,email,gu,status,created,revoked,revoke_reason FROM portal_users'
+    rows = c.execute(sql + (' WHERE gu=?' if gu else '') + ' ORDER BY gu, status, name', (gu,) if gu else ()).fetchall()
+    out = []
+    for r in rows:
+        out.append({'id': r[0], 'name': r[1], 'email': r[2], 'gu': r[3], 'status': r[4], 'created': r[5], 'revoked': r[6] or '',
+                    'revoke_reason': r[7] or '', 'grants': grants(c, r[0]) if r[4] == 'active' else []})
+    return {'users': out, 'contact': contact(c)}
 
 
 def create_user(c, actor, name, email, gu):

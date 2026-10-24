@@ -33,6 +33,7 @@ Status: 22-10-2026. v1.28.0 (PR #56), v1.29.0 (Mac, PR #53) og v1.30.0 (aktivite
 | v1.36.0 | Brugere, teams, roller og adgang: team ≠ rolle ≠ undtagelse, effektiv adgang med forklaring, flytning med præcis samme adgang; side med Brugere/Teams/Adgang (to PR'er: A model og server, B brugerflade) | #55 | Besluttet | Godkendt af ejeren 23-10-2026 |
 | v1.37.0 | Gentegningskladde 1/3: sammenhold kladden med Ciscos CCWR-eksport (flyttet fra v1.36.0) | #74 | Besluttet | Godkendt af ejeren 23-10-2026 |
 | v1.38.0 | Gentegningskladde 2/3: dan tilbud fra kladden (flyttet fra v1.37.0) | #75 | Besluttet | Godkendt af ejeren 23-10-2026 |
+| v1.39.0 | Kundeportal fase B (demo): kundebrugere med adgang pr. Cisco-kundekonto under GU, Ciscos enheder og EA-aftaler, "Vis som kunde" fra kundekartoteket. To PR'er: B1 model og kunde-API, B2 brugerflade | #95 | Besluttet (ejerens beslutninger 24-10-2026 kl. 06:30, 06:50 og 06:52) | Godkendt af ejeren 24-10-2026. Lægges sammen efter #74 og #75. Ingen kundeadgang, ingen åbning mod internettet |
 
 **Leveringsrækkefølge (ejerens beslutning 22-10-2026):** separate opdateringer, som gennemgås og godkendes hver for sig:
 v1.26.0 (EA-test, PR #43 – leveret) → v1.26.2 (opdateringsrettelse + profilskifter, PR #49 – første installation manuel) → v1.27.0 (Fornyelsesoverblik, PR #44 – lagt sammen)

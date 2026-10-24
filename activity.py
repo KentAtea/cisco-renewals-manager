@@ -87,7 +87,8 @@ CATALOG = {
 }
 SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', 'system': 'System'}
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.
-ENTITY_FUNC = {'line': 'renewal', 'pmc_line': 'renewal', 'subscription': 'subs', 'quote': None, 'basket': 'renewal'}
+ENTITY_FUNC = {'line': 'renewal', 'pmc_line': 'renewal', 'subscription': 'subs', 'quote': None, 'basket': 'renewal',
+               'portal_user': 'portal'}   # #95: kundebrugerens historik kræver se-ret til kundeportalen
 ENTITY_LABELS = {'line': 'Fornyelseslinje', 'pmc_line': 'PMC-linje', 'subscription': 'Subscription', 'quote': 'Tilbud',
                  'import': 'Import', 'export': 'Eksport', 'user': 'Bruger', 'role': 'Rolle', 'team': 'Team', 'customer': 'Kunde', 'koncern': 'Koncern',
                  'target': 'Kvartalsmål', 'setting': 'Indstilling', 'ea': 'EA', 'basket': 'Gentegningskladde',
