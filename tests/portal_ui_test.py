@@ -146,6 +146,62 @@ with sync_playwright() as p:
     p2 = call('POST', '/api/portal/grants/preview', {'user': a1, 'accounts': ['1001', '1002', '1004']}, ADMIN)[1]
     call('POST', '/api/portal/grants/save', {'user': a1, 'accounts': ['1001', '1002', '1004'], 'reason': 'Test', 'key': p2['key']}, ADMIN)
 
+    print('4b) Forsinkede og ombyttede svar (review AFL-100-2):')
+    held, saves = [], []
+    def hold(url):
+        held.clear()
+        pg.route(url, lambda route: held.append(route))
+    def release(i):
+        held[i].continue_(); pg.wait_for_timeout(700)
+    pg.on('request', lambda r: saves.append(json.loads(r.post_data or '{}')) if r.url.endswith('/api/portal/grants/save') else None)
+    a3 = call('POST', '/api/portal/user/create', {'name': 'Kunde A3', 'email': 'a3@example.com', 'gu': 'GU100'}, ADMIN)[1]['id']
+    bu = call('POST', '/api/portal/user/create', {'name': 'Kunde B', 'email': 'b@example.com', 'gu': 'GU200'}, ADMIN)[1]['id']
+    pb = call('POST', '/api/portal/grants/preview', {'user': bu, 'accounts': ['2001']}, ADMIN)[1]
+    call('POST', '/api/portal/grants/save', {'user': bu, 'accounts': ['2001'], 'reason': 'Test', 'key': pb['key']}, ADMIN)
+    grants_of = lambda uid: [x['account'] for x in next(u for u in users_api('GU100') if u['id'] == uid)['grants']]
+    as_profile(ADMIN); open_group('NORD'); to_portal()
+    # Fund 1a: valget ændres, mens forhåndsvisningen er undervejs
+    pg.click(f'[data-pt="grants"][data-user="{a3}"]'); pg.wait_for_timeout(300)
+    pg.check('.pt-grants-form input[data-acc="1001"]')
+    hold('**/api/portal/grants/preview'); pg.click('[data-pt="preview"]'); pg.wait_for_timeout(300)
+    pg.check('.pt-grants-form input[data-acc="1002"]'); release(0)
+    check(pg.locator('#ptPreview').count() == 0 and pg.locator('.pt-grants-form button[type=submit]').count() == 0,
+          'Et forsinket svar for et ændret valg vises ikke og kan ikke gemmes')
+    pg.unroute('**/api/portal/grants/preview')
+    pg.click('[data-pt="preview"]'); pg.wait_for_timeout(700)
+    check('1001, 1002' in pg.inner_text('#ptPreview'), 'Ny forhåndsvisning viser det aktuelle valg (1001, 1002)')
+    pg.fill('#ptPreview input[name=reason]', 'Test'); saves.clear(); pg.click('.pt-grants-form button[type=submit]'); pg.wait_for_timeout(1200)
+    check([x.get('accounts') for x in saves] == [['1001', '1002']] and grants_of(a3) == ['1001', '1002'],
+          f'Gem sender og gemmer præcis det viste valg ({saves}, {grants_of(a3)})')
+    # Fund 1b: to forhåndsvisninger svarer i omvendt rækkefølge
+    pg.click(f'[data-pt="grants"][data-user="{a3}"]'); pg.wait_for_timeout(300)
+    hold('**/api/portal/grants/preview')
+    pg.uncheck('.pt-grants-form input[data-acc="1002"]'); pg.click('[data-pt="preview"]'); pg.wait_for_timeout(300)   # efter = 1001
+    pg.check('.pt-grants-form input[data-acc="1003"]'); pg.click('[data-pt="preview"]'); pg.wait_for_timeout(300)     # efter = 1001, 1003
+    release(1); release(0)
+    pv = pg.inner_text('#ptPreview') if pg.locator('#ptPreview').count() else ''
+    check('Efter: 1001, 1003' in pv, f'Kun det nyeste svar vises, selv om det ældre ankommer sidst ({pv[:120]!r})')
+    pg.unroute('**/api/portal/grants/preview')
+    pg.fill('#ptPreview input[name=reason]', 'Test'); saves.clear(); pg.click('.pt-grants-form button[type=submit]'); pg.wait_for_timeout(1200)
+    check([x.get('accounts') for x in saves] == [['1001', '1003']] and grants_of(a3) == ['1001', '1003'],
+          f'Gem sender og gemmer det viste valg 1001, 1003 ({saves}, {grants_of(a3)})')
+    # Fund 2: indlæsning for GU A svarer efter GU B
+    if not pg.is_visible('#kcSearch'):
+        pg.click('#kcDetail [data-kcside]'); pg.wait_for_timeout(300)   # vis kundelisten fra fanen Kundeportal
+    check(pg.is_visible('#kcSearch'), 'Kundelisten kan vises fra fanen Kundeportal (☰ Kundeliste)')
+    pg.fill('#kcSearch', 'TESTKONCERN'); pg.wait_for_timeout(900)
+    hold('**/api/portal/users')
+    pg.click('#kcList .kc-item:has-text("NORD")'); pg.wait_for_timeout(800)   # A (GU100) – holdes tilbage
+    pg.click('#kcList .kc-item:has-text("SYD")'); pg.wait_for_timeout(800)    # B (GU200) – holdes tilbage
+    n_held = len(held)
+    release(n_held - 1); release(0)
+    pg.unroute('**/api/portal/users')
+    body = pg.inner_text('#ptAdmin') if pg.locator('#ptAdmin').count() else ''
+    ids = pg.eval_on_selector_all('#ptAdmin [data-user]', 'b=>[...new Set(b.map(x=>x.dataset.user))]')
+    st = pg.evaluate("({gu:window.crmPortal.state.d.gu,acc:window.crmPortal.state.accounts.map(a=>a.account)})")
+    check(n_held == 2 and 'b@example.com' in body and 'a1@example.com' not in body and ids == [str(bu)] and st == {'gu': 'GU200', 'acc': ['2001']},
+          f'GU B viser kun B\'s kundebrugere og konti, selv om A svarer sidst ({n_held}, {ids}, {st})')
+
     print('5) Fælles kontakt:')
     as_profile(ADMIN); open_group('NORD'); to_portal()
     f = '[data-pt-form="contact"]'

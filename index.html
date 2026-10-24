@@ -596,6 +596,7 @@ body[data-view="baskets"] main>section.panel:not(#basketPanel){display:none!impo
 .nav-parent{position:relative}.nav-parent .nav-item{padding-right:34px}.nav-fold{all:unset;position:absolute;right:8px;top:50%;transform:translateY(-50%);width:24px;height:24px;line-height:24px;text-align:center;border-radius:6px;cursor:pointer;color:var(--color-grey-600,#5E6A71);font-size:13px}.nav-fold:hover{background:var(--color-grey-100,#EEF0F1)}.nav-fold:focus-visible{outline:2px solid var(--color-green-600,#2E7D32)}.nav-children.folded{display:none!important}
 body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:none!important}body:not([data-view="ciscosubs"]) #ciscoSubPanel{display:none!important}body[data-view="subsheet"] main > section.panel:not(#subSheetPanel){display:none!important}body:not([data-view="subsheet"]) #subSheetPanel{display:none!important}#ssTable th[data-sort]{cursor:pointer}
 /* #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – programmets nuværende stil og Atea-tokens */
+.kc-detail label.kc360-scope[hidden]{display:none}
 .pt-block{margin:0 0 18px}.pt-block h4{margin:0 0 8px}.pt-block summary{cursor:pointer;font-weight:600;padding:6px 0}
 .pt-grants{list-style:none;margin:0;padding:0}.pt-grants li{margin:2px 0}.pt-grants code,.pt-check code{font-size:12px;color:var(--color-grey-600)}
 .pt-acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.pt-acts button{white-space:nowrap}
@@ -1862,7 +1863,7 @@ function show(tab){
  document.querySelectorAll('#kcDetail [data-kctab]').forEach(b=>{if(b.closest('.kc360-tabs'))b.setAttribute('aria-pressed',String(b.dataset.kctab===tab))});
  const ov=E('kcPaneOverview'),pane=E('kcPaneData'),tools=document.querySelector('#kcDetail .kc360-tools');
  if(!ov||!pane)return;
- ov.hidden=tab!=='overview';pane.hidden=tab==='overview';if(tools)tools.hidden=tab==='overview'||tab==='portal';
+ ov.hidden=tab!=='overview';pane.hidden=tab==='overview';if(tools){tools.hidden=tab==='overview';const sc=tools.querySelector('.kc360-scope');if(sc)sc.hidden=tab==='portal'}
  layout();
  if(tab==='overview'){pane.innerHTML='';return}
  if(tab==='portal'){window.crmPortal.mount(pane,d);return}
@@ -1949,20 +1950,24 @@ async function post(u,body){const r=await fetch(u,{method:'POST',headers:{'Conte
 const level=()=>{const M=window.CRM_ME;if(!M||M.admin_missing)return '';return typeof window.crmPerm==='function'?(window.crmPerm('portal')||''):''};
 const STATE={moved:'I bero – kontoen ligger nu under en anden GU hos Cisco',ambiguous:'I bero – kontoen ligger under flere GU\'er hos Cisco'};
 const COV={'Dækket':'pt-ok','Ikke startet':'pt-info','Udløbet':'pt-bad','Ukendt':'pt-grey'};
-const P={d:null,users:[],accounts:[],contact:{label:'',email:''},edit:null};
+const P={d:null,users:[],accounts:[],contact:{label:'',email:''},edit:null,gen:0};
+/* Review AFL-100-2: alle svar kontrolleres mod den kontekst, de blev bestilt i. P.gen tæller koncernskift (mount);
+   P.edit er et nyt objekt for hver kladde, og P.edit.rev tæller ændringer i kontovalget. Et forældet svar kasseres. */
 const msg=(t,bad)=>{const m=$('ptMsg');if(m){m.textContent=t||'';m.classList.toggle('pt-msg-bad',!!bad)}};
 const companyOf=a=>(P.accounts.find(x=>x.account===a)||{}).company||'';
 const userOf=id=>P.users.find(u=>u.id===Number(id));
 
 /* ---------------- Administration (fanen Kundeportal) ---------------- */
-async function mount(pane,d){P.d=d;P.edit=null;
+async function mount(pane,d){P.gen++;P.d=d;P.edit=null;P.users=[];P.accounts=[];
  pane.innerHTML=`<div class="pt-admin" id="ptAdmin"><p class="hint kc360-hint">Kundebrugere under Cisco GU <b>${esc(d.gu)}</b>. Adgang gives pr. Cisco-kundekonto og vælges aktivt: GU'en giver ingen adgang, og nye konti kommer ikke med af sig selv. Kunden ser kun Ciscos data for de tildelte konti. <b>Testfase:</b> kun opdigtede kundebrugere – ingen kunde kan logge ind.</p><div id="ptBody"><p class="hint">Henter…</p></div><p id="ptMsg" class="hint" role="status" aria-live="polite"></p></div>`;
  const root=$('ptAdmin');root.addEventListener('click',onClick);root.addEventListener('submit',onSubmit);root.addEventListener('change',onChange);
  await load()}
-async function load(){const b=$('ptBody');if(!b||!P.d)return;
- try{const [u,a]=await Promise.all([post('/api/portal/users',{gu:P.d.gu}),post('/api/portal/accounts',{gu:P.d.gu})]);
-  P.users=u.users||[];P.contact=u.contact||{label:'',email:''};P.accounts=a.accounts||[];render()}
- catch(e){b.innerHTML='<p class="hint">'+esc(e.message)+'</p>'}}
+async function load(){const b=$('ptBody');if(!b||!P.d)return false;const gen=P.gen,gu=P.d.gu;
+ const fresh=()=>gen===P.gen&&P.d&&P.d.gu===gu&&b.isConnected;
+ try{const [u,a]=await Promise.all([post('/api/portal/users',{gu}),post('/api/portal/accounts',{gu})]);
+  if(!fresh())return false;   // koncernen er skiftet imens – svaret hører til en anden GU
+  P.users=u.users||[];P.contact=u.contact||{label:'',email:''};P.accounts=a.accounts||[];render();return true}
+ catch(e){if(fresh())b.innerHTML='<p class="hint">'+esc(e.message)+'</p>';return false}}
 function grantsList(u){
  if(!u.grants.length)return '<span class="hint">Ingen konti – kunden ser intet</span>';
  return '<ul class="pt-grants">'+u.grants.map(g=>`<li><span>${esc(companyOf(g.account)||'Konto')}</span> <code>${esc(g.account)}</code>${g.state==='ok'?'':` <span class="pt-tag pt-warn">${esc(STATE[g.state]||'I bero')}</span>`}</li>`).join('')+'</ul>'}
@@ -1998,19 +2003,27 @@ function focusLater(sel){setTimeout(()=>{const x=document.querySelector(sel);if(
 async function onClick(e){const t=e.target.closest('[data-pt]');if(!t)return;const a=t.dataset.pt,u=userOf(t.dataset.user);
  if(a==='view'){openCustomer(u,t);return}
  if(a==='cancel'){const back=P.edit;P.edit=null;render();if(back)focusLater(`#ptAdmin [data-pt="${back.kind}"][data-user="${back.user}"]`);return}
- if(a==='grants'&&u){P.edit={kind:'grants',user:u.id,sel:new Set(u.grants.map(g=>g.account)),preview:null};msg('');render();focusLater('.pt-grants-form input[type=checkbox]:not([disabled])');return}
+ if(a==='grants'&&u){P.edit={kind:'grants',user:u.id,sel:new Set(u.grants.map(g=>g.account)),preview:null,rev:0};msg('');render();focusLater('.pt-grants-form input[type=checkbox]:not([disabled])');return}
  if(a==='revoke'&&u){P.edit={kind:'revoke',user:u.id};msg('');render();focusLater('[data-pt-form="revoke"] input[name=reason]');return}
- if(a==='preview'&&P.edit){try{P.edit.preview=await post('/api/portal/grants/preview',{user:P.edit.user,accounts:[...P.edit.sel]});render();setTimeout(()=>{const x=document.querySelector('#ptPreview input[name=reason]')||$('ptPreview');if(x)x.focus()},0)}catch(err){msg(err.message,true)}}}
-function onChange(e){const c=e.target.closest('input[data-acc]');if(!c||!P.edit)return;
+ if(a==='preview'&&P.edit&&P.edit.kind==='grants'){const ed=P.edit,rev=ed.rev,gen=P.gen,accounts=Object.freeze([...ed.sel].sort());
+  try{const pv=await post('/api/portal/grants/preview',{user:ed.user,accounts:[...accounts]});
+   if(P.edit!==ed||ed.rev!==rev||P.gen!==gen)return;   // valget, kladden eller koncernen er ændret imens – svaret kasseres
+   ed.preview={...pv,user:ed.user,accounts,rev};render();setTimeout(()=>{const x=document.querySelector('#ptPreview input[name=reason]')||$('ptPreview');if(x)x.focus()},0)}
+  catch(err){if(P.edit===ed&&ed.rev===rev&&P.gen===gen)msg(err.message,true)}}}
+function onChange(e){const c=e.target.closest('input[data-acc]');if(!c||!P.edit||P.edit.kind!=='grants')return;
  if(c.checked)P.edit.sel.add(c.dataset.acc);else P.edit.sel.delete(c.dataset.acc);
+ P.edit.rev++;   // ethvert igangværende eller vist svar gælder et andet valg
  if(P.edit.preview){P.edit.preview=null;const pv=$('ptPreview');if(pv)pv.remove()}}
 async function onSubmit(e){const f=e.target.closest('form[data-pt-form]');if(!f)return;e.preventDefault();const k=f.dataset.ptForm,v=n=>(f.elements[n]||{}).value||'';
  const btn=f.querySelector('button[type=submit]');if(btn)btn.disabled=true;
  try{
   if(k==='create'){const r=await post('/api/portal/user/create',{name:v('name'),email:v('email'),gu:P.d.gu});await load();msg('Kundebrugeren er oprettet. Vælg de konti, kunden skal se.');
-   const u=userOf(r.id);if(u){P.edit={kind:'grants',user:u.id,sel:new Set(),preview:null};render();focusLater('.pt-grants-form input[type=checkbox]:not([disabled])')}return}
-  if(k==='grants'){const pv=P.edit&&P.edit.preview;if(!pv)return;
-   try{await post('/api/portal/grants/save',{user:P.edit.user,accounts:[...P.edit.sel],reason:v('reason'),key:pv.key})}
+   const u=userOf(r.id);if(u){P.edit={kind:'grants',user:u.id,sel:new Set(),preview:null,rev:0};render();focusLater('.pt-grants-form input[type=checkbox]:not([disabled])')}return}
+  if(k==='grants'){const ed=P.edit,pv=ed&&ed.preview;
+   // gem kun det viste og stadig gyldige valg – samme kundebruger, samme valg, ingen ændring siden
+   if(!pv||pv.rev!==ed.rev||pv.user!==ed.user||String(f.dataset.user)!==String(ed.user)||pv.accounts.join()!==[...ed.sel].sort().join()){
+    if(ed)ed.preview=null;render();msg('Valget er ændret – tryk "Vis ændringen" igen.',true);return}
+   try{await post('/api/portal/grants/save',{user:pv.user,accounts:[...pv.accounts],reason:v('reason'),key:pv.key})}
    catch(err){if(err.status===409){P.edit.preview=null;await load();msg('Adgangen er ændret af en anden, siden du så ændringen. Kontrollér og prøv igen.',true);return}throw err}
    const uid=P.edit.user;P.edit=null;await load();msg('Adgangen er gemt.');focusLater(`#ptAdmin [data-pt="grants"][data-user="${uid}"]`);return}
   if(k==='revoke'){await post('/api/portal/user/revoke',{user:P.edit.user,reason:v('reason')});P.edit=null;await load();msg('Kundebrugeren er tilbagekaldt.');return}
