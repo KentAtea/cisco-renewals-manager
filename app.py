@@ -379,7 +379,38 @@ def save_employee(data):
     if token.strip().casefold() in seen:raise ValueError('Alias/navn bruges allerede af '+seen[token.strip().casefold()]+': '+token)
   if eid and not data.get('active',True):users.guard_deactivate(c,eid)   # v1.25.0: den sidste administrator kan ikke deaktiveres
   if eid:c.execute('UPDATE employees SET display_name=?,initials=?,aliases=?,active=? WHERE id=?',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True))),eid))
-  else:c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,?)',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True)))))
+  else:
+   c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,?)',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True)))))
+   eid=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+   # v1.36.1 (#99): en ny bruger hører straks til den nye adgangsmodel (ingen teams, roller eller adgang endnu)
+   users.register_new(c,eid,str(data.get('_actor') or ''))
+  # v1.36.1 (#99): en åben kladde under Brugere og adgang bygger på brugerlisten – en ændring her gør den forældet (409)
+  if users._has_table(c,'access_users'):users._bump(c)
+  return int(eid)
+
+def employee_responsibilities(eid):
+ """v1.36.1 (#99/#30): åbne ansvar for en medarbejder – vises før deaktivering. Intet omfordeles eller blokeres (#30 er
+ ikke afklaret). Tæller på navn, initialer og aliaser (samme regel som overdragelsen)."""
+ with sqlite3.connect(DB) as c:
+  r=c.execute('SELECT display_name,initials,aliases,active,is_admin FROM employees WHERE id=?',(int(eid),)).fetchone()
+  if not r:raise ValueError('Medarbejder findes ikke')
+  names=sorted({x.casefold() for x in [r[0],r[1],*json.loads(r[2] or '[]')] if x and x.strip()})
+  ph=','.join('?'*len(names)) or "''"
+  out=[]
+  def count(label,sql,args=()):
+   try:n=c.execute(sql,(*names,*args)).fetchone()[0]
+   except sqlite3.OperationalError:return
+   if n:out.append({'label':label,'count':n})
+  count('Subscriptions (ansvarlig)',f"SELECT COUNT(*) FROM sub_rows WHERE LOWER(TRIM(COALESCE(agent,''))) IN ({ph})")
+  closed=sorted(statuses.CLOSED)
+  count('Åbne fornyelseslinjer (Service Ansvarlig)',f"SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND LOWER(TRIM(COALESCE(owner,''))) IN ({ph}) "
+        f"AND COALESCE(customer_status,'') NOT IN ({','.join('?'*len(closed))})",closed)
+  count('Tilbud, der ikke er booket',f"SELECT COUNT(*) FROM quotes WHERE LOWER(TRIM(COALESCE(owner,''))) IN ({ph}) AND COALESCE(deleted,0)=0 AND COALESCE(booked_at,'')=''")
+  count('Åbne gentegningskladder',f"SELECT COUNT(*) FROM baskets WHERE LOWER(TRIM(COALESCE(owner,''))) IN ({ph}) AND state='open'")
+  try:
+   if c.execute('SELECT 1 FROM postman_rotation WHERE employee_id=?',(int(eid),)).fetchone():out.append({'label':'Med i Ugens postmand','count':1})
+  except sqlite3.OperationalError:pass
+  return {'id':int(eid),'name':r[0],'active':bool(r[3]),'is_admin':bool(r[4]),'items':out}
 
 def employee_discovery():
  """Read names from imported Atea data, without creating accounts or changing assignments."""
@@ -1108,6 +1139,14 @@ class Handler(BaseHTTPRequestHandler):
    return
   elif p=='/api/employees':
    self.respond(200,{'employees':employee_list(),'discovered':employee_discovery()});return
+  elif p=='/api/employees/responsibilities':   # v1.36.1 (#99): åbne ansvar før deaktivering – kun administrator
+   from urllib.parse import parse_qs
+   try:
+    self.need_admin()
+    self.respond(200,employee_responsibilities(int(parse_qs(urlparse(self.path).query).get('id',['0'])[0] or 0)))
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True})
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
   elif p=='/api/subscriptions/lines':
    from urllib.parse import parse_qs
    sid=parse_qs(urlparse(self.path).query).get('id',[''])[0]
@@ -1419,9 +1458,9 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/employees/save':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<12000:raise ValueError('Ugyldige medarbejderdata')
-    d=json.loads(self.rfile.read(length));save_employee(d)
-    self.alog('employee_saved','user',str(d.get('id') or ''),new=str(d.get('display_name',''))[:80],details={'aktiv':d.get('active'),'initialer':str(d.get('initials',''))[:30]})
-    self.respond(200,{'ok':True,'employees':employee_list()});return
+    d=json.loads(self.rfile.read(length));eid=save_employee(d)
+    self.alog('employee_saved','user',str(eid),new=str(d.get('display_name',''))[:80],details={'aktiv':d.get('active'),'initialer':str(d.get('initials',''))[:30],'ny':not d.get('id')})
+    self.respond(200,{'ok':True,'id':eid,'employees':employee_list()});return
    if p=='/api/subscriptions/import':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<=30000000:raise ValueError('Ugyldig filstørrelse')

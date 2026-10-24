@@ -78,6 +78,40 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.36.1 – Samlet brugeradministration (#99, PR A) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
+**Ejerens feedback efter test af v1.36.0 og beslutninger 24-10-2026 (#99).** Al brugeradministration ligger nu ét sted:
+Indstillinger → Brugere og adgang → **Brugere**. Den gamle sektion "Brugere / medarbejdere" nederst er fjernet, når alle
+dens funktioner var flyttet.
+
+**Brugere**
+- **+ Opret bruger** (navn, initialer, aliaser). Den nye bruger får ingen teams, roller eller adgang. Giv adgang bagefter på
+  profilen eller i Adgang. Også før den første administrator kan en bruger oprettes i tabellen til første administrator.
+- På profilen (sidepanelet):
+  - **Ret navn, initialer og aliaser**;
+  - **Åbne ansvar** (subscriptions, åbne fornyelseslinjer, tilbud, der ikke er booket, åbne gentegningskladder, Ugens
+    postmand). De vises kun – intet omfordeles eller blokeres automatisk (#30 er ikke afklaret);
+  - **Overdrag subscriptions** til en aktiv bruger (samme handling som før);
+  - **Deaktivér bruger…** / **Genaktivér bruger…** med bekræftelse. Deaktivering er ikke sletning: historik og ansvar
+    bevares, og profilen kan ikke længere vælges. Den sidste aktive administrator kan ikke deaktiveres.
+- Filteret Aktive / Inaktive / Alle.
+- **Navne fra data uden bruger** (PMC-arket, Subscriptions, tilbud): knyt navnet til en bruger som alias, eller opret en ny bruger.
+
+**Adgang (matrix)**
+- Klik på en celle for en bruger: en dropdown med **Følg roller**, **Ingen adgang**, **Se** og **Se og rette** (kun hvor
+  funktionen kan rettes). Et valg bliver en **personlig undtagelse med årsag** – en rolle ændres aldrig skjult. "Følg roller"
+  fjerner undtagelsen. Alt går gennem kladden → før/efter → Gem/Annullér.
+- Niveauerne hedder overalt Ingen adgang / Se / Se og rette. "alt" hedder nu **Administrator**.
+- **Administrator** styres kun på brugerprofilen og kræver en bekræftelse. Administratorens celler er låst.
+- Import, eksport, sletning og administratorhandlinger kan fortsat ikke tildeles.
+
+**Sikkerhed:** Opret/ret/deaktivér kræver administrator (serveren kontrollerer) og står i aktivitetsloggen. En ændring af en
+profil gør en åben adgangskladde forældet, så Gem afvises (409), indtil siden er genindlæst.
+
+**Data:** ingen ny tabel. En ny bruger registreres i den nye adgangsmodel (`access_users`) uden roller. Ingen eksisterende
+data ændres ved opdateringen.
+
+Tests: `tests/user_admin_ui_test.py` (ny) · tilpasset: `tests/access_ui_test.py`.
+
 # v1.36.0 – Brugere, teams, roller og adgang (#55) (23-10-2026, del A lagt sammen, del B under gennemgang – versionsplacering godkendt: v1.36.0)
 **Del B – siden Indstillinger → Brugere og adgang** (erstatter den tidligere tabel med flueben):
 - **Tre faner med samme data:** *Brugere* (søgning, filter på team og status, liste med teams, roller, undtagelser og
