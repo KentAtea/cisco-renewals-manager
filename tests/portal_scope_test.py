@@ -156,8 +156,15 @@ check(vc['contact'] == {'label': 'Cisco Renewal-teamet', 'email': 'renewal@examp
       'Kunden ser teamets navn og fælles adresse')
 check(portal.view(c, b)['contact'] == vc['contact'], 'Samme kontakt for alle kunder')
 check(not any(x in json.dumps(vc, ensure_ascii=False) for x in ('Anna', 'ANDA', 'owner')), 'Ingen medarbejdernavne eller ansvarlige i svaret')
-lg = c.execute("SELECT entity_key, old_value, new_value FROM activity_log WHERE action='setting_changed' AND entity_key='portal_contact'").fetchall()
-check(len(lg) == 1 and 'renewal@example.com' in lg[0][2], 'Ændringen logges')
+portal.set_contact(c, 'Anna', 'Cisco Renewal-teamet', 'renewal-ny@example.com', 'Ny fælles postkasse')   # review AFL-97-1 fund 2
+check(portal.view(c, a1)['contact']['email'] == 'renewal-ny@example.com', 'Ny adresse vises for kunden')
+lg = c.execute("SELECT entity_key, field, old_value, new_value, reason, details FROM activity_log WHERE action='setting_changed' "
+               "AND entity_key='portal_contact' ORDER BY id").fetchall()
+check(len(lg) == 2 and [r[4] for r in lg] == ['Fælles postkasse', 'Ny fælles postkasse'], f'Begge ændringer logges med årsag ({lg})')
+alltxt = json.dumps(c.execute('SELECT * FROM activity_log').fetchall(), ensure_ascii=False)
+check('example.com' not in alltxt and 'renewal' not in alltxt.lower().replace('renewal-teamet', ''),
+      'Hverken den gamle eller den nye adresse står i aktivitetsloggen (kun ID og hvad der er ændret)')
+check([(r[2], r[3]) for r in lg] == [('ikke sat', 'ændret'), ('sat', 'ændret')], f'Loggen viser kun, at adressen er ændret ({[(r[2], r[3]) for r in lg]})')
 
 print('11) Tomme og manglende data:')
 nobody = portal.create_user(c, 'Anna', 'Uden adgang', 'nul@example.com', 'GU100')
@@ -174,6 +181,25 @@ with sqlite3.connect(db2) as c2:
     c2.execute("INSERT INTO portal_grants(user_id,account,gu_at_grant,granted) VALUES(1,'1','GU1','x')")
     e = portal.view(c2, 1)
 check(e['devices'] == [] and e['ea'] == [] and e['updated'] == {'cisco': '', 'ea': ''}, 'Uden Cisco- og EA-data: tomt svar uden fejl')
+
+print('11b) Dækning: en periode, der ikke er begyndt, er ikke aktuel dækning (review AFL-97-1 fund 1):')
+TD = datetime.date.today()
+iso = lambda n: (TD + datetime.timedelta(days=n)).isoformat()
+cnt_before = portal.view(c, a1)['counts']
+keep = c.execute("SELECT serial, start_date_iso FROM ccwr_lines WHERE serial IN ('FOCA0001','FOCA0099','LICA0001')").fetchall()
+c.execute("UPDATE ccwr_lines SET start_date_iso=? WHERE serial='FOCA0001'", (iso(20),))    # start om 20 dage, slut om 45
+c.execute("UPDATE ccwr_lines SET start_date_iso=? WHERE serial='LICA0001'", (iso(0),))     # start i dag
+c.execute("UPDATE ccwr_lines SET start_date_iso='' WHERE serial='FOCA0099'")               # mangler start
+vf = {d['serial']: d for d in portal.view(c, a1)['devices']}
+check(vf['FOCA0001']['coverage'] == 'Ikke startet' and vf['FOCA0001']['start'] == iso(20), f"Start i fremtiden: 'Ikke startet' ({vf['FOCA0001']['coverage']})")
+check(vf['LICA0001']['coverage'] == 'Dækket', f"Start i dag: Dækket ({vf['LICA0001']['coverage']})")
+check(vf['FOCA0099']['coverage'] == 'Dækket' and vf['FOCA0099']['start'] == '', f"Mangler start, slut i fremtiden: Dækket ({vf['FOCA0099']['coverage']})")
+check(portal.device(c, a1, vf['FOCA0001']['id'])['coverage'] == 'Ikke startet', 'Opslag på ID viser det samme')
+check('FOCA0001' not in serials(portal.view(c, a1, {'coverage': 'Dækket'})), 'Filter Dækket: fremtidig periode er ikke med')
+check(serials(portal.view(c, a1, {'coverage': 'Ikke startet'})) == ['FOCA0001'], 'Filter Ikke startet: kun den fremtidige periode')
+check(portal.view(c, a1)['counts'] == cnt_before, 'Tællerne (følger slutdatoen) er uændrede')
+for s_, v_ in keep:
+    c.execute('UPDATE ccwr_lines SET start_date_iso=? WHERE serial=?', (v_, s_))
 
 print('12) Afgrænsningen bruger indekset (ingen TRIM):')
 plan = ' '.join(str(r) for r in c.execute("EXPLAIN QUERY PLAN SELECT line_key FROM ccwr_lines WHERE end_customer_id IN ('1001','1001.0') "

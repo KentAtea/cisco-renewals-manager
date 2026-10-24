@@ -166,7 +166,14 @@ def _iso(v):
     return s[:10] if re.match(r'^\d{4}-\d{2}-\d{2}', s) else ''
 
 
-def _coverage(end, today):
+COVERAGE = ('Dækket', 'Ikke startet', 'Udløbet', 'Ukendt')
+
+
+def _coverage(start, end, today):
+    """Dækning i dag. En kendt start efter i dag er ikke aktuel dækning ("Ikke startet" – review AFL-97-1).
+    Mangler startdatoen, vurderes kun på slutdatoen (som før)."""
+    if start and start > today:
+        return 'Ikke startet'
     if not end:
         return 'Ukendt'
     return 'Dækket' if end >= today else 'Udløbet'
@@ -182,10 +189,10 @@ def _devices(c, accounts, today):
            f"AND in_latest=1 AND category IN ('service','license') AND LOWER(COALESCE(major_minor,''))<>'minor'")
     out = []
     for r in c.execute(sql, v):
-        end = _iso(r[10])
+        start, end = _iso(r[9]), _iso(r[10])
         out.append({'id': r[0], 'type': TYPE_LABELS[r[1]], 'product': r[2] or '', 'description': r[3] or '', 'serial': r[4] or '',
                     'instance': r[5] or '', 'account': norm_account(r[6]), 'company': r[7] or '', 'contract': r[8] or '',
-                    'start': _iso(r[9]), 'end': end, 'coverage': _coverage(end, today), 'seen': _iso(r[11])})
+                    'start': start, 'end': end, 'coverage': _coverage(start, end, today), 'seen': _iso(r[11])})
     out.sort(key=lambda d: (d['end'] or '9999-99-99', d['company'], d['product'], d['id']))
     return out
 
@@ -239,7 +246,7 @@ def _match(d, q):
 
 def view(c, user_id, args=None, today=None):
     """Hele kundesvaret for én kundebruger – den ENESTE funktion, både "Vis som kunde" og et senere kunde-API bruger.
-    args: q (søgning), account (kun én af de tilladte konti), window (30/60/90/180 dage), coverage (Dækket/Udløbet/Ukendt)."""
+    args: q (søgning), account (kun én af de tilladte konti), window (30/60/90/180 dage), coverage (Dækket/Ikke startet/Udløbet/Ukendt)."""
     args = args or {}
     today = (today or datetime.date.today()).isoformat()
     u = _user(c, user_id)
@@ -270,7 +277,7 @@ def view(c, user_id, args=None, today=None):
         hi = (tday + datetime.timedelta(days=int(win))).isoformat()
         rows = [d for d in rows if d['end'] and today <= d['end'] <= hi]
     cov = str(args.get('coverage', '') or '')
-    if cov in ('Dækket', 'Udløbet', 'Ukendt'):
+    if cov in COVERAGE:
         rows = [d for d in rows if d['coverage'] == cov]
     return {'user': {'name': u['name']} if u['status'] == 'active' else {'name': ''},
             'accounts': [{'account': a, 'company': names.get(a, '')} for a in accounts],
@@ -314,8 +321,9 @@ def set_contact(c, actor, label, email, reason):
     c.execute('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
     c.execute('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
               (CONTACT_KEY, json.dumps({'label': label, 'email': email}, ensure_ascii=False)))
-    activity.log(c, 'setting_changed', 'setting', CONTACT_KEY, field='kundeportal-kontakt', old=old['email'], new=email,
-                 reason=reason, actor=actor)
+    # Loggen gemmer ikke adresserne (kun ID'er og hvad der er ændret – review AFL-97-1). Den aktuelle adresse står i indstillingen.
+    activity.log(c, 'setting_changed', 'setting', CONTACT_KEY, field='kundeportal-kontakt',
+                 old='sat' if old['email'] else 'ikke sat', new='ændret', reason=reason, actor=actor)
     return contact(c)
 
 

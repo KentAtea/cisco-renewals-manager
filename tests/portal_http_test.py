@@ -121,10 +121,10 @@ check(call('POST', '/api/portal/view', {'user': 999999}, REN)[0] == 404 and call
 
 print('6) Log kun med ID – og højst én "Vis som kunde" pr. 10 minutter:')
 with sqlite3.connect(DB, timeout=30) as c:
-    rows = c.execute("SELECT actor, entity_key, customer, old_value, new_value, reason FROM activity_log WHERE action LIKE 'portal_%'").fetchall()
+    rows = c.execute("SELECT actor, entity_key, customer, old_value, new_value, reason FROM activity_log WHERE action LIKE 'portal_%' OR entity_key='portal_contact'").fetchall()
     prev = c.execute("SELECT actor, entity_key FROM activity_log WHERE action='portal_preview'").fetchall()
 check(sorted(set(prev)) == sorted({('Bo', str(a1)), ('Bo', str(b))}) and len(prev) == 2, f'Bo har vist A1 og B én gang hver ({prev})')
-check(not any(x in json.dumps(rows, ensure_ascii=False) for x in ('example.com', 'Kunde A1', 'Kunde B')), 'Loggen har ingen navne eller e-mail')
+check(not any(x in json.dumps(rows, ensure_ascii=False) for x in ('example.com', 'Kunde A1', 'Kunde B')), 'Loggen har ingen navne eller e-mail (også kontaktændringen)')
 st, h = call('GET', '/api/activity?type=portal_user&key=' + str(a1), profile=REN)
 check(st == 200 and len(h.get('rows', [])) >= 2, 'Kundebrugerens historik kan ses med se-retten')
 check(call('GET', '/api/activity?type=portal_user&key=' + str(a1), profile='Carl')[0] == 403, 'Uden ret: historikken afvises')
