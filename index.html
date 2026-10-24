@@ -2015,31 +2015,42 @@ function onChange(e){const c=e.target.closest('input[data-acc]');if(!c||!P.edit|
  P.edit.rev++;   // ethvert igangværende eller vist svar gælder et andet valg
  if(P.edit.preview){P.edit.preview=null;const pv=$('ptPreview');if(pv)pv.remove()}}
 async function onSubmit(e){const f=e.target.closest('form[data-pt-form]');if(!f)return;e.preventDefault();const k=f.dataset.ptForm,v=n=>(f.elements[n]||{}).value||'';
+ // Review AFL-100-4: handlingens kontekst fanges FØR kaldet og kontrolleres efter hvert await. Et svar, der ankommer
+ // efter et koncernskift, ændrer hverken tilstand, skærm eller besked; en anden kladde end handlingens røres aldrig.
+ const gen=P.gen,gu=P.d.gu,ed=P.edit,same=()=>P.gen===gen&&P.d&&P.d.gu===gu;
  const btn=f.querySelector('button[type=submit]');if(btn)btn.disabled=true;
  try{
-  if(k==='create'){const r=await post('/api/portal/user/create',{name:v('name'),email:v('email'),gu:P.d.gu});await load();msg('Kundebrugeren er oprettet. Vælg de konti, kunden skal se.');
-   const u=userOf(r.id);if(u){P.edit={kind:'grants',user:u.id,sel:new Set(),preview:null,rev:0};render();focusLater('.pt-grants-form input[type=checkbox]:not([disabled])')}return}
-  if(k==='grants'){const ed=P.edit,pv=ed&&ed.preview;
+  if(k==='create'){const r=await post('/api/portal/user/create',{name:v('name'),email:v('email'),gu});if(!same())return;
+   await load();if(!same())return;msg('Kundebrugeren er oprettet. Vælg de konti, kunden skal se.');
+   const u=userOf(r.id);if(u&&P.edit===ed){P.edit={kind:'grants',user:u.id,sel:new Set(),preview:null,rev:0};render();focusLater('.pt-grants-form input[type=checkbox]:not([disabled])')}return}
+  if(k==='grants'){const pv=ed&&ed.preview;
    // gem kun det viste og stadig gyldige valg – samme kundebruger, samme valg, ingen ændring siden
    if(!pv||pv.rev!==ed.rev||pv.user!==ed.user||String(f.dataset.user)!==String(ed.user)||pv.accounts.join()!==[...ed.sel].sort().join()){
     if(ed)ed.preview=null;render();msg('Valget er ændret – tryk "Vis ændringen" igen.',true);return}
    try{await post('/api/portal/grants/save',{user:pv.user,accounts:[...pv.accounts],reason:v('reason'),key:pv.key})}
-   catch(err){if(err.status===409){P.edit.preview=null;await load();msg('Adgangen er ændret af en anden, siden du så ændringen. Kontrollér og prøv igen.',true);return}throw err}
-   const uid=P.edit.user;P.edit=null;await load();msg('Adgangen er gemt.');focusLater(`#ptAdmin [data-pt="grants"][data-user="${uid}"]`);return}
-  if(k==='revoke'){await post('/api/portal/user/revoke',{user:P.edit.user,reason:v('reason')});P.edit=null;await load();msg('Kundebrugeren er tilbagekaldt.');return}
-  if(k==='contact'){await post('/api/portal/contact',{label:v('label'),email:v('email'),reason:v('reason')});await load();msg('Kontakten er gemt.');return}
- }catch(err){msg(err.message,true)}finally{if(btn&&btn.isConnected)btn.disabled=false}}
+   catch(err){if(err.status!==409)throw err;if(!same())return;
+    if(ed.preview===pv)ed.preview=null;await load();if(!same())return;
+    if(P.edit===ed||!P.edit)msg('Adgangen er ændret af en anden, siden du så ændringen. Kontrollér og prøv igen.',true);return}
+   if(!same())return;   // gemt på serveren, men brugeren er gået til en anden koncern
+   const mine=P.edit===ed;if(mine)P.edit=null;await load();if(!same())return;
+   if(mine||!P.edit){msg('Adgangen er gemt.');if(mine)focusLater(`#ptAdmin [data-pt="grants"][data-user="${pv.user}"]`)}return}
+  if(k==='revoke'){if(!ed||ed.kind!=='revoke')return;await post('/api/portal/user/revoke',{user:ed.user,reason:v('reason')});if(!same())return;
+   if(P.edit===ed)P.edit=null;await load();if(!same())return;if(!P.edit)msg('Kundebrugeren er tilbagekaldt.');return}
+  if(k==='contact'){await post('/api/portal/contact',{label:v('label'),email:v('email'),reason:v('reason')});if(!same())return;
+   await load();if(same())msg('Kontakten er gemt.');return}
+ }catch(err){if(same())msg(err.message,true)}finally{if(btn&&btn.isConnected)btn.disabled=false}}
 
 /* ---------------- "Vis som kunde" – kun serverens kundesvar ---------------- */
-const C={user:null,args:{q:'',account:'',window:'',coverage:''},opener:null,timer:null,seq:0};
+const C={user:null,args:{q:'',account:'',window:'',coverage:''},opener:null,timer:null,seq:0,dev:0};
+const dropDetail=()=>{C.dev++;const b=$('ptDetail');if(b)b.innerHTML=''};   // et igangværende enhedsopslag gælder ikke længere
 function dialog(){let d=$('ptDialog');if(d)return d;d=document.createElement('dialog');d.id='ptDialog';d.className='pt-dialog';d.setAttribute('aria-labelledby','ptTitle');
  d.innerHTML='<div class="pt-bar" role="note"><span><b>Vis som kunde</b> – sådan ser <b id="ptWho"></b> det. Testfase: kunden kan ikke logge ind.</span><button type="button" class="secondary" id="ptClose">Luk</button></div><div class="pt-portal" id="ptPortal"></div>';
  document.body.append(d);$('ptClose').onclick=()=>d.close();
- d.addEventListener('close',()=>{const o=C.opener;C.opener=null;if(o&&o.isConnected)o.focus()});
+ d.addEventListener('close',()=>{C.seq++;C.dev++;const o=C.opener;C.opener=null;if(o&&o.isConnected)o.focus()});
  d.addEventListener('click',onPortalClick);d.addEventListener('change',onPortalChange);
  d.addEventListener('input',e=>{if(e.target.id!=='ptQ')return;clearTimeout(C.timer);C.timer=setTimeout(()=>{C.args.q=e.target.value.trim();refresh()},300)});
  return d}
-async function openCustomer(u,opener){if(!u)return;const d=dialog();C.user=u.id;C.opener=opener||null;C.args={q:'',account:'',window:'',coverage:''};
+async function openCustomer(u,opener){if(!u)return;const d=dialog();C.seq++;C.dev++;C.user=u.id;C.opener=opener||null;C.args={q:'',account:'',window:'',coverage:''};
  $('ptWho').textContent=u.name;$('ptPortal').innerHTML='<p class="hint">Henter kundens overblik…</p>';if(!d.open)d.showModal();$('ptClose').focus();
  await refresh(true)}
 async function refresh(first){const box=$('ptPortal');if(!box)return;const my=++C.seq;
@@ -2069,14 +2080,15 @@ function paint(v,first){const box=$('ptPortal');const a=C.args,c=v.counts||{};
 function contactHtml(v){const k=v.contact||{};return `<section class="pt-contact" aria-labelledby="ptConTitle"><h3 id="ptConTitle">Kontakt</h3>${k.email?`<p><b>${esc(k.label)}</b><br><a href="mailto:${esc(k.email)}">${esc(k.email)}</a></p>`:'<p class="hint">Ingen kontakt angivet.</p>'}</section>`}
 async function onPortalClick(e){
  const w=e.target.closest('[data-win]');if(w){C.args.window=C.args.window===w.dataset.win?'':w.dataset.win;await refresh();const n=document.querySelector(`#ptPortal [data-win="${w.dataset.win}"]`);if(n)n.focus();return}
- if(e.target.closest('[data-reset]')){C.args={q:'',account:'',window:'',coverage:''};$('ptQ').value='';$('ptDetail').innerHTML='';await refresh();$('ptQ').focus();return}
- const dv=e.target.closest('[data-dev]');if(dv){const box=$('ptDetail');box.innerHTML='<p class="hint">Henter enheden…</p>';
-  try{const x=await post('/api/portal/device',{user:C.user,id:dv.dataset.dev});
+ if(e.target.closest('[data-reset]')){C.args={q:'',account:'',window:'',coverage:''};$('ptQ').value='';dropDetail();await refresh();$('ptQ').focus();return}
+ const dv=e.target.closest('[data-dev]');if(dv){const box=$('ptDetail');const my=++C.dev,user=C.user,id=dv.dataset.dev;box.innerHTML='<p class="hint">Henter enheden…</p>';
+  const fresh=()=>my===C.dev&&user===C.user&&box.isConnected;
+  try{const x=await post('/api/portal/device',{user,id});if(!fresh())return;   // et nyere opslag, luk, nulstil eller anden kunde
    const row=(l,val)=>`<div><dt>${l}</dt><dd>${val}</dd></div>`;
    box.innerHTML=`<section class="pt-detail" tabindex="-1" aria-labelledby="ptDetTitle"><div class="pt-row"><h3 id="ptDetTitle">${esc(x.product||'Enhed')}</h3><button type="button" class="secondary" data-close-detail>Luk detaljer</button></div><dl>${row('Type',esc(x.type))}${row('Beskrivelse',esc(x.description||'–'))}${row('Serienummer',esc(x.serial||'–'))}${row('Instansnummer',esc(x.instance||'–'))}${row('Selskab',esc(x.company||'–'))}${row('Cisco-konto',esc(x.account))}${row('Kontrakt',esc(x.contract||'–'))}${row('Start',dk(x.start))}${row('Slut',dk(x.end))}${row('Dækning',tag(x.coverage,COV[x.coverage]))}${row('Sidst set i Ciscos data',dk(x.seen))}</dl></section>`;
-   C.devOpener=dv.dataset.dev;box.querySelector('.pt-detail').focus()}
-  catch(err){box.innerHTML='<p class="hint">'+esc(err.message)+'</p>'}return}
- if(e.target.closest('[data-close-detail]')){$('ptDetail').innerHTML='';const b=C.devOpener&&[...document.querySelectorAll('#ptPortal [data-dev]')].find(x=>x.dataset.dev===C.devOpener);if(b)b.focus();return}}
+   C.devOpener=id;box.querySelector('.pt-detail').focus()}
+  catch(err){if(fresh())box.innerHTML='<p class="hint">'+esc(err.message)+'</p>'}return}
+ if(e.target.closest('[data-close-detail]')){dropDetail();const b=C.devOpener&&[...document.querySelectorAll('#ptPortal [data-dev]')].find(x=>x.dataset.dev===C.devOpener);if(b)b.focus();return}}
 async function onPortalChange(e){if(e.target.id==='ptAcc'){C.args.account=e.target.value;await refresh()}
  else if(e.target.id==='ptCov'){C.args.coverage=e.target.value;await refresh()}}
 

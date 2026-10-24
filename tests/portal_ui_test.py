@@ -202,6 +202,52 @@ with sync_playwright() as p:
     check(n_held == 2 and 'b@example.com' in body and 'a1@example.com' not in body and ids == [str(bu)] and st == {'gu': 'GU200', 'acc': ['2001']},
           f'GU B viser kun B\'s kundebrugere og konti, selv om A svarer sidst ({n_held}, {ids}, {st})')
 
+    print('4c) Sene svar på Gem efter koncernskift og annullering (review AFL-100-4):')
+    def to_group(name):
+        if not pg.is_visible('#kcSearch'):
+            pg.click('#kcDetail [data-kcside]'); pg.wait_for_timeout(300)
+        pg.fill('#kcSearch', 'TESTKONCERN'); pg.wait_for_timeout(900)
+        pg.click(f'#kcList .kc-item:has-text("{name}")'); pg.wait_for_timeout(1300)
+    def cancel_if_open():
+        if pg.locator('[data-pt="cancel"]').count():
+            pg.click('[data-pt="cancel"]'); pg.wait_for_timeout(300)
+    def a3_draft(acc):
+        pg.click(f'[data-pt="grants"][data-user="{a3}"]'); pg.wait_for_timeout(300)
+        pg.click(f'.pt-grants-form input[data-acc="{acc}"]'); pg.click('[data-pt="preview"]'); pg.wait_for_timeout(700)
+        pg.fill('#ptPreview input[name=reason]', 'Sen gemning')
+    # (a) sent 409 for A må ikke fjerne B's viste ændring eller skrive en besked på B's fane
+    to_group('NORD'); a3_draft('1004')
+    st_, k_ = call('POST', '/api/portal/grants/preview', {'user': a3, 'accounts': ['1001']}, ADMIN)
+    call('POST', '/api/portal/grants/save', {'user': a3, 'accounts': ['1001'], 'reason': 'Anden medarbejder', 'key': k_['key']}, ADMIN)
+    hold('**/api/portal/grants/save'); pg.click('.pt-grants-form button[type=submit]'); pg.wait_for_timeout(300)
+    to_group('SYD'); pg.click(f'[data-pt="grants"][data-user="{bu}"]'); pg.wait_for_timeout(300)
+    pg.uncheck('.pt-grants-form input[data-acc="2001"]')
+    pg.click('[data-pt="preview"]'); pg.wait_for_timeout(700)
+    release(0); pg.unroute('**/api/portal/grants/save')
+    st = pg.evaluate("(()=>{const e=window.crmPortal.state.edit;return {user:e&&e.user,pv:!!(e&&e.preview)}})()")
+    check(st == {'user': bu, 'pv': True} and pg.locator('#ptPreview').count() == 1 and 'ændret af en anden' not in pg.inner_text('#ptMsg'),
+          f'Et sent 409 for GU A rører ikke B\'s kladde, forhåndsvisning eller besked ({st}, {pg.inner_text("#ptMsg")!r})')
+    cancel_if_open()
+    # (b) sent gemmesvar for A efter skift til B: B's nye kladde bevares, ingen "gemt" på B's fane
+    to_group('NORD'); a3_draft('1002')
+    hold('**/api/portal/grants/save'); pg.click('.pt-grants-form button[type=submit]'); pg.wait_for_timeout(300)
+    to_group('SYD'); pg.click(f'[data-pt="grants"][data-user="{bu}"]'); pg.wait_for_timeout(300)
+    release(0); pg.unroute('**/api/portal/grants/save')
+    st = pg.evaluate("(()=>{const e=window.crmPortal.state.edit;return {user:e&&e.user,gu:window.crmPortal.state.d.gu}})()")
+    check(st == {'user': bu, 'gu': 'GU200'} and pg.locator('.pt-grants-form').count() == 1 and 'gemt' not in pg.inner_text('#ptMsg')
+          and grants_of(a3) == ['1001', '1002'], f'Sent gemmesvar for A: B\'s kladde bevares, ingen besked på B; A er gemt ({st}, {grants_of(a3)})')
+    cancel_if_open()
+    # (c) Annullér under Gem og ny kladde for en anden kundebruger: ingen fejl, den nye kladde bevares
+    to_group('NORD'); n_err = len(errs); a3_draft('1003')
+    hold('**/api/portal/grants/save'); pg.click('.pt-grants-form button[type=submit]'); pg.wait_for_timeout(300)
+    pg.click('[data-pt="cancel"]'); pg.wait_for_timeout(200)
+    pg.click(f'[data-pt="grants"][data-user="{a1}"]'); pg.wait_for_timeout(300)
+    release(0); pg.unroute('**/api/portal/grants/save')
+    st = pg.evaluate("(()=>{const e=window.crmPortal.state.edit;return e&&e.user})()")
+    check(len(errs) == n_err and st == a1 and pg.locator('.pt-grants-form').count() == 1 and grants_of(a3) == ['1001', '1002', '1003'],
+          f'Annullér under Gem: ingen JavaScript-fejl, den nye kladde (A1) bevares, A3 er gemt ({errs[n_err:]}, {st}, {grants_of(a3)})')
+    cancel_if_open()
+
     print('5) Fælles kontakt:')
     as_profile(ADMIN); open_group('NORD'); to_portal()
     f = '[data-pt-form="contact"]'
@@ -246,6 +292,23 @@ with sync_playwright() as p:
     check(first['serial'] in det and 'Sidst set i Ciscos data' in det and active() == 'SECTION', 'Enhedsopslag viser detaljer og får fokus')
     pg.click('[data-close-detail]'); pg.wait_for_timeout(300)
     check(pg.inner_text('#ptDetail') == '' and pg.evaluate("document.activeElement.dataset.dev") == first['id'], 'Luk detaljer – fokus tilbage på enheden')
+
+    print('7b) Sene enhedsopslag (review AFL-100-4):')
+    devs = pg.eval_on_selector_all('#ptResults [data-dev]', 'b=>b.map(x=>x.dataset.dev)')
+    sers = pg.eval_on_selector_all('#ptResults td[data-label="Serienummer"]', 'b=>b.map(x=>x.innerText)')
+    hold('**/api/portal/device')
+    pg.click(f'#ptResults [data-dev="{devs[0]}"]'); pg.wait_for_timeout(200); pg.click(f'#ptResults [data-dev="{devs[1]}"]'); pg.wait_for_timeout(200)
+    release(1); release(0)
+    det = pg.inner_text('#ptDetail')
+    check(sers[1] in det and sers[0] not in det, f'Klik A, så B; A svarer sidst – detaljerne viser B ({sers[1]})')
+    pg.click('[data-close-detail]'); pg.wait_for_timeout(200)
+    pg.click(f'#ptResults [data-dev="{devs[2]}"]'); pg.wait_for_timeout(200)
+    pg.evaluate("document.getElementById('ptDetail').innerHTML='<button type=button data-close-detail>x</button>'"); pg.click('#ptDetail [data-close-detail]'); pg.wait_for_timeout(200)
+    release(2)
+    check(pg.inner_text('#ptDetail') == '', 'Et svar, der ankommer efter "Luk detaljer", vises ikke')
+    pg.click(f'#ptResults [data-dev="{devs[3]}"]'); pg.wait_for_timeout(200); pg.click('[data-reset]'); pg.wait_for_timeout(900)
+    release(3); pg.unroute('**/api/portal/device')
+    check(pg.inner_text('#ptDetail') == '', 'Et svar, der ankommer efter "Nulstil", vises ikke')
 
     print('8) Escape lukker, fokus tilbage; loggen kun med ID:')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(400)
