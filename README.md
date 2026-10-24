@@ -78,7 +78,38 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.36.1 – Valgfri kostpriser i kundetilbud (#89, PR C) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
+# v1.36.1 – samlet pakke (24-10-2026)
+**Rettelser og ønsker efter ejerens test af v1.36.0 (#115).** Bygger oven på v1.36.0-pakken. Ejeren afprøver pakken på
+Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
+
+| Indhold | Issue / PR |
+|---|---|
+| **Samlet brugeradministration:** Opret bruger, ret profil, deaktivér/genaktivér med visning af åbne ansvar, matrixcelle med Ingen adgang / Se / Se og rette / Følg roller, Administrator kun på profilen | #99 / #103 |
+| **Toplinje og Min profil:** klokke og profilbillede i toplinjen, eget billede på Min profil; **Ugens postmand** til højre på Min side med deltagelse på brugerprofilen og rotation, der gælder fra næste mandag | #102 / #105 |
+| **Kostpriser i kundetilbud (kun Renewal):** valgfri kolonner med kostpris pr. stk. og i alt (USD) i Excel og PDF, med bekræftelse | #89 / #104 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Opdateringen ændrer ingen eksisterende brugere, roller, teams, undtagelser, billeder
+  eller tilbud. Den gamle sektion "Brugere / medarbejdere" er væk – alt ligger under Indstillinger → Brugere og adgang → Brugere.
+- **Ugens postmand:** den nuværende rækkefølge bevares. Alle ændringer (tilføj, fjern, deaktivér, omrokér) gælder fra
+  **næste mandag** – denne uges postmand ændres aldrig. Også den første postmand i en helt ny opsætning starter næste mandag.
+  Stod en deaktiveret kollega i rækkefølgen fra v1.36.0, beholder ugen den postmand, v1.36.0 viste; fra næste mandag
+  springes deaktiverede over (engangsoverførsel ved første start, logget i aktivitetsloggen).
+- **Kostpriser:** feltet er slået fra på alle eksisterende tilbud. Det skal slås til og bekræftes pr. tilbud.
+- **En ny bruger** får ingen adgang, før en administrator giver den på profilen eller i Adgang.
+
+**Hvad ejeren især bør afprøve** (kort vejledning på #115)
+- Brugere og adgang → Brugere: opret, ret, deaktivér og genaktivér en testbruger; åbne ansvar; matrixcellens dropdown.
+- Toplinjen: klokken og profilbilledet; Min profil med eget billede; Ugens postmand og ændring af rækkefølgen.
+- Et Renewal-tilbud med og uden kostpriser i Excel og PDF.
+
+**Data og migration:** én ny kolonne `quotes.include_cost` (standard: fra) og nye nøgler i `postman_settings`
+(`pin_week`, `pin_id`, `rev`, `migrated_1361`). Ingen nye tabeller, intet slettes. `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel og opdaterings-, pakke- og opgraderingskontroller fra v1.36.0 på Linux med
+opdigtede data – se #115. Ikke afprøvet: Windows, fysisk Mac og rigtige data – det sker i ejerens afprøvning.
+
+## v1.36.1 – Valgfri kostpriser i kundetilbud (#89, PR #104)
 **Ejerens beslutninger 24-10-2026 (#89).**
 - Under Tilbud og eksport findes fluebenet **"Medtag kostpriser"** (kun Renewal-tilbud). Det er **fra som standard**.
 - Sættes det, spørger programmet: "Kostpriser bliver synlige i tilbuddet. Vil du fortsætte?" **Annullér = fra.**
@@ -94,7 +125,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 Tests: `tests/cost_price_test.py` (ny).
 
-# v1.36.1 – Toplinje, Min profil og Ugens postmand fra brugerprofilerne (#102, PR B) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
+## v1.36.1 – Toplinje, Min profil og Ugens postmand fra brugerprofilerne (#102, PR #105)
 **Ejerens ønsker og beslutninger 24-10-2026 (#102).** Bygger på PR A (#99).
 
 **Toplinje**
@@ -127,7 +158,7 @@ Tests: `tests/cost_price_test.py` (ny).
 
 Tests: `tests/postman_rotation_test.py` (ny) · `tests/postman_ui_test.py` (omskrevet, nu i `ci`).
 
-# v1.36.1 – Samlet brugeradministration (#99, PR A) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
+## v1.36.1 – Samlet brugeradministration (#99, PR #103)
 **Ejerens feedback efter test af v1.36.0 og beslutninger 24-10-2026 (#99).** Al brugeradministration ligger nu ét sted:
 Indstillinger → Brugere og adgang → **Brugere**. Den gamle sektion "Brugere / medarbejdere" nederst er fjernet, når alle
 dens funktioner var flyttet.

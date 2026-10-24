@@ -149,6 +149,51 @@ def plan(c, members, day=None, active=None, this_person='keep', old_active=None)
     return {'members': list(members), 'anchor': a, 'pin': (mon, p or 0), 'active': act}
 
 
+MIGRATED_KEY = 'migrated_1361'
+
+
+def migrate_from_old(c, day=None):
+    """Engangsoverførsel ved opstart af v1.36.1 (#115, acceptkriterie 5: postmandsrotationen bevares; regel 2).
+    Før v1.36.1 talte rotationen ALLE i rækkefølgen med – også deaktiverede. Fra v1.36.1 tæller kun aktive (regel 1).
+    Står en deaktiveret person i en gammel rotation, ville denne uges postmand derfor skifte ved opdateringen. Denne uges
+    postmand (beregnet som den gamle version gjorde) fastholdes derfor for ugen, og fra næste mandag følger rotationen de
+    nye regler: den første efter vedkommendes plads, som stadig deltager (som ved deaktivering, regel 2–3).
+    Kører kun én gang og kun for data fra før v1.36.1 (ingen pin endnu). Er alle aktive, er planen uændret."""
+    if _get(c, MIGRATED_KEY):
+        return False
+    ids = order(c)
+    done = False
+    if ids and not _get(c, 'pin_week'):
+        day = day or dktime.today()
+        mon = dktime.monday(day)
+        nxt = mon + datetime.timedelta(days=7)
+        a = anchor(c)
+        i = index_for(day, a, len(ids))
+        p = ids[i]                                   # som v1.36.0 viste denne uge
+        eff = effective(c, ids)
+        if eff:
+            x = next(e for e in ids[i + 1:] + ids[:i + 1] if e in eff)
+            a = nxt - datetime.timedelta(days=7 * eff.index(x))
+        names = {r[0]: r[1] for r in c.execute('SELECT id,display_name FROM employees')}
+        # Før-planen er den, v1.36.0 faktisk viste: ALLE i den gemte rækkefølge tæller med (gennemgang AFL-116-2, P2)
+        before = schedule(c, {'members': ids, 'anchor': anchor(c), 'pin': (None, 0), 'active': set(ids)}, day)
+        _put(c, 'anchor', a.isoformat())
+        _put(c, 'pin_week', mon.isoformat())
+        _put(c, 'pin_id', p)
+        after = schedule(c, _state(c), day)
+        if [w['id'] for w in before] != [w['id'] for w in after] and c.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='activity_log'").fetchone():
+            import activity
+            activity.log(c, 'postman_changed', 'postman', 'rotation', customer='',
+                         old=json.dumps([w['name'] for w in before], ensure_ascii=False),
+                         new=json.dumps([w['name'] for w in after], ensure_ascii=False),
+                         reason='Overført ved opdatering til v1.36.1: denne uges postmand bevaret, deaktiverede springes over fra næste mandag',
+                         details={'denne uge': names.get(p, '')}, source='system', actor='', actor_kind='system')
+        done = True
+    _put(c, MIGRATED_KEY, '1')
+    return done
+
+
 def schedule(c, state, day=None, weeks=WEEKS):
     day = day or dktime.today()
     mon = dktime.monday(day)

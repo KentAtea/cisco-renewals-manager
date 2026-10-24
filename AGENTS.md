@@ -602,7 +602,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   brugerprofilen); `postman.plan` følger regel 1–7: ændringer gælder fra næste mandag, denne uges postmand fastholdes
   (`pin_week`/`pin_id`), næste uge = personen efter denne uges i den nye rækkefølge. Alle ændringer går gennem
   `/api/postman/preview` og `/api/postman/save` (kun administrator, `rev` → 409, log `postman_changed` i samme transaktion);
-  deaktivering via `postman.active_change`. Et eget billede ændres kun via `/api/me/photo` (serveren bruger profilens ID).
+  deaktivering via `postman.active_change`. Rotation fra før v1.36.1 overføres én gang ved opstart (`postman.migrate_from_old`,
+  #115): denne uges postmand som i den gamle version, derefter kun aktive. Et eget billede ændres kun via `/api/me/photo` (serveren bruger profilens ID).
 - **EA-test (v1.26.0):** EA-kunder, muligheder, opgaver og EA-aftaler ligger i egne `eaa_`-tabeller (`ea_accounts.py`) med
   datasæt `real`/`demo`. EA-import (`ea_import.py`) skriver aldrig i fælles Cisco-/Renewal-tabeller og afvikler aldrig
   formler eller makroer. Uafklarede EA-beregningsregler bygges ikke, før EA-teamet har svaret.
