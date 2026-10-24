@@ -387,6 +387,13 @@ def save_employee(data):
   else:
    c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,?)',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True)))))
    eid=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+   # Gennemgang AFL-103-2 (P1): den gamle kolonne teams har standardværdien ["renewal"]. En NY bruger skal også i de gamle
+   # kolonner have ingen teams og ingen adgang – ellers giver afstemningen ved næste opstart (eller en ældre version)
+   # Renewal-adgang, som ingen administrator har valgt. Samme transaktion som oprettelsen.
+   cols={r[1] for r in c.execute('PRAGMA table_info(employees)')}
+   if 'teams' in cols:c.execute("UPDATE employees SET teams='[]' WHERE id=?",(eid,))
+   if 'perms' in cols:c.execute('UPDATE employees SET perms=NULL WHERE id=?',(eid,))
+   if 'is_admin' in cols:c.execute('UPDATE employees SET is_admin=0 WHERE id=?',(eid,))
    # v1.36.1 (#99): en ny bruger hører straks til den nye adgangsmodel (ingen teams, roller eller adgang endnu)
    users.register_new(c,eid,str(data.get('_actor') or ''))
   # v1.36.1 (#102, regel 2): deaktiveres/genaktiveres en deltager i Ugens postmand, gælder det fra næste mandag
@@ -401,19 +408,22 @@ def employee_responsibilities(eid):
  with sqlite3.connect(DB) as c:
   r=c.execute('SELECT display_name,initials,aliases,active,is_admin FROM employees WHERE id=?',(int(eid),)).fetchone()
   if not r:raise ValueError('Medarbejder findes ikke')
-  names=sorted({x.casefold() for x in [r[0],r[1],*json.loads(r[2] or '[]')] if x and x.strip()})
+  # Gennemgang AFL-103-2 (P2): samme Unicode-regel på begge sider (Python casefold – som overdragelsen). SQLites LOWER
+  # kender kun A–Z, så "TEST ÆBLE" ville ikke matche "test æble".
+  names=sorted({x.strip().casefold() for x in [r[0],r[1],*json.loads(r[2] or '[]')] if x and x.strip()})
+  c.create_function('CRM_CF',1,lambda v:str(v or '').strip().casefold(),deterministic=True)
   ph=','.join('?'*len(names)) or "''"
   out=[]
   def count(label,sql,args=()):
    try:n=c.execute(sql,(*names,*args)).fetchone()[0]
    except sqlite3.OperationalError:return
    if n:out.append({'label':label,'count':n})
-  count('Subscriptions (ansvarlig)',f"SELECT COUNT(*) FROM sub_rows WHERE LOWER(TRIM(COALESCE(agent,''))) IN ({ph})")
+  count('Subscriptions (ansvarlig)',f"SELECT COUNT(*) FROM sub_rows WHERE CRM_CF(agent) IN ({ph})")
   closed=sorted(statuses.CLOSED)
-  count('Åbne fornyelseslinjer (Service Ansvarlig)',f"SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND LOWER(TRIM(COALESCE(owner,''))) IN ({ph}) "
+  count('Åbne fornyelseslinjer (Service Ansvarlig)',f"SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND CRM_CF(owner) IN ({ph}) "
         f"AND COALESCE(customer_status,'') NOT IN ({','.join('?'*len(closed))})",closed)
-  count('Tilbud, der ikke er booket',f"SELECT COUNT(*) FROM quotes WHERE LOWER(TRIM(COALESCE(owner,''))) IN ({ph}) AND COALESCE(deleted,0)=0 AND COALESCE(booked_at,'')=''")
-  count('Åbne gentegningskladder',f"SELECT COUNT(*) FROM baskets WHERE LOWER(TRIM(COALESCE(owner,''))) IN ({ph}) AND state='open'")
+  count('Tilbud, der ikke er booket',f"SELECT COUNT(*) FROM quotes WHERE CRM_CF(owner) IN ({ph}) AND COALESCE(deleted,0)=0 AND COALESCE(booked_at,'')=''")
+  count('Åbne gentegningskladder',f"SELECT COUNT(*) FROM baskets WHERE CRM_CF(owner) IN ({ph}) AND state='open'")
   try:
    if c.execute('SELECT 1 FROM postman_rotation WHERE employee_id=?',(int(eid),)).fetchone():out.append({'label':'Med i Ugens postmand','count':1})
   except sqlite3.OperationalError:pass

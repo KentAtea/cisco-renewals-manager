@@ -140,8 +140,9 @@ dens funktioner var flyttet.
 **Sikkerhed:** Opret/ret/deaktivér kræver administrator (serveren kontrollerer) og står i aktivitetsloggen. En ændring af en
 profil gør en åben adgangskladde forældet, så Gem afvises (409), indtil siden er genindlæst.
 
-**Data:** ingen ny tabel. En ny bruger registreres i den nye adgangsmodel (`access_users`) uden roller. Ingen eksisterende
-data ændres ved opdateringen.
+**Data:** ingen ny tabel. En ny bruger registreres i den nye adgangsmodel (`access_users`) uden roller, og de gamle
+kolonner sættes til ingen teams og ingen adgang (også efter genstart og i en ældre version). Åbne ansvar findes med samme
+regel for store/små bogstaver (også æ/ø/å) som overdragelsen. Ingen eksisterende data ændres ved opdateringen.
 
 Tests: `tests/user_admin_ui_test.py` (ny) · tilpasset: `tests/access_ui_test.py`.
 
