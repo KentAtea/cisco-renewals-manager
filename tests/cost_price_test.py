@@ -47,10 +47,17 @@ def xlsx(qid):
 def table(ws):
     sh = ws[0]; head = [c.value for c in sh[11]]; rows = [[c.value for c in r] for r in sh.iter_rows(min_row=12, max_row=13)]
     return head, rows, sh
+PDF_OK = None   # None = ukendt; False = serveren har ikke reportlab (som i GitHub) – så kontrolleres PDF-indholdet i koden
 def pdf_text(qid):
+    global PDF_OK
     st, hd, b = req(f'/api/export/pdf/{qid}')
     if st != 200:
+        err = J(b).get('error', '') + ' ' + J(b).get('hint', '')
+        if st == 400 and 'reportlab' in err:   # samme regel som export_test: uden reportlab dannes ingen PDF (heller ingen delvis fil)
+            PDF_OK = False
+            return ''
         return None
+    PDF_OK = True
     try:
         import pypdf
     except ImportError:
@@ -67,10 +74,19 @@ raw, ws = xlsx(qa); head, rows, sh = table(ws)
 check(b'Kostpris' not in raw and b'Cost price' not in raw and len(ws) == 1 and sh.max_column == 11, f'Excel: ingen kostpriskolonne, -celle eller ekstra fane ({sh.max_column} kolonner, {len(ws)} fane)')
 check(not any(sh.column_dimensions[k].hidden for k in sh.column_dimensions), 'Excel: ingen skjulte kolonner')
 base_sales = [r[9:11] for r in rows]; base_total = [c.value for c in sh[15]]
+import app, sqlite3 as _sq
+def pdf_cols(qid):
+    """PDF'ens kostpriskolonner beregnet af SAMME funktion som make_pdf bruger (app.pdf_cost_columns) – virker uden reportlab."""
+    with _sq.connect('renewals.db') as cc:
+        cc.row_factory = _sq.Row; row = cc.execute('SELECT * FROM quotes WHERE id=?', (qid,)).fetchone()
+    return app.pdf_cost_columns(row, app.customer_visible_lines(row))
 t = pdf_text(qa)
 if t is None: check(False, 'PDF kunne ikke dannes')
-elif t == '': print('  (pypdf mangler – PDF-teksten kontrolleres ikke)')
+elif PDF_OK is False: print('  (serveren har ikke reportlab – PDF-filen dannes ikke; kolonnerne kontrolleres i koden nedenfor)')
+elif t == '': print('  (pypdf mangler – PDF-teksten kontrolleres i koden nedenfor)')
 else: check('Kostpris' not in t and 'TESTKUNDE KOST' in t, 'PDF: ingen kostpriser')
+h, v = pdf_cols(qa)
+check(h == [] and all(x == [] for x in v), "PDF-kolonner (samme funktion som make_pdf): ingen kostpriser uden valget")
 
 print('2) Slå valget til – to kolonner fra net_usd, ingen omregning, salgspriser uændrede:')
 st, _, b = req('/api/save', quote(save_mode='update', quote_id=qa, include_cost=True, include_cost_ack=True))
@@ -80,6 +96,8 @@ check(head[11:13] == ['Kostpris pr. stk. (USD)', 'Kostpris i alt (USD)'] and len
 check([r[11:13] for r in rows] == [[50.0, 100.0], [33.33, 33.33]], f'Kostpris = net_usd/antal og net_usd i USD ({[r[11:13] for r in rows]})')
 check([r[9:11] for r in rows] == base_sales and [c.value for c in sh[15]][:11] == base_total[:11], 'Salgspriser og total er uændrede')
 check(not any('DG' in str(h) for h in head), 'Ingen DG-kolonne')
+h, v = pdf_cols(qa)
+check(h == ['Kostpris pr. stk. (USD)', 'Kostpris i alt (USD)'] and [[float(a), float(b)] for a, b in v] == [[50.0, 100.0], [33.33, 33.33]], f'PDF-kolonner (samme funktion som make_pdf): korrekte kostpriser ({h}, {v})')
 t = pdf_text(qa)
 if t:
     tt = re.sub(r'\s+', ' ', t)
@@ -97,7 +115,7 @@ check(st == 200 and J(b).get('include_cost') is False and b'Kostpris' not in xls
 st, _, b = req('/api/save', quote(quote_id=qa, draft='KL-8903', include_cost=True, include_cost_ack=True))
 check(st == 200 and J(b).get('include_cost') is True, 'Kopi med aktiv bekræftelse: valget gælder')
 st, _, b = req('/api/save', quote(save_mode='update', quote_id=qv2, include_cost=False))
-check(st == 200 and b'Kostpris' not in xlsx(qv2)[0] and (pdf_text(qv2) or '').find('Kostpris') < 0, 'Slået fra igen: ingen kostpriser i næste eksport')
+check(st == 200 and b'Kostpris' not in xlsx(qv2)[0] and (pdf_text(qv2) or '').find('Kostpris') < 0 and pdf_cols(qv2)[0] == [], 'Slået fra igen: ingen kostpriser i næste eksport')
 
 print('4) Kun Renewal – EA afvises på serveren:')
 st, _, b = req('/api/save', quote(kind='ea', draft='EA-8901', include_cost=True))
@@ -106,7 +124,7 @@ st, _, b = req('/api/save', quote(kind='ea', draft='EA-8901'))
 qe = J(b).get('id')
 with __import__('sqlite3').connect('renewals.db') as c:
     c.execute('UPDATE quotes SET include_cost=1 WHERE id=?', (qe,))   # selv hvis feltet stod forkert i data: EA viser aldrig kostpriser
-check(b'Kostpris' not in xlsx(qe)[0], 'Et EA-tilbud viser aldrig kostpriser (heller ikke med feltet sat i databasen)')
+check(b'Kostpris' not in xlsx(qe)[0] and pdf_cols(qe)[0] == [], 'Et EA-tilbud viser aldrig kostpriser i Excel eller PDF (heller ikke med feltet sat i databasen)')
 
 print('5) Log uden tilbudsindhold:')
 ev = [r for r in log(None, 'renewal:KL-8901') if r.get('action') in ('quote_updated', 'quote_new_version')]

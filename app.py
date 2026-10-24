@@ -704,6 +704,12 @@ def line_cost(x):
  total=D(str(x.get('net_usd') or '0'));qty=D(str(x.get('qty') or 1))
  return (money(total/qty) if qty else money(total)),money(total)
 
+def pdf_cost_columns(quote,lines,en=False):
+ """v1.36.1 (#89): PDF'ens kostpriskolonner – (overskrifter, værdier pr. linje). Tomme, når valget ikke gælder. Samme
+ funktion bruges af make_pdf, så indholdet også kan kontrolleres uden reportlab (fx i GitHub-testene)."""
+ if not quote_include_cost(quote):return [],[[] for _ in lines]
+ return (['Cost/unit (USD)','Cost total (USD)'] if en else ['Kostpris pr. stk. (USD)','Kostpris i alt (USD)']),[list(line_cost(x)) for x in lines]
+
 def make_customer_xlsx(quote):
  """Excel-compatible customer workbook generated with bundled XlsxWriter."""
  import xlsxwriter
@@ -889,10 +895,10 @@ def make_pdf(quote):
  story.extend([mast,Spacer(1,22)])
  story.extend([P(quote['name'],'ACustomer'),Spacer(1,19)])
  headers=['Product / serial','Description / service','Qty','Unit price','Total'] if en else ['Produkt / serienr.','Beskrivelse / service','Antal','Enhedspris','Total']
- cost=quote_include_cost(quote)   # v1.36.1 (#89): kun når valget er slået til på et Renewal-tilbud
- if cost:headers+=['Cost/unit (USD)','Cost total (USD)'] if en else ['Kostpris pr. stk. (USD)','Kostpris i alt (USD)']
+ cost_head,cost_vals=pdf_cost_columns(quote,lines,en)   # v1.36.1 (#89): kun når valget er slået til på et Renewal-tilbud
+ cost=bool(cost_head);headers+=cost_head
  data=[[P(x,'AHead') for x in headers]]
- for x in lines:
+ for li,x in enumerate(lines):
   details=[str(x.get('product') or '—')]
   if x.get('serial'):details.append('S/N: '+str(x['serial']))
   if x.get('instance'):details.append('Instance: '+str(x['instance']))
@@ -901,7 +907,7 @@ def make_pdf(quote):
   desc=[str(x.get('description') or ''),service_label(x),(excel_date(x.get('start')) or '—')+' – '+(excel_date(x.get('end')) or '—')]
   qty=D(str(x.get('qty') or 1));amount=money(x.get('sales_currency',x.get('sales_dkk',0)))
   row=[Paragraph('<br/>'.join(escape(z) for z in details),st['ASmall']),Paragraph('<br/>'.join(escape(z) for z in desc),st['ASmall']),P(x.get('qty') or 1),P(fmt(amount/qty) if qty>0 else '—','ARight'),P(fmt(amount),'ARight')]
-  if cost:row+=[P(fmt(v),'ARight') for v in line_cost(x)]
+  if cost:row+=[P(fmt(v),'ARight') for v in cost_vals[li]]
   data.append(row)
  widths=[cw*.22,cw*.26,cw*.06,cw*.115,cw*.115,cw*.11,cw*.11] if cost else [cw*.29,cw*.35,cw*.08,cw*.14,cw*.14]
  tbl=Table(data,colWidths=widths,repeatRows=1,hAlign='LEFT')
