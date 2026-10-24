@@ -157,7 +157,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Gentegningskladde, GK-numre og Navision-kladdenummer (#73, v1.35.4) | `python tests/gk_terms_test.py` · med server (tom database): `python tests/gk_terms_ui_test.py` |
 | Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` · `python tests/access_ui_test.py` (siden Brugere og adgang) |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
-| Kundeportal, model og kunde-API (#95 fase B1, v1.39.0) | `python tests/portal_scope_test.py` · med server (tom database): `python tests/portal_http_test.py` |
+| Kundeportal, model og kunde-API (#95 fase B1, v1.39.0) | `python tests/portal_scope_test.py` · med server (tom database): `python tests/portal_http_test.py` · `python tests/portal_ui_test.py` (B2: fanen Kundeportal og "Vis som kunde") |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
 | Forsidens hastighed (#84, v1.35.3) | `python tests/home_speed_test.py` (stor: `python tests/home_speed_test.py 300000`) · med server: `python tests/home_speed_ui_test.py` |

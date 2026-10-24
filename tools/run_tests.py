@@ -80,6 +80,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('access_model_http_test', [], (S, F)),       # #55 (v1.36.0): rettigheder – egen tom database
     ('access_ui_test', [], (S, F, B)),             # #55 (v1.36.0 del B): siden Brugere og adgang – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
+    ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
     # access_test/teams-testene (de giver 403 "Uden valgt profil …"). Derfor starter gruppen altid med frisk database.
     ('fx_test', [], (S, F, B)),

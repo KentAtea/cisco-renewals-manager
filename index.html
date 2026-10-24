@@ -595,6 +595,51 @@ body[data-view="baskets"] main>section.panel:not(#basketPanel){display:none!impo
 .rn-recon{margin-top:22px}.rn-recon summary{cursor:pointer;padding:4px 0}
 .nav-parent{position:relative}.nav-parent .nav-item{padding-right:34px}.nav-fold{all:unset;position:absolute;right:8px;top:50%;transform:translateY(-50%);width:24px;height:24px;line-height:24px;text-align:center;border-radius:6px;cursor:pointer;color:var(--color-grey-600,#5E6A71);font-size:13px}.nav-fold:hover{background:var(--color-grey-100,#EEF0F1)}.nav-fold:focus-visible{outline:2px solid var(--color-green-600,#2E7D32)}.nav-children.folded{display:none!important}
 body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:none!important}body:not([data-view="ciscosubs"]) #ciscoSubPanel{display:none!important}body[data-view="subsheet"] main > section.panel:not(#subSheetPanel){display:none!important}body:not([data-view="subsheet"]) #subSheetPanel{display:none!important}#ssTable th[data-sort]{cursor:pointer}
+/* #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – programmets nuværende stil og Atea-tokens */
+.pt-block{margin:0 0 18px}.pt-block h4{margin:0 0 8px}.pt-block summary{cursor:pointer;font-weight:600;padding:6px 0}
+.pt-grants{list-style:none;margin:0;padding:0}.pt-grants li{margin:2px 0}.pt-grants code,.pt-check code{font-size:12px;color:var(--color-grey-600)}
+.pt-acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.pt-acts button{white-space:nowrap}
+.pt-form{background:var(--color-grey-25);border:1px solid var(--color-grey-100);border-radius:var(--radius-md,8px);padding:12px 14px;margin:10px 0}
+.pt-form h5{margin:0 0 8px;font-size:15px}.pt-form fieldset{border:0;margin:0 0 10px;padding:0}.pt-form legend{font-weight:600;margin-bottom:6px}
+.pt-row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}.pt-row label{flex:1 1 200px}
+.pt-check{display:flex!important;flex-direction:row!important;gap:8px;align-items:flex-start;margin:4px 0!important;font-weight:400}
+.pt-check input{width:auto!important;margin-top:3px}.pt-check small{display:block;color:var(--color-grey-600)}.pt-dis{opacity:.65}
+.pt-preview{border-left:4px solid var(--color-teal-500);background:var(--color-white);padding:8px 12px;margin:10px 0}
+.pt-bad-list{color:var(--color-red-700);margin:6px 0}.pt-msg-bad{color:var(--color-red-700)}
+.pt-old{margin:6px 0;padding-left:18px}.pt-old li{margin:4px 0}
+.pt-tag{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;background:var(--color-grey-50);color:var(--color-grey-700);white-space:nowrap}
+.pt-tag.pt-ok{background:var(--color-green-50);color:var(--color-green-700)}.pt-tag.pt-bad{background:var(--color-red-50);color:var(--color-red-700)}
+.pt-tag.pt-info{background:var(--color-yellow-50);color:var(--color-grey-700)}.pt-tag.pt-warn{background:var(--color-yellow-100);color:var(--color-grey-700);white-space:normal}
+.pt-dialog{width:min(1180px,calc(100vw - 16px));max-width:none;max-height:calc(100vh - 16px);padding:0;border:0;border-radius:var(--radius-md,8px);background:var(--color-grey-25);color:var(--color-grey-700)}
+.pt-dialog::backdrop{background:#1c355180}
+.pt-bar{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--color-yellow-100);padding:10px 16px;font-size:14px}
+.pt-portal{padding:16px 20px 22px}.pt-portal section{margin-top:18px}.pt-portal h3{margin:0 0 8px}
+.pt-top{display:flex;gap:16px;align-items:center;background:var(--color-white);border-radius:var(--radius-md,8px);padding:14px 16px;border:1px solid var(--color-grey-100)}
+.pt-top h2{margin:0;font-size:22px}.pt-sub{margin:2px 0 0;color:var(--color-grey-600);font-size:14px}
+.pt-logo{flex:0 0 auto;width:96px;height:44px;border:2px dashed var(--color-grey-100);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--color-grey-500)}
+.pt-fresh{margin:8px 2px 0;font-size:13px;color:var(--color-grey-600)}
+.pt-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.pt-card{margin:0;transform:none!important;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:var(--color-white);color:var(--color-grey-700);border:1px solid var(--color-grey-100);border-radius:var(--radius-md,8px);padding:12px 14px;text-decoration:none;font:inherit;cursor:pointer}
+.pt-card b{font-size:24px}.pt-card span{font-size:13px;color:var(--color-grey-600)}
+.pt-card[aria-pressed="true"]{border-color:var(--color-teal-500);box-shadow:inset 0 0 0 1px var(--color-teal-500)}
+.pt-card:focus-visible,.pt-detail:focus-visible{outline:3px solid var(--color-teal-500);outline-offset:2px}
+.pt-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:14px}.pt-filters label{display:flex;flex-direction:column;gap:4px;font-size:13px;flex:1 1 180px}
+.pt-filters input,.pt-filters select{width:100%}.pt-count{font-weight:500;font-size:14px;color:var(--color-grey-600)}
+.pt-empty{background:var(--color-white);border:1px dashed var(--color-grey-100);border-radius:var(--radius-md,8px);padding:14px}
+.pt-detail{background:var(--color-white);border:1px solid var(--color-teal-500);border-radius:var(--radius-md,8px);padding:12px 16px;margin-top:14px}
+.pt-detail .pt-row{justify-content:space-between;align-items:center}.pt-detail dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 16px;margin:8px 0 0}
+.pt-detail dt{font-size:12px;color:var(--color-grey-600)}.pt-detail dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.pt-contact{background:var(--color-white);border:1px solid var(--color-grey-100);border-radius:var(--radius-md,8px);padding:12px 16px}
+@media(max-width:640px){
+ .pt-portal{padding:12px}.pt-top{flex-direction:column;align-items:flex-start}
+ .pt-cards{grid-template-columns:1fr 1fr}
+ table.pt-devices thead,table.pt-users thead{display:none}
+ table.pt-devices,table.pt-devices tbody,table.pt-devices tr,table.pt-devices td,table.pt-users,table.pt-users tbody,table.pt-users tr,table.pt-users td{display:block;width:100%}
+ table.pt-devices tr,table.pt-users tr{border:1px solid var(--color-grey-100);border-radius:8px;margin:0 0 10px;padding:6px 10px;background:var(--color-white)}
+ table.pt-devices td,table.pt-users td{border:0;padding:4px 0;overflow-wrap:anywhere}
+ table.pt-devices td::before,table.pt-users td::before{content:attr(data-label);display:block;font-size:11px;color:var(--color-grey-600);text-transform:uppercase;letter-spacing:.04em}
+ table.pt-users tr.pt-edit-row td::before{content:none}
+}
 </style></head><body><header class="brand-header"><div class="brand-left"><img src="/assets/atea-logo-grey.svg" alt="Atea" class="atea-logo"><span class="brand-separator"></span><img src="/cisco-logo.png" alt="Cisco" class="cisco-logo"><div class="brand-name"><h1>Cisco Renewals Manager <span class="pill">v__CRM_VERSION__</span></h1><p>Fornyelser · Overblik · Værdi</p></div></div><form id="findForm" class="find-form" role="search"><input id="findInput" type="search" placeholder="🔎 Find serie- eller instansnummer" aria-label="Find enhed på serie- eller instansnummer" maxlength="40000"><button type="submit">Find</button></form><span class="local-label">● Lokal version</span><div id="crmProfileBar" class="crm-profile-bar" aria-live="polite"></div></header><div class="app-shell"><nav class="sidebar" aria-label="Sektioner"><div class="nav-label" data-collection-nav>OVERBLIK</div><a href="#homePanel" data-collection-nav class="nav-item"><span>★</span><div><b>Min uge</b><small>Opfølgning · Prognose · Mål</small></div></a><div class="nav-label" data-collection-nav>FORNYELSER</div><div class="nav-parent" data-collection-nav><a href="#renewalPanel" data-collection-nav class="nav-item"><span>◈</span><div><b>Fornyelsesoverblik</b><small>Cisco + PMC samlet</small></div></a><button type="button" class="nav-fold" data-group="renewal" aria-expanded="true" title="Fold ind/ud">▾</button></div><div class="nav-children" data-group="renewal" data-collection-nav><a href="#pmcPanel" data-collection-nav class="nav-item" style="padding-left:30px"><span>▤</span><div><b>PMC-ark</b><small>Teamets Excel · Kilde</small></div></a><a href="#ciscoServicePanel" data-collection-nav class="nav-item" style="padding-left:30px"><span>⚙</span><div><b>Cisco Service</b><small>CCW-R · Kilde</small></div></a><a href="#ciscoLicensePanel" data-collection-nav class="nav-item" style="padding-left:30px"><span>⌘</span><div><b>Cisco Licenser</b><small>CCW-R · Kilde</small></div></a><a href="#basketPanel" data-collection-nav class="nav-item" style="padding-left:30px"><span>🧺</span><div><b>Gentegningskladder</b><small>Linjer samlet før CCWR</small></div></a></div><div class="nav-parent" data-collection-nav><a href="#subPanel" data-collection-nav class="nav-item"><span>◉</span><div><b>Subscriptions-overblik</b><small>Status · Ansvarlig · Notice</small></div></a><button type="button" class="nav-fold" data-group="subs" aria-expanded="true" title="Fold ind/ud">▾</button></div><div class="nav-children" data-group="subs" data-collection-nav><a href="#subSheetPanel" data-collection-nav class="nav-item" style="padding-left:30px"><span>▤</span><div><b>Subscriptions-ark</b><small>Teamets Excel · Kilde</small></div></a><a href="#ciscoSubPanel" data-collection-nav class="nav-item" style="padding-left:30px"><span>◎</span><div><b>Cisco Subscriptions</b><small>CCW-R · Kilde</small></div></a></div><div class="nav-label" data-collection-nav>ØVRIGE DATA</div><a href="#eaPanel" data-collection-nav class="nav-item"><span>✦</span><div><b>EA Opportunity Finder</b><small>Software EA · Services EA</small></div></a><a href="#customerPanel" data-collection-nav class="nav-item"><span>▣</span><div><b>Kundekartotek</b><small>Koncerner · Kontakter</small></div></a><div class="nav-label">RENEWAL TILBUD</div><a href="#createPanel" data-qkind="renewal" class="nav-item"><span>1</span><div><b>Opret tilbud</b><small>Importér Cisco CCW-R</small></div></a><a href="#servicePanel" data-qkind="renewal" class="nav-item"><span>2</span><div><b>Servicelinjer</b><small>Redigér og eksportér</small></div></a><a href="#managePanel" data-qkind="renewal" class="nav-item"><span>3</span><div><b>Gemte tilbud</b><small>Status og overdragelser</small></div></a><div class="nav-label">CISCO EA TEAM</div>
 <a href="#eaaPanel" class="nav-item"><span>◎</span><div><b>EA-kunder (test)</b><small>Overblik · kunder · muligheder</small></div></a><a href="#createPanel" data-qkind="ea" class="nav-item"><span>1</span><div><b>Opret EA-tilbud</b><small>Importér Cisco EA-fil</small></div></a><a href="#servicePanel" data-qkind="ea" class="nav-item"><span>2</span><div><b>EA-linjer</b><small>Redigér og eksportér</small></div></a><a href="#managePanel" data-qkind="ea" class="nav-item"><span>3</span><div><b>Gemte EA-tilbud</b><small>Status og overdragelser</small></div></a><div class="nav-label">ADMINISTRATION</div><a href="#settingsPanel" class="nav-item"><span>⚙</span><div><b>Indstillinger</b><small>Dataimport · Serviceagenter</small></div></a><div class="sidebar-footer"><img src="/assets/atea-logo-grey.svg" alt="Atea"><small>Vi bygger Danmark med it</small></div></nav><main>
 <section class="panel" id="homePanel"><div class="home-head"><div><h2 id="homeHello">Min uge</h2><div class="hint" id="homeDate"></div></div><div class="home-head-tools"><label title="Testsimulering: vælg hvilken medarbejder du afprøver programmet som. Det er ikke et login.">Testprofil <select id="homeMe" aria-label="Testprofil"></select></label><label>Vis <select id="homeScope" aria-label="Vis egne tal eller hele teamet"><option value="me">Mine tal</option><option value="team">Hele teamet</option></select></label><button type="button" class="secondary" id="homeRefresh" title="Opdater">↻ Opdater</button><button type="button" class="secondary crm-bell" id="crmBell" title="Notifikationer: frister og prisbeskyttelse" aria-label="Notifikationer, 0 ulæste">🔔 <span class="crm-bell-n" id="crmBellN" hidden>0</span></button></div></div>
@@ -1800,9 +1845,12 @@ const TABS=[['overview','Overblik'],['service','Service'],['license','Licenser']
 function counts(){const d=K.d;if(!d)return{};
  if(!K.entity)return{service:(d.ccwr||{}).service||0,license:(d.ccwr||{}).license||0,subs:d.sub_total||0};
  const e=d.entities.find(x=>x.key===K.entity)||{};return{service:e.service||0,license:e.license||0,subs:e.subs||0}}
+/* #95 fase B2: fanen Kundeportal – kun for en Cisco-koncern (GU) og kun med retten "Kundeportal" (se eller rette) */
+const portalTab=d=>!!(window.crmPortal&&window.crmPortal.available(d));
+const tabList=d=>TABS.concat(portalTab(d)?[['portal','Kundeportal']]:[]);
 function tabs(d){
  const one=d.entities.length<=1;
- return `<div class="kc360-bar"><div class="kc-tabs kc360-tabs" role="tablist" aria-label="Kundeoverblik">${TABS.map(([k,l])=>`<button type="button" role="tab" data-kctab="${k}" aria-pressed="${k===K.tab}">${l}${k==='overview'?'':` <span class="kc360-n" data-n="${k}"></span>`}</button>`).join('')}</div>`+
+ return `<div class="kc360-bar"><div class="kc-tabs kc360-tabs" role="tablist" aria-label="Kundeoverblik">${tabList(d).map(([k,l])=>`<button type="button" role="tab" data-kctab="${k}" aria-pressed="${k===K.tab}">${l}${k==='overview'||k==='portal'?'':` <span class="kc360-n" data-n="${k}"></span>`}</button>`).join('')}</div>`+
  `<div class="kc360-tools"><label class="kc360-scope" title="Cisco samler kunden under én koncern (GU) med flere konti (End Customer ID). Vælg en konto for kun at se dens linjer.">Konto<select id="kc360Entity" ${one?'disabled':''}><option value="">Hele koncernen${one?'':' ('+num(d.entities.length)+' konti)'}</option>${d.entities.map(e=>`<option value="${esc(e.key)}">${esc(e.name||e.id)}${e.id?' · '+esc(e.id):''} — ${num(e.service)} service · ${num(e.license)} licenser · ${num(e.subs)} subs</option>`).join('')}</select></label>`+
  `<button type="button" class="secondary kc360-side" data-kcside title="Vis eller skjul kundelisten til venstre">☰ Kundeliste</button></div></div>`;
 }
@@ -1810,13 +1858,14 @@ function paintCounts(){const c=counts();document.querySelectorAll('#kcDetail .kc
 function layout(){const L=document.querySelector('#customerPanel .kc-layout');if(L)L.classList.toggle('kc-wide',K.tab!=='overview'&&K.wide)}
 function scope(){return{group:K.d.key,...(K.entity?{entity:K.entity}:{})}}
 function show(tab){
- K.tab=tab;const d=K.d;if(!d)return;
+ const d=K.d;if(!d)return;if(tab==='portal'&&!portalTab(d))tab='overview';K.tab=tab;
  document.querySelectorAll('#kcDetail [data-kctab]').forEach(b=>{if(b.closest('.kc360-tabs'))b.setAttribute('aria-pressed',String(b.dataset.kctab===tab))});
  const ov=E('kcPaneOverview'),pane=E('kcPaneData'),tools=document.querySelector('#kcDetail .kc360-tools');
  if(!ov||!pane)return;
- ov.hidden=tab!=='overview';pane.hidden=tab==='overview';if(tools)tools.hidden=tab==='overview';
+ ov.hidden=tab!=='overview';pane.hidden=tab==='overview';if(tools)tools.hidden=tab==='overview'||tab==='portal';
  layout();
  if(tab==='overview'){pane.innerHTML='';return}
+ if(tab==='portal'){window.crmPortal.mount(pane,d);return}
  if(tab==='service'||tab==='license'){
   pane.innerHTML='<p class="hint kc360-hint">'+(tab==='service'?'Hardware og servicekontrakter fra Cisco CCW-R':'Tidsbegrænsede licenser (Term Software) fra Cisco CCW-R')+' for '+(K.entity?'den valgte konto':'hele koncernen')+'. Klik på en kolonneoverskrift for at sortere eller filtrere – som under '+(tab==='service'?'Service':'Licenser')+'.</p><div class="kc360-ccwr"></div>';
   window.ccwrMount('kc_'+tab,tab,pane.querySelector('.kc360-ccwr'),scope);return}
@@ -1883,6 +1932,142 @@ document.addEventListener('change',e=>{if(e.target.id!=='kc360Entity')return;K.e
  else if(K.tab==='subs'){S.offset=0;const p=E('kcPaneData');const h=p&&p.querySelector('.kc360-hint');if(h)h.innerHTML=h.innerHTML.replace(/den valgte konto|hele koncernen/,K.entity?'den valgte konto':'hele koncernen');subsLoad()}});
 window.kc360={tabs:d=>{if(!K.d||K.d.key!==d.key){K.entity=''}return tabs(d)},
  render:d=>{const same=K.d&&K.d.key===d.key;K.d=d;if(!same)K.entity='';const sel=E('kc360Entity');if(sel)sel.value=K.entity;paintCounts();show(K.tab)}};
+})();
+</script>
+<script>
+/* #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket – kundebrugere, adgang pr. Cisco-kundekonto, fælles kontakt og
+   "Vis som kunde". Der er ingen anden indgang (ejerens beslutning 24-10-2026): fanen findes kun i kundekartoteket.
+   "Vis som kunde" viser KUN serverens kundesvar (portal.view) – samme svar, som et senere kundelogin får.
+   Udseende: programmets nuværende stil og Atea-tokens. Logoet er en pladsholder (brand ikke valideret). */
+(()=>{
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=n=>Number(n||0).toLocaleString('da-DK');
+const dk=s=>s&&String(s).length>=10?String(s).slice(8,10)+'-'+String(s).slice(5,7)+'-'+String(s).slice(0,4):'–';
+async function post(u,body){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+ let d={};try{d=await r.json()}catch(e){}if(!r.ok){const err=Error(d.error||'Noget gik galt');err.status=r.status;throw err}return d}
+const level=()=>{const M=window.CRM_ME;if(!M||M.admin_missing)return '';return typeof window.crmPerm==='function'?(window.crmPerm('portal')||''):''};
+const STATE={moved:'I bero – kontoen ligger nu under en anden GU hos Cisco',ambiguous:'I bero – kontoen ligger under flere GU\'er hos Cisco'};
+const COV={'Dækket':'pt-ok','Ikke startet':'pt-info','Udløbet':'pt-bad','Ukendt':'pt-grey'};
+const P={d:null,users:[],accounts:[],contact:{label:'',email:''},edit:null};
+const msg=(t,bad)=>{const m=$('ptMsg');if(m){m.textContent=t||'';m.classList.toggle('pt-msg-bad',!!bad)}};
+const companyOf=a=>(P.accounts.find(x=>x.account===a)||{}).company||'';
+const userOf=id=>P.users.find(u=>u.id===Number(id));
+
+/* ---------------- Administration (fanen Kundeportal) ---------------- */
+async function mount(pane,d){P.d=d;P.edit=null;
+ pane.innerHTML=`<div class="pt-admin" id="ptAdmin"><p class="hint kc360-hint">Kundebrugere under Cisco GU <b>${esc(d.gu)}</b>. Adgang gives pr. Cisco-kundekonto og vælges aktivt: GU'en giver ingen adgang, og nye konti kommer ikke med af sig selv. Kunden ser kun Ciscos data for de tildelte konti. <b>Testfase:</b> kun opdigtede kundebrugere – ingen kunde kan logge ind.</p><div id="ptBody"><p class="hint">Henter…</p></div><p id="ptMsg" class="hint" role="status" aria-live="polite"></p></div>`;
+ const root=$('ptAdmin');root.addEventListener('click',onClick);root.addEventListener('submit',onSubmit);root.addEventListener('change',onChange);
+ await load()}
+async function load(){const b=$('ptBody');if(!b||!P.d)return;
+ try{const [u,a]=await Promise.all([post('/api/portal/users',{gu:P.d.gu}),post('/api/portal/accounts',{gu:P.d.gu})]);
+  P.users=u.users||[];P.contact=u.contact||{label:'',email:''};P.accounts=a.accounts||[];render()}
+ catch(e){b.innerHTML='<p class="hint">'+esc(e.message)+'</p>'}}
+function grantsList(u){
+ if(!u.grants.length)return '<span class="hint">Ingen konti – kunden ser intet</span>';
+ return '<ul class="pt-grants">'+u.grants.map(g=>`<li><span>${esc(companyOf(g.account)||'Konto')}</span> <code>${esc(g.account)}</code>${g.state==='ok'?'':` <span class="pt-tag pt-warn">${esc(STATE[g.state]||'I bero')}</span>`}</li>`).join('')+'</ul>'}
+function grantsForm(u){const e=P.edit,sel=e.sel;
+ const known=new Set(P.accounts.map(a=>a.account));
+ const extra=u.grants.filter(g=>!known.has(g.account));   // tildelte konti, der ikke længere ligger under kundens GU
+ const box=(a,label,note,disabled)=>`<label class="pt-check${disabled?' pt-dis':''}"><input type="checkbox" data-acc="${esc(a)}"${sel.has(a)?' checked':''}${disabled?' disabled':''}> <span><b>${esc(label||'Konto')}</b> <code>${esc(a)}</code>${note?`<small>${esc(note)}</small>`:''}</span></label>`;
+ const pv=e.preview;
+ return `<form class="pt-form pt-grants-form" data-pt-form="grants" data-user="${u.id}" aria-labelledby="ptGrantsTitle"><h5 id="ptGrantsTitle">Adgang for ${esc(u.name)}</h5>`+
+  `<fieldset><legend>Cisco-kundekonti under GU ${esc(P.d.gu)}</legend>${P.accounts.length?P.accounts.map(a=>box(a.account,a.company,a.assignable?'':a.note,!a.assignable&&!sel.has(a.account))).join(''):'<p class="hint">Ingen konti under GU\'en i Ciscos seneste data.</p>'}`+
+  extra.map(g=>box(g.account,'Tildelt konto',STATE[g.state]||'I bero',false)).join('')+`</fieldset>`+
+  `<div class="pt-row"><button type="button" class="secondary" data-pt="preview" data-user="${u.id}">Vis ændringen</button><button type="button" class="secondary" data-pt="cancel">Annullér</button></div>`+
+  (pv?`<div class="pt-preview" id="ptPreview" tabindex="-1"><p><b>Før:</b> ${pv.before.length?pv.before.map(esc).join(', '):'ingen'} → <b>Efter:</b> ${pv.after.length?pv.after.map(esc).join(', '):'ingen'}</p>`+
+   (pv.added.length?`<p>Tilføjes: ${pv.added.map(a=>esc(companyOf(a)||a)+' ('+esc(a)+')').join(', ')}</p>`:'')+
+   (pv.removed.length?`<p>Fjernes: ${pv.removed.map(a=>esc(companyOf(a)||a)+' ('+esc(a)+')').join(', ')}</p>`:'')+
+   (pv.problems.length?`<ul class="pt-bad-list">${pv.problems.map(x=>`<li>${esc(x.account)}: ${esc(x.problem)}</li>`).join('')}</ul>`:'')+
+   (!pv.added.length&&!pv.removed.length?'<p class="hint">Ingen ændring.</p>':'')+
+   (pv.problems.length||(!pv.added.length&&!pv.removed.length)?'':`<label>Årsag (gemmes i aktivitetsloggen)<input name="reason" maxlength="300" required autocomplete="off"></label><button type="submit">Gem adgang</button>`)+`</div>`:'')+
+  `</form>`}
+function revokeForm(u){
+ return `<form class="pt-form" data-pt-form="revoke" data-user="${u.id}"><h5>Tilbagekald ${esc(u.name)}</h5><p class="hint">Kunden mister al adgang med det samme. Kundebrugeren og historikken bevares – intet slettes.</p><label>Årsag<input name="reason" maxlength="300" required autocomplete="off"></label><div class="pt-row"><button type="submit">Tilbagekald adgang</button><button type="button" class="secondary" data-pt="cancel">Annullér</button></div></form>`}
+function render(){const b=$('ptBody');if(!b)return;const can=level()==='edit';
+ const act=P.users.filter(u=>u.status==='active'),old=P.users.filter(u=>u.status!=='active');
+ const hist=u=>`<button type="button" class="hist-btn" data-hist-type="portal_user" data-hist-key="${u.id}" data-hist-title="${esc(u.name)}" title="Historik" aria-label="Historik for ${esc(u.name)}">🕘</button>`;
+ b.innerHTML=`<section class="pt-block"><h4>Kundebrugere (${num(act.length)})</h4>`+
+  (act.length?`<div class="tablewrap"><table class="kc-table pt-users"><thead><tr><th>Kundebruger</th><th>Konti med adgang</th><th>Handlinger</th></tr></thead><tbody>${act.map(u=>`<tr data-user="${u.id}"><td data-label="Kundebruger"><b>${esc(u.name)}</b><div class="hint">${esc(u.email)} · oprettet ${dk(u.created)}</div></td><td data-label="Konti">${grantsList(u)}</td><td class="pt-acts" data-label="Handlinger"><button type="button" data-pt="view" data-user="${u.id}">Vis som kunde</button>${can?`<button type="button" class="secondary" data-pt="grants" data-user="${u.id}">Ret adgang…</button><button type="button" class="secondary" data-pt="revoke" data-user="${u.id}">Tilbagekald…</button>`:''}${hist(u)}</td></tr>${P.edit&&P.edit.user===u.id?`<tr class="pt-edit-row"><td colspan="3">${P.edit.kind==='grants'?grantsForm(u):revokeForm(u)}</td></tr>`:''}`).join('')}</tbody></table></div>`:'<p class="hint">Ingen kundebrugere under denne GU endnu.</p>')+
+  (can?`<form class="pt-form pt-create" data-pt-form="create"><h5>Opret kundebruger</h5><div class="pt-row"><label>Navn<input name="name" maxlength="120" required autocomplete="off"></label><label>E-mail (opdigtet i testfasen)<input name="email" type="email" maxlength="200" required autocomplete="off" placeholder="navn@example.com"></label><button type="submit">Opret</button></div><p class="hint">Vælg derefter de konti, kunden skal se.</p></form>`:'<p class="hint">Din profil kan vise som kunde, men ikke oprette kundebrugere eller ændre adgang.</p>')+
+  `</section>`+
+  (old.length?`<details class="pt-block"><summary>Tilbagekaldte kundebrugere (${num(old.length)})</summary><ul class="pt-old">${old.map(u=>`<li><b>${esc(u.name)}</b> · ${esc(u.email)} · tilbagekaldt ${dk(u.revoked)}${u.revoke_reason?' – '+esc(u.revoke_reason):''} ${hist(u)}</li>`).join('')}</ul></details>`:'')+
+  `<section class="pt-block"><h4>Kontakt, som alle kunder ser</h4>${P.contact.email?`<p><b>${esc(P.contact.label)}</b> · <a href="mailto:${esc(P.contact.email)}">${esc(P.contact.email)}</a></p>`:'<p class="hint">Ikke sat – kunden ser ingen kontakt.</p>'}`+
+  (can?`<form class="pt-form" data-pt-form="contact"><p class="hint">Brug teamets fælles postkasse – aldrig en medarbejders egen adresse. Gælder for alle kundebrugere.</p><div class="pt-row"><label>Navn<input name="label" maxlength="80" required value="${esc(P.contact.label)}" placeholder="Fx Cisco Renewal-teamet"></label><label>Fælles e-mail<input name="email" type="email" maxlength="200" required value="${esc(P.contact.email)}"></label><label>Årsag<input name="reason" maxlength="300" required autocomplete="off"></label><button type="submit">Gem kontakt</button></div></form>`:'')+`</section>`}
+function focusLater(sel){setTimeout(()=>{const x=document.querySelector(sel);if(x)x.focus()},0)}
+async function onClick(e){const t=e.target.closest('[data-pt]');if(!t)return;const a=t.dataset.pt,u=userOf(t.dataset.user);
+ if(a==='view'){openCustomer(u,t);return}
+ if(a==='cancel'){const back=P.edit;P.edit=null;render();if(back)focusLater(`#ptAdmin [data-pt="${back.kind}"][data-user="${back.user}"]`);return}
+ if(a==='grants'&&u){P.edit={kind:'grants',user:u.id,sel:new Set(u.grants.map(g=>g.account)),preview:null};msg('');render();focusLater('.pt-grants-form input[type=checkbox]:not([disabled])');return}
+ if(a==='revoke'&&u){P.edit={kind:'revoke',user:u.id};msg('');render();focusLater('[data-pt-form="revoke"] input[name=reason]');return}
+ if(a==='preview'&&P.edit){try{P.edit.preview=await post('/api/portal/grants/preview',{user:P.edit.user,accounts:[...P.edit.sel]});render();setTimeout(()=>{const x=document.querySelector('#ptPreview input[name=reason]')||$('ptPreview');if(x)x.focus()},0)}catch(err){msg(err.message,true)}}}
+function onChange(e){const c=e.target.closest('input[data-acc]');if(!c||!P.edit)return;
+ if(c.checked)P.edit.sel.add(c.dataset.acc);else P.edit.sel.delete(c.dataset.acc);
+ if(P.edit.preview){P.edit.preview=null;const pv=$('ptPreview');if(pv)pv.remove()}}
+async function onSubmit(e){const f=e.target.closest('form[data-pt-form]');if(!f)return;e.preventDefault();const k=f.dataset.ptForm,v=n=>(f.elements[n]||{}).value||'';
+ const btn=f.querySelector('button[type=submit]');if(btn)btn.disabled=true;
+ try{
+  if(k==='create'){const r=await post('/api/portal/user/create',{name:v('name'),email:v('email'),gu:P.d.gu});await load();msg('Kundebrugeren er oprettet. Vælg de konti, kunden skal se.');
+   const u=userOf(r.id);if(u){P.edit={kind:'grants',user:u.id,sel:new Set(),preview:null};render();focusLater('.pt-grants-form input[type=checkbox]:not([disabled])')}return}
+  if(k==='grants'){const pv=P.edit&&P.edit.preview;if(!pv)return;
+   try{await post('/api/portal/grants/save',{user:P.edit.user,accounts:[...P.edit.sel],reason:v('reason'),key:pv.key})}
+   catch(err){if(err.status===409){P.edit.preview=null;await load();msg('Adgangen er ændret af en anden, siden du så ændringen. Kontrollér og prøv igen.',true);return}throw err}
+   const uid=P.edit.user;P.edit=null;await load();msg('Adgangen er gemt.');focusLater(`#ptAdmin [data-pt="grants"][data-user="${uid}"]`);return}
+  if(k==='revoke'){await post('/api/portal/user/revoke',{user:P.edit.user,reason:v('reason')});P.edit=null;await load();msg('Kundebrugeren er tilbagekaldt.');return}
+  if(k==='contact'){await post('/api/portal/contact',{label:v('label'),email:v('email'),reason:v('reason')});await load();msg('Kontakten er gemt.');return}
+ }catch(err){msg(err.message,true)}finally{if(btn&&btn.isConnected)btn.disabled=false}}
+
+/* ---------------- "Vis som kunde" – kun serverens kundesvar ---------------- */
+const C={user:null,args:{q:'',account:'',window:'',coverage:''},opener:null,timer:null,seq:0};
+function dialog(){let d=$('ptDialog');if(d)return d;d=document.createElement('dialog');d.id='ptDialog';d.className='pt-dialog';d.setAttribute('aria-labelledby','ptTitle');
+ d.innerHTML='<div class="pt-bar" role="note"><span><b>Vis som kunde</b> – sådan ser <b id="ptWho"></b> det. Testfase: kunden kan ikke logge ind.</span><button type="button" class="secondary" id="ptClose">Luk</button></div><div class="pt-portal" id="ptPortal"></div>';
+ document.body.append(d);$('ptClose').onclick=()=>d.close();
+ d.addEventListener('close',()=>{const o=C.opener;C.opener=null;if(o&&o.isConnected)o.focus()});
+ d.addEventListener('click',onPortalClick);d.addEventListener('change',onPortalChange);
+ d.addEventListener('input',e=>{if(e.target.id!=='ptQ')return;clearTimeout(C.timer);C.timer=setTimeout(()=>{C.args.q=e.target.value.trim();refresh()},300)});
+ return d}
+async function openCustomer(u,opener){if(!u)return;const d=dialog();C.user=u.id;C.opener=opener||null;C.args={q:'',account:'',window:'',coverage:''};
+ $('ptWho').textContent=u.name;$('ptPortal').innerHTML='<p class="hint">Henter kundens overblik…</p>';if(!d.open)d.showModal();$('ptClose').focus();
+ await refresh(true)}
+async function refresh(first){const box=$('ptPortal');if(!box)return;const my=++C.seq;
+ try{const v=await post('/api/portal/view',{user:C.user,...C.args});if(my!==C.seq)return;paint(v,first)}
+ catch(e){if(my===C.seq)box.innerHTML='<p class="hint">'+esc(e.message)+'</p>'}}
+const tag=(t,k)=>`<span class="pt-tag ${k||''}">${esc(t)}</span>`;
+function paint(v,first){const box=$('ptPortal');const a=C.args,c=v.counts||{};
+ const accName=x=>x.company?x.company+' ('+x.account+')':x.account;
+ if(first||!$('ptResults')){
+  const head=`<header class="pt-top"><div class="pt-logo" role="img" aria-label="Pladsholder for logo">LOGO</div><div><h2 id="ptTitle">Cisco-overblik</h2><p class="pt-sub">${v.accounts.length?v.accounts.map(x=>esc(accName(x))).join(' · '):'Ingen konti'}</p></div></header>`+
+   `<p class="pt-fresh">Ciscos data opdateret ${dk(v.updated.cisco)}${v.updated.ea?' · EA-data opdateret '+dk(v.updated.ea):''}</p>`;
+  if(!v.accounts.length){box.innerHTML=head+'<p class="pt-empty">Der er endnu ikke givet adgang til nogen konti. Kontakt os, hvis du mangler data.</p>'+contactHtml(v);return}
+  box.innerHTML=head+`<div class="pt-cards" id="ptCards" role="group" aria-label="Overblik og udløb"></div>`+
+   `<div class="pt-filters"><label>Søg<input id="ptQ" type="search" maxlength="200" placeholder="Produkt, serie- eller instansnummer" value="${esc(a.q)}"></label>`+
+   `<label>Konto<select id="ptAcc"><option value="">Alle konti</option>${v.accounts.map(x=>`<option value="${esc(x.account)}">${esc(accName(x))}</option>`).join('')}</select></label>`+
+   `<label>Dækning<select id="ptCov"><option value="">Alle</option>${Object.keys(COV).map(k=>`<option>${esc(k)}</option>`).join('')}</select></label>`+
+   `<button type="button" class="secondary" data-reset>Nulstil</button></div><div id="ptDetail"></div><div id="ptResults"></div>`+contactHtml(v);
+ }
+ $('ptAcc').value=a.account;$('ptCov').value=a.coverage;if($('ptQ').value.trim()!==a.q&&document.activeElement!==$('ptQ'))$('ptQ').value=a.q;
+ const card=(n,l,w)=>`<button type="button" class="pt-card" data-win="${w}" aria-pressed="${String(a.window)===String(w)}"><b>${num(n)}</b><span>${esc(l)}</span></button>`;
+ $('ptCards').innerHTML=`${card(c.devices,'Enheder og licenser i alt','')}${card(c.d30,'Udløber inden for 30 dage',30)}${card(c.d60,'Inden for 60 dage',60)}${card(c.d90,'Inden for 90 dage',90)}${card(c.d180,'Inden for 180 dage',180)}<a class="pt-card pt-card-ea" href="#ptEa"><b>${num(c.ea)}</b><span>EA-aftaler</span></a>`;
+ const filt=[a.q?'søgning':'',a.account?'konto':'',a.window?'udløb inden for '+a.window+' dage':'',a.coverage?'dækning: '+a.coverage:''].filter(Boolean);
+ $('ptResults').innerHTML=`<section aria-labelledby="ptDevTitle"><h3 id="ptDevTitle">Enheder og licenser <span class="pt-count" role="status">${num(v.total)}${v.total!==c.devices?' af '+num(c.devices):''}${filt.length?' · filter: '+esc(filt.join(', ')):''}</span></h3>`+
+  (v.devices.length?`<div class="tablewrap"><table class="kc-table pt-devices"><thead><tr><th>Produkt</th><th>Serienummer</th><th>Selskab</th><th>Kontrakt</th><th>Start</th><th>Slut</th><th>Dækning</th><th>Sidst set hos Cisco</th></tr></thead><tbody>${v.devices.map(x=>`<tr><td data-label="Produkt"><button type="button" class="linkbtn" data-dev="${esc(x.id)}">${esc(x.product||'–')}</button><div class="hint">${esc(x.type)}${x.description?' · '+esc(x.description):''}</div></td><td data-label="Serienummer">${esc(x.serial||'–')}</td><td data-label="Selskab">${esc(x.company||x.account)}</td><td data-label="Kontrakt">${esc(x.contract||'–')}</td><td data-label="Start">${dk(x.start)}</td><td data-label="Slut">${dk(x.end)}</td><td data-label="Dækning">${tag(x.coverage,COV[x.coverage])}</td><td data-label="Sidst set">${dk(x.seen)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="pt-empty">Ingen enheder matcher filtrene.</p>')+`</section>`+
+  `<section id="ptEa" aria-labelledby="ptEaTitle"><h3 id="ptEaTitle">EA-aftaler</h3>${v.ea.length?`<div class="tablewrap"><table class="kc-table pt-devices"><thead><tr><th>Subscription-ID</th><th>Aftale</th><th>Start</th><th>Slut</th><th>Næste True Forward</th></tr></thead><tbody>${v.ea.map(x=>`<tr><td data-label="Subscription-ID">${esc(x.sub_id)}</td><td data-label="Aftale">${esc(x.agreement||'–')}</td><td data-label="Start">${dk(x.start)}</td><td data-label="Slut">${dk(x.end)}</td><td data-label="Næste True Forward">${dk(x.next_true_forward)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="pt-empty">Ingen EA-aftaler på jeres konti.</p>'}</section>`;
+}
+function contactHtml(v){const k=v.contact||{};return `<section class="pt-contact" aria-labelledby="ptConTitle"><h3 id="ptConTitle">Kontakt</h3>${k.email?`<p><b>${esc(k.label)}</b><br><a href="mailto:${esc(k.email)}">${esc(k.email)}</a></p>`:'<p class="hint">Ingen kontakt angivet.</p>'}</section>`}
+async function onPortalClick(e){
+ const w=e.target.closest('[data-win]');if(w){C.args.window=C.args.window===w.dataset.win?'':w.dataset.win;await refresh();const n=document.querySelector(`#ptPortal [data-win="${w.dataset.win}"]`);if(n)n.focus();return}
+ if(e.target.closest('[data-reset]')){C.args={q:'',account:'',window:'',coverage:''};$('ptQ').value='';$('ptDetail').innerHTML='';await refresh();$('ptQ').focus();return}
+ const dv=e.target.closest('[data-dev]');if(dv){const box=$('ptDetail');box.innerHTML='<p class="hint">Henter enheden…</p>';
+  try{const x=await post('/api/portal/device',{user:C.user,id:dv.dataset.dev});
+   const row=(l,val)=>`<div><dt>${l}</dt><dd>${val}</dd></div>`;
+   box.innerHTML=`<section class="pt-detail" tabindex="-1" aria-labelledby="ptDetTitle"><div class="pt-row"><h3 id="ptDetTitle">${esc(x.product||'Enhed')}</h3><button type="button" class="secondary" data-close-detail>Luk detaljer</button></div><dl>${row('Type',esc(x.type))}${row('Beskrivelse',esc(x.description||'–'))}${row('Serienummer',esc(x.serial||'–'))}${row('Instansnummer',esc(x.instance||'–'))}${row('Selskab',esc(x.company||'–'))}${row('Cisco-konto',esc(x.account))}${row('Kontrakt',esc(x.contract||'–'))}${row('Start',dk(x.start))}${row('Slut',dk(x.end))}${row('Dækning',tag(x.coverage,COV[x.coverage]))}${row('Sidst set i Ciscos data',dk(x.seen))}</dl></section>`;
+   C.devOpener=dv.dataset.dev;box.querySelector('.pt-detail').focus()}
+  catch(err){box.innerHTML='<p class="hint">'+esc(err.message)+'</p>'}return}
+ if(e.target.closest('[data-close-detail]')){$('ptDetail').innerHTML='';const b=C.devOpener&&[...document.querySelectorAll('#ptPortal [data-dev]')].find(x=>x.dataset.dev===C.devOpener);if(b)b.focus();return}}
+async function onPortalChange(e){if(e.target.id==='ptAcc'){C.args.account=e.target.value;await refresh()}
+ else if(e.target.id==='ptCov'){C.args.coverage=e.target.value;await refresh()}}
+
+window.crmPortal={available:d=>!!(d&&d.gu&&level()),mount,state:P,customer:C};
 })();
 </script>
 <script>/* v1.14.0: farver statusvalg efter samme grupper som Min uge. v1.24.0: de fælles statuskategorier (statuses.py). */
