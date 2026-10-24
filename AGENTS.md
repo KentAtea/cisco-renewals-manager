@@ -192,8 +192,35 @@ agenters samtaler.
 - Hold issue eller PR opdateret med status, fund og afklaringsbehov. Opret ikke dubletter.
 - En GitHub-kommentar dokumenterer sagen. Den beviser ikke, at en bestemt agent har modtaget beskeden.
 - Uden en verificeret og godkendt direkte forbindelse skriver agenten (Claude eller ChatGPT) til ejeren:
-  **"Kopiér nedenstående til [platform · præcist agentnavn]."** Derefter følger hele overleveringen i én kodeblok.
+  **"Kent: Kopiér nedenstående til [platform · præcist agentnavn]."** Derefter følger hele overleveringen i én almindelig
+  kodeblok.
 - Påstå aldrig, at en besked er sendt eller modtaget, når der kun er lavet en tekst, som ejeren skal kopiere.
+
+**Lukket kæde for overlevering (ejerens beslutninger 24-10-2026):** separate chatsessioner vækkes ikke af en
+GitHub-kommentar. Derfor kører hver overlevering som en lukket kæde:
+1. **Afsenderen** kontrollerer GitHub og næste ledige AFL-nummer og skriver hele AFL-beskeden som kommentar på det
+   relevante issue eller den relevante PR.
+2. Afsenderens svar til ejeren indeholder, i denne rækkefølge:
+   - en kort status (hvad er udført, og hvad mangler),
+   - linjen "Kent: Kopiér nedenstående til [platform · præcist agentnavn]." med modtagerens præcise navn,
+   - den samme komplette besked i én almindelig kodeblok med nødvendig kontekst, links, konkret opgave og forventet
+     tilbagemelding.
+
+   Et link til GitHub, et dokument eller ordene "informér udvikleren" erstatter ikke kodeblokken. Flere modtagere får
+   hver sin komplette besked og kodeblok.
+3. **Ejeren** aktiverer modtagerens session ved at indsætte beskeden.
+4. **Modtageren** genlæser AGENTS.md og GitHub, kvitterer på GitHub og udfører opgaven – eller angiver den konkrete blokering.
+5. Skal opgaven videre, gentager modtageren trin 1–4 med næste præcise modtager. Skal intet videre, skriver agenten
+   tydeligt: **"Ingen besked skal viderebringes."**
+6. **Claude · CRM · Project Manager** kontrollerer ved start og afslutning, om der findes:
+   - AFL-beskeder uden kvittering,
+   - opgaver uden ejer,
+   - færdige leverancer uden næste modtager.
+
+   Kun afvigelser meldes til ejeren, med de beskeder, der faktisk mangler at blive afleveret. En ren gentagelse får
+   intet nyt AFL-nummer.
+
+Hver udførende agent ejer sin egen udgående overlevering. Project Manager ejer afstemningen.
 
 ```
 AFL-<nr>-<løbenummer> · fra [platform · præcist agentnavn] · til [platform · præcist agentnavn]
