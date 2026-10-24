@@ -1,0 +1,67 @@
+# Automatiske tests (#70). Kører samme kommando som lokalt: python tools/run_tests.py --suite ci
+# - Kun læseadgang til koden, ingen hemmeligheder, ingen merge/udgivelse, ingen AI-kørsel.
+# - En ny kørsel på samme PR annullerer den gamle (sparer minutter). Maks. 20 minutter pr. kørsel.
+# - Logs fra fejlede tests (kun syntetiske testdata) gemmes i 7 dage.
+# Se TESTING.md for indhold, rækkefølge og hvad der ikke er dækket.
+name: Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**']
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Testsuite ci (Linux, Python 3.10)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Hent koden
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python 3.10 (programmets laveste understøttede version)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+
+      - name: Udviklingsafhængigheder (faste versioner med kontrolsummer)
+        run: python -m pip install --disable-pip-version-check --require-hashes -r requirements-dev.txt
+
+      # Testene kører uden synligt vindue, så Chromiums mindre "headless shell" er nok
+      - name: Browser til browsertests (Chromium headless shell)
+        run: python -m playwright install --only-shell chromium
+
+      - name: Systempakker til browseren
+        run: python -m playwright install-deps chromium-headless-shell
+
+      - name: Kør testsuite ci
+        run: python tools/run_tests.py --suite ci --timeout 300 --report test-rapport.md --logs test-logs
+
+      - name: Rapport i kørslens oversigt
+        if: always()
+        run: |
+          if [ -f test-rapport.md ]; then cat test-rapport.md >> "$GITHUB_STEP_SUMMARY"; else echo "Ingen rapport – runneren nåede ikke at køre." >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Gem logs fra fejlede tests (7 dage)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-${{ github.run_id }}
+          path: |
+            test-rapport.md
+            test-logs/
+          retention-days: 7
+          if-no-files-found: ignore

@@ -1,0 +1,113 @@
+# Testkørsel – lokalt og i GitHub (#70)
+
+Én kommando kører testene på samme måde på din egen maskine og i GitHub:
+
+```
+python tools/run_tests.py
+```
+
+Den kører suiten **ci** – den samme, som GitHub kører automatisk på hvert pull request.
+
+## Før første kørsel (kun udviklere)
+
+Programmet selv kræver ingen ekstra pakker. Testene kræver to (faste versioner med kontrolsummer i `requirements-dev.txt`):
+
+```
+python -m pip install --require-hashes -r requirements-dev.txt
+python -m playwright install chromium          (Linux/CI: python -m playwright install --with-deps chromium)
+```
+
+Testkørslen skal ske fra en git-checkout af repoet (runneren bruger `git ls-files` til at vælge sikre filer).
+En ny testfil kommer først med, når den er tilføjet med `git add` (lokale filer, git ikke kender, kopieres aldrig).
+
+## Hvad runneren gør – og ikke gør
+
+- **Egen, midlertidig testmappe.** Kun **versionsstyrede** filer kopieres. En lokal fil, git ikke kender (fx en eksport,
+  et regneark eller en JSON-fil, der ligger i mappen), kommer aldrig med – heller ikke hvis den mangler i `.gitignore`.
+  Links og stier uden for repoet afvises (også versionsstyrede links). Databaser (`renewals.db`), backups, logs, eksporter
+  og hemmeligheder kopieres aldrig, og runneren kontrollerer kopien en ekstra gang. Kun de opdigtede testfiler i
+  `testdata/` kommer med. Mappen slettes til sidst (behold den med `--keep`).
+- **Eget program.** Runneren starter programmet og hver test i sin egen procesgruppe og stopper **kun** den gruppe – også
+  ved fejl, timeout og afbrydelse, og også når testen selv er afsluttet, men har efterladt en underproces. En proces, der
+  ignorerer et almindeligt stop, stoppes hårdt efter 5 sek. `tests/stop_server.py` bruges ikke, fordi den stopper alle
+  `app.py`-processer på maskinen.
+  **Windows:** her stoppes processen med alle sine underprocesser (`taskkill /T`), så længe den selv kører. Er den allerede
+  afsluttet, kan Windows ikke finde dens efterladte underprocesser, og runneren leder ikke efter dem blandt andre
+  programmer. Port 8765 kontrolleres efter kørslen og meldes, hvis den stadig er optaget. Oprydningen er afprøvet på
+  Linux (`tests/run_tests_tool_test.py`), ikke på Windows.
+- **Port 8765 optaget?** (fx kører det rigtige program) → runneren stopper straks med exitkode 2 og rører ingenting.
+  Hurtige tests uden server kan stadig køres: `python tools/run_tests.py --suite core`.
+- **Tom database, når en test kræver det.** Runneren stopper sit program, sletter testmappens database og starter igen.
+- **Ingen stille udeladelser.** Mangler Playwright, markeres browsertests som *fejlet*. Afhænger en test af en anden, der
+  ikke bestod, står den som *ikke kørt* – og det giver også en fejlet kørsel. Skriver en test `FEJL`, tæller den som fejlet,
+  også hvis den afslutter med exitkode 0.
+- **Timeout pr. test** (standard 300 sek., `--timeout`). En test, der hænger, stoppes og tæller som fejlet.
+- **Exitkoder:** 0 = alt bestået · 1 = mindst én fejlet eller ikke kørt · 2 = kunne ikke starte.
+
+Nyttige valg: `--list` (vis indhold og rækkefølge), `--only a,b` (udvalgte tests; afhængigheder tages med),
+`--report fil.md` (kort rapport), `--logs mappe` (logs fra fejlede tests), `--keep`.
+Bevis for at fejl opdages: `--inject-fail` (bevidst fejlende test) og `--inject-hang --timeout 10` (test der hænger).
+
+## Suiter
+
+| Suite | Indhold | Tid (Linux, ca.) | Hvor |
+|---|---|---|---|
+| `core` | 35 hurtige tests uden server | ca. 1 min. | lokalt |
+| `ci` (standard) | `core` + 22 udvalgte server-/browsertests | ca. 5 min. lokalt; ca. 4–5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
+| `full` | `ci` + resten af server-/browsertestene | 10–12 min. | lokalt/manuelt |
+| `slow` | `speed_test` (60.000 linjer) og `large_import_test` (120.003 linjer) | 5–6 min. | lokalt/manuelt |
+| `all` | `full` + `slow` | 16–18 min. | lokalt/manuelt |
+
+Se den præcise rækkefølge med `python tools/run_tests.py --suite <navn> --list`.
+
+**Udvalget i `ci`** (server, i denne rækkefølge – *frisk* = tom database først):
+`http_test` (frisk) → `renewal_v127_ui_test` (kræver data fra `http_test`) · `ea_test` (frisk) · `v1105_test fresh` (frisk) ·
+`access_test` (frisk) · `quote_booking_ui_test` (frisk) · `basket_close_ui_test` (frisk) · `booking_lock_ui_test` (frisk) ·
+`cancel_booking_ui_test` (frisk) · `link_report_ui_test` (frisk) · `qs_ui_test` (frisk) · `deadline_move_ui_test` (frisk) ·
+`subs_search_ui_test cisco` (frisk) · `gk_terms_ui_test` (frisk) · `access_model_http_test` (frisk) · `access_ui_test` (frisk) · gruppen `fx_test` (frisk) →
+`export_test` → `period_ui_test` → `status_category_ui_test` → `journal_error_ui_test` → `update_ui_test`.
+Det dækker import (CCW-R, PMC, subscriptions), tilbud og booking, rettigheder, fornyelseskurve, valutakurs, periodeskift,
+statuskategorier, Navision-udtræk, eksport og opdatering – og fra v1.32.0–v1.35.3 bookinglås, annullér booking,
+koblingsresultat, QS-import, fristoverførsel og søgning i Subscriptions – og fra v1.35.4/v1.36.0 gentegningskladde
+(GK-numre) og den nye adgangsmodel (flytning, tilbagekaldelser, afstemning og tilbagerulning).
+
+**Afhængigheder, der ikke stod i AGENTS.md** (fundet ved kortlægningen, håndteret i runneren):
+- `kam_ui_test` kræver data fra `ea_test` (fejler med timeout på tom database).
+- `recon_ui` og `renewal_ui` kræver data fra `http_test`.
+- `fx_test`, `export_test` og browsertestene i samme gruppe fejler med 403, hvis de kører efter tests, der ændrer
+  rettigheder (fx `access_test`) – derfor starter gruppen med tom database.
+
+## Ikke dækket – med vilje
+
+| Test/område | Hvorfor | Hvordan det køres |
+|---|---|---|
+| `activity_ui_test` | **Ustabil:** fejler ca. 1 af 3 gange (historikvinduet når ikke at åbne inden for testens faste ventetid). Påvirker ikke `ci`, fordi den ikke er med dér. | I `full` |
+| `home_speed_ui_test` | **Ustabil:** fejler ind imellem ved "Profil og bruger kan ikke hentes ved opstart" (30 sek. ventetid) – også på main. | I `full` |
+| `deadline_ui_test` | Genstarter selv programmet med simuleret dato og kalder `stop_server.py`, som stopper **alle** `app.py`-processer. | Kun manuelt, når intet andet program kører |
+| `subs_search_ui_test ark` | Anden rækkefølge af samme test; `cisco` er i `ci`. | I `full` |
+| Øvrige servertests (`teams_ui_test`, `home_access_test`, `ea_accounts_ui_test`, `ea_fy27_ui_test`, `basket_ui_test`, `postman_ui_test`, `speed_ui_test`, `wait_ui_test`, `kam_ui_test`, `renewal_ui`, `recon_ui`, `ui_test`, `sidebar_test`, `cf_ui_test2`) | Holder GitHub-tiden nede (ca. 7 min. ekstra pr. kørsel). | I `full` |
+| `renewal_ui`, `recon_ui`, `ui_test`, `sidebar_test`, `cf_ui_test2`, `kam_ui_test` | Kontrollerer ikke selv resultater – kun programfejl/undtagelser opdages. Markeres "kun programfejl kontrolleres". | I `full` |
+| `speed_test`, `large_import_test`, `speed_test.py 830000`, `http_test.py --big` | Store datamængder/lang tid. `--big` kræver en datafil, der ikke ligger i repoet. | `slow` / manuelt |
+| `mac_compat_test` | Kan starte `START_MAC.command` og kalde `stop_server.py`, som stopper **alle** `app.py`-processer på maskinen, når `python3.10` findes på stien. Bruger selv port 8765. | Kun manuelt, når intet andet program kører |
+| `sub_edit_test`, `sub_order_test` | Udskrifter til fejlsøgning uden kontroller; kræver en mappe som argument. | Manuelt |
+| Live ECB-kurs | Afhænger af dagens svar og internet. Valutalogikken testes deterministisk i `fx_parse_test` (faste, opdigtede svar). | `fx_net`-forbindelsestest i Indstillinger |
+| Windows og Mac | GitHub-kørslen er Linux. Windows-/Mac-adfærd er **ikke** verificeret af den. | Manuelt på maskinen |
+| 830.000 linjer / 10–30 brugere | Belastning hører til server-trinnet (#31). | – |
+
+Siderne kalder `/api/fx/latest` ved indlæsning. I GitHub har kørslen internet, så programmet kan nå ECB; uden internet
+svarer programmet 503. Ingen tests afhænger af svaret.
+
+## GitHub Actions
+
+Workflow: `.github/workflows/tests.yml`.
+- **Hvornår:** pull requests mod `main` og push til `main` (ikke når kun `.md`-filer eller `docs/` ændres), og manuelt.
+- **Sikkerhed:** kun læseadgang (`contents: read`), ingen hemmeligheder, ingen `pull_request_target`, handlinger låst til
+  faste versioner (commit-SHA), adgangsnøglen gemmes ikke i checkout. Ingen merge, udgivelse eller AI-kørsel.
+- **Forbrug:** én job på Linux, maks. 20 minutter, målt ca. 4–5 minutter inkl. installation (oktober 2026, 56 tests; Chromiums mindre
+  "headless shell" – med fuld Chromium tog installationen alene over 5 minutter). Ca. 5 minutter pr. push til en PR svarer
+  til omkring 400 kørsler inden for de 2.000 minutter. En ny kørsel på samme PR
+  annullerer den gamle. Logs fra fejlede tests gemmes 7 dage (kun syntetiske testdata). Repoet er privat på en personlig
+  GitHub Free-konto: 2.000 minutter/md. er inkluderet, og ifølge GitHubs dokumentation blokeres kørsler, når kvoten er brugt,
+  medmindre der er en betalingsmetode og et budget, der tillader mere. Det aktuelle forbrug og budget kan kun ses af ejeren
+  under GitHub → Settings → Billing.
+- **Resultat:** checken "Tests / Testsuite ci" vises på PR'ens aktuelle commit; rapporten står i kørslens oversigt.

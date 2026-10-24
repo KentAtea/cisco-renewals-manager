@@ -142,7 +142,7 @@ def require(c, name, func, level=VIEW):
     p = profile(c, name)
     who = f'Profilen "{p["name"]}"' if p else 'Uden valgt profil'
     raise Forbidden(f'{who} har ikke adgang til at {"rette i" if level == EDIT else "se"} {label}. Administratoren kan give adgang under '
-                    'Indstillinger → Brugeradministration (testsimulering).')
+                    'Indstillinger → Brugere og adgang (testsimulering).')
 
 
 def me(c, name):
@@ -1006,7 +1006,10 @@ def preview(c, actor_name, rev, ops):
     finally:
         c.execute('ROLLBACK TO access_preview')
         c.execute('RELEASE access_preview')
-    return {'rev': _rev(c), 'stale': str(rev) != str(_rev(c)), 'changes': _diff(before, after)}
+    # v1.36.0 del B: kladdens tilstand (samme format som oversigten), så brugerfladen viser kladden uden at beregne adgang selv –
+    # effektiv adgang beregnes kun her på serveren (users.effective).
+    return {'rev': _rev(c), 'stale': str(rev) != str(_rev(c)), 'changes': _diff(before, after),
+            'after': {'users': list(after['users'].values()), 'roles': list(after['roles'].values()), 'teams': list(after['teams'].values())}}
 
 
 def save(c, actor_name, rev, ops):

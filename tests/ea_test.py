@@ -42,3 +42,4 @@ x=op.open(B+'/api/ea2/export').read(); wb=openpyxl.load_workbook(io.BytesIO(x));
 check(ws.max_row-1==d['total'] and ws.cell(1,1).value=='Koncern',f'Excel-eksport: {ws.max_row-1} koncerner, faner {wb.sheetnames}')
 s,r=post('/api/ea2/edit',{'key':'GU:801','status':'Hacker','note':''}); check(s==400,'Ugyldig status afvises')
 print('RESULTAT:','ALLE OK' if not fails else fails)
+import sys; sys.exit(1 if fails else 0)  # #70: fejl skal give fejlet kørsel
