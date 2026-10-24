@@ -69,3 +69,7 @@ OPDATERING_FEJLEDE_LÆS_MIG.txt
 
 # Mac: lokalt Python-miljø til PDF-modulet (oprettes af INSTALL_PDF_MAC.command)
 .venv/
+
+# Testkørsel (#70): rapport og logs fra tools/run_tests.py
+test-logs/
+test-rapport.md

@@ -16,7 +16,7 @@ def imp(f,cat):
 subs=lambda:{r['sub_id']:r for r in get('/api/subscriptions?show_inactive=1&show_declined=1')['rows']}
 allsubs=lambda:get('/api/subscriptions?show_inactive=1&show_declined=1')['total']
 if sys.argv[1]=='upgrade':
-    check(allsubs()==40,f'Efter opdatering: tidligere CCW-R-subscriptions vises i Subscriptions ({allsubs()})'); print('RESULTAT:','ALLE OK' if not fails else fails); sys.exit()
+    check(allsubs()==40,f'Efter opdatering: tidligere CCW-R-subscriptions vises i Subscriptions ({allsubs()})'); print('RESULTAT:','ALLE OK' if not fails else fails); sys.exit(1 if fails else 0)
 check(allsubs()==0,'Tom start')
 p,c=imp('synth_ccwr_subscriptions.xlsx','subscription')
 check(c.get('subscriptions_synced')==40 and allsubs()==40,f'CCW-R Subscriptions vises i Subscriptions: {c.get("subscriptions_synced")} / {allsubs()}')
@@ -39,3 +39,4 @@ p=post('/api/ccwr/preview',open('testdata/synth_ccwr_services.xlsx','rb').read()
 src={x['source']:x for x in get('/api/datasources')['sources']}
 check(src['Workbench (Cisco subscriptions)']['detail']=='wb.xlsx' and src['Internt Subscriptions-ark']['detail']=='internt.xlsx',f'Datakilder adskilt: {src["Workbench (Cisco subscriptions)"]["detail"]} / {src["Internt Subscriptions-ark"]["detail"]}')
 print('RESULTAT:','ALLE OK' if not fails else fails)
+sys.exit(1 if fails else 0)  # #70: fejl skal give fejlet kørsel

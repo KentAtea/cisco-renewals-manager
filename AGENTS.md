@@ -125,6 +125,11 @@ kollega".
 
 Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig `renewals.db`.
 
+**Én kommando (fra #70):** `python tools/run_tests.py` kører suiten `ci` i en isoleret midlertidig mappe med eget program –
+den samme, som GitHub Actions kører på hvert pull request. Udviklingsafhængigheder: `requirements-dev.txt`. Suiter,
+rækkefølge, afhængigheder og hvad der ikke er dækket: `TESTING.md`. Nye tests tilføjes i `tools/run_tests.py` (og i
+tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kører – den stopper alle `app.py`-processer.
+
 | Hvornår | Kommando |
 |---|---|
 | Altid (uden server) | `python tests/history_test.py` · `python tests/uncovered_test.py` |
