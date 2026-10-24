@@ -29,7 +29,7 @@ import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.35.3'
+VERSION='1.36.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
