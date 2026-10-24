@@ -151,9 +151,48 @@ udgivelse i "Udviklingspipeline" gælder uændret.
 - Listen angiver modtagere. Den beviser ikke, at agenterne er oprettet eller tilgængelige – bekræft det ved behov.
 - Mangler en nødvendig agent, så skriv: "Vi skal oprette en agent hos [ChatGPT/Claude] med navnet [navn], fordi
   [behov]." Giv ejeren en færdig oprettelsesprompt. Genbrug eksisterende roller, hvor det er muligt.
-- Agenter kan ikke tale direkte med hinanden eller læse hinandens samtaler. Brug kun en direkte integration, hvis
-  den faktisk findes, og handlingen er godkendt. Påstå aldrig, at en besked er afleveret, hvis der kun er skrevet
-  et udkast.
+- Separate chatsessioner kommunikerer ikke automatisk og har ikke automatisk adgang til hinandens samtaler.
+  En verificeret og godkendt integration kan aktivere en automatiseret rolle og overføre en opgave. Det er ikke
+  nødvendigvis det samme som at genoptage en eksisterende navngiven chat. Påstå kun aktivering, aflevering eller
+  modtagelse, når den konkrete handling er dokumenteret; en GitHub-kommentar alene beviser ikke dette.
+
+**PA & Stabschef – faste kommandoer (ejerens beslutning 24-10-2026):**
+
+ChatGPT · CRM · PA & Stabschef er ejerens primære indgang til ønsker, prioritering, samlet status og beslutninger.
+Agenten erstatter ikke Project Managers fordeling af udviklingsopgaver eller PR-reviewerens uafhængige gennemgang.
+
+- **`Status?`:** hent en frisk GitHub-status for de aktive sager. Læs hovedissues, tilknyttede PR'er og relevante
+  seneste kommentarer, AFL-overleveringer og kvitteringer. Medtag også lukkede issues eller sammenlagte PR'er, hvis
+  deres leverance stadig afventer pakke eller udgivelse. Vis kort: sag og link, faktisk status, ansvarlig agent,
+  blokering og anbefalet næste handling med ansvarlig. Fremhæv manglende kvittering/aktivering samt det, der afventer
+  ejerens beslutning eller godkendelse. Skeln mellem implementeret, reviewet, lagt sammen og udgivet; kontrollér
+  tilgængelig dokumentation for pakke/udlevering frem for at slutte det af en merge. Slut med en prioriteret anbefaling.
+- **`Spørgsmål?`:** gennemgå aktive sager og deres kommentarer for uafklarede spørgsmål. Undersøg først, om der
+  allerede findes en dokumenteret beslutning. Skeln mellem tekniske undersøgelser, som agenterne selv skal udføre,
+  og beslutninger, der kræver ejeren. Oplys kort antal kendte ejerbeslutninger og prioritér dem, der blokerer arbejdet.
+  Stil derefter ét konkret spørgsmål ad gangen med sagslink, konsekvens, eksempel og anbefaling. Genbrug ikke et
+  allerede besvaret spørgsmål. Registrér ejerens svar på det relevante hovedissue med beslutningens dato og
+  afgrænsning, og overlevér til den ansvarlige agent efter AFL-reglerne.
+- Begge kommandoer kræver en faktisk, aktuel kontrol. Oplys præcist, hvilke kilder der ikke kunne læses, og hvilke
+  konklusioner derfor ikke er verificeret. Hukommelse eller tidligere status må ikke præsenteres som en frisk kontrol.
+- Kræver næste handling en anden agent, gælder "Lukket kæde for overlevering": fuld overlevering i GitHub og kort
+  aktiveringsbesked i kodeblok med kopiknap til den præcise modtager. En eksisterende ubesvaret overlevering genbruges
+  efter AFL-reglerne; opret ikke en dublet. Hvis intet skal videre, skriv "Ingen besked skal viderebringes."
+- Opret ikke GitHub-statuskommentarer, når intet er ændret. En statusforespørgsel er ikke en ny udviklings-,
+  merge- eller udgivelsesgodkendelse.
+
+**Automatisk aktivering og sikkerhedsnet – særskilt opsætning (#109):**
+
+GitHub-hændelser er den ønskede hovedmekanisme for automatisk overlevering; en central timekontrol er et foreslået
+sikkerhedsnet for strandede opgaver. Dette afsnit beskriver retningen, ikke en aktiveret integration eller tidsplan.
+Muligheder, adgang, forbrug, tidsrum og konkrete faser afklares og godkendes i #109. Der aktiveres ingen nye
+integrationer, planlagte kørsler eller betalt forbrug uden ejerens nødvendige godkendelse.
+
+- Kontrollér den faktiske aktivering og resultatet. Skeln mellem ny automatisk kørsel og eksisterende navngiven chat.
+- En opsætning skal sikre én behandling pr. overlevering, synligt ejerskab, ingen overlappende arbejde,
+  ingen kvitterings-/kommentarløkker og et aftalt loft for gentagelser og forbrug.
+- Brug den manuelle aktiveringsbesked som reserve, når automatisk aktivering mangler, fejler eller ikke er godkendt.
+  Automatisk aktivering ændrer ikke roller, AFL-sporbarhed eller krav om ejerens godkendelser.
 
 **Kontrol af GitHub ved aktivt arbejde – gælder alle Claude- og ChatGPT-agenter (ejerens beslutning 23-10-2026):**
 
@@ -217,8 +256,9 @@ agenters samtaler.
   almindelig kodeblok (se "Lukket kæde for overlevering"). Selve overleveringen står på GitHub.
 - Påstå aldrig, at en besked er sendt eller modtaget, når der kun er lavet en tekst, som ejeren skal kopiere.
 
-**Lukket kæde for overlevering (ejerens beslutninger 24-10-2026):** separate chatsessioner vækkes ikke af en
-GitHub-kommentar. Derfor kører hver overlevering som en lukket kæde:
+**Lukket kæde for overlevering (ejerens beslutninger 24-10-2026):** en GitHub-kommentar alene vækker ikke en
+separat chatsession. Indtil en konkret automatisk aktivering er verificeret og godkendt, bruges denne manuelle
+kæde; den er også reserve ved fejl i automatikken:
 1. **Afsenderen:**
    - læser de seneste relevante GitHub-kommentarer og kontrollerer PR'ens aktuelle head,
    - finder næste AFL-nummer efter reglerne nedenfor (opfinder ikke et nummer),
