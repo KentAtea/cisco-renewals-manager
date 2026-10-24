@@ -52,7 +52,7 @@ Bevis for at fejl opdages: `--inject-fail` (bevidst fejlende test) og `--inject-
 
 | Suite | Indhold | Tid (Linux, ca.) | Hvor |
 |---|---|---|---|
-| `core` | 35 hurtige tests uden server | ca. 1 min. | lokalt |
+| `core` | 36 hurtige tests uden server | ca. 1 min. | lokalt |
 | `ci` (standard) | `core` + 22 udvalgte server-/browsertests | ca. 5 min. lokalt; ca. 4–5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
 | `full` | `ci` + resten af server-/browsertestene | 10–12 min. | lokalt/manuelt |
 | `slow` | `speed_test` (60.000 linjer) og `large_import_test` (120.003 linjer) | 5–6 min. | lokalt/manuelt |

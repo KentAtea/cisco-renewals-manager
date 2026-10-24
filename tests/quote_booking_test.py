@@ -1,5 +1,7 @@
 """v1.28.0 (issue #50): Renewal-tilbud → Fornyelsesoverblik – I gang, Fravalgt, Booket, Genåbn, genvalg, flere tilbud,
 perioder, rettigheder og ny PMC-import. Uden server. Kun opdigtede data (TESTKUNDE, Anna/Bo/Carl).
+v1.37.0 (#74): et fravalg ved gem er foreløbigt (I gang) og bliver Fravalgt ved booking. Den bevarede tilbagerulning af
+fravalg fra før v1.37.0 afprøves med testhjælperen legacy_decline (gem som før v1.37.0).
 Kør fra repo-roden: python tests/quote_booking_test.py"""
 import os, sys, io, json, sqlite3, datetime
 from pathlib import Path
@@ -7,6 +9,7 @@ sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
 import openpyxl, xlsxwriter
 import app, statuses, ccwr_lines, pmc, renewal, users, quote_sync, periods
+import legacy_decline
 
 os.makedirs('tdb', exist_ok=True)
 db = os.path.abspath('tdb/quote_booking.db')
@@ -62,16 +65,22 @@ def save(draft, lines, owner, version=None, actor='Bo', qid=None):
         else:
             c.execute('UPDATE quotes SET lines=? WHERE id=?', (json.dumps(lines), qid))
     return qid, quote_sync.sync_saved(db, qid, actor)
+def lsave(draft, lines, owner, version=None, actor='Bo', qid=None):
+    """Gem som FØR v1.37.0 (fravalg skrives straks, action 'declined') – til de bevarede gamle fravalg."""
+    qid, s = save(draft, lines, owner, version, actor, qid)
+    s['declined_now'] = legacy_decline.apply(db, qid, actor)
+    return qid, s
 def rows():
     return {r['instance']: r for r in renewal.search(db, {'q': 'TESTKUNDE SIGMA', 'minor': 'show'})['rows']}
 def nsync():
     with sqlite3.connect(db) as c: return c.execute('SELECT COUNT(*) FROM quote_line_sync').fetchone()[0]
 
-print('1) Gem tilbud: tilvalgte I gang, fravalgte Fravalgt, ansvarlig og tilbudsreference:')
+print('1) Gem tilbud: tilvalgte I gang, fravalgte foreløbigt fravalgt (I gang), ansvarlig og tilbudsreference:')
 A = [line(1), line(2, True), line(3), line(4), line(6), line(9, inst='779999'), line(5, mm='Minor')]
 qa, s = save('KL-1001', A, 'Carl')
 R = rows()
-check(R[INST(2)]['customer_status'] == 'Kunden har fravalgt' and R[INST(2)]['status_cat_key'] == 'declined', 'Fravalgt linje bliver Fravalgt med det samme (ingen venten på PMC-import)')
+check(R[INST(2)]['customer_status'] == '' and R[INST(2)]['status_cat_key'] == 'in_progress' and R[INST(2)]['treatment'] == 'Foreløbigt fravalgt i tilbud KL-1001 v1',
+      f"v1.37.0: fravalgt linje er foreløbigt fravalgt – I gang med markering, ingen status skrevet ({R[INST(2)]['treatment']})")
 check(all(R[INST(n)]['status_cat_key'] == 'in_progress' and R[INST(n)]['customer_status'] == '' for n in (1, 3, 4)),
       'Tilvalgte linjer er I gang – uden at skrive en status (ingen falsk "Tilbud sendt")')
 check(all(R[INST(n)]['derived_status'] == '' for n in (1, 3, 4)), 'Ingen afledt "Tilbud sendt" på en kladde')
@@ -81,12 +90,12 @@ check(R[INST(1)]['owner'] == 'Bo' and R[INST(1)]['owner_src'] == 'PMC', 'Eksiste
 check(R[INST(4)]['owner'] == 'Bo' and R[INST(4)]['owner_src'] == 'Samme Cisco-konto',
       'Ansvarlig fundet via samme Cisco-konto bevares – tilbuddets ansvarlige bruges kun som sidste udvej (ejerens beslutning)')
 check(R[INST(6)]['status_cat_key'] == 'declined' and any('Navision' in x['reason'] for x in s['conflicts']), 'Navision-fravalgt + tilvalgt i tilbud: Fravalgt og vist som konflikt')
-check(s['unmatched'] == ['779999'] and s['declined_now'] == 1 and s['lines'] == 6, f"Manglende kobling vises – minor-linjer tæller ikke ({s['unmatched']}, {s['lines']} linjer)")
+check(s['unmatched'] == ['779999'] and s['declined_now'] == 0 and s['pending'] == 1 and s['lines'] == 6, f"Manglende kobling vises – minor-linjer tæller ikke ({s['unmatched']}, {s['lines']} linjer)")
 with sqlite3.connect(db) as c:
     ov = c.execute("SELECT o.value,o.period FROM field_overrides o WHERE o.line_key LIKE ? AND field='customer_status'", ('%|' + INST(2),)).fetchone()
-check(ov and ov[0] == 'Kunden har fravalgt' and ov[1] == END[2].isoformat(), 'Fravalget gemmes med programmets forrang og hører til linjens periode')
+check(ov is None and nsync() == 0, 'v1.37.0: gem skriver hverken status, forrang eller fravalgsregistrering')
 n0 = nsync(); _, s2 = save('KL-1001', A, 'Carl', qid=qa)
-check(nsync() == n0 and s2['declined_now'] == 0 and s2['already_declined'] == 1, 'Gentaget gem: ingen dobbeltregistrering')
+check(nsync() == n0 and s2['declined_now'] == 0 and s2['pending'] == 1 and rows()[INST(2)]['customer_status'] == '', 'Gentaget gem: intet skrives')
 
 print('2) Flere tilbud på samme linje:')
 qb, sb = save('KL-2002', [line(3, True), line(5)], 'Anna')
@@ -102,7 +111,8 @@ print('3) Booket – plan, bekræftelse af overlap, kun sikre tilvalgte linjer:'
 plan = quote_sync.book(db, qa, 'Bo')['plan']
 check(sorted(plan['to_book']) == sorted([INST(1), INST(3), INST(4)]), f"Planen: kun sikkert koblede, tilvalgte linjer ({plan['to_book']})")
 check({b['line'] for b in plan['blocked']} == {INST(6), '779999'}, 'Navision-fravalgt og ukoblede linjer blokeres og vises')
-check(rows()[INST(1)]['customer_status'] == '', 'Planen (uden bekræftelse) ændrer intet')
+check(rows()[INST(1)]['customer_status'] == '' and rows()[INST(2)]['customer_status'] == '', 'Planen (uden bekræftelse) ændrer intet')
+check(plan['to_decline'] == [INST(2)], f"v1.37.0: planen viser, hvilke fravalgte linjer bliver Fravalgt ved bookingen ({plan['to_decline']})")
 try:
     quote_sync.book(db, qa, 'Bo', confirm=True); check(False, 'Overlap kræver bekræftelse')
 except quote_sync.Conflict as e:
@@ -115,7 +125,13 @@ res = quote_sync.book(db, qa, 'Bo', confirm=True, ack_overlap=True)
 R = rows()
 check(res['booked_now'] == 3 and all(R[INST(n)]['customer_status'] == 'Booket' and R[INST(n)]['status_cat_key'] == 'booked' for n in (1, 3, 4)),
       'Tilbud booket: tilvalgte linjer får status Booket')
-check(R[INST(2)]['customer_status'] == 'Kunden har fravalgt' and R[INST(6)]['status_cat_key'] == 'declined', 'Fravalgte linjer forbliver Fravalgt')
+check(R[INST(2)]['customer_status'] == 'Kunden har fravalgt' and R[INST(2)]['status_cat_key'] == 'declined' and res['declined_now'] == 1 and R[INST(6)]['status_cat_key'] == 'declined',
+      'v1.37.0: bookingen gør fravalget endeligt – linjen får "Kunden har fravalgt" i samme handling')
+with sqlite3.connect(db) as c:
+    ov = c.execute("SELECT o.value,o.period FROM field_overrides o WHERE o.line_key LIKE ? AND field='customer_status'", ('%|' + INST(2),)).fetchone()
+    act = [x[0] for x in c.execute("SELECT action FROM quote_line_sync WHERE ident LIKE ? ORDER BY id", ('%' + INST(2) + '%',))]
+check(ov and ov[0] == 'Kunden har fravalgt' and ov[1] == END[2].isoformat(), 'Fravalget gemmes med programmets forrang og hører til linjens periode')
+check(act == ['declined_booking'], f"Bookingens fravalg registreres med eget handlingsnavn ({act})")
 with sqlite3.connect(db) as c:
     q = c.execute('SELECT booked_at,booked_by,status FROM quotes WHERE id=?', (qa,)).fetchone()
 check(q[0] and q[1] == 'Bo' and q[2] == 'Godkendt', 'Tilbuddet registreres som booket (hvem og hvornår) og har status Godkendt')
@@ -123,7 +139,7 @@ try:
     quote_sync.book(db, qa, 'Bo', confirm=True, ack_overlap=True); check(False, 'Dobbeltbooking afvises')
 except quote_sync.Conflict as e:
     check(e.data.get('already'), 'Gentaget klik: ingen dobbeltbooking')
-check(nsync() == n0 + 3, 'Hver booket linje registreres én gang')
+check(nsync() == n0 + 4, 'Hver booket (og fravalgt) linje registreres én gang')
 wl = {x['instance']: x for x in renewal.work_lines(db) if x['instance'].startswith('7701')}
 check(wl[INST(1)]['state'] == 'booked' and wl[INST(2)]['state'] == 'lost' and wl[INST(5)]['cat'] == 'in_progress',
       'Min side/prognose/konkurrence bruger samme kategorier (Booket, Fravalgt, I gang)')
@@ -157,11 +173,15 @@ except sqlite3.DatabaseError:
 print('6) Ny version, genvalg og fravalg af booket linje:')
 qa2, s3 = save('KL-1001', [line(1, True), line(2), line(3), line(4), line(7, True), line(8, True)], 'Carl')
 R = rows()
-check(R[INST(2)]['customer_status'] == '' and R[INST(2)]['status_cat_key'] == 'in_progress' and s3['reverted'] == 1,
-      'Genvalg: tilbuddets eget fravalg rulles tilbage (linjen følger PMC-arket igen og er I gang)')
+check(R[INST(2)]['customer_status'] == 'Kunden har fravalgt' and s3['reverted'] == 0 and any('Fravalgt' in x['reason'] for x in s3['conflicts'] if x['line'] == INST(2)),
+      'v1.37.0: genvalg efter Genåbn ruller IKKE bookingens fravalg tilbage – status bevares, og konflikten vises')
+check(R[INST(7)]['customer_status'] == '' and R[INST(7)]['treatment'].startswith('Foreløbigt fravalgt i tilbud KL-1001 v2') and R[INST(7)]['pmc_id'] is None,
+      'Foreløbigt fravalg virker også for linjer uden for PMC-arket')
+check(legacy_decline.apply(db, qa2, 'Bo') == 2, '(testhjælper: fravalg som før v1.37.0 på linje 7 og 8)')
+R = rows()
 check(R[INST(1)]['customer_status'] == 'Booket' and any('Booket' in x['reason'] for x in s3['conflicts']),
       'Fravalg af en booket linje ændrer ikke Booket – konflikten vises')
-check(R[INST(7)]['customer_status'] == 'Kunden har fravalgt' and R[INST(7)]['pmc_id'] is None, 'Fravalg virker også for linjer uden for PMC-arket')
+check(R[INST(7)]['customer_status'] == 'Kunden har fravalgt' and R[INST(7)].get('legacy_decline') == 'KL-1001 v2', 'Fravalg fra før v1.37.0 bevares og mærkes "Fravalgt ved gem (før v1.37.0)"')
 try:
     quote_sync.book(db, qa, 'Bo', confirm=True, ack_overlap=True); check(False, 'Ældre version kan ikke bookes')
 except ValueError as e:
@@ -169,12 +189,12 @@ except ValueError as e:
 renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [R[INST(8)]['rid']], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': renewal.current_build(db)})
 _, s4 = save('KL-1001', [line(1, True), line(2), line(3), line(4), line(7), line(8)], 'Carl', qid=qa2)
 R = rows()
-check(R[INST(7)]['customer_status'] == '' and R[INST(8)]['customer_status'] == 'Afventer kunden',
-      'Genvalg uden for PMC: tilbuddets fravalg rulles tilbage – men en manuel ændring efter fravalget bevares')
+check(R[INST(7)]['customer_status'] == '' and R[INST(8)]['customer_status'] == 'Afventer kunden' and s4['reverted'] == 1,
+      'Genvalg uden for PMC (fravalg fra før v1.37.0): tilbuddets fravalg rulles tilbage – men en manuel ændring efter fravalget bevares')
 
 pmc.save_import(db, 'pmc3.xlsx', pmc_items('Afventer kunden', 'Afventer salg'), {}, {})
 renewal.rebuild(db, force=True)
-check(rows()[INST(2)]['customer_status'] == 'Afventer salg', 'Efter genvalg følger linjen PMC-arket igen ved næste import (programmets forrang er ophævet)')
+check(rows()[INST(2)]['customer_status'] == 'Kunden har fravalgt', 'Bookingens fravalg har programmets forrang og overlever en ny PMC-import')
 
 print('7) Ny fornyelsesperiode og papirkurv:')
 END2 = dict(END); END2[3] = END[3] + datetime.timedelta(days=365)
@@ -194,7 +214,7 @@ check(R[INST(4)]['customer_status'] == 'Booket', 'Papirkurven fjerner ikke Booke
 
 print('8) Rettigheder ved gem:')
 _, s5 = save('KL-3003', [line(10, True)], 'Bo', actor='Carl')
-check(s5['no_access'] == 1 and rows()[INST(10)]['customer_status'] == '', 'Uden Renewal-redigeringsadgang overføres fravalg ikke (og det vises)')
+check(s5['no_access'] == 0 and s5['pending'] == 1 and rows()[INST(10)]['customer_status'] == '', 'v1.37.0: gem skriver ingen status – heller ikke uden Renewal-redigeringsadgang (bookingen kræver adgangen)')
 
 print('9) Gennemgang af PR #56 (ChatGPT) – egen database:')
 db = os.path.abspath('tdb/quote_booking_review.db')
@@ -272,14 +292,14 @@ renewal.rebuild(db, force=True); R = rows3()
 check(R['771112']['owner_src'] != 'Tilbud KL-R3' and R['771112']['status_cat_key'] == 'none', '... heller ikke efter fuld ombygning')
 
 print('   Fund 3 – genvalg efter manuelle ændringer (også samme tekst igen):')
-qm, _ = save('KL-R4', [dl(15, True)], 'Bo')
+qm, _ = lsave('KL-R4', [dl(15, True)], 'Bo')
 def setst(n, v): renewal.update(db, {'reason': 'Testårsag (opdigtet)', 'rids': [rows3()[DEV[n][0]]['rid']], 'field': 'customer_status', 'value': v, 'build': renewal.current_build(db)})
 setst(15, 'Afventer kunden'); setst(15, 'Kunden har fravalgt')
 _, sm = save('KL-R4', [dl(15)], 'Bo', qid=qm)
 check(rows3()['771115']['customer_status'] == 'Kunden har fravalgt' and sm['reverted'] == 0, 'Manuel ændring bevares, selv om teksten senere er den samme som tilbuddets')
 
 print('   Fund 4 – genvalg følger det aktuelle PMC-ark:')
-qp, _ = save('KL-R5', [dl(14, True)], 'Bo')
+qp, _ = lsave('KL-R5', [dl(14, True)], 'Bo')
 pmc.save_import(db, 'pmc2.xlsx', pmc3('Afventer salg'), {}, {}); renewal.rebuild(db, force=True)
 check(rows3()['771114']['customer_status'] == 'Kunden har fravalgt', 'Tilbuddets fravalg bevares ved nyt PMC-ark')
 with sqlite3.connect(db) as c:
@@ -294,8 +314,8 @@ renewal.rebuild(db, force=True)
 check(rows3()['771114']['customer_status'] == 'Afventer salg', '... også efter fuld ombygning')
 
 print('   Opfølgning (ChatGPT) – ændret PMC-nøgle (nyt kundenavn i arket) efter manuelle ændringer:')
-q17, _ = save('KL-R7', [dl(17, True)], 'Bo')
-q18, _ = save('KL-R8', [dl(18, True)], 'Bo')
+q17, _ = lsave('KL-R7', [dl(17, True)], 'Bo')
+q18, _ = lsave('KL-R8', [dl(18, True)], 'Bo')
 setst(17, 'Afventer kunden'); setst(17, 'Kunden har fravalgt')
 with sqlite3.connect(db) as c:
     ev_before = c.execute('SELECT COUNT(*) FROM pmc_status_events').fetchone()[0]
@@ -314,14 +334,14 @@ check(ov17 and ov17[0] == 'Kunden har fravalgt' and ev_after >= ev_before, 'Forr
 _, s18 = save('KL-R8', [dl(18)], 'Bo', qid=q18)
 check(rows3()['771118']['customer_status'] == 'Kunden har fravalgt' and s18['reverted'] == 0,
       'Uden sikker forbindelse til tilbuddets egen ændring (ny lognøgle) rulles heller ikke et uberørt fravalg tilbage – det sikre valg')
-_, sd2 = save('KL-R5', [dl(14, True)], 'Bo', qid=qp)
+_, sd2 = lsave('KL-R5', [dl(14, True)], 'Bo', qid=qp)
 check(sd2['declined_now'] == 1 and rows3()['771114']['customer_status'] == 'Kunden har fravalgt', 'Fravalgt igen i samme tilbud')
 _, sn2 = save('KL-R5', [dl(14)], 'Bo', qid=qp)
 check(rows3()['771114']['customer_status'] == 'Afventer salg' and sn2['reverted'] == 1 and rows3()['771114']['comment'] == 'Egen note',
       'Normalt genvalg uden manuel ændring virker fortsat (følger arket, kommentaren bevares)')
 
 print('   Tilbagerulning kun i samme periode:')
-qn, _ = save('KL-R6', [dl(16, True)], 'Bo')
+qn, _ = lsave('KL-R6', [dl(16, True)], 'Bo')
 E4 = dict(END3); E4[16] = END3[16] + datetime.timedelta(days=365)
 ccwr3(E4); renewal.rebuild(db, force=True)
 setst(16, 'Afventer kunden')

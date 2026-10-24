@@ -56,16 +56,17 @@ booked_keys = lambda pl: {x if isinstance(x, str) else (x.get('line') or x.get('
 print('1) [P1] Fravalgt RENEW før tilvalgt NEW på samme instans:')
 qa, sa = save('KL-NYD-A', [ln(1, 'RENEW', excluded=True), ln(1, 'NEW')])
 check(sa['new_coverage'] == [INST(1)], f"NEW-linjen står som ny dækning ({sa['new_coverage']})")
-check(sa['excluded'] == 1 and sa['declined_now'] == 1, f"RENEW-linjen er stadig fravalgt og overført som fravalg ({sa['excluded']}/{sa['declined_now']})")
-check(rows()[INST(1)]['status_cat_key'] == 'declined', f"Overblikket: Fravalgt ({rows()[INST(1)]['status_cat_key']})")
+# v1.37.0 (#74): fravalget er foreløbigt ved gem (I gang) og bliver Fravalgt ved booking
+check(sa['excluded'] == 1 and sa['declined_now'] == 0 and sa['pending'] == 1, f"RENEW-linjen er stadig fravalgt og foreløbigt fravalgt ({sa['excluded']}/{sa['pending']})")
+check(rows()[INST(1)]['status_cat_key'] == 'in_progress' and rows()[INST(1)]['customer_status'] == '', f"Overblikket: foreløbigt fravalgt = I gang ({rows()[INST(1)]['status_cat_key']})")
 pa = plan_of(qa)
-check(INST(1) not in booked_keys(pa) and not pa['to_book'], f"Bookingplanen booker IKKE den fravalgte fornyelse ({pa['to_book']})")
+check(INST(1) not in booked_keys(pa) and not pa['to_book'] and pa['to_decline'] == [INST(1)], f"Bookingplanen booker IKKE den fravalgte fornyelse – den fravælges ({pa['to_book']}, {pa['to_decline']})")
 
 print('2) [P1] Samme linjer i omvendt rækkefølge (tilvalgt NEW før fravalgt RENEW):')
 qb, sb = save('KL-NYD-B', [ln(2, 'NEW'), ln(2, 'RENEW', excluded=True)])
-check(sb['new_coverage'] == [INST(2)] and sb['excluded'] == 1 and sb['declined_now'] == 1, f"Samme resultat som i 1) ({sb['new_coverage']}, {sb['excluded']}/{sb['declined_now']})")
-check(rows()[INST(2)]['status_cat_key'] == 'declined', 'Overblikket: Fravalgt')
-check(not plan_of(qb)['to_book'], 'Bookingplanen booker ikke den fravalgte fornyelse')
+check(sb['new_coverage'] == [INST(2)] and sb['excluded'] == 1 and sb['pending'] == 1, f"Samme resultat som i 1) ({sb['new_coverage']}, {sb['excluded']}/{sb['pending']})")
+check(rows()[INST(2)]['status_cat_key'] == 'in_progress', 'Overblikket: foreløbigt fravalgt (I gang)')
+check(not plan_of(qb)['to_book'] and plan_of(qb)['to_decline'] == [INST(2)], 'Bookingplanen booker ikke den fravalgte fornyelse – den fravælges')
 
 print('3) [P1] Tilvalgt NEW før tilvalgt RENEW – fornyelsen må ikke forsvinde fra bookingen:')
 qc, sc = save('KL-NYD-C', [ln(3, 'NEW'), ln(3, 'RENEW')])

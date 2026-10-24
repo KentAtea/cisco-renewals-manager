@@ -89,6 +89,27 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - **Tilbagevej:** efter hver gemning skrives den effektive adgang også i de gamle kolonner. Efter en nedgradering gælder
   rettighederne fra seneste gemning; nye teams uden moduler og rollestrukturen kendes ikke af ældre versioner.
 
+## Foreløbigt fravalg – #74/#59/#75 (ejerens beslutninger 24-10-2026)
+
+- Fravalg i en gentegningskladde eller et **ubooket** tilbud er **foreløbigt**. Gem og sammenholdning skriver ikke Fravalgt.
+  Erstatter v1.28.0-reglen "fravalg ved gem" og #74's ældre formulering "Fravælg ændrer straks overblikket".
+- Foreløbigt fravalgt linje tæller som **I gang** (afledt, ingen status) med markeringen "Foreløbigt fravalgt i tilbud KL-… vN".
+  EA-tilbud er undtaget; en udløbet frist (#64) fjerner det foreløbige I gang.
+- Det **endelige** fravalg ("Kunden har fravalgt") skrives ved booking eller "alle fravalgt" – med de samme værn som før
+  (Navision-fravalg, Booket/låst, tilvalgt i andet tilbud, allerede Fravalgt, rettighed) og eget handlingsnavn
+  (`declined_booking`). Genåbn bevarer det.
+- **A:** en manuel tilbudsstatus (Afvist, Fravalgt, Udløbet) gør ikke fravalgene endelige.
+- **2/B:** "Annullér booking…" kan fortryde bookingens fravalg pr. linje (standard "Behold Fravalgt", kun når status stadig
+  er handlingens egen) – også efter "alle fravalgt".
+- **3 (#75):** en foreløbigt fravalgt kladdelinje, der ikke er med i Ciscos eksport, gøres endeligt fravalgt ved booking af
+  tilbuddet fra kladden; bookes der intet tilbud, forbliver den foreløbig (bygges i #75/v1.38.0).
+- Ingen migration: fravalg skrevet ved gem før v1.37.0 bevares og mærkes "Fravalgt ved gem (før v1.37.0)"; genvalg bruger
+  den hidtidige sikre tilbagerulning.
+- Versionsplacering: v1.37.0 – PR 1 foreløbigt fravalg i tilbud (start godkendt 24-10-2026), PR 2 sammenholdning efter PR 1.
+- **Åbent (spørgsmål til ejeren, ikke bygget):** et tilbud med kun ny dækning (NEW) tilvalgt og fornyelseslinjer fravalgt
+  kan hverken bookes eller afsluttes som "alle fravalgt" (NEW tæller som tilvalgt). Fravalgene forbliver foreløbige, indtil
+  status sættes i Fornyelsesoverblikket.
+
 ## Gentegningskladde – #73 (ejerens beslutninger 23-10-2026)
 
 - Mellemleddet ("fornyelseskurv", `baskets.py`) hedder **Gentegningskladde** i alle brugerrettede tekster:
@@ -129,7 +150,8 @@ Alle 10 funktioner er gemt i `ROADMAP.md`. Første fase (retning): 1, 2, 3, 6, 9
 
 ## Beslutninger i v1.28.0 – #50 (22-10-2026)
 
-- Gemt Renewal-tilbud: tilvalgte linjer er I gang (afledt – ingen status skrives); fravalgte får "Kunden har fravalgt".
+- Gemt Renewal-tilbud: tilvalgte linjer er I gang (afledt – ingen status skrives); ~~fravalgte får "Kunden har fravalgt"~~
+  (**erstattet 24-10-2026, #74/v1.37.0:** fravalget er foreløbigt og bliver Fravalgt ved booking – se "Foreløbigt fravalg").
 - Booket: én serverhandling bag knappen i oversigten og knappen i tilbuddet. Kun sikkert koblede, tilvalgte linjer bliver
   Booket for den aktuelle periode. Overlap med andre tilbud kræver aktiv bekræftelse. Tilbuddet får status Godkendt.
 - Genåbn: alle med redigeringsadgang til Renewal tilbud. Linjerne beholder Booket; ændring sker i Fornyelsesoverblikket.
