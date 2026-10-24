@@ -94,7 +94,112 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 Tests: `tests/cost_price_test.py` (ny).
 
-# v1.36.0 – Brugere, teams, roller og adgang (#55) (23-10-2026, del A lagt sammen, del B under gennemgang – versionsplacering godkendt: v1.36.0)
+# v1.36.1 – Toplinje, Min profil og Ugens postmand fra brugerprofilerne (#102, PR B) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
+**Ejerens ønsker og beslutninger 24-10-2026 (#102).** Bygger på PR A (#99).
+
+**Toplinje**
+- **Klokken** (notifikationer, #64) er flyttet fra Min side op i toplinjen. Listen, ulæst-tælleren og læs/ulæst/slet er
+  uændrede.
+- **Profilbillede** (eller initialer) for den valgte profil. Klik åbner **Min profil**. Båndet siger nu
+  **"TESTSIMULERING – ikke login"** – det er fortsat ikke et login.
+
+**Min profil**
+- En almindelig bruger kan **kun ændre sit eget billede** (ejerens beslutning). Serveren bruger altid den valgte profils
+  eget ID – et andet ID fra browseren ignoreres. Billedet gøres lille i browseren og gemmes kun lokalt.
+- Samme billede bruges i toplinjen, på brugerprofilen og i Ugens postmand (initialer, hvis der intet billede er).
+
+**Ugens postmand**
+- Kortet står nu **til højre** øverst på Min side (under hovedet på smal skærm).
+- **Deltagelse sættes på brugerprofilen**: "☑ Deltager i Ugens postmand" (kun administrator) med visning af de kommende
+  uger før/efter. Billedet til postmandkortet skiftes også på profilen.
+- Under Brugere og adgang → Ugens postmand ændres **rækkefølgen** med træk eller ↑↓ (samme resultat). De **kommende 8
+  uger før → efter** vises før Gem; Annullér ændrer intet. **+ / −** folder kun indstillingerne sammen – funktionen og
+  kortet kører videre. Startugen beregnes nu af programmet.
+- **Regler (ejerens beslutning):** kun aktive deltagere; **alle ændringer gælder fra næste mandag**, og **denne uges
+  postmand ændres aldrig**; næste uge er personen efter denne uges postmand i den nye rækkefølge (er denne uges postmand
+  selv fjernet: den første efter vedkommendes gamle plads); nye deltagere kommer nederst; deaktivering følger samme regel;
+  ingen deltagere = ingen postmand, én deltager = samme person hver uge. **Første opsætning: den første postmand starter
+  også næste mandag.**
+- Hver ændring står i aktivitetsloggen. En forældet kladde (en anden har gemt imens) afvises (409).
+
+**Data:** ingen ny tabel (`employee_photos`, `postman_rotation`, `postman_settings` genbruges; nye nøgler `rev`, `pin_week`,
+`pin_id`). Den nuværende rotation og startuge bevares ved opdateringen.
+
+Tests: `tests/postman_rotation_test.py` (ny) · `tests/postman_ui_test.py` (omskrevet, nu i `ci`).
+
+# v1.36.1 – Samlet brugeradministration (#99, PR A) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
+**Ejerens feedback efter test af v1.36.0 og beslutninger 24-10-2026 (#99).** Al brugeradministration ligger nu ét sted:
+Indstillinger → Brugere og adgang → **Brugere**. Den gamle sektion "Brugere / medarbejdere" nederst er fjernet, når alle
+dens funktioner var flyttet.
+
+**Brugere**
+- **+ Opret bruger** (navn, initialer, aliaser). Den nye bruger får ingen teams, roller eller adgang. Giv adgang bagefter på
+  profilen eller i Adgang. Også før den første administrator kan en bruger oprettes i tabellen til første administrator.
+- På profilen (sidepanelet):
+  - **Ret navn, initialer og aliaser**;
+  - **Åbne ansvar** (subscriptions, åbne fornyelseslinjer, tilbud, der ikke er booket, åbne gentegningskladder, Ugens
+    postmand). De vises kun – intet omfordeles eller blokeres automatisk (#30 er ikke afklaret);
+  - **Overdrag subscriptions** til en aktiv bruger (samme handling som før);
+  - **Deaktivér bruger…** / **Genaktivér bruger…** med bekræftelse. Deaktivering er ikke sletning: historik og ansvar
+    bevares, og profilen kan ikke længere vælges. Den sidste aktive administrator kan ikke deaktiveres.
+- Filteret Aktive / Inaktive / Alle.
+- **Navne fra data uden bruger** (PMC-arket, Subscriptions, tilbud): knyt navnet til en bruger som alias, eller opret en ny bruger.
+
+**Adgang (matrix)**
+- Klik på en celle for en bruger: en dropdown med **Følg roller**, **Ingen adgang**, **Se** og **Se og rette** (kun hvor
+  funktionen kan rettes). Et valg bliver en **personlig undtagelse med årsag** – en rolle ændres aldrig skjult. "Følg roller"
+  fjerner undtagelsen. Alt går gennem kladden → før/efter → Gem/Annullér.
+- Niveauerne hedder overalt Ingen adgang / Se / Se og rette. "alt" hedder nu **Administrator**.
+- **Administrator** styres kun på brugerprofilen og kræver en bekræftelse. Administratorens celler er låst.
+- Import, eksport, sletning og administratorhandlinger kan fortsat ikke tildeles.
+
+**Sikkerhed:** Opret/ret/deaktivér kræver administrator (serveren kontrollerer) og står i aktivitetsloggen. En ændring af en
+profil gør en åben adgangskladde forældet, så Gem afvises (409), indtil siden er genindlæst.
+
+**Data:** ingen ny tabel. En ny bruger registreres i den nye adgangsmodel (`access_users`) uden roller, og de gamle
+kolonner sættes til ingen teams og ingen adgang (også efter genstart og i en ældre version). Åbne ansvar findes med samme
+regel for store/små bogstaver (også æ/ø/å) som overdragelsen. Ingen eksisterende data ændres ved opdateringen.
+
+Tests: `tests/user_admin_ui_test.py` (ny) · tilpasset: `tests/access_ui_test.py`.
+
+# v1.36.0 – samlet pakke (24-10-2026)
+**Testpakke til ejerens afprøvning (#96).** Bygger oven på v1.35.3-pakken og indeholder v1.35.4 og v1.36.0. Ejeren
+afprøver pakken på Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
+
+| Version | Indhold | Issue / PR |
+|---|---|---|
+| v1.35.4 | "Fornyelseskurv" hedder nu **Gentegningskladde**; nye numre GK-, eksisterende FK- bevares; feltet "Navision-kladdenummer" | #73 / #90 |
+| v1.36.0 | **Brugere og adgang:** teams, roller og personlige undtagelser – model og server (del A) og den nye side under Indstillinger (del B) | #55 / #92 og #94 |
+| (kun udvikling) | Fælles testkørsel lokalt og på GitHub – kommer ikke med i pakken | #70 / #72 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Ved første start flyttes alle brugeres rettigheder til den nye model (teams, roller og
+  undtagelser). Programmet kontrollerer for hver bruger, at adgangen er præcis den samme som før, før noget gemmes.
+  Passer bare én ikke, ændres intet, og de gamle regler bruges videre (fejlen vises under Brugere og adgang).
+- **Hvor nogen havde tilpassede flueben**, bliver de til synlige personlige undtagelser med årsagen "Overført fra
+  tilpassede flueben ved v1.36.0". Listen står nederst på Indstillinger → Brugere og adgang.
+- **Tilbage til en ældre version** (gendannelse eller manuel nedgradering): den ældre version læser de gamle felter, som
+  den nye version holder opdateret efter hver gemning – så adgangen er den samme. Ændringer, der laves i den ældre
+  version, gælder, og de afstemmes én gang ved næste start af v1.36.0. Lykkes det ikke, bruges den ældre versions adgang,
+  og rettigheder kan ikke ændres, før en senere start lykkes.
+- **Gentegningskladder:** nye kladder får numre med GK- (fx GK-00003). Eksisterende FK-numre ændres ikke, og rækken
+  fortsætter efter det højeste nummer. Søgning finder begge.
+
+**Hvad ejeren især bør afprøve** (kort vejledning følger med pakken i #96)
+- Indstillinger → Brugere og adgang: at hver kollega har den samme adgang som før; roller, personlige undtagelser med
+  årsag, før/efter, Gem, Annullér og Fortryd; teamkort med træk og knapper; adgangsmatrixen.
+- Gentegningskladder: eksisterende FK-numre, en ny kladde med GK-nummer og søgning.
+- Et almindeligt tilbud og en booking fra start til slut.
+
+**Data og migration:** nye tabeller `access_teams`, `access_roles`, `access_members`, `access_user_roles`,
+`access_exceptions` og `access_users` samt indstillingerne `access_model`, `access_rev` og flytningsrapporten. Intet
+slettes; `employees.teams/perms` bevares og holdes opdateret. Gentegningskladder: ingen ændring af tabeller, kun af numre
+for nye kladder og af tekster. `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel (57 tests, også browsertests) og opdaterings-, pakke- og opgraderingskontroller på
+Linux med opdigtede data – se #96. Ikke afprøvet: Windows, fysisk Mac og rigtige data – det sker i ejerens afprøvning.
+
+## v1.36.0 – Brugere, teams, roller og adgang (#55, PR #92 og #94)
 **Del B – siden Indstillinger → Brugere og adgang** (erstatter den tidligere tabel med flueben):
 - **Tre faner med samme data:** *Brugere* (søgning, filter på team og status, liste med teams, roller, undtagelser og
   administrator), *Teams* (teamkort med medlemmer) og *Adgang* (matrix over brugere eller roller × funktioner, med tekst og farve).
@@ -136,7 +241,7 @@ først, når begge dele er godkendt til pakning.
   før en senere opstart lykkes. Et forsøg på at gemme viser forklaringen (og oversigten `/api/access` viser fejlen).
 - Tests: `tests/access_model_test.py` · med server (tom database): `tests/access_model_http_test.py`.
 
-# v1.35.4 – Gentegningskladde i stedet for fornyelseskurv (#73) (23-10-2026, under gennemgang – versionsplacering godkendt: v1.35.4)
+## v1.35.4 – Gentegningskladde i stedet for fornyelseskurv (#73, PR #90)
 **Issue #73, ejerens beslutninger 23-10-2026.** Kun navne og tekster – ingen ændring af regler, data eller Navision-eksport.
 `VERSION` sættes først, når versionen er godkendt til udlevering.
 - **Gentegningskladde:** mellemleddet, der hed "fornyelseskurv", hedder nu **Gentegningskladde** i hele brugerfladen
