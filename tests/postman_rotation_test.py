@@ -203,11 +203,28 @@ before = old_schedule(WED44)
 check(before[0] == 'Bo' and now(WED44, 1) == ['Carl'], f'Udgangspunkt: v1.36.0 viser Bo i uge 44 – uden overførsel ville v1.36.1 vise Carl ({before}, {now(WED44, 1)})')
 check(postman.migrate_from_old(c, WED44), 'Overførslen kører én gang for data fra før v1.36.1')
 check(now(WED44, 4) == ['Bo', 'Carl', 'Dan', 'Bo'], f'Uge 44 stadig Bo (regel 2); fra næste mandag kun aktive: 45 Carl, 46 Dan, 47 Bo ({now(WED44, 4)})')
-ev = c.execute("SELECT reason,actor_kind FROM activity_log WHERE action='postman_changed' ORDER BY id DESC LIMIT 1").fetchone()
+ev = c.execute("SELECT reason,actor_kind,old_value,new_value FROM activity_log WHERE action='postman_changed' ORDER BY id DESC LIMIT 1").fetchone()
 check(c.execute("SELECT COUNT(*) FROM activity_log WHERE action='postman_changed'").fetchone()[0] == nlog + 1 and 'v1.36.1' in ev[0] and ev[1] == 'system',
       'Ændringen af de kommende uger logges én gang som systemhændelse med årsag')
-s1 = now(WED44, 6)
-check(not postman.migrate_from_old(c, WED44) and now(WED44, 6) == s1, 'Anden opstart ændrer intet')
+# Gennemgang AFL-116-2 (P2): loggens før = den plan, v1.36.0 faktisk viste (alle tæller med); efter = v1.36.1-planen
+check(json.loads(ev[2]) == ['Bo', 'Carl', 'Dan', 'Anna', 'Bo', 'Carl', 'Dan', 'Anna'], f'Loggens før-plan er v1.36.0-planen for uge 44–51 ({ev[2]})')
+check(json.loads(ev[3]) == ['Bo', 'Carl', 'Dan', 'Bo', 'Carl', 'Dan', 'Bo', 'Carl'], f'Loggens efter-plan er v1.36.1-planen for uge 44–51 ({ev[3]})')
+s1 = now(WED44, 6); n1 = c.execute("SELECT COUNT(*) FROM activity_log WHERE action='postman_changed'").fetchone()[0]
+check(not postman.migrate_from_old(c, WED44) and now(WED44, 6) == s1 and
+      c.execute("SELECT COUNT(*) FROM activity_log WHERE action='postman_changed'").fetchone()[0] == n1, 'Anden opstart ændrer intet og logger intet')
+old_style(('Anna', 'Bo', 'Carl', 'Dan'), inactive=('Anna',))   # logfejl: hele overførslen og markeringen rulles tilbage
+snap = lambda: (postman.order(c), [postman._get(c, k) for k in ('anchor', 'pin_week', 'pin_id', 'rev', postman.MIGRATED_KEY)],
+                c.execute("SELECT COUNT(*) FROM activity_log").fetchone()[0])
+b0 = snap(); real_log = activity.log
+def broken(*a, **k): raise sqlite3.OperationalError('test: logfejl (opdigtet)')
+c.execute('BEGIN'); activity.log = broken
+try:
+    postman.migrate_from_old(c, WED44); c.execute('COMMIT'); check(False, 'Logfejl afbryder overførslen')
+except sqlite3.OperationalError:
+    c.execute('ROLLBACK'); check(snap() == b0, 'Logfejl: overførsel, markering og log rulles tilbage (næste opstart prøver igen)')
+finally:
+    activity.log = real_log
+check(postman.migrate_from_old(c, WED44) and now(WED44, 1) == ['Bo'], 'Næste opstart gennemfører overførslen')
 c.execute('DELETE FROM postman_rotation'); c.execute('DELETE FROM postman_settings'); c.execute('UPDATE employees SET active=1')
 save({'participant': ID['Carl'], 'on': True}, WED44)          # v1.36.1-data (pin sat) uden markering: røres ikke
 c.execute("DELETE FROM postman_settings WHERE key=?", (postman.MIGRATED_KEY,))

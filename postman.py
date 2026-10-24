@@ -175,7 +175,8 @@ def migrate_from_old(c, day=None):
             x = next(e for e in ids[i + 1:] + ids[:i + 1] if e in eff)
             a = nxt - datetime.timedelta(days=7 * eff.index(x))
         names = {r[0]: r[1] for r in c.execute('SELECT id,display_name FROM employees')}
-        before = schedule(c, {'members': ids, 'anchor': anchor(c), 'pin': (None, 0), 'active': _active(c)}, day)
+        # Før-planen er den, v1.36.0 faktisk viste: ALLE i den gemte rækkefølge tæller med (gennemgang AFL-116-2, P2)
+        before = schedule(c, {'members': ids, 'anchor': anchor(c), 'pin': (None, 0), 'active': set(ids)}, day)
         _put(c, 'anchor', a.isoformat())
         _put(c, 'pin_week', mon.isoformat())
         _put(c, 'pin_id', p)
