@@ -78,7 +78,24 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.36.0 – Brugere, teams, roller og adgang, del A: model og server (#55) (23-10-2026, under gennemgang – versionsplacering godkendt: v1.36.0)
+# v1.36.0 – Brugere, teams, roller og adgang (#55) (23-10-2026, del A lagt sammen, del B under gennemgang – versionsplacering godkendt: v1.36.0)
+**Del B – siden Indstillinger → Brugere og adgang** (erstatter den tidligere tabel med flueben):
+- **Tre faner med samme data:** *Brugere* (søgning, filter på team og status, liste med teams, roller, undtagelser og
+  administrator), *Teams* (teamkort med medlemmer) og *Adgang* (matrix over brugere eller roller × funktioner, med tekst og farve).
+- **Sidepanel pr. bruger:** teams, roller, personlige undtagelser (altid med årsag), effektiv adgang med forklaring
+  ("rolle: …", "personlig undtagelse (årsag: …)", "ingen rolle giver adgang") og de seneste ændringer fra aktivitetsloggen.
+- **Kladde → før/efter → Gem eller Annullér.** Alle ændringer samles i en kladde. Før Gem vises, hvem der får mere eller
+  mindre adgang. Annullér og "Fortryd sidste" ændrer intet. Har en anden gemt imens, afvises Gem med "genindlæs".
+- **Træk-og-slip og knapper giver det samme.** Træk en person til et team (tilføj medlemskab) eller en rolle til en person
+  (tildel rolle). Det samme kan gøres med vælgerne. Træk til et andet team spørger "Tilføj" (standard) eller "Flyt" (med
+  eller uden rolleskift). "Fjern fra team" spørger, om teamets roller skal beholdes.
+- **Roller og teams:** administratoren kan oprette og rette roller ud fra de eksisterende funktioner og oprette nye teams
+  (uden egne visninger). Import, eksport, sletning og administration vises med den nuværende regel og kan ikke tildeles.
+- Tastatur (faner med piletaster, Enter åbner, Escape lukker) og smalle skærme (375 px). Den gamle tabel bruges kun til at
+  vælge den første administrator.
+- Tests: `tests/access_ui_test.py` (med server, tom database).
+
+**Del A – model og server:**
 **Issue #55, ejerens beslutninger 23-10-2026.** Del A af to (del B er den nye side "Brugere og adgang"). `VERSION` sættes
 først, når begge dele er godkendt til pakning.
 - **Team, rolle og undtagelse er adskilt.** At være med i et team giver ingen adgang i sig selv. Adgang kommer fra roller

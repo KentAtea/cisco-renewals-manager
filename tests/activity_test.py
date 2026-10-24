@@ -225,6 +225,16 @@ with sqlite3.connect(db) as c:
     h = activity.entity(c, [('subscription', 'Sub7000102')])
 check(any(x['action'] == 'subs_transfer' and x['new_value'] == 'Frida' for x in h), 'Overdragelsen står i den enkelte subscriptions historik')
 check(len(q("SELECT 1 FROM employee_transfer_log")) == 3, 'Den gamle overdragelseslog skrives fortsat')
+# v1.36.0 del B (#55, gennemgang AFL-94-3): præcist filter på entity_key FØR begrænsningen
+with sqlite3.connect(db) as c:
+    activity.log(c, 'user_access', 'user', '9001', old='{}', new='{"teams":["Renewal"]}', customer='', ref='Testprofil A', reason='ældste')
+    for i in range(201):
+        activity.log(c, 'user_access', 'user', '19001', old='{}', new='{}', customer='', ref='Testprofil B', reason=f'nyere {i}')
+    old_way = [r for r in activity.search(c, {'entity_type': 'user', 'q': '9001'}, 200)['rows'] if r['entity_key'] == '9001']
+    exact = activity.search(c, {'entity_type': 'user', 'entity_key': '9001'}, 8)
+check(not old_way, 'Delstrengssøgning med grænse 200 skjuler den ældre hændelse for 9001 (det var fejlen)')
+check(exact['total'] == 1 and [r['entity_key'] for r in exact['rows']] == ['9001'] and exact['rows'][0]['reason'] == 'ældste',
+      f'entity_key filtrerer præcist på serveren før grænsen: bruger 9001 får sin ene hændelse, ikke 19001 ({exact["total"]})')
 with sqlite3.connect(db) as c:
     check(activity.verify(c)['ok'], 'Loggen er intakt efter alle testene')
 

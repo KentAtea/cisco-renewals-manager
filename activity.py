@@ -321,7 +321,9 @@ def search(c, args, limit=500):
         like = '%' + q.replace('%', '').replace('_', '') + '%'
         where.append('(entity_key LIKE ? OR customer LIKE ? OR ref LIKE ? OR old_value LIKE ? OR new_value LIKE ? OR reason LIKE ?)')
         params += [like] * 6
-    for k in ('actor', 'action', 'entity_type', 'source'):
+    # v1.36.0 del B (#55): entity_key filtrerer præcist (før LIMIT), så én brugers historik ikke skjules af andre nøgler,
+    # der indeholder samme tal (fx bruger 1 og 21).
+    for k in ('actor', 'action', 'entity_type', 'entity_key', 'source'):
         v = str(args.get(k, '')).strip()
         if v:
             where.append(f'{k}=?')

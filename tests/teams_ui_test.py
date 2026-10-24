@@ -27,7 +27,7 @@ with sync_playwright() as p:
     print('2) Brugeradministration med flueben:')
     pg.click('a.nav-item[href="#settingsPanel"]'); pg.wait_for_timeout(500)
     tabs = pg.eval_on_selector_all('#settingsTabs [data-tab]', 'b=>b.map(x=>x.textContent)')
-    check(tabs == ['Min profil', 'Brugeradministration', 'Data og import', 'Aktivitetslog', 'System og opdatering'], f'Indstillinger har fem undersider – Aktivitetslog fra v1.30.0 ({tabs})')
+    check(tabs == ['Min profil', 'Brugere og adgang', 'Data og import', 'Aktivitetslog', 'System og opdatering'], f'Indstillinger har fem undersider – Aktivitetslog fra v1.30.0 ({tabs})')
     unread = pg.evaluate("""[...document.querySelectorAll('#settingsTabs [data-tab]')].filter(b=>{const s=getComputedStyle(b);return s.color===s.backgroundColor}).map(b=>b.textContent)""")
     check(not unread, f'Alle faner har læsbar tekst – også de ikke-valgte (#36) ({unread})')
     untagged = pg.evaluate("[...document.querySelectorAll('#settingsPanel > *')].filter(x=>!x.matches('h2,#settingsTabs,[data-stab]')).map(x=>x.outerHTML.slice(0,60))")
