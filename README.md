@@ -92,6 +92,7 @@ importere de rigtige filer. Det er ikke en nulstilling af databasen.
 - Der laves en sikkerhedskopi først; kan den ikke laves, sker intet. Alt fjernes eller intet. Er data ændret siden
   forhåndsvisningen, bedes du vise den igen. Importen markeres som fjernet (med person og årsag), og samme fil kan
   importeres igen bagefter.
+- Kan intet fjernes sikkert (alt bevares), kan importen stadig markeres som fjernet – ingen data ændres.
 - Kun administrator. Handlingen står i aktivitetsloggen.
 
 # v1.36.1 – Samlet brugeradministration (#99, PR A) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)

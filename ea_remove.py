@@ -143,6 +143,14 @@ def _classify(c, scope, ids):
     times_other = {i['imported'] for i in others}
     t_gone = times_gone - times_other                            # et tidspunkt delt med en anden import er ikke entydigt
 
+    def overlap(lo, hi):
+        """Review AFL-106-2: kun oprettelse (created) og seneste ændring (updated/src) er gemt. En import, der bliver
+        tilbage, og som er kørt i tidsrummet imellem, kan have leveret samme post uden at efterlade spor – så kan det ikke
+        udelukkes, at posten også stammer fra den. Mangler et tidspunkt, kan det heller ikke udelukkes."""
+        if not lo or not hi:
+            return bool(others)
+        return any(lo <= o['imported'] <= hi for o in others)
+
     def earliest_ok(iid):
         """Ingen import, der bliver tilbage, er ældre end (eller samtidig med) kildeimporten – så kan ingen af dem have
         leveret posten først."""
@@ -196,6 +204,8 @@ def _classify(c, scope, ids):
             keep('eaa_opps', r['id'], label, 'Oprettet af en anden import')
         elif r['updated'] not in t_gone:
             keep('eaa_opps', r['id'], label, 'Ændret efter importen')
+        elif overlap(r['created'], r['updated']):
+            keep('eaa_opps', r['id'], label, 'Kan også stamme fra en import, der ikke fjernes (kørt mellem oprettelse og seneste opdatering)')
         else:
             remove['eaa_opps'].append(r['id'])
 
@@ -245,6 +255,8 @@ def _classify(c, scope, ids):
             keep('eaa_customers', cid, label, 'Oprettet af en anden import' if src else 'Kilden kan ikke afgøres sikkert')
         elif x['updated'] not in t_gone or any(t not in t_gone for t in map_times):
             keep('eaa_customers', cid, label, 'Opdateret af en anden import eller ændret efter importen')
+        elif overlap(x['created'], max([x['updated'] or ''] + [t for t in map_times if t])):
+            keep('eaa_customers', cid, label, 'Kan også stamme fra en import, der ikke fjernes (kørt mellem oprettelse og seneste opdatering)')
         elif refs.get(cid):
             keep('eaa_customers', cid, label, 'Har bevarede ' + ', '.join(sorted(REF[t] for t in refs[cid])))
         else:

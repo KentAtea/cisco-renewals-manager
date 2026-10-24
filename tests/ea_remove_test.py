@@ -206,5 +206,43 @@ pv = rem.preview(db, 'real', [ra['import_id']])
 check(any('Sub900002' in e for e in reasons(pv, 'eaa_agreements').get('Kildelisten er afkortet – ældre kilder kendes ikke', [])),
       'En aftale med 50 kilder bevares (ældre kilder kan være skåret af)')
 
+print('10) Mellemliggende import, der bliver tilbage (review AFL-106-2 fund 1):')
+for legacy in (False, True):
+    fresh()
+    ia, ib, ic = run(A, 'A.xlsx'), run(A, 'B.xlsx'), run(A, 'C.xlsx')     # samme fil tre gange; B skal blive
+    if legacy:   # som før v1.40.0: ingen import_id på kilderne
+        with sqlite3.connect(db) as c:
+            for t in ('eaa_customers', 'eaa_opps', 'eaa_mapregs', 'eaa_umbrella'):
+                for rid, v in c.execute(f'SELECT id,src FROM {t}').fetchall():
+                    d = json.loads(v or '{}'); d.pop('import_id', None)
+                    c.execute(f'UPDATE {t} SET src=? WHERE id=?', (json.dumps(d), rid))
+            for rid, v in c.execute('SELECT id,prov FROM eaa_agreements').fetchall():
+                c.execute('UPDATE eaa_agreements SET prov=? WHERE id=?', (json.dumps([{k: x for k, x in p.items() if k != 'import_id'} for p in json.loads(v)]), rid))
+    tag = ' (ældre kilder uden import_id)' if legacy else ''
+    c0 = counts()
+    pv = rem.preview(db, 'real', [ia['import_id'], ic['import_id']])
+    check(tbl(pv, 'eaa_customers')['remove'] == 0 and tbl(pv, 'eaa_opps')['remove'] == 0,
+          f'Forhåndsvisning: ingen kunder eller muligheder fjernes, når B også kan have leveret dem{tag} ({tbl(pv, "eaa_customers")["remove"]}, {tbl(pv, "eaa_opps")["remove"]})')
+    why = set(reasons(pv, 'eaa_customers')) | set(reasons(pv, 'eaa_opps'))
+    check(any('import, der ikke fjernes' in w for w in why), f'Begrundelsen nævner den import, der bliver tilbage{tag} ({why})')
+    rem.execute(db, 'real', [ia['import_id'], ic['import_id']], pv['key'], 'Test')
+    c1 = counts()
+    check(c1['eaa_customers'] == c0['eaa_customers'] and c1['eaa_opps'] == c0['eaa_opps'],
+          f'Efter fjernelse: B\'s kunder og muligheder er bevaret{tag} ({c0["eaa_customers"]}→{c1["eaa_customers"]}, {c0["eaa_opps"]}→{c1["eaa_opps"]})')
+    check(not [i for i in rem.imports(db)['imports'] if i['id'] == ib['import_id'] and i['removed']], f'B er stadig aktiv{tag}')
+    opp_c = {r[0] for r in q("SELECT customer_id FROM eaa_opps WHERE scope='real'")}
+    check(opp_c <= {r[0] for r in q("SELECT id FROM eaa_customers WHERE scope='real'")}, f'Bevarede muligheder har deres kunde{tag}')
+
+print('11) Markér som fjernet, selv om alt bevares (review AFL-106-2 fund 2):')
+fresh()
+ia, ib = run(A, 'A.xlsx'), run(A, 'B.xlsx')
+c0 = counts()
+pv = rem.preview(db, 'real', [ia['import_id']])
+check(pv['total_remove'] == 0 and pv['total_kept'] > 0, f'A: intet kan fjernes sikkert, alt bevares ({pv["total_remove"]}, {pv["total_kept"]})')
+r = rem.execute(db, 'real', [ia['import_id']], pv['key'], 'Kun markering')
+st = {i['id']: i['removed'] for i in rem.imports(db)['imports']}
+check(st[ia['import_id']] and not st[ib['import_id']] and counts() == c0 and sum(r['removed'].values()) == 0,
+      'A er markeret som fjernet, B er aktiv, og alle data er uændrede')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

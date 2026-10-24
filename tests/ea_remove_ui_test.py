@@ -32,10 +32,19 @@ if not os.path.exists(DB):
 T = dktime.today()
 def q(sql, *a):
     with sqlite3.connect(DB, timeout=30) as c: return c.execute(sql, a).fetchall()
-def ea_import(blob, name):
+def ea_import(blob, name, reuse=False):
+    """reuse=True: genimport – tvivl om muligheder/registreringer kobles til en eksisterende post (som ea_fy27_import_test)."""
     st, p = call('POST', '/api/eaa/import/preview', profile=ADMIN, raw=blob, headers={'X-Filename': name, 'X-EA-Scope': 'real', 'Content-Type': 'application/octet-stream'})
-    ch = {x['id']: 0 for x in p['conflicts']}
-    ch.update({x['id']: next((c['id'] for c in x['candidates'] if c.get('same_name')), 'new') if x['kind'] == 'kunde' else 'new' for x in p['doubts']})
+    ch, used = {x['id']: 0 for x in p['conflicts']}, set()
+    for x in p['doubts']:
+        if x['kind'] == 'kunde':
+            ch[x['id']] = next((c['id'] for c in x['candidates'] if c.get('same_name')), 'new')
+        elif reuse:
+            ids = [c['id'] for c in x['candidates'] if c['id'] == 'same' or c['id'] not in used]
+            ch[x['id']] = ids[0] if ids else 'new'
+            used.add(ch[x['id']])
+        else:
+            ch[x['id']] = 'new'
     ch['ack:columns'] = True
     st2, r = call('POST', '/api/eaa/import/confirm', {'token': p['token'], 'choices': ch}, ADMIN)
     time.sleep(1.1)
@@ -148,6 +157,28 @@ with sync_playwright() as p:
     w = pg.evaluate("(()=>{const e=document.getElementById('eaaRemove'),r=e.getBoundingClientRect();return [e.scrollWidth,e.clientWidth,Math.round(r.right),innerWidth]})()")
     check(w[0] <= w[1] + 1 and w[2] <= w[3], f'Fjern-blokken har ingen vandret rulning og holder sig inden for skærmen ({w})')
     os.makedirs('shots', exist_ok=True); pg.locator('#eaaRemove').screenshot(path='shots/ea_remove_375.png')
+    print('7) Alt bevares – importen kan stadig markeres som fjernet (review AFL-106-2 fund 2):')
+    pg.set_viewport_size({'width': 1440, 'height': 1000}); pg.wait_for_timeout(300)
+    m1, m2 = ea_import(ea_demo.build_mapping(T), 'M1.xlsx', reuse=True), ea_import(ea_demo.build_mapping(T), 'M2.xlsx', reuse=True)
+    api_pv = call('POST', '/api/eaa/remove/preview', {'scope': 'real', 'ids': [m1[2]['import_id']]}, ADMIN)[1]
+    check(api_pv['total_remove'] == 0, f'Serveren: M1 er helt genleveret af M2 – intet kan fjernes sikkert ({api_pv["total_remove"]}: '
+          + str([(t['table'], t['remove_examples'][:2]) for t in api_pv['tables'] if t['remove']]) + ')')
+    eat = ('eaa_customers', 'eaa_agreements', 'eaa_opps', 'eaa_mapregs', 'eaa_umbrella', 'eaa_raw', 'eaa_activities')
+    snap = lambda: {t: q(f"SELECT COUNT(*) FROM {t} WHERE scope='real'")[0][0] for t in eat}
+    before = snap()
+    open_remove()
+    for cb in pg.locator('#eaaRemList input[data-rem]:checked').all():   # markeringen fra afsnit 6 (attacklisten) fjernes
+        cb.uncheck()
+    pg.check(f'#eaaRemList input[data-rem="{m1[2]["import_id"]}"]'); pg.click('#eaaRemShow'); pg.wait_for_timeout(1200)
+    s = pg.inner_text('#eaaRemPreview')
+    check('Ingen poster kan fjernes sikkert' in s and pg.inner_text('#eaaRemForm button[type=submit]') == 'Markér som fjernet',
+          'Forhåndsvisningen siger, at alt bevares, og tilbyder "Markér som fjernet"')
+    pg.fill('#eaaRemForm input[name=reason]', 'Første testimport erstattet'); pg.check('#eaaRemForm input[name=ack]')
+    pg.click('#eaaRemForm button[type=submit]'); pg.wait_for_timeout(2000)
+    st = {r[0]: r[1] for r in q("SELECT id,removed FROM eaa_imports WHERE scope='real'")}
+    check(st[m1[2]['import_id']] and not st[m2[2]['import_id']] and snap() == before,
+          f'M1 er markeret som fjernet, M2 er aktiv, og alle data er uændrede ({before} → {snap()})')
+
     check(not errs, f'Ingen JavaScript-fejl ({errs[:3]})')
     br.close()
 print('RESULTAT:', 'ALLE OK' if not fails else fails)

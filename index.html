@@ -1899,9 +1899,12 @@ function paint(){const box=$('eaaRemPreview'),v=R.pv;if(!box||!v)return;
   `<p>Fjernes i alt: <b>${num(v.total_remove)}</b> poster · bevares: <b>${num(v.total_kept)}</b> poster med begrundelse.${v.all_imports?' Alle aktive importer er valgt.':''}</p>`+
   `<ul class="eaa-rem-counts">${rows}<li>${esc(v.raw_label)}: <b>${num(v.raw)}</b> fjernes</li></ul><p class="hint">Åbn en linje herunder for at se, hvilke poster der fjernes, og hvorfor andre bevares.</p>`+
   det+`<p class="hint">${esc(v.untouched)}</p>`+
-  (v.total_remove?`<form class="eaa-rem-act" id="eaaRemForm"><label>Årsag (gemmes i aktivitetsloggen)<input name="reason" maxlength="1000" required autocomplete="off"></label>`+
-   `<label class="chk"><input type="checkbox" name="ack" required> Jeg har set omfanget og vil fjerne de valgte importer</label><button type="submit" class="danger">Fjern</button></form>`
-   :'<p><b>Der er intet, der med sikkerhed kan fjernes.</b> Alt bevares.</p>')+`</div>`;
+  // Review AFL-106-2: også når intet kan fjernes sikkert, kan importen markeres som fjernet (alt bevares) – med årsag,
+  // kontrolnøgle, sikkerhedskopi og log som ellers.
+  (v.total_remove?'':'<p><b>Ingen poster kan fjernes sikkert – alle bevares.</b> Du kan stadig markere importen som fjernet, så den ikke længere står som aktiv. Ingen data ændres.</p>')+
+  `<form class="eaa-rem-act" id="eaaRemForm"><label>Årsag (gemmes i aktivitetsloggen)<input name="reason" maxlength="1000" required autocomplete="off"></label>`+
+  `<label class="chk"><input type="checkbox" name="ack" required> ${v.total_remove?'Jeg har set omfanget og vil fjerne de valgte importer':'Jeg har set, at alt bevares, og vil markere importen som fjernet'}</label>`+
+  `<button type="submit" class="danger">${v.total_remove?'Fjern':'Markér som fjernet'}</button></form></div>`;
  $('eaaRemSum').focus()}
 async function show(){const ids=selIds();if(!ids.length)return;const my=++R.gen;msg('');$('eaaRemPreview').innerHTML='<p class="hint">Beregner…</p>';
  const r=await call('/api/eaa/remove/preview',{scope:'real',ids});if(my!==R.gen)return;   // valget er ændret imens
