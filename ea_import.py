@@ -659,6 +659,7 @@ def build_plan(db, blob, filename, scope='real'):
     # ---- sammenhold med eksisterende data
     with sqlite3.connect(db) as c:
         eaa.setup(c)
+        basis = removal_gen(c, scope)       # #54: læses FØR de eksisterende data – en fjernelse herefter gør planen forældet
         c.row_factory = sqlite3.Row
         ex_c = [dict(r) for r in c.execute('SELECT id,name,norm,source,owner,mapping,manual FROM eaa_customers WHERE scope=?', (scope,))]
         ex_a = {str(r['sub_id']).upper(): dict(r) for r in c.execute('SELECT * FROM eaa_agreements WHERE scope=?', (scope,))}
@@ -985,7 +986,7 @@ def build_plan(db, blob, filename, scope='real'):
             d['compare'] = align_compare(d['compare'])
     blank_rows = sum(s.get('blank_rows', 0) for s in info)
     plan = {
-        'scope': scope, 'filename': filename, 'imported': imported, 'format': fmt, 'format_label': fmt_label, 'sheets': info,
+        'scope': scope, 'basis': basis, 'filename': filename, 'imported': imported, 'format': fmt, 'format_label': fmt_label, 'sheets': info,
         'counts': {'customers': cnt([p['action'] for p in cust_plan.values()]), 'agreements': cnt(list(agr_plan.values())),
                    'opps': cnt([e['action'] for e in opp_plan if e['action'] != 'skip']),
                    'umbrella': umb_counts, 'mapregs': reg_counts,
@@ -1059,6 +1060,36 @@ def cancel(token):
     return {'ok': True}
 
 
+def drop_previews(scope):
+    """#54: efter en fjernelse kan en ventende forhåndsvisning pege på kunder og muligheder, der ikke længere findes.
+    Alle ventende forhåndsvisninger i datasættet gøres ugyldige – filen skal vælges igen."""
+    with _lock:
+        for k in [k for k, v in _previews.items() if v['plan'].get('scope') == scope]:
+            _previews.pop(k, None)
+
+
+def removal_gen(c, scope):
+    """#54: ændringsversion for fjernelser i datasættet = antal importer markeret som fjernet. Fjernelsen markerer
+    mindst én import i samme transaktion, som sletter posterne, så tallet ændres præcis samtidig med sletningen."""
+    return c.execute("SELECT COUNT(*) FROM eaa_imports WHERE scope=? AND COALESCE(removed,'')!=''", (scope,)).fetchone()[0]
+
+
+def _stamp_import(obj, imp_id, depth=0):
+    """#54: importens id skrives på hver kilde (src/prov), så en senere fjernelse kan finde præcis denne import."""
+    if depth > 8:
+        return
+    if isinstance(obj, dict):
+        if {'file', 'sheet', 'imported'} <= set(obj):
+            obj['import_id'] = imp_id
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                _stamp_import(v, imp_id, depth + 1)
+    elif isinstance(obj, list):
+        for v in obj:
+            if isinstance(v, (dict, list)):
+                _stamp_import(v, imp_id, depth + 1)
+
+
 # ---------------------------------------------------------------- bekræft (én transaktion)
 def _pick(vals, choice):
     keys = list(vals)
@@ -1112,7 +1143,13 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
     try:
         eaa.setup(c)
         c.execute('BEGIN IMMEDIATE')
-        imp_id = c.execute('INSERT INTO eaa_imports(scope,filename,imported,by_profile) VALUES(?,?,?,?)', (scope, plan['filename'], t, actor)).lastrowid
+        # #54: kontrolleres under skrivelåsen – også en bekræftelse, der hentede planen før fjernelsen, eller som venter
+        # mellem fjernelsens commit og drop_previews, afvises her, før noget skrives.
+        if plan.get('basis') is None or removal_gen(c, scope) != plan['basis']:
+            raise ValueError('EA-importer er fjernet, siden filen blev forhåndsvist. Vælg filen igen. Intet er gemt.')
+        imp_id = c.execute('INSERT INTO eaa_imports(scope,filename,imported,by_profile,format) VALUES(?,?,?,?,?)',
+                           (scope, plan['filename'], t, actor, plan.get('format') or '')).lastrowid
+        _stamp_import(D, imp_id)   # #54: kilderne kender deres import
         res = {'customers_new': 0, 'customers_updated': 0, 'agreements_new': 0, 'agreements_updated': 0, 'opps_new': 0, 'opps_updated': 0,
                'umbrella': 0, 'salg_rows': 0, 'kept_manual': 0}
         ids = {}

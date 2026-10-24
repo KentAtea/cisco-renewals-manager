@@ -78,6 +78,23 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.40.0 – Fjern importerede EA-data (#54) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.40.0; VERSION er ikke ændret)
+**Ejerens bestilling og beslutning 24-10-2026 (#54).** Under Indstillinger → Data og import → EA-data er der nu
+**Fjern importerede EA-data**. Formålet er at fjerne testdata fra EA Account Mapping og Kunde attackliste og derefter
+importere de rigtige filer. Det er ikke en nulstilling af databasen.
+- Listen viser alle EA-importer med filtype, filnavn, tidspunkt og hvem der importerede. Vælg en eller flere.
+- **Vis hvad der fjernes** viser antal pr. type og eksempler. Det, der bevares, vises med en begrundelse (fx "Rettet
+  manuelt", "Har noter eller opgaver", "Stammer også fra en anden import"). Intet ændres, før du har skrevet en årsag og
+  bekræftet.
+- Kun poster, der med sikkerhed udelukkende stammer fra de valgte importer, fjernes. Manuelle kunder, noter, opgaver,
+  rettelser og poster fra andre importer bevares. Cisco-data, subscriptions, Fornyelsesoverblikket, tilbud, brugere og
+  indstillinger røres aldrig.
+- Der laves en sikkerhedskopi først; kan den ikke laves, sker intet. Alt fjernes eller intet. Er data ændret siden
+  forhåndsvisningen, bedes du vise den igen. Importen markeres som fjernet (med person og årsag), og samme fil kan
+  importeres igen bagefter.
+- Kan intet fjernes sikkert (alt bevares), kan importen stadig markeres som fjernet – ingen data ændres.
+- Kun administrator. Handlingen står i aktivitetsloggen.
+
 # v1.36.1 – Toplinje, Min profil og Ugens postmand fra brugerprofilerne (#102, PR B) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
 **Ejerens ønsker og beslutninger 24-10-2026 (#102).** Bygger på PR A (#99).
 

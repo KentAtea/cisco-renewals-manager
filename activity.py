@@ -51,6 +51,7 @@ CATALOG = {
     'import_qs': 'QS-fil importeret',   # #66
     'import_subs': 'Subscription-ark importeret',
     'import_ea': 'EA-fil importeret',
+    'ea_import_removed': 'EA-import fjernet',   # #54
     'export': 'Data eksporteret',
     'user_access': 'Teams og rettigheder ændret',
     'access_role_changed': 'Rolle oprettet eller ændret',      # v1.36.0 (#55)

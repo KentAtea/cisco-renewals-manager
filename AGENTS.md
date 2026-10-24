@@ -502,6 +502,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
 | EA-import af Account Mapping FY27 (v1.26.3) | `python tests/ea_fy27_import_test.py` · med server (tom database): `python tests/ea_fy27_ui_test.py` |
+| Fjern importerede EA-data (#54, v1.40.0) | `python tests/ea_remove_test.py` · med server (tom database): `python tests/ea_remove_ui_test.py` |
 | Renewal-tilbud → Fornyelsesoverblik, Booket og Genåbn (v1.28.0) | `python tests/quote_booking_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` |
 | Mac-version, pakke og opdatering på Mac/Linux (v1.29.0) | `python tests/mac_compat_test.py` (finder selv python3.9/3.10, hvis de findes) · med server: `python tests/export_test.py` (Excel og PDF) |
 | Aktivitetslog (v1.30.0) | `python tests/activity_test.py` · `python tests/activity_quote_test.py` (tilbud, booking, genvalg) · med server (tom database): `python tests/activity_ui_test.py` |
@@ -569,6 +570,14 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
 - **EA-test (v1.26.0):** EA-kunder, muligheder, opgaver og EA-aftaler ligger i egne `eaa_`-tabeller (`ea_accounts.py`) med
   datasæt `real`/`demo`. EA-import (`ea_import.py`) skriver aldrig i fælles Cisco-/Renewal-tabeller og afvikler aldrig
   formler eller makroer. Uafklarede EA-beregningsregler bygges ikke, før EA-teamet har svaret.
+  **Fjern EA-importer (#54, v1.40.0):** defineres i `ea_remove.py` (ingen ny tabel; `eaa_imports` har `format`, `removed`,
+  `removed_by`, `remove_reason`). Kun poster, der med sikkerhed udelukkende stammer fra de valgte importer, fjernes; alt med
+  manuelle rettelser, noter/opgaver eller andre kilder bevares og vises med årsag, og en bevaret post ændres ikke. Kunder og
+  muligheder bevares også, når en import, der bliver tilbage, er gemt mellem oprettelse og seneste opdatering (rækkefølge =
+  gemmerækkefølgen `eaa_imports.id`, ikke tidsstemplet, som er forhåndsvisningens). Kilde →
+  import kun via `import_id` (fra v1.40.0) eller et entydigt par filnavn + tidspunkt – aldrig navn. Kun administrator;
+  forhåndsvisning med kontrolnøgle, sikkerhedskopi før, én transaktion med hændelsen `ea_import_removed`; en fjernet import
+  markeres (slettes ikke), og ventende EA-importer skal vælges igen.
 - **Aktivitetslog (v1.30.0):** én fælles log (`activity.py`, tabellerne `activity_log` og `activity_seal`), som kun kan
   tilføjes til. Nye handlinger, der ændrer data, skal skrive en hændelse fra det faste hændelseskatalog (`activity.CATALOG`).
   Skriv den helst i samme transaktion som ændringen. Aktøren sættes kun af serveren (`activity.set_context`), aldrig fra

@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 import statuses
 import users, postman, jokes
-import ea_accounts, ea_import, ea_demo
+import ea_accounts, ea_import, ea_demo, ea_remove
 import pmc
 import deadlines
 import qs
@@ -1326,7 +1326,8 @@ class Handler(BaseHTTPRequestHandler):
  ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/access/preview','/api/access/save','/api/subscriptions/import',
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
-             '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
+             '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear',
+             '/api/eaa/remove/list','/api/eaa/remove/preview','/api/eaa/remove/confirm'}   # #54: fjern EA-importer – kun administrator (sletning kan ikke tildeles endnu)
  FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
@@ -1372,6 +1373,24 @@ class Handler(BaseHTTPRequestHandler):
     with sqlite3.connect(DB) as c:
      users.set_team(c,self.profile_name(),str(json.loads(self.rfile.read(length)).get('team','')))
      self.respond(200,users.me(c,self.profile_name()))
+    return
+   if p in ('/api/eaa/remove/list','/api/eaa/remove/preview','/api/eaa/remove/confirm'):
+    # #54 (v1.40.0): fjern importerede EA-data. Kun administrator (ADMIN_POST). Liste og forhåndsvisning ændrer intet;
+    # bekræftelse kræver kontrolnøglen og en årsag, laver en sikkerhedskopi først og udføres alt eller intet.
+    length=int(self.headers.get('Content-Length','0') or 0)
+    if length<0 or length>20000:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length) or b'{}') if length else {}
+    if not isinstance(d,dict):raise ValueError('Ugyldig forespørgsel')
+    scope=str(d.get('scope') or 'real')
+    if p=='/api/eaa/remove/list':self.respond(200,ea_remove.imports(DB,scope));return
+    ids=d.get('ids') or []
+    if not isinstance(ids,list) or len(ids)>500 or not all(isinstance(x,int) for x in ids):raise ValueError('Vælg importerne igen')
+    if p=='/api/eaa/remove/preview':self.respond(200,ea_remove.preview(DB,scope,ids));return
+    if not str(d.get('reason') or '').strip():raise ValueError('Skriv en årsag til at fjerne importen. Intet er ændret.')
+    ea_remove.preview(DB,scope,ids)   # ugyldigt valg afvises, før der laves en sikkerhedskopi
+    if not backup_database(force=True):raise ValueError('Fjernelsen er stoppet: der kunne ikke laves en sikkerhedskopi af databasen. Intet er ændret.')
+    try:self.respond(200,ea_remove.execute(DB,scope,ids,d.get('key'),d.get('reason'),activity.current()[0]))
+    except ea_remove.Stale as e:self.respond(409,{'error':str(e),'stale':True})
     return
    if p=='/api/eaa/import/preview':   # v1.26.0 (#32): kun administrator (ADMIN_POST); intet gemmes før bekræftelse
     length=int(self.headers.get('Content-Length','0'))
