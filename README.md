@@ -78,6 +78,22 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.36.1 – Valgfri kostpriser i kundetilbud (#89, PR C) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
+**Ejerens beslutninger 24-10-2026 (#89).**
+- Under Tilbud og eksport findes fluebenet **"Medtag kostpriser"** (kun Renewal-tilbud). Det er **fra som standard**.
+- Sættes det, spørger programmet: "Kostpriser bliver synlige i tilbuddet. Vil du fortsætte?" **Annullér = fra.**
+- Mens valget er slået til, står der **"⚠ Kostpriser kommer med i Excel og PDF"** ved eksportknapperne.
+- Valget **gemmes på tilbuddet** (med Gem/Opdater), indtil det slås fra. En **ny version arver** valget. En **kopi** til et
+  andet kladdenummer **starter fra**.
+- Med valget får **kundetilbuddet i Excel og PDF** to kolonner efter salgspriserne: **"Kostpris pr. stk. (USD)"** (net_usd
+  / antal) og **"Kostpris i alt (USD)"** (net_usd). Ingen omregning, ingen DG-kolonne. Salgspriser, kurs, DG og totaler er
+  uændrede. Uden valget findes kostpriserne slet ikke i filerne (heller ikke i skjulte kolonner eller faner).
+- Navision-journalen er uændret. **EA-tilbud** kan aldrig få kostpriser – serveren afviser det.
+- Aktivitetsloggen viser ændringen af "medtag kostpriser" på tilbuddet, og eksporten får "med kostpriser: ja/nej".
+- **Data:** ny kolonne `quotes.include_cost` (standard 0). Eksisterende tilbud er uændrede (fra).
+
+Tests: `tests/cost_price_test.py` (ny).
+
 # v1.36.0 – Brugere, teams, roller og adgang (#55) (23-10-2026, del A lagt sammen, del B under gennemgang – versionsplacering godkendt: v1.36.0)
 **Del B – siden Indstillinger → Brugere og adgang** (erstatter den tidligere tabel med flueben):
 - **Tre faner med samme data:** *Brugere* (søgning, filter på team og status, liste med teams, roller, undtagelser og

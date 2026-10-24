@@ -78,6 +78,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('gk_terms_ui_test', [], (S, F, B)),          # #73 (v1.35.4)
     ('access_model_http_test', [], (S, F)),       # #55 (v1.36.0): rettigheder – egen tom database
     ('access_ui_test', [], (S, F, B)),             # #55 (v1.36.0 del B): siden Brugere og adgang – egen tom database
+    ('cost_price_test', [], (S, F, B)),            # #89 (v1.36.1): "Medtag kostpriser" i kundetilbud Excel/PDF – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
     # access_test/teams-testene (de giver 403 "Uden valgt profil …"). Derfor starter gruppen altid med frisk database.
     ('fx_test', [], (S, F, B)),

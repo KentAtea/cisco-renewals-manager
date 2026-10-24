@@ -72,6 +72,15 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Kostpriser i kundetilbud – #89 (ejerens beslutninger 24-10-2026)
+
+- Kundetilbud Excel og PDF; kun Renewal (EA aldrig); valget gemmes på tilbuddet, indtil det slås fra (erstatter
+  anbefalingen "pr. eksport"). Fra som standard, bekræftelse (Annullér = fra), markering, mens det er til.
+- Kolonner "Kostpris pr. stk. (USD)" = net_usd/antal og "Kostpris i alt (USD)" = net_usd; ingen omregning, ingen DG.
+- Ny version arver; kopi til et andet kladdenummer starter fra. Navision-journalen er uændret.
+- Log: tilbudsfeltet "medtag kostpriser" (QUOTE_LOG_FIELDS) og "med kostpriser: ja/nej" på eksporten.
+- Version: v1.36.1 (PR C, sammen med #99 og #102).
+
 ## Brugere, teams, roller og adgang – #55 (ejerens beslutninger 23-10-2026)
 
 - **Version:** #55 = **v1.36.0** (to PR'er: A model og server, B brugerflade; udgives samlet). #74 → v1.37.0, #75 → v1.38.0.
