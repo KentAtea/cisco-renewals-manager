@@ -72,6 +72,17 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Samlet brugeradministration – #99 (ejerens beslutninger 24-10-2026)
+
+- Al brugeradministration under Brugere og adgang → Brugere: Opret bruger, ret profil, deaktivér/genaktivér på profilen
+  med visning af åbne ansvar (#30 – ingen automatisk omfordeling eller blokering), aktiv/inaktiv-filter. Den gamle
+  sektion "Brugere / medarbejdere" er fjernet, efter at alle funktioner (inkl. aliaser og overdragelse af subscriptions)
+  er flyttet.
+- Matrix: klik på cellen → Ingen adgang / Se / Se og rette (kun gyldige niveauer) + Følg roller. Personændring = personlig
+  undtagelse med årsag; kladde → før/efter → Gem/Annullér. "Alt" hedder Administrator og styres kun på profilen (med
+  bekræftelse). Import/eksport/sletning udvides ikke.
+- Version: v1.36.1 (PR A = #99, PR B = #102), før #74 PR 1.
+
 ## Brugere, teams, roller og adgang – #55 (ejerens beslutninger 23-10-2026)
 
 - **Version:** #55 = **v1.36.0** (to PR'er: A model og server, B brugerflade; udgives samlet). #74 → v1.37.0, #75 → v1.38.0.
