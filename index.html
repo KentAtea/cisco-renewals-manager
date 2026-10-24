@@ -2906,7 +2906,8 @@ if(location.hash==='#basketPanel')setTimeout(loadList,0);
  const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const LV={edit:'rette',view:'se','':'ingen',none:'ingen'};
  const COLORS=['#2e7d5b','#3b6ea8','#8a5a9e','#b5651d','#5f7d1e','#a23b5b','#4a6670'];
- const S={box:null,base:null,view:null,draft:[],changes:[],stale:false,tab:'users',sel:null,q:'',team:'',status:'active',mx:'users',err:'',busy:false,gen:0};
+ const S={box:null,base:null,view:null,draft:[],changes:[],stale:false,tab:'users',sel:null,q:'',team:'',status:'active',mx:'users',err:'',busy:false,gen:0,shown:[]};
+ // S.shown er præcis den liste, som S.view/S.changes (før/efter) er beregnet for. Gem kræver, at den er kladden (AFL-94-6).
  // Gennemgang AFL-94-3: S.gen tælles op ved Annullér, Genindlæs og Gem. Et svar fra et forhåndsvisningskald, der blev startet
  // før, kasseres – så et forsinket svar aldrig kan genskabe en annulleret kladde. Kun ét kladdekald ad gangen (S.busy).
  try{S.tab=localStorage.getItem('crm_ua_tab')||'users'}catch(e){}
@@ -2932,13 +2933,13 @@ if(location.hash==='#basketPanel')setTimeout(loadList,0);
   try{const r=await preview(list);
    if(gen!==S.gen)return false;   // annulleret/genindlæst/gemt imens – svaret gælder ikke længere
    if(!r.ok){say(r.d.error||err,true);return false}
-   S.draft=list;S.view=r.d.after;S.changes=r.d.changes;S.stale=r.d.stale;say(msg);render();return true}
+   S.draft=S.shown=list;S.view=r.d.after;S.changes=r.d.changes;S.stale=r.d.stale;say(msg);render();return true}
   catch(e){if(gen===S.gen)say(err,true);return false}
   finally{if(gen===S.gen)S.busy=false}}
  async function addOps(ops,msg){if(locked())return false;return setDraft(S.draft.concat(ops),msg||'Lagt i kladden – intet er gemt endnu.','Ændringen kunne ikke lægges i kladden.')}
  async function undo(){if(!S.draft.length)return;if(S.busy){say(WAIT);return}const list=S.draft.slice(0,-1);if(!list.length)return cancel(true);
   return setDraft(list,'Sidste ændring er fjernet fra kladden.','Kunne ikke fortryde.')}
- function cancel(quiet){S.gen++;S.busy=false;S.draft=[];S.changes=[];S.view=S.base;S.stale=false;render();if(!quiet)say('Kladden er annulleret – intet er ændret.')}
+ function cancel(quiet){S.gen++;S.busy=false;S.draft=S.shown=[];S.changes=[];S.view=S.base;S.stale=false;render();if(!quiet)say('Kladden er annulleret – intet er ændret.')}
  const locked=()=>!!(S.base&&S.base.reconcile_failed);
  function say(t,err){const m=$q('#crmAccessMsg');if(m){m.textContent=t||'';m.classList.toggle('err',!!err)}}
  // De samme funktioner bruges af knapper og træk-og-slip (krav 5: identisk resultat)
@@ -3003,7 +3004,9 @@ if(location.hash==='#basketPanel')setTimeout(loadList,0);
   return `<div class="ua-ch"><b>${E(ch.name)}</b>${ch.active?'':' <span class="hint">(inaktiv)</span>'}${add.length||rem.length?`<ul>${add.join('')}${rem.join('')}</ul>`:'<div class="hint">Adgangen er uændret.</div>'}${parts.length?`<ul class="hint">${parts.join('')}</ul>`:''}</div>`}
  async function save(){if(!S.draft.length||locked())return;if(S.busy){say(WAIT);return}
   // Gem sender præcis den liste, hvis før/efter brugeren har set (ingen ændring kan nå at komme ind imellem)
-  const list=S.draft,changes=S.changes,gen=S.gen;S.busy=true;
+  const list=S.draft,changes=S.changes,gen=S.gen;
+  if(S.shown!==list){say('Før/efter er ikke opdateret til kladden endnu. Prøv igen om et øjeblik.',true);return}
+  S.busy=true;
   try{
   const more=changes.filter(c=>Object.keys(c.added).length).length,less=changes.filter(c=>Object.keys(c.removed).length).length;
   const v=await dialog(`<h3>Gem ændringerne?</h3><p>${changes.length} bruger${changes.length===1?'':'e'} berøres: <b>${more}</b> får mere adgang, <b>${less}</b> får mindre.</p>
@@ -3141,10 +3144,17 @@ if(location.hash==='#basketPanel')setTimeout(loadList,0);
   $qa('[data-archrole]',host).forEach(b=>b.onclick=()=>A.archiveRole(+b.dataset.archrole));
   $qa('[data-open]',host).forEach(b=>b.onclick=()=>{S.sel=+b.dataset.open;renderSide()})}
  // ---------- indlæsning ----------
- async function load(box,keepTab){S.gen++;S.busy=false;S.box=box;box.innerHTML='<p class="hint">Henter…</p>';const r=await api('/api/access');
-  if(!r.ok){box.innerHTML=`<p class="hint">${E(r.d.error||'Ingen adgang')}</p>`;return}
-  S.base=r.d;S.view=r.d;S.changes=[];S.stale=false;if(S.draft.length){const p=await preview(S.draft);if(p.ok){S.view=p.d.after;S.changes=p.d.changes;S.stale=p.d.stale}else S.draft=[]}
-  render()}
+ // Gennemgang AFL-94-6: indlæsningen er en kladdehandling som de andre – ny generation, S.busy imens, og efter HVER await
+ // kontrolleres generationen. En ældre (eller samtidig, overhalet) indlæsning ændrer derfor hverken grundlag, visning,
+ // kladde eller før/efter. Det nye grundlag tages først i brug sammen med den forhåndsvisning, der passer til det.
+ async function load(box,keepTab){const gen=++S.gen;S.busy=true;S.box=box;if(!S.base)box.innerHTML='<p class="hint">Henter…</p>';
+  try{const r=await api('/api/access');if(gen!==S.gen)return;
+   if(!r.ok){box.innerHTML=`<p class="hint">${E(r.d.error||'Ingen adgang')}</p>`;return}
+   const draft=S.draft;let view=r.d,changes=[],stale=false,keep=draft;
+   if(draft.length){const p=await api('/api/access/preview',{rev:r.d.rev,changes:draft});if(gen!==S.gen)return;
+    if(p.ok){view=p.d.after;changes=p.d.changes;stale=p.d.stale}else{keep=[];say('Kladden passede ikke længere til de gemte rettigheder og er kasseret. Intet er ændret.',true)}}
+   S.base=r.d;S.draft=S.shown=keep;S.view=keep.length?view:r.d;S.changes=changes;S.stale=stale;render()}
+  finally{if(gen===S.gen)S.busy=false}}
  window.crmUA.load=load;
 })();
 </script>

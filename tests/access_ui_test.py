@@ -219,6 +219,47 @@ with sync_playwright() as p:
     check('Teams og rettigheder ændret' in pg.inner_text('#uaHist'), 'Bos ændringer vises i historikken')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
 
+    print('9d) [AFL-94-6] Forsinket forhåndsvisning under indlæsning (faneskift) og to samtidige indlæsninger:')
+    def reopen():   # forlad og genåbn fanen – loadAccess → crmUA.load genopbygger kladden
+        pg.evaluate("document.querySelector('#settingsTabs [data-tab=\"profil\"]').click()"); pg.wait_for_timeout(150)
+        pg.evaluate("document.querySelector('#settingsTabs [data-tab=\"brugere\"]').click()"); pg.wait_for_timeout(500)
+    def changes_funcs():
+        return sorted({f for c in pg.evaluate('window.crmUA.state.changes') for f in list(c['added']) + list(c['removed'])})
+    me0 = api('GET', '/api/me', profile=REN)[1]['profile']['perms']; rev0 = api('GET', '/api/access')[1]['rev']
+    tab('users'); pg.click(f'[data-uid="{emps[REN]}"]'); pg.wait_for_timeout(400)
+    exc('ea_finder', 'A')                                     # A i kladden
+    pg.route('**/api/access/preview', hold_first); reopen()   # indlæsningens forhåndsvisning af A holdes tilbage
+    check(held and pg.evaluate('window.crmUA.state.busy'), 'Indlæsningen venter på forhåndsvisningen af A')
+    pg.evaluate("document.querySelector('#uaSideCancel').click()"); pg.wait_for_timeout(300)
+    check(draft() == [], 'Annullér under indlæsningen tømmer kladden')
+    exc('koncern', 'C')                                       # ny ændring C (går igennem)
+    check(ops() == [('set_exception', 'koncern')], f'C ligger i kladden ({ops()})')
+    release()                                                 # det gamle svar for A kommer nu
+    check(ops() == [('set_exception', 'koncern')] and changes_funcs() == ['koncern'], f'Det gamle svar kasseres: kladde og før/efter er kun C ({ops()} / {changes_funcs()})')
+    v = pg.evaluate(f"window.crmUA.state.view.users.find(u=>u.id==={emps[REN]})")
+    check('ea_finder' not in v['exceptions'] and v['exceptions'].get('koncern', {}).get('level') == 'view', 'Den viste adgang er C – ikke A')
+    posted = []
+    pg.on('request', lambda r: posted.append(r.post_data_json) if r.url.endswith('/api/access/save') else None)
+    pg.click('#uaSideSave'); pg.wait_for_timeout(400)
+    dlg = pg.inner_text('dialog.ua-dlg')
+    check('Koncernstruktur' in dlg and 'EA Opportunity Finder' not in dlg, 'Før/efter i Gem viser C, ikke A')
+    pg.click('#uaConfirm'); pg.wait_for_timeout(1200)
+    me = api('GET', '/api/me', profile=REN)[1]['profile']['perms']
+    check(posted and [o['func'] for o in posted[-1]['changes']] == ['koncern'], f'Gem sendte præcis [C] ({posted[-1:] and posted[-1]["changes"]})')
+    check(me.get('koncern') == 'view' and me.get('ea_finder') == me0.get('ea_finder') and api('GET', '/api/access')[1]['rev'] == rev0 + 1, f'Serveren har gemt C og ikke A ({me})')
+    # to samtidige indlæsninger: den første (langsomme) må ikke overskrive den anden
+    pg.click(f'[data-uid="{emps[REN]}"]'); pg.wait_for_timeout(300)
+    exc('ea_finder', 'A2')
+    pg.route('**/api/access/preview', hold_first); reopen()   # indlæsning 1: forhåndsvisning holdes
+    pg.evaluate("window.crmUA.load(document.querySelector('#crmAccess'))"); pg.wait_for_timeout(900)   # indlæsning 2 går igennem
+    s2 = pg.evaluate('[window.crmUA.state.gen, window.crmUA.state.busy]')
+    release()
+    s3 = pg.evaluate('[window.crmUA.state.gen, window.crmUA.state.busy]')
+    check(s2 == s3 and not s3[1] and ops() == [('set_exception', 'ea_finder')] and changes_funcs() == ['ea_finder'],
+          f'Den første indlæsnings sene svar ændrer intet (generation {s2} → {s3}, kladde {ops()})')
+    check(pg.evaluate('window.crmUA.state.shown === window.crmUA.state.draft'), 'Før/efter hører til præcis den viste kladde')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(150); pg.click('#uaCancel'); pg.wait_for_timeout(300)
+
     print('10) Tastatur alene:')
     tab('users'); pg.focus('[data-uatab="users"]'); pg.keyboard.press('ArrowRight'); pg.wait_for_timeout(300)
     check(pg.evaluate("document.activeElement.dataset.uatab") == 'teams', 'Piletaster skifter fane')
