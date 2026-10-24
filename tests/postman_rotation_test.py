@@ -186,5 +186,36 @@ postman.save(c2, {'participant': 1, 'on': True, 'rev': postman.rev(c2)}, 'Anna',
 check(postman.order(c2) == [1], 'Database helt uden aktivitetslog: rotationen gemmes uden hændelse')
 c2.close()
 
+print('13) [#115] Opdatering fra v1.36.0: rotationen bevares, også med en deaktiveret deltager:')
+def old_style(names_, inactive=()):
+    c.execute('DELETE FROM postman_rotation'); c.execute('DELETE FROM postman_settings'); c.execute('UPDATE employees SET active=1')
+    for n in inactive: c.execute('UPDATE employees SET active=0 WHERE id=?', (ID[n],))
+    postman.save_config(c, {'order': [ID[n] for n in names_], 'anchor': '2026-10-19'})   # som v1.36.0 gemte den (ingen pin, ingen rev)
+def old_schedule(day, n=4):   # sådan regnede v1.36.0: ALLE i rækkefølgen tæller med
+    ids, a = postman.order(c), postman.anchor(c)
+    return [N[ids[postman.index_for(day + datetime.timedelta(days=7 * k), a, len(ids))] - 1] for k in range(n)]
+old_style(('Anna', 'Bo', 'Carl', 'Dan'))
+before = old_schedule(WED44)
+check(postman.migrate_from_old(c, WED44) and now(WED44, 4) == before, f'Alle aktive: planen er uændret efter opdateringen ({before} → {now(WED44, 4)})')
+nlog = c.execute("SELECT COUNT(*) FROM activity_log WHERE action='postman_changed'").fetchone()[0]
+old_style(('Anna', 'Bo', 'Carl', 'Dan'), inactive=('Anna',))
+before = old_schedule(WED44)
+check(before[0] == 'Bo' and now(WED44, 1) == ['Carl'], f'Udgangspunkt: v1.36.0 viser Bo i uge 44 – uden overførsel ville v1.36.1 vise Carl ({before}, {now(WED44, 1)})')
+check(postman.migrate_from_old(c, WED44), 'Overførslen kører én gang for data fra før v1.36.1')
+check(now(WED44, 4) == ['Bo', 'Carl', 'Dan', 'Bo'], f'Uge 44 stadig Bo (regel 2); fra næste mandag kun aktive: 45 Carl, 46 Dan, 47 Bo ({now(WED44, 4)})')
+ev = c.execute("SELECT reason,actor_kind FROM activity_log WHERE action='postman_changed' ORDER BY id DESC LIMIT 1").fetchone()
+check(c.execute("SELECT COUNT(*) FROM activity_log WHERE action='postman_changed'").fetchone()[0] == nlog + 1 and 'v1.36.1' in ev[0] and ev[1] == 'system',
+      'Ændringen af de kommende uger logges én gang som systemhændelse med årsag')
+s1 = now(WED44, 6)
+check(not postman.migrate_from_old(c, WED44) and now(WED44, 6) == s1, 'Anden opstart ændrer intet')
+c.execute('DELETE FROM postman_rotation'); c.execute('DELETE FROM postman_settings'); c.execute('UPDATE employees SET active=1')
+save({'participant': ID['Carl'], 'on': True}, WED44)          # v1.36.1-data (pin sat) uden markering: røres ikke
+c.execute("DELETE FROM postman_settings WHERE key=?", (postman.MIGRATED_KEY,))
+s1 = (postman.order(c), postman._get(c, 'anchor'), postman._get(c, 'pin_week'), postman._get(c, 'pin_id'))
+postman.migrate_from_old(c, WED44)
+check((postman.order(c), postman._get(c, 'anchor'), postman._get(c, 'pin_week'), postman._get(c, 'pin_id')) == s1, 'Data, der allerede følger v1.36.1 (med pin), røres ikke')
+c.execute('DELETE FROM postman_rotation'); c.execute('DELETE FROM postman_settings')
+check(not postman.migrate_from_old(c, WED44) and postman.current(db)['person'] is None, 'Ny installation uden deltagere: intet ændres')
+
 print('RESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

@@ -93,6 +93,8 @@ Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
   eller tilbud. Den gamle sektion "Brugere / medarbejdere" er væk – alt ligger under Indstillinger → Brugere og adgang → Brugere.
 - **Ugens postmand:** den nuværende rækkefølge bevares. Alle ændringer (tilføj, fjern, deaktivér, omrokér) gælder fra
   **næste mandag** – denne uges postmand ændres aldrig. Også den første postmand i en helt ny opsætning starter næste mandag.
+  Stod en deaktiveret kollega i rækkefølgen fra v1.36.0, beholder ugen den postmand, v1.36.0 viste; fra næste mandag
+  springes deaktiverede over (engangsoverførsel ved første start, logget i aktivitetsloggen).
 - **Kostpriser:** feltet er slået fra på alle eksisterende tilbud. Det skal slås til og bekræftes pr. tilbud.
 - **En ny bruger** får ingen adgang, før en administrator giver den på profilen eller i Adgang.
 
@@ -102,7 +104,7 @@ Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
 - Et Renewal-tilbud med og uden kostpriser i Excel og PDF.
 
 **Data og migration:** én ny kolonne `quotes.include_cost` (standard: fra) og nye nøgler i `postman_settings`
-(`pin_week`, `pin_id`, `rev`). Ingen nye tabeller, intet slettes. `renewals.db` røres ikke af opdateringen.
+(`pin_week`, `pin_id`, `rev`, `migrated_1361`). Ingen nye tabeller, intet slettes. `renewals.db` røres ikke af opdateringen.
 
 **Afprøvet:** den fælles testkørsel og opdaterings-, pakke- og opgraderingskontroller fra v1.36.0 på Linux med
 opdigtede data – se #115. Ikke afprøvet: Windows, fysisk Mac og rigtige data – det sker i ejerens afprøvning.
