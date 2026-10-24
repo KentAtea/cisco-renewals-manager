@@ -274,5 +274,90 @@ for legacy in (False, True):
     check(all(c1[t] == c0[t] for t in ('eaa_customers', 'eaa_opps', 'eaa_mapregs', 'eaa_umbrella')),
           f'Efter fjernelse er B\'s bidrag intakt{tag} ({c0} → {c1})')
 
+print('13) Igangværende importbekræftelse under en fjernelse (review AFL-106-6):')
+import threading, zipfile, io
+def rename(blob, pairs):
+    """Ny, særskilt syntetisk fil: tekster erstattes i arbejdsbogens XML (fx TESTKUNDE → TESTKUNDE NY)."""
+    zi, out = zipfile.ZipFile(io.BytesIO(blob)), io.BytesIO()
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zo:
+        for n in zi.namelist():
+            d = zi.read(n)
+            if n.endswith('.xml'):
+                for a, b in pairs:
+                    d = d.replace(a.encode(), b.encode())
+            zo.writestr(n, d)
+    return out.getvalue()
+Dblob = rename(A, [('TESTKUNDE ', 'TESTKUNDE NY '), ('Sub900', 'Sub800')])
+SNAP = ('eaa_customers', 'eaa_agreements', 'eaa_opps', 'eaa_mapregs', 'eaa_umbrella', 'eaa_raw', 'eaa_imports', 'activity_log')
+def snap():
+    with sqlite3.connect(db) as c:
+        return {t: c.execute(f'SELECT * FROM {t} ORDER BY 1').fetchall() for t in SNAP}
+
+class Gate:
+    """Stopper confirm-tråden lige før dens BEGIN IMMEDIATE (planen er hentet og valgene kontrolleret)."""
+    def __init__(self):
+        self.reached, self.release = threading.Event(), threading.Event()
+        gate = self
+        class Conn(sqlite3.Connection):
+            def execute(self, sql, *a):
+                if sql == 'BEGIN IMMEDIATE' and threading.current_thread().name == 'confirm-C':
+                    gate.reached.set(); gate.release.wait(30)
+                return super().execute(sql, *a)
+        class Shim:
+            def __getattr__(self, k): return getattr(sqlite3, k)
+            def connect(self, *a, **kw): return sqlite3.connect(*a, factory=Conn, **kw)
+        self.shim = Shim()
+
+for reuse in (False, True):
+    tag = ' (D genbruger de ledige kunde-id\'er)' if reuse else ' (uden genbrug af id\'er)'
+    fresh()
+    ia = run(A, 'A.xlsx')
+    a_ids = sorted(r[0] for r in q("SELECT id FROM eaa_customers WHERE scope='real'"))
+    pc = imp.preview(db, A, 'C.xlsx')
+    g, res = Gate(), {}
+    imp.sqlite3 = g.shim
+    def go():
+        try: res['r'] = confirm_plan(pc)
+        except Exception as e: res['e'] = e
+    th = threading.Thread(target=go, name='confirm-C'); th.start()
+    check(g.reached.wait(30), f'C\'s bekræftelse har hentet planen og venter på skrivelåsen{tag}')
+    pv = rem.preview(db, 'real', [ia['import_id']])
+    rem.execute(db, 'real', [ia['import_id']], pv['key'], 'Test')
+    check(counts()['eaa_customers'] == 0, f'A er fjernet, og C\'s token er droppet fra cachen{tag}')
+    if reuse:
+        time.sleep(1.1)
+        run(Dblob, 'D.xlsx', link=False)
+        d_ids = sorted(r[0] for r in q("SELECT id FROM eaa_customers WHERE scope='real'"))
+        check(set(d_ids) & set(a_ids), f'Forudsætning: D har fået mindst ét af A\'s gamle kunde-id\'er ({a_ids} → {d_ids})')
+    before = snap()
+    g.release.set(); th.join(30)
+    imp.sqlite3 = sqlite3
+    err = str(res.get('e') or '')
+    check('r' not in res and 'Vælg filen igen' in err and 'Intet er gemt' in err, f'C afvises sikkert{tag} ({res.get("r") or err})')
+    after = snap()
+    check(after == before, f'Intet er ændret: kunder, mapping, aftaler, muligheder, registreringer, rå rækker, importhistorik og log{tag}')
+    check(not agr('Sub900001'), f'C\'s aftaler er ikke oprettet{tag}')
+    if reuse:
+        rows = q("SELECT a.sub_id, c.name FROM eaa_agreements a JOIN eaa_customers c ON c.id=a.customer_id WHERE a.scope='real'")
+        check(rows and all(sid.upper().startswith('SUB800') and 'TESTKUNDE NY' in name for sid, name in rows),
+              f'D\'s aftaler er fortsat koblet til D\'s kunder ({rows[:3]})')
+
+# Vinduet mellem fjernelsens commit og drop_previews: cachen er endnu ikke ryddet, men databasen afviser
+fresh()
+ia = run(A, 'A.xlsx')
+pc = imp.preview(db, A, 'C.xlsx')
+orig, imp.drop_previews = imp.drop_previews, (lambda scope: None)    # simulerer en confirm, der når frem før cache-sletningen
+pv = rem.preview(db, 'real', [ia['import_id']])
+rem.execute(db, 'real', [ia['import_id']], pv['key'], 'Test')
+imp.drop_previews = orig
+before = snap()
+err = raises(lambda: confirm_plan(pc))
+check('Vælg filen igen' in err and snap() == before, f'Bekræftelse mellem commit og cache-sletning afvises, intet gemt ({err})')
+r = run(A, 'C2.xlsx')
+check(r.get('ok') and cust('TESTKUNDE ALFA A/S'), 'En ny forhåndsvisning efter fjernelsen kan importeres normalt')
+# en import uden fjernelse ind imellem gør ikke en ventende forhåndsvisning forældet (uændret adfærd)
+pend = imp.preview(db, B, 'B.xlsx'); run(A, 'A2.xlsx')
+check(confirm_plan(pend).get('ok'), 'En samtidig import (uden fjernelse) gør ikke forhåndsvisningen forældet')
+
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)
