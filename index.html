@@ -2906,7 +2906,9 @@ if(location.hash==='#basketPanel')setTimeout(loadList,0);
  const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const LV={edit:'rette',view:'se','':'ingen',none:'ingen'};
  const COLORS=['#2e7d5b','#3b6ea8','#8a5a9e','#b5651d','#5f7d1e','#a23b5b','#4a6670'];
- const S={box:null,base:null,view:null,draft:[],changes:[],stale:false,tab:'users',sel:null,q:'',team:'',status:'active',mx:'users',err:'',busy:false};
+ const S={box:null,base:null,view:null,draft:[],changes:[],stale:false,tab:'users',sel:null,q:'',team:'',status:'active',mx:'users',err:'',busy:false,gen:0};
+ // Gennemgang AFL-94-3: S.gen tælles op ved Annullér, Genindlæs og Gem. Et svar fra et forhåndsvisningskald, der blev startet
+ // før, kasseres – så et forsinket svar aldrig kan genskabe en annulleret kladde. Kun ét kladdekald ad gangen (S.busy).
  try{S.tab=localStorage.getItem('crm_ua_tab')||'users'}catch(e){}
  // ---------- data ----------
  const users=()=>S.view.users, roles=()=>S.view.roles.filter(r=>!r.archived), teams=()=>S.view.teams.filter(t=>t.active);
@@ -2924,13 +2926,19 @@ if(location.hash==='#basketPanel')setTimeout(loadList,0);
  async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});let d={};try{d=await r.json()}catch(e){}return {ok:r.ok,status:r.status,d}}
  // ---------- kladde ----------
  async function preview(list){return api('/api/access/preview',{rev:S.base.rev,changes:list})}
- async function addOps(ops,msg){if(S.busy||locked())return false;S.busy=true;try{
-   const list=S.draft.concat(ops);const r=await preview(list);
-   if(!r.ok){say(r.d.error||'Ændringen kunne ikke lægges i kladden.',true);return false}
-   S.draft=list;S.view=r.d.after;S.changes=r.d.changes;S.stale=r.d.stale;say(msg||'Lagt i kladden – intet er gemt endnu.');render();return true}
-  finally{S.busy=false}}
- async function undo(){if(!S.draft.length)return;const list=S.draft.slice(0,-1);if(!list.length)return cancel(true);const r=await preview(list);if(r.ok){S.draft=list;S.view=r.d.after;S.changes=r.d.changes;S.stale=r.d.stale;render();say('Sidste ændring er fjernet fra kladden.')}}
- function cancel(quiet){S.draft=[];S.changes=[];S.view=S.base;S.stale=false;render();if(!quiet)say('Kladden er annulleret – intet er ændret.')}
+ const WAIT='Vent et øjeblik – kladden opdateres.';
+ async function setDraft(list,msg,err){   // fælles for tilføj og fortryd: kun ét kald ad gangen, gamle svar kasseres
+  if(S.busy){say(WAIT);return false}S.busy=true;const gen=S.gen;
+  try{const r=await preview(list);
+   if(gen!==S.gen)return false;   // annulleret/genindlæst/gemt imens – svaret gælder ikke længere
+   if(!r.ok){say(r.d.error||err,true);return false}
+   S.draft=list;S.view=r.d.after;S.changes=r.d.changes;S.stale=r.d.stale;say(msg);render();return true}
+  catch(e){if(gen===S.gen)say(err,true);return false}
+  finally{if(gen===S.gen)S.busy=false}}
+ async function addOps(ops,msg){if(locked())return false;return setDraft(S.draft.concat(ops),msg||'Lagt i kladden – intet er gemt endnu.','Ændringen kunne ikke lægges i kladden.')}
+ async function undo(){if(!S.draft.length)return;if(S.busy){say(WAIT);return}const list=S.draft.slice(0,-1);if(!list.length)return cancel(true);
+  return setDraft(list,'Sidste ændring er fjernet fra kladden.','Kunne ikke fortryde.')}
+ function cancel(quiet){S.gen++;S.busy=false;S.draft=[];S.changes=[];S.view=S.base;S.stale=false;render();if(!quiet)say('Kladden er annulleret – intet er ændret.')}
  const locked=()=>!!(S.base&&S.base.reconcile_failed);
  function say(t,err){const m=$q('#crmAccessMsg');if(m){m.textContent=t||'';m.classList.toggle('err',!!err)}}
  // De samme funktioner bruges af knapper og træk-og-slip (krav 5: identisk resultat)
@@ -2993,18 +3001,24 @@ if(location.hash==='#basketPanel')setTimeout(loadList,0);
   const fmt=v=>Array.isArray(v)?(v.join(', ')||'ingen'):typeof v==='object'&&v?(Object.entries(v).map(([f,e])=>`${F[f]||f}: ${LV[e.niveau]} (${e['årsag']})`).join('; ')||'ingen'):(v===true?'ja':v===false?'nej':String(v));
   diff('teams','Teams');diff('roller','Roller');diff('undtagelser','Undtagelser');diff('administrator','Administrator');
   return `<div class="ua-ch"><b>${E(ch.name)}</b>${ch.active?'':' <span class="hint">(inaktiv)</span>'}${add.length||rem.length?`<ul>${add.join('')}${rem.join('')}</ul>`:'<div class="hint">Adgangen er uændret.</div>'}${parts.length?`<ul class="hint">${parts.join('')}</ul>`:''}</div>`}
- async function save(){if(!S.draft.length||locked())return;
-  const more=S.changes.filter(c=>Object.keys(c.added).length).length,less=S.changes.filter(c=>Object.keys(c.removed).length).length;
-  const v=await dialog(`<h3>Gem ændringerne?</h3><p>${S.changes.length} bruger${S.changes.length===1?'':'e'} berøres: <b>${more}</b> får mere adgang, <b>${less}</b> får mindre.</p>
+ async function save(){if(!S.draft.length||locked())return;if(S.busy){say(WAIT);return}
+  // Gem sender præcis den liste, hvis før/efter brugeren har set (ingen ændring kan nå at komme ind imellem)
+  const list=S.draft,changes=S.changes,gen=S.gen;S.busy=true;
+  try{
+  const more=changes.filter(c=>Object.keys(c.added).length).length,less=changes.filter(c=>Object.keys(c.removed).length).length;
+  const v=await dialog(`<h3>Gem ændringerne?</h3><p>${changes.length} bruger${changes.length===1?'':'e'} berøres: <b>${more}</b> får mere adgang, <b>${less}</b> får mindre.</p>
    ${S.stale?'<p class="ua-banner warn">En anden har gemt ændringer, siden siden blev hentet. Gem afvises – genindlæs først.</p>':''}
-   <div style="max-height:46vh;overflow:auto">${S.changes.map(changeHtml).join('')||'<p class="hint">Ingen ændring i adgang eller struktur for brugerne (fx kun et nyt team uden medlemmer).</p>'}</div>
+   <div style="max-height:46vh;overflow:auto">${changes.map(changeHtml).join('')||'<p class="hint">Ingen ændring i adgang eller struktur for brugerne (fx kun et nyt team uden medlemmer).</p>'}</div>
    <div class="ua-actions"><button type="button" class="secondary" data-v="">Tilbage til kladden</button><button type="button" data-v="ok" id="uaConfirm">Gem</button></div>`);
   if(v!=='ok')return;
-  const r=await api('/api/access/save',{rev:S.base.rev,changes:S.draft});
+  if(gen!==S.gen||S.draft!==list){say('Kladden er ændret, mens før/efter var åben. Se før/efter igen.',true);return}
+  const r=await api('/api/access/save',{rev:S.base.rev,changes:list});
+  if(gen!==S.gen)return;
   if(r.status===409){say(r.d.error||'Ændret af en anden – genindlæs.',true);S.stale=true;render();return}
   if(!r.ok){say(r.d.error||'Kunne ikke gemme. Intet er ændret.',true);return}
-  const n=(r.d.changes||[]).length;S.draft=[];await load(S.box,true);say(`Gemt. ${n} bruger${n===1?'':'e'} fik ændret adgang eller tilknytning. Ændringen står i aktivitetsloggen.`);
+  const n=(r.d.changes||[]).length;S.draft=[];S.busy=false;await load(S.box,true);say(`Gemt. ${n} bruger${n===1?'':'e'} fik ændret adgang eller tilknytning. Ændringen står i aktivitetsloggen.`);
   if(window.crmRefreshMe)window.crmRefreshMe()}
+  finally{if(gen===S.gen)S.busy=false}}
  // ---------- visning ----------
  function render(){const box=S.box;if(!box||!S.view)return;const v=S.view;
   const ban=[];if(S.base.reconcile_failed)ban.push(`<div class="ua-banner err"><b>Rettigheder kan ikke ændres lige nu.</b> ${E(S.base.migration_error)} Genstart programmet.</div>`);
@@ -3078,7 +3092,7 @@ if(location.hash==='#basketPanel')setTimeout(loadList,0);
  async function pickFrom(u,to){const v=await dialog(`<h3>Flyt ${E(u.name)} fra hvilket team?</h3><form><div class="ua-form"><label>Fra<select name="from">${u.teams.map(t=>`<option value="${E(t)}">${E((team(t)||{}).label||t)}</option>`).join('')}</select></label></div><div class="ua-actions"><button type="button" class="secondary" data-v="">Annullér</button><button type="submit">Videre</button></div></form>`);return v&&v.from}
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$q('#uaSide')&&!$q('dialog.ua-dlg[open]')){e.preventDefault();closeSide()}});
  function closeSide(){const id=S.sel;S.sel=null;renderSide();const b=$q(`[data-uid="${id}"]`);if(b){b.setAttribute('aria-current','false');b.focus()}}
- async function history(u){const h=$q('#uaHist');if(!h)return;const r=await api('/api/activity/log?'+new URLSearchParams({entity_type:'user',q:String(u.id),limit:'200'}));
+ async function history(u){const h=$q('#uaHist');if(!h)return;const r=await api('/api/activity/log?'+new URLSearchParams({entity_type:'user',entity_key:String(u.id),limit:'8'}));   // præcist filter på serveren
   if(!r.ok){h.textContent='Historikken kan ikke hentes.';return}const rows=(r.d.rows||[]).filter(x=>String(x.entity_key)===String(u.id)).slice(0,8);
   if(!$q('#uaHist'))return;h.innerHTML=rows.length?`<ul style="margin:0;padding-left:18px">${rows.map(x=>`<li>${E(String(x.ts||'').replace('T',' ').slice(0,16))} · ${E(x.label)} · ${E(x.actor||(x.actor_kind==='system'?'systemet':'–'))}${x.reason?' · '+E(x.reason):''}</li>`).join('')}</ul>`:'Ingen registrerede ændringer endnu.'}
  // ---------- Teams ----------
@@ -3127,7 +3141,7 @@ if(location.hash==='#basketPanel')setTimeout(loadList,0);
   $qa('[data-archrole]',host).forEach(b=>b.onclick=()=>A.archiveRole(+b.dataset.archrole));
   $qa('[data-open]',host).forEach(b=>b.onclick=()=>{S.sel=+b.dataset.open;renderSide()})}
  // ---------- indlæsning ----------
- async function load(box,keepTab){S.box=box;box.innerHTML='<p class="hint">Henter…</p>';const r=await api('/api/access');
+ async function load(box,keepTab){S.gen++;S.busy=false;S.box=box;box.innerHTML='<p class="hint">Henter…</p>';const r=await api('/api/access');
   if(!r.ok){box.innerHTML=`<p class="hint">${E(r.d.error||'Ingen adgang')}</p>`;return}
   S.base=r.d;S.view=r.d;S.changes=[];S.stale=false;if(S.draft.length){const p=await preview(S.draft);if(p.ok){S.view=p.d.after;S.changes=p.d.changes;S.stale=p.d.stale}else S.draft=[]}
   render()}

@@ -165,6 +165,60 @@ with sync_playwright() as p:
     pg.click('#uaReload'); pg.wait_for_timeout(900)
     check(not draft() and not pg.is_visible('.ua-draft'), 'Genindlæs kasserer kladden')
 
+    print('9b) [AFL-94-3] Forsinket forhåndsvisning: Annullér, Fortryd og Gem bruger aldrig et gammelt svar:')
+    held = []
+    def hold_first(route):
+        if not held: held.append(route)
+        else: route.continue_()
+    def exc(func, reason):
+        pg.select_option('#uaExcFunc', func); pg.select_option('#uaExcLevel', 'view'); pg.fill('#uaExcReason', reason)
+        pg.click('#uaExcForm button[type=submit]'); pg.wait_for_timeout(500)
+    def release():
+        held.pop().continue_(); pg.wait_for_timeout(900); pg.unroute('**/api/access/preview', hold_first)
+    def ops(): return [(o['op'], o.get('func')) for o in draft()]
+    me0 = api('GET', '/api/me', profile=REN)[1]['profile']['perms']; rev0 = api('GET', '/api/access')[1]['rev']
+    pg.click(f'[data-uid="{emps[REN]}"]'); pg.wait_for_timeout(400)
+    # a) Annullér, mens svaret på B er undervejs – og en ny ændring C bagefter
+    exc('subs', 'A'); pg.route('**/api/access/preview', hold_first); exc('customers', 'B')
+    check(held and ops() == [('set_exception', 'subs')], 'B venter på serveren; kladden er stadig kun A')
+    pg.evaluate("document.querySelector('#uaSideCancel').click()"); pg.wait_for_timeout(300)
+    check(draft() == [], 'Annullér tømmer kladden med det samme')
+    exc('quotes_ea', 'C')
+    release()
+    check(ops() == [('set_exception', 'quotes_ea')], f'Det forsinkede svar for [A, B] kasseres – kladden er kun C ({ops()})')
+    check('Customers' not in json.dumps(pg.evaluate('window.crmUA.state.changes')) and
+          not any(c['removed'].get('customers') or c['added'].get('customers') for c in pg.evaluate('window.crmUA.state.changes')), 'Før/efter indeholder ikke den annullerede B')
+    pg.evaluate("document.querySelector('#uaSideCancel').click()"); pg.wait_for_timeout(300)
+    # b) Fortryd, mens et svar er undervejs: afvises med besked; bagefter fortrydes det rigtige
+    exc('subs', 'A'); pg.route('**/api/access/preview', hold_first); exc('customers', 'B')
+    pg.evaluate("document.querySelector('#uaUndo').click()"); pg.wait_for_timeout(300)
+    check('vent' in pg.inner_text('#crmAccessMsg').lower() and ops() == [('set_exception', 'subs')], 'Fortryd venter, til kladden er opdateret')
+    release()
+    check(ops() == [('set_exception', 'subs'), ('set_exception', 'customers')], 'Svaret på B lander, fordi intet blev annulleret')
+    pg.evaluate("document.querySelector('#uaUndo').click()"); pg.wait_for_timeout(900)
+    v = pg.evaluate(f"window.crmUA.state.view.users.find(u=>u.id==={emps[REN]}).exceptions")
+    check(ops() == [('set_exception', 'subs')] and sorted(v) == ['subs'], 'Fortryd fjerner B – kladde og visning er enige')
+    # c) Gem, mens et svar er undervejs: ingen dialog; bagefter gemmes præcis A + B
+    pg.route('**/api/access/preview', hold_first); exc('customers', 'B')
+    pg.evaluate("document.querySelector('#uaSideSave').click()"); pg.wait_for_timeout(300)
+    check(pg.locator('dialog.ua-dlg').count() == 0 and 'vent' in pg.inner_text('#crmAccessMsg').lower(), 'Gem venter – ingen før/efter med en halvfærdig kladde')
+    release()
+    pg.click('#uaSideSave'); pg.wait_for_timeout(400)
+    check('Kundekartotek' in pg.inner_text('dialog.ua-dlg') and 'Subscription' in pg.inner_text('dialog.ua-dlg'), 'Før/efter viser A og B')
+    pg.click('#uaConfirm'); pg.wait_for_timeout(1200)
+    me = api('GET', '/api/me', profile=REN)[1]['profile']['perms']
+    check(me.get('subs') == 'view' and me.get('customers') == 'view' and me.get('quotes_ea') == me0.get('quotes_ea') and api('GET', '/api/access')[1]['rev'] == rev0 + 1,
+          f'Gemt præcis A og B i én gemning – ikke den annullerede C ({me})')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+
+    print('9c) [AFL-94-3] Historikken hentes med præcist filter på serveren:')
+    reqs = []
+    pg.on('request', lambda r: reqs.append(r.url) if '/api/activity/log' in r.url else None)
+    pg.click(f'[data-uid="{emps[REN]}"]'); pg.wait_for_timeout(900)
+    check(any(f'entity_key={emps[REN]}' in u and 'q=' not in u for u in reqs), f'Sidepanelet spørger på entity_key, ikke delstrengssøgning ({reqs[-1:]})')
+    check('Teams og rettigheder ændret' in pg.inner_text('#uaHist'), 'Bos ændringer vises i historikken')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+
     print('10) Tastatur alene:')
     tab('users'); pg.focus('[data-uatab="users"]'); pg.keyboard.press('ArrowRight'); pg.wait_for_timeout(300)
     check(pg.evaluate("document.activeElement.dataset.uatab") == 'teams', 'Piletaster skifter fane')
