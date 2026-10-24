@@ -72,6 +72,16 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Toplinje, Min profil og Ugens postmand – #102 (ejerens beslutninger 24-10-2026)
+
+- Klokke og profilbillede i toplinjen ("TESTSIMULERING – ikke login"); Min profil: kun eget billede (serveren kontrollerer).
+  Senere (ikke bygget): nulstil adgangskode (når login kommer, #31) og notifikationer på mail.
+- Ugens postmand til højre; deltagelse på brugerprofilen (administrator); rækkefølge med træk/knapper; 8 uger før/efter;
+  +/− folder kun indstillingerne.
+- Rotation: alle ændringer gælder fra næste mandag; denne uges postmand ændres aldrig; næste uge = efter denne uges postmand
+  i den nye rækkefølge (regler 1–7 på #102). Konsekvens: også den første postmand ved en ny opsætning starter næste mandag.
+- Version: v1.36.1 (PR B oven på PR A).
+
 ## Samlet brugeradministration – #99 (ejerens beslutninger 24-10-2026)
 
 - Al brugeradministration under Brugere og adgang → Brugere: Opret bruger, ret profil, deaktivér/genaktivér på profilen

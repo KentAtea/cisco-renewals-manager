@@ -57,6 +57,8 @@ CATALOG = {
     'access_team_changed': 'Team oprettet eller ændret',       # v1.36.0 (#55)
     'access_migrated': 'Adgangsmodel overført (teams, roller og undtagelser)',   # v1.36.0 (#55)
     'employee_saved': 'Medarbejder gemt',
+    'employee_photo': 'Profilbillede ændret',          # v1.36.1 (#102)
+    'postman_changed': 'Ugens postmand ændret',          # v1.36.1 (#102): deltagere/rækkefølge (gælder fra næste mandag)
     'customer_saved': 'Kundekort gemt',
     'contact_saved': 'Kontaktperson gemt',
     'alias_saved': 'Kundenavn koblet (alias)',

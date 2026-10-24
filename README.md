@@ -78,6 +78,39 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.36.1 – Toplinje, Min profil og Ugens postmand fra brugerprofilerne (#102, PR B) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
+**Ejerens ønsker og beslutninger 24-10-2026 (#102).** Bygger på PR A (#99).
+
+**Toplinje**
+- **Klokken** (notifikationer, #64) er flyttet fra Min side op i toplinjen. Listen, ulæst-tælleren og læs/ulæst/slet er
+  uændrede.
+- **Profilbillede** (eller initialer) for den valgte profil. Klik åbner **Min profil**. Båndet siger nu
+  **"TESTSIMULERING – ikke login"** – det er fortsat ikke et login.
+
+**Min profil**
+- En almindelig bruger kan **kun ændre sit eget billede** (ejerens beslutning). Serveren bruger altid den valgte profils
+  eget ID – et andet ID fra browseren ignoreres. Billedet gøres lille i browseren og gemmes kun lokalt.
+- Samme billede bruges i toplinjen, på brugerprofilen og i Ugens postmand (initialer, hvis der intet billede er).
+
+**Ugens postmand**
+- Kortet står nu **til højre** øverst på Min side (under hovedet på smal skærm).
+- **Deltagelse sættes på brugerprofilen**: "☑ Deltager i Ugens postmand" (kun administrator) med visning af de kommende
+  uger før/efter. Billedet til postmandkortet skiftes også på profilen.
+- Under Brugere og adgang → Ugens postmand ændres **rækkefølgen** med træk eller ↑↓ (samme resultat). De **kommende 8
+  uger før → efter** vises før Gem; Annullér ændrer intet. **+ / −** folder kun indstillingerne sammen – funktionen og
+  kortet kører videre. Startugen beregnes nu af programmet.
+- **Regler (ejerens beslutning):** kun aktive deltagere; **alle ændringer gælder fra næste mandag**, og **denne uges
+  postmand ændres aldrig**; næste uge er personen efter denne uges postmand i den nye rækkefølge (er denne uges postmand
+  selv fjernet: den første efter vedkommendes gamle plads); nye deltagere kommer nederst; deaktivering følger samme regel;
+  ingen deltagere = ingen postmand, én deltager = samme person hver uge. **Første opsætning: den første postmand starter
+  også næste mandag.**
+- Hver ændring står i aktivitetsloggen. En forældet kladde (en anden har gemt imens) afvises (409).
+
+**Data:** ingen ny tabel (`employee_photos`, `postman_rotation`, `postman_settings` genbruges; nye nøgler `rev`, `pin_week`,
+`pin_id`). Den nuværende rotation og startuge bevares ved opdateringen.
+
+Tests: `tests/postman_rotation_test.py` (ny) · `tests/postman_ui_test.py` (omskrevet, nu i `ci`).
+
 # v1.36.1 – Samlet brugeradministration (#99, PR A) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
 **Ejerens feedback efter test af v1.36.0 og beslutninger 24-10-2026 (#99).** Al brugeradministration ligger nu ét sted:
 Indstillinger → Brugere og adgang → **Brugere**. Den gamle sektion "Brugere / medarbejdere" nederst er fjernet, når alle

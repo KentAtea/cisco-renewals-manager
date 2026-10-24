@@ -157,6 +157,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Gentegningskladde, GK-numre og Navision-kladdenummer (#73, v1.35.4) | `python tests/gk_terms_test.py` · med server (tom database): `python tests/gk_terms_ui_test.py` |
 | Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` · `python tests/access_ui_test.py` (siden Brugere og adgang) |
 | Samlet brugeradministration og matrix-dropdown (#99, v1.36.1) | med server (tom database): `python tests/user_admin_ui_test.py` |
+| Toplinje, Min profil og Ugens postmand (#102, v1.36.1) | `python tests/postman_rotation_test.py` · med server (tom database): `python tests/postman_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
@@ -204,6 +205,11 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   profilændring bumper `access_rev`. Åbne ansvar vises før deaktivering (`/api/employees/responsibilities`) – intet
   omfordeles eller blokeres (#30). Matrixcellen ændrer kun en personlig undtagelse med årsag (aldrig en rolle);
   Administrator sættes kun på profilen med bekræftelse. Niveauerne hedder Ingen adgang / Se / Se og rette.
+- **Ugens postmand (#102, v1.36.1):** defineres i `postman.py`. Deltagere = aktive brugere i `postman_rotation` (sat på
+  brugerprofilen); `postman.plan` følger regel 1–7: ændringer gælder fra næste mandag, denne uges postmand fastholdes
+  (`pin_week`/`pin_id`), næste uge = personen efter denne uges i den nye rækkefølge. Alle ændringer går gennem
+  `/api/postman/preview` og `/api/postman/save` (kun administrator, `rev` → 409, log `postman_changed` i samme transaktion);
+  deaktivering via `postman.active_change`. Et eget billede ændres kun via `/api/me/photo` (serveren bruger profilens ID).
 - **EA-test (v1.26.0):** EA-kunder, muligheder, opgaver og EA-aftaler ligger i egne `eaa_`-tabeller (`ea_accounts.py`) med
   datasæt `real`/`demo`. EA-import (`ea_import.py`) skriver aldrig i fælles Cisco-/Renewal-tabeller og afvikler aldrig
   formler eller makroer. Uafklarede EA-beregningsregler bygges ikke, før EA-teamet har svaret.
