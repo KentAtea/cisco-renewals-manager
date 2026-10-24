@@ -124,7 +124,7 @@ check(raises(lambda: portal.preview_grants(c, a2, ['1003']), ValueError) is not 
 check(raises(lambda: portal.revoke_user(c, 'Anna', a1, ' '), ValueError) == 'Angiv en årsag', 'Tilbagekaldelse kræver årsag')
 
 print('9) Kun opdigtede kundebrugere i fase B:')
-check(raises(lambda: portal.create_user(c, 'Anna', 'Rigtig', 'kunde@virksomhed.dk', 'GU100'), ValueError) is not None, 'Rigtig e-mailadresse afvises')
+check(raises(lambda: portal.create_user(c, 'Anna', 'Rigtig', 'kunde@testkunde.local', 'GU100'), ValueError) is not None, 'E-mailadresse uden for de opdigtede domæner afvises')
 check(raises(lambda: portal.create_user(c, 'Anna', 'Dublet', 'A1@EXAMPLE.COM', 'GU100'), ValueError) is not None, 'Samme e-mail som aktiv bruger afvises')
 check(isinstance(portal.create_user(c, 'Anna', 'Kunde A2 igen', 'a2@example.com', 'GU100'), int), 'E-mail fra tilbagekaldt bruger kan genbruges')
 
