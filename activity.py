@@ -77,6 +77,11 @@ CATALOG = {
     'basket_closed': 'Gentegningskladde afsluttet',
     'basket_cancelled': 'Gentegningskladde annulleret',
     'basket_reopened': 'Gentegningskladde genåbnet',
+    # #95 fase B (v1.39.0): kundeportal – kun ID'er logges (ingen navne eller e-mailadresser)
+    'portal_user_created': 'Kundebruger oprettet (kundeportal)',
+    'portal_user_revoked': 'Kundebruger tilbagekaldt (kundeportal)',
+    'portal_access_changed': 'Kundebrugers adgang til kundekonti ændret',
+    'portal_preview': 'Vist som kunde (kundeportal)',
     'deadline_extended': 'Behandlingsfrist forlænget',
     'deadline_carried': 'Behandlingsfrist overført ved flytning',
 }
@@ -85,7 +90,8 @@ SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', '
 ENTITY_FUNC = {'line': 'renewal', 'pmc_line': 'renewal', 'subscription': 'subs', 'quote': None, 'basket': 'renewal'}
 ENTITY_LABELS = {'line': 'Fornyelseslinje', 'pmc_line': 'PMC-linje', 'subscription': 'Subscription', 'quote': 'Tilbud',
                  'import': 'Import', 'export': 'Eksport', 'user': 'Bruger', 'role': 'Rolle', 'team': 'Team', 'customer': 'Kunde', 'koncern': 'Koncern',
-                 'target': 'Kvartalsmål', 'setting': 'Indstilling', 'ea': 'EA', 'basket': 'Gentegningskladde'}
+                 'target': 'Kvartalsmål', 'setting': 'Indstilling', 'ea': 'EA', 'basket': 'Gentegningskladde',
+                 'portal_user': 'Kundebruger'}
 
 _ctx = threading.local()
 # Felternes egne grænser er 3.000 tegn (kommentar, note, status). Før/efter gemmes med hele værdien op til VALUE_MAX;
