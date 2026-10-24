@@ -65,6 +65,8 @@ with sync_playwright() as p:
     pg.click('#uaEditProfile'); pg.wait_for_timeout(300)
     pg.fill('dialog.ua-dlg input[name=aliases]', 'Hanne Hansen (opdigtet)'); dlg_submit()
     check(emps()['Hanne']['aliases'] == ['Hanne Hansen (opdigtet)'] and 'Hanne Hansen' in pg.inner_text('#uaSide'), 'Aliaset er gemt og vises på profilen')
+    allemps = api('GET', '/api/employees', profile='')[1]['employees']
+    check(len(allemps) == len({e['display_name'] for e in allemps}), 'Ret profil opdaterer brugeren – der oprettes ingen dublet')
     close_side()
 
     print('3) Navne fra data uden bruger → alias:')
@@ -86,7 +88,8 @@ with sync_playwright() as p:
     d = pg.inner_text('dialog.ua-dlg')
     check('Tilbud, der ikke er booket: 1' in d and 'omfordeles ikke automatisk' in d, 'Deaktiveringsdialogen viser de åbne ansvar')
     pg.click('dialog.ua-dlg [data-v=ok]'); pg.wait_for_timeout(1500)
-    check(not emps()[REN]['active'] and 'deaktiveret' in msg(), 'Bo er deaktiveret')
+    allemps = api('GET', '/api/employees', profile='')[1]['employees']
+    check(not emps()[REN]['active'] and 'deaktiveret' in msg() and len(allemps) == len({e['display_name'] for e in allemps}), 'Bo er deaktiveret (samme bruger – ingen dublet)')
     check(api('GET', '/api/me', profile=REN)[1].get('profile') is None, 'En deaktiveret profil kan ikke bruges')
     check(api('GET', f"/api/quotes/{q['id']}")[1].get('owner') == 'Eva Ukendt', 'Tilbuddets ansvarlige er uændret (ingen omfordeling)')
     pg.select_option('#uaStatus', 'inactive'); pg.wait_for_timeout(200)
