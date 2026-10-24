@@ -24,6 +24,7 @@ import fun
 import koncern
 import finder, recon, history, renewal
 import activity
+import dktime   # v1.36.1 (#102): dansk dato til Ugens postmand ved deaktivering
 import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
 import urllib.request, logging, traceback
@@ -378,6 +379,10 @@ def save_employee(data):
    for token in [name,initials,*aliases]:
     if token.strip().casefold() in seen:raise ValueError('Alias/navn bruges allerede af '+seen[token.strip().casefold()]+': '+token)
   if eid and not data.get('active',True):users.guard_deactivate(c,eid)   # v1.25.0: den sidste administrator kan ikke deaktiveres
+  was=next((bool(e['active']) for e in existing if str(e['id'])==str(eid)),None) if eid else None
+  now_active=bool(data.get('active',True))
+  pm_this=postman.person_for(postman._state(c),dktime.today()) if eid and was is not None and was!=now_active else None   # v1.36.1 (#102)
+  changed_active=bool(eid) and was is not None and was!=now_active
   if eid:c.execute('UPDATE employees SET display_name=?,initials=?,aliases=?,active=? WHERE id=?',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True))),eid))
   else:
    c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,?)',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True)))))
@@ -391,6 +396,8 @@ def save_employee(data):
    if 'is_admin' in cols:c.execute('UPDATE employees SET is_admin=0 WHERE id=?',(eid,))
    # v1.36.1 (#99): en ny bruger hører straks til den nye adgangsmodel (ingen teams, roller eller adgang endnu)
    users.register_new(c,eid,str(data.get('_actor') or ''))
+  # v1.36.1 (#102, regel 2): deaktiveres/genaktiveres en deltager i Ugens postmand, gælder det fra næste mandag
+  if changed_active:postman.active_change(c,eid,now_active,pm_this,str(data.get('_actor') or ''))
   # v1.36.1 (#99): en åben kladde under Brugere og adgang bygger på brugerlisten – en ændring her gør den forældet (409)
   if users._has_table(c,'access_users'):users._bump(c)
   return int(eid)
@@ -1133,6 +1140,12 @@ class Handler(BaseHTTPRequestHandler):
    except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p=='/api/postman':   # v1.25.1: ugens postmand – synlig for alle profiler og teams
    self.respond(200,postman.current(DB));return
+  elif re.fullmatch(r'/api/photo/\d+',p):   # v1.36.1 (#102): profilbillede (samme billede i toplinje, profil og postmandkort)
+   with sqlite3.connect(DB) as c:
+    try:r=c.execute('SELECT mime,data FROM employee_photos WHERE employee_id=?',(int(p.rsplit('/',1)[-1]),)).fetchone()
+    except sqlite3.OperationalError:r=None
+   if not r:self.respond(404,{'error':'Intet billede'});return
+   self.send_response(200);self.send_header('Content-Type',r[0]);self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(r[1])));self.end_headers();self.wfile.write(r[1]);return
   elif p=='/api/postman/config':
    try:self.need_admin()
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
@@ -1312,7 +1325,7 @@ class Handler(BaseHTTPRequestHandler):
  # profilskifteren i browseren og giver ikke reel adgangsbeskyttelse. Før der findes en administrator, er alt åbent som hidtil.
  ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/access/preview','/api/access/save','/api/subscriptions/import',
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
-             '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo',
+             '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
  FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
@@ -1384,12 +1397,42 @@ class Handler(BaseHTTPRequestHandler):
      else:r={'/api/eaa/customer/create':ea_accounts.create_customer,'/api/eaa/customer/update':ea_accounts.update_customer,
              '/api/eaa/activity':ea_accounts.add_activity,'/api/eaa/opp':ea_accounts.save_opp}.get(p,lambda c,d,a:ea_accounts.set_task_done(c,d))(c,d,actor)
     self.respond(200,r);return
-   if p in ('/api/postman/config','/api/postman/photo'):   # v1.25.1: kun administrator (ADMIN_POST)
+   if p in ('/api/postman/photo','/api/me/photo'):   # v1.25.1: administrator (ADMIN_POST) · v1.36.1 (#102): /api/me/photo = kun EGET billede
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>700000:raise ValueError('Ugyldig forespørgsel eller for stort billede')
     d=json.loads(self.rfile.read(length))
-    with sqlite3.connect(DB) as c:
-     r=postman.save_config(c,d) if p=='/api/postman/config' else postman.save_photo(c,d)
+    c=sqlite3.connect(DB,timeout=30,isolation_level=None)
+    try:
+     c.execute('BEGIN IMMEDIATE')
+     if p=='/api/me/photo':   # serveren afgør, hvis billede: den valgte profils eget ID – aldrig et ID fra browseren
+      prof=users.profile(c,self.profile_name())
+      if not prof:raise users.Forbidden('Vælg din testprofil først. Du kan kun skifte dit eget billede.')
+      d={k:v for k,v in d.items() if k in ('data','remove')}|{'id':prof['id']}
+     r=postman.save_photo(c,d)
+     activity.log(c,'employee_photo','user',str(r['id']),new='billede' if r['photo'] else 'intet billede',customer='',
+                  details={'selvbetjening':p=='/api/me/photo'})
+     c.execute('COMMIT')
+    except BaseException:
+     if c.in_transaction:c.execute('ROLLBACK')
+     raise
+    finally:c.close()
+    self.respond(200,r);return
+   if p in ('/api/postman/preview','/api/postman/save'):   # v1.36.1 (#102): kun administrator (ADMIN_POST); regler 1–7 i postman.py
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>20000:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length))
+    c=sqlite3.connect(DB,timeout=30,isolation_level=None)
+    try:
+     c.execute('BEGIN IMMEDIATE')
+     if p=='/api/postman/preview':r=postman.preview(c,d);c.execute('ROLLBACK')
+     else:r=postman.save(c,d,self.profile_name());c.execute('COMMIT')
+    except postman.Stale as e:
+     if c.in_transaction:c.execute('ROLLBACK')
+     self.respond(409,{'error':str(e),'stale':True});return
+    except BaseException:
+     if c.in_transaction:c.execute('ROLLBACK')
+     raise
+    finally:c.close()
     self.respond(200,r);return
    if p=='/api/users/access':
     length=int(self.headers.get('Content-Length','0'))
