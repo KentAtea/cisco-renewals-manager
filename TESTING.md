@@ -53,7 +53,7 @@ Bevis for at fejl opdages: `--inject-fail` (bevidst fejlende test) og `--inject-
 | Suite | Indhold | Tid (Linux, ca.) | Hvor |
 |---|---|---|---|
 | `core` | 35 hurtige tests uden server | ca. 1 min. | lokalt |
-| `ci` (standard) | `core` + 21 udvalgte server-/browsertests | 3 min. lokalt; ca. 2,5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
+| `ci` (standard) | `core` + 22 udvalgte server-/browsertests | ca. 5 min. lokalt; ca. 4–5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
 | `full` | `ci` + resten af server-/browsertestene | 10–12 min. | lokalt/manuelt |
 | `slow` | `speed_test` (60.000 linjer) og `large_import_test` (120.003 linjer) | 5–6 min. | lokalt/manuelt |
 | `all` | `full` + `slow` | 16–18 min. | lokalt/manuelt |
@@ -64,7 +64,7 @@ Se den præcise rækkefølge med `python tools/run_tests.py --suite <navn> --lis
 `http_test` (frisk) → `renewal_v127_ui_test` (kræver data fra `http_test`) · `ea_test` (frisk) · `v1105_test fresh` (frisk) ·
 `access_test` (frisk) · `quote_booking_ui_test` (frisk) · `basket_close_ui_test` (frisk) · `booking_lock_ui_test` (frisk) ·
 `cancel_booking_ui_test` (frisk) · `link_report_ui_test` (frisk) · `qs_ui_test` (frisk) · `deadline_move_ui_test` (frisk) ·
-`subs_search_ui_test cisco` (frisk) · `gk_terms_ui_test` (frisk) · `access_model_http_test` (frisk) · gruppen `fx_test` (frisk) →
+`subs_search_ui_test cisco` (frisk) · `gk_terms_ui_test` (frisk) · `access_model_http_test` (frisk) · `access_ui_test` (frisk) · gruppen `fx_test` (frisk) →
 `export_test` → `period_ui_test` → `status_category_ui_test` → `journal_error_ui_test` → `update_ui_test`.
 Det dækker import (CCW-R, PMC, subscriptions), tilbud og booking, rettigheder, fornyelseskurve, valutakurs, periodeskift,
 statuskategorier, Navision-udtræk, eksport og opdatering – og fra v1.32.0–v1.35.3 bookinglås, annullér booking,
@@ -103,9 +103,9 @@ Workflow: `.github/workflows/tests.yml`.
 - **Hvornår:** pull requests mod `main` og push til `main` (ikke når kun `.md`-filer eller `docs/` ændres), og manuelt.
 - **Sikkerhed:** kun læseadgang (`contents: read`), ingen hemmeligheder, ingen `pull_request_target`, handlinger låst til
   faste versioner (commit-SHA), adgangsnøglen gemmes ikke i checkout. Ingen merge, udgivelse eller AI-kørsel.
-- **Forbrug:** én job på Linux, maks. 20 minutter, målt ca. 2,5–3 minutter inkl. installation (Chromiums mindre
-  "headless shell"; med fuld Chromium tog installationen alene over 5 minutter). Ca. 3 minutter pr. push til en PR svarer
-  til omkring 600 kørsler inden for de 2.000 minutter. En ny kørsel på samme PR
+- **Forbrug:** én job på Linux, maks. 20 minutter, målt ca. 4–5 minutter inkl. installation (oktober 2026, 56 tests; Chromiums mindre
+  "headless shell" – med fuld Chromium tog installationen alene over 5 minutter). Ca. 5 minutter pr. push til en PR svarer
+  til omkring 400 kørsler inden for de 2.000 minutter. En ny kørsel på samme PR
   annullerer den gamle. Logs fra fejlede tests gemmes 7 dage (kun syntetiske testdata). Repoet er privat på en personlig
   GitHub Free-konto: 2.000 minutter/md. er inkluderet, og ifølge GitHubs dokumentation blokeres kørsler, når kvoten er brugt,
   medmindre der er en betalingsmetode og et budget, der tillader mere. Det aktuelle forbrug og budget kan kun ses af ejeren
