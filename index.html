@@ -2129,6 +2129,9 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
   $qa('.sidebar .nav-label').forEach(l=>{let n=l.nextElementSibling,any=false;while(n&&!n.classList.contains('nav-label')){if(!n.hidden&&(n.matches('.nav-item')||$qa('.nav-item',n).some(a=>!a.hidden)))any=true;n=n.nextElementSibling}l.hidden=!any});
   const cur=location.hash||'#homePanel',curA=items.find(a=>a.getAttribute('href')===cur&&!a.hidden);
   if(!curA&&cur!=='#settingsPanel'){const first=items.find(a=>!a.hidden&&a.getAttribute('href')!=='#settingsPanel');if(first)first.click()}
+  // #34: med rettigheder åbner adressen sin egen side ved direkte åbning/genindlæsning – også når den gamle indstilling
+  // "Vis datamoduler" er fra (den første visning følger stadig den). Kun sider, profilen har adgang til (curA er synlig).
+  else if(curA&&!curA.dataset.qkind&&!curA.classList.contains('active'))curA.click();
  }
  function readonly(){
   $qa('.crm-readonly').forEach(x=>x.remove());if(!active())return;

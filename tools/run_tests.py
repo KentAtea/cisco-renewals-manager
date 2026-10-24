@@ -82,6 +82,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('access_ui_test', [], (S, F, B)),             # #55 (v1.36.0 del B): siden Brugere og adgang – egen tom database
     ('user_admin_ui_test', [], (S, F, B)),         # #99 (v1.36.1): samlet brugeradministration og matrix-dropdown – egen tom database
     ('postman_ui_test', [], (S, F, B)),            # #102 (v1.36.1): toplinje, Min profil, Ugens postmand – egen tom database
+    ('homepanel_address_ui_test', [], (S, F, B)),  # #34 (v1.37.1): adressen åbner sin egen side ved direkte åbning/genindlæsning – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
     # access_test/teams-testene (de giver 403 "Uden valgt profil …"). Derfor starter gruppen altid med frisk database.
     ('fx_test', [], (S, F, B)),
