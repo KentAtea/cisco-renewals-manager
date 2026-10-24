@@ -186,7 +186,7 @@ with sqlite3.connect(db) as c:   # som før v1.40.0: ingen import_id og ingen fi
 L = rem.imports(db)['imports']
 check(all('udledt af fanenavnene' in i['format_label'] for i in L), f'Filtypen udledes for ældre importer ({[i["format_label"] for i in L]})')
 pv = rem.preview(db, 'real', [ra2['import_id']])
-check(tbl(pv, 'eaa_mapregs')['remove'] == 0 and 'Kan også stamme fra en ældre import' in ' '.join(reasons(pv, 'eaa_mapregs')),
+check(tbl(pv, 'eaa_mapregs')['remove'] == 0 and 'Kan også stamme fra en tidligere gemt import' in ' '.join(reasons(pv, 'eaa_mapregs')),
       f'Registreringer fra genimporten bevares – en ældre import kan have leveret dem ({reasons(pv, "eaa_mapregs")})')
 check(tbl(pv, 'eaa_customers')['remove'] == 0, 'Kunder oprettet af den første import bevares ved fjernelse af genimporten')
 with sqlite3.connect(db) as c:
@@ -243,6 +243,36 @@ r = rem.execute(db, 'real', [ia['import_id']], pv['key'], 'Kun markering')
 st = {i['id']: i['removed'] for i in rem.imports(db)['imports']}
 check(st[ia['import_id']] and not st[ib['import_id']] and counts() == c0 and sum(r['removed'].values()) == 0,
       'A er markeret som fjernet, B er aktiv, og alle data er uændrede')
+
+print('12) Forhåndsvisning gemt senere end en anden import (review AFL-106-4):')
+def confirm_plan(p, link=True):
+    ch = {x['id']: 0 for x in p['conflicts']}
+    ch.update({x['id']: next((c['id'] for c in x['candidates'] if c.get('same_name')), 'new') if link and x['kind'] == 'kunde' else 'new' for x in p['doubts']})
+    ch.update(ACK)
+    return imp.confirm(db, p['token'], ch)
+for legacy in (False, True):
+    fresh()
+    ia = run(A, 'A.xlsx')
+    pc = imp.preview(db, A, 'C.xlsx'); time.sleep(1.1)       # C forhåndsvises – men gemmes først efter B
+    ib = run(A, 'B.xlsx')                                     # B forhåndsvises og gemmes
+    ic = confirm_plan(pc)                                     # gemmerækkefølge A→B→C, tidsstempler A→C→B
+    if legacy:
+        with sqlite3.connect(db) as c:
+            for t in ('eaa_customers', 'eaa_opps', 'eaa_mapregs', 'eaa_umbrella'):
+                for rid, v in c.execute(f'SELECT id,src FROM {t}').fetchall():
+                    d = json.loads(v or '{}'); d.pop('import_id', None)
+                    c.execute(f'UPDATE {t} SET src=? WHERE id=?', (json.dumps(d), rid))
+            for rid, v in c.execute('SELECT id,prov FROM eaa_agreements').fetchall():
+                c.execute('UPDATE eaa_agreements SET prov=? WHERE id=?', (json.dumps([{k: x for k, x in p.items() if k != 'import_id'} for p in json.loads(v)]), rid))
+    tag = ' (ældre kilder uden import_id)' if legacy else ''
+    c0 = counts()
+    pv = rem.preview(db, 'real', [ia['import_id'], ic['import_id']])
+    gone = {t: tbl(pv, t)['remove'] for t in ('eaa_customers', 'eaa_opps', 'eaa_mapregs', 'eaa_umbrella')}
+    check(not any(gone.values()), f'Forhåndsvisning: B\'s kunder, muligheder, registreringer og umbrella bevares{tag} ({gone})')
+    rem.execute(db, 'real', [ia['import_id'], ic['import_id']], pv['key'], 'Test')
+    c1 = counts()
+    check(all(c1[t] == c0[t] for t in ('eaa_customers', 'eaa_opps', 'eaa_mapregs', 'eaa_umbrella')),
+          f'Efter fjernelse er B\'s bidrag intakt{tag} ({c0} → {c1})')
 
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

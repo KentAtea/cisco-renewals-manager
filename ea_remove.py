@@ -143,19 +143,30 @@ def _classify(c, scope, ids):
     times_other = {i['imported'] for i in others}
     t_gone = times_gone - times_other                            # et tidspunkt delt med en anden import er ikke entydigt
 
-    def overlap(lo, hi):
-        """Review AFL-106-2: kun oprettelse (created) og seneste ændring (updated/src) er gemt. En import, der bliver
-        tilbage, og som er kørt i tidsrummet imellem, kan have leveret samme post uden at efterlade spor – så kan det ikke
-        udelukkes, at posten også stammer fra den. Mangler et tidspunkt, kan det heller ikke udelukkes."""
-        if not lo or not hi:
-            return bool(others)
-        return any(lo <= o['imported'] <= hi for o in others)
+    # Review AFL-106-4: tidsstemplet på en import (og på posterne) er tidspunktet for FORHÅNDSVISNINGEN – ikke for
+    # gemningen. En forhåndsvisning kan gemmes efter en anden import. Rækkefølgen vurderes derfor efter importens
+    # løbenummer (eaa_imports.id = gemmerækkefølgen); et tidsstempel oversættes kun til de importer, der har netop det.
+    ids_at = {}
+    for i in imps:
+        ids_at.setdefault(i['imported'], []).append(i['id'])
+
+    def overlap(*times):
+        """Review AFL-106-2/-4: kun oprettelse (created) og seneste ændring (updated/src) er gemt. En import, der bliver
+        tilbage, og som er GEMT mellem den første og den sidste import, der rørte posten, kan have leveret samme post uden
+        at efterlade spor. Kan et tidspunkt ikke føres tilbage til en import, kan det heller ikke udelukkes."""
+        ids = []
+        for t in times:
+            hit = ids_at.get(t) if t else None
+            if not hit:
+                return bool(others)
+            ids += hit
+        lo, hi = min(ids), max(ids)
+        return any(lo <= o['id'] <= hi for o in others)
 
     def earliest_ok(iid):
-        """Ingen import, der bliver tilbage, er ældre end (eller samtidig med) kildeimporten – så kan ingen af dem have
-        leveret posten først."""
-        t0 = by_id[iid]['imported'] if iid in by_id else ''
-        return bool(t0) and not any(o['imported'] <= t0 for o in others)
+        """Ingen import, der bliver tilbage, er GEMT før kildeimporten (lavere løbenummer) – så kan ingen af dem have
+        leveret posten først. En import gemt senere, der rørte posten, ville have overskrevet kilden (src)."""
+        return iid in by_id and not any(o['id'] < iid for o in others)
 
     remove = {t: [] for t in TABLES}
     kept, labels = [], {}
@@ -182,7 +193,7 @@ def _classify(c, scope, ids):
             if any(h not in gone for h in hist_src):
                 keep(table, r['id'], label, 'Har tidligere værdier fra en anden import')
             elif not earliest_ok(src):
-                keep(table, r['id'], label, 'Kan også stamme fra en ældre import, der ikke fjernes (kun seneste kilde er gemt)')
+                keep(table, r['id'], label, 'Kan også stamme fra en tidligere gemt import, der ikke fjernes (kun seneste kilde er gemt)')
             else:
                 remove[table].append(r['id'])
             labels[(table, r['id'])] = label
@@ -204,8 +215,8 @@ def _classify(c, scope, ids):
             keep('eaa_opps', r['id'], label, 'Oprettet af en anden import')
         elif r['updated'] not in t_gone:
             keep('eaa_opps', r['id'], label, 'Ændret efter importen')
-        elif overlap(r['created'], r['updated']):
-            keep('eaa_opps', r['id'], label, 'Kan også stamme fra en import, der ikke fjernes (kørt mellem oprettelse og seneste opdatering)')
+        elif overlap(r['created'], r['updated']):   # gemmerækkefølge, ikke tidsstempel
+            keep('eaa_opps', r['id'], label, 'Kan også stamme fra en import, der ikke fjernes (gemt mellem oprettelse og seneste opdatering)')
         else:
             remove['eaa_opps'].append(r['id'])
 
@@ -255,8 +266,8 @@ def _classify(c, scope, ids):
             keep('eaa_customers', cid, label, 'Oprettet af en anden import' if src else 'Kilden kan ikke afgøres sikkert')
         elif x['updated'] not in t_gone or any(t not in t_gone for t in map_times):
             keep('eaa_customers', cid, label, 'Opdateret af en anden import eller ændret efter importen')
-        elif overlap(x['created'], max([x['updated'] or ''] + [t for t in map_times if t])):
-            keep('eaa_customers', cid, label, 'Kan også stamme fra en import, der ikke fjernes (kørt mellem oprettelse og seneste opdatering)')
+        elif overlap(x['created'], x['updated'], *sorted(t for t in map_times if t)):
+            keep('eaa_customers', cid, label, 'Kan også stamme fra en import, der ikke fjernes (gemt mellem oprettelse og seneste opdatering)')
         elif refs.get(cid):
             keep('eaa_customers', cid, label, 'Har bevarede ' + ', '.join(sorted(REF[t] for t in refs[cid])))
         else:

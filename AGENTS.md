@@ -455,7 +455,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   **Fjern EA-importer (#54, v1.40.0):** defineres i `ea_remove.py` (ingen ny tabel; `eaa_imports` har `format`, `removed`,
   `removed_by`, `remove_reason`). Kun poster, der med sikkerhed udelukkende stammer fra de valgte importer, fjernes; alt med
   manuelle rettelser, noter/opgaver eller andre kilder bevares og vises med årsag, og en bevaret post ændres ikke. Kunder og
-  muligheder bevares også, når en import, der bliver tilbage, er kørt mellem oprettelse og seneste opdatering. Kilde →
+  muligheder bevares også, når en import, der bliver tilbage, er gemt mellem oprettelse og seneste opdatering (rækkefølge =
+  gemmerækkefølgen `eaa_imports.id`, ikke tidsstemplet, som er forhåndsvisningens). Kilde →
   import kun via `import_id` (fra v1.40.0) eller et entydigt par filnavn + tidspunkt – aldrig navn. Kun administrator;
   forhåndsvisning med kontrolnøgle, sikkerhedskopi før, én transaktion med hændelsen `ea_import_removed`; en fjernet import
   markeres (slettes ikke), og ventende EA-importer skal vælges igen.
