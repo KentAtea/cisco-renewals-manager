@@ -116,13 +116,16 @@ def person_for(state, day):
     return eff[i] if i is not None else None
 
 
-def plan(c, members, day=None, active=None, this_person='keep'):
+def plan(c, members, day=None, active=None, this_person='keep', old_active=None):
     """Den nye tilstand efter en ændring af deltagere/rækkefølge (regel 2–3). Skriver intet.
-    active: aktive ID'er EFTER ændringen (fx ved deaktivering). this_person: denne uges postmand FØR ændringen."""
+    active: aktive ID'er EFTER ændringen (fx ved deaktivering). this_person: denne uges postmand FØR ændringen.
+    old_active: aktive ID'er FØR ændringen, når medarbejderen allerede er opdateret i samme transaktion (deaktivering)."""
     day = day or dktime.today()
     mon = dktime.monday(day)
     nxt = mon + datetime.timedelta(days=7)
     old = _state(c)
+    if old_active is not None:
+        old['active'] = set(old_active)
     p = person_for(old, day) if this_person == 'keep' else this_person
     act = old['active'] if active is None else active
     eff = [e for e in members if e in act]
@@ -131,11 +134,17 @@ def plan(c, members, day=None, active=None, this_person='keep'):
         if p in eff:
             x = eff[(eff.index(p) + 1) % len(eff)]
         else:
+            # Denne uges postmand deltager ikke (længere): den første efter vedkommendes gamle plads, som stadig deltager.
+            # Gennemgang AFL-105-6 (P2): den gamle plads må ikke findes i den nuværende deltagerliste – efter en første
+            # ændring i ugen er personen allerede fjernet derfra. Den gemte tilstand har til gengæld allerede beregnet
+            # "første efter den gamle plads" som næste uges postmand. Den person (og dem efter i den gemte rækkefølge)
+            # bruges derfor som reference ved hver ændring i ugen – også efter flere ændringer i træk.
+            oe = effective(None, old['members'], old['active'])
+            q = person_for(old, nxt)
             x = eff[0]
-            om = old['members']
-            if p in om:
-                k = om.index(p)
-                x = next((e for e in om[k + 1:] + om[:k] if e in eff), eff[0])
+            if q in oe:
+                k = oe.index(q)
+                x = next((e for e in oe[k:] + oe[:k] if e in eff), eff[0])
         a = nxt - datetime.timedelta(days=7 * eff.index(x))
     return {'members': list(members), 'anchor': a, 'pin': (mon, p or 0), 'active': act}
 
@@ -165,11 +174,12 @@ def _write(c, st, actor='', reason='', before=None):
     _put(c, 'rev', n)
     names = {r[0]: r[1] for r in c.execute('SELECT id,display_name FROM employees')}
     fmt = lambda s: json.dumps({'rækkefølge': [names.get(e, str(e)) for e in s['members']], 'startuge': s['anchor'].isoformat()}, ensure_ascii=False)
-    try:
+    # Gennemgang AFL-105-6 (P2): en fejl i loggen afbryder gemningen, så den omgivende transaktion ruller alt tilbage
+    # (rækkefølge, startuge, pin og rev). Kun når tabellen slet ikke findes (meget gammel database uden aktivitetslog)
+    # gemmes rotationen uden hændelse.
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='activity_log'").fetchone():
         activity.log(c, 'postman_changed', 'postman', 'rotation', old=fmt(old), new=fmt(st), customer='', reason=reason[:200],
                      details={'denne uge': names.get(st['pin'][1], '') if st['pin'][1] else '', 'gælder fra': (dktime.monday(dktime.today()) + datetime.timedelta(days=7)).isoformat()})
-    except sqlite3.OperationalError:
-        pass   # ingen aktivitetslog (meget gammel database) – rotationen gemmes stadig
     return n
 
 
@@ -247,8 +257,10 @@ def active_change(c, eid, active_after, this_person, actor='', day=None):
         return False
     act = _active(c)
     act = (act | {int(eid)}) if active_after else (act - {int(eid)})
+    was = (act - {int(eid)}) if active_after else (act | {int(eid)})   # som før ændringen (medarbejderen er allerede opdateret)
     before = _state(c)
-    st = plan(c, members, day, active=act, this_person=this_person)
+    before['active'] = was
+    st = plan(c, members, day, active=act, this_person=this_person, old_active=was)
     _write(c, st, actor, 'Deltager deaktiveret' if not active_after else 'Deltager genaktiveret', before)
     return True
 

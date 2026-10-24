@@ -52,7 +52,10 @@ print('4) Omrokering gælder fra næste mandag:')
 o = postman.order(c)   # Anna, Dan, Eva
 new = [ID['Eva'], ID['Anna'], ID['Dan']]
 save({'order': new}, WED44)
-check(now(WED44, 4) == ['Bo', 'Eva', 'Anna', 'Dan'], f'Uge 44 Bo, derefter den nye rækkefølge efter Bo ({now(WED44, 4)})')
+# Gennemgang AFL-105-6 (P2): Bo (denne uge) er fjernet i afsnit 3, så næste uge er stadig den første efter Bos gamle plads
+# (Dan) – også efter en omrokering i samme uge. Derefter følger den nye rækkefølge efter Dan. (Tidligere forventede testen
+# fejlagtigt den første i den nye liste.)
+check(now(WED44, 4) == ['Bo', 'Dan', 'Eva', 'Anna'], f'Uge 44 Bo, 45 Dan (efter Bos gamle plads), derefter den nye rækkefølge ({now(WED44, 4)})')
 try:
     postman.save(c, {'order': [ID['Eva'], ID['Anna']], 'rev': postman.rev(c)}, 'Anna', WED44); check(False, 'Rækkefølge med andre deltagere afvises')
 except ValueError as e:
@@ -111,6 +114,77 @@ try:
     postman.preview(c, {'participant': ID['Frida'], 'on': True}, WED44); check(False, 'Deaktiveret kan ikke tilføjes')
 except ValueError:
     check(True, 'En deaktiveret bruger kan ikke tilføjes (regel 1)')
+
+print('10) [AFL-105-6 P2] Flere ændringer i samme uge, efter at denne uges postmand er fjernet:')
+def reset(names_):
+    c.execute('DELETE FROM postman_rotation'); c.execute('DELETE FROM postman_settings')
+    c.execute('UPDATE employees SET active=1')
+    postman.save_config(c, {'order': [ID[n] for n in names_], 'anchor': '2026-10-19'})
+reset(('Anna', 'Bo', 'Carl', 'Dan'))
+check(now(WED44, 2) == ['Bo', 'Carl'], 'Udgangspunkt: uge 44 Bo, 45 Carl')
+save({'participant': ID['Bo'], 'on': False}, WED44)
+check(now(WED44, 2) == ['Bo', 'Carl'], f'Bo fjernet: uge 44 Bo, 45 Carl ({now(WED44, 2)})')
+pv = postman.preview(c, {'participant': ID['Eva'], 'on': True}, WED44)
+check([w['name'] for w in pv['after'][:5]] == ['Bo', 'Carl', 'Dan', 'Eva', 'Anna'], f"Forhåndsvisning af Eva: 45 stadig Carl ({[w['name'] for w in pv['after'][:5]]})")
+save({'participant': ID['Eva'], 'on': True}, WED44)
+check(now(WED44, 5) == ['Bo', 'Carl', 'Dan', 'Eva', 'Anna'], f'Eva tilføjet nederst: 45 stadig Carl, gemt = forhåndsvisning ({now(WED44, 5)})')
+save({'participant': ID['Anna'], 'on': False}, WED44)
+check(now(WED44, 4) == ['Bo', 'Carl', 'Dan', 'Eva'], f'Anna fjernet: 45 stadig Carl ({now(WED44, 4)})')
+save({'participant': ID['Carl'], 'on': False}, WED44)
+check(now(WED44, 3) == ['Bo', 'Dan', 'Eva'], f'Carl (næste uges) fjernet: 45 = næste efter Bos gamle plads, som stadig deltager (Dan) ({now(WED44, 3)})')
+save({'order': [ID['Eva'], ID['Dan']]}, WED44)
+check(now(WED44, 3) == ['Bo', 'Dan', 'Eva'], f'Omrokering: 45 stadig Dan, derefter den nye rækkefølge ({now(WED44, 3)})')
+
+print('11) [AFL-105-6 P2] Kombination med deaktivering:')
+reset(('Anna', 'Bo', 'Carl', 'Dan'))
+c.execute('UPDATE employees SET active=0 WHERE id=?', (ID['Bo'],))
+postman.active_change(c, ID['Bo'], False, ID['Bo'], day=WED44)
+check(now(WED44, 3) == ['Bo', 'Carl', 'Dan'], f'Denne uges postmand deaktiveret: uge 44 Bo, 45 Carl ({now(WED44, 3)})')
+save({'participant': ID['Eva'], 'on': True}, WED44)
+check(now(WED44, 5) == ['Bo', 'Carl', 'Dan', 'Eva', 'Anna'], f'Eva tilføjet bagefter: 45 stadig Carl ({now(WED44, 5)})')
+c.execute('UPDATE employees SET active=0 WHERE id=?', (ID['Carl'],))
+postman.active_change(c, ID['Carl'], False, ID['Bo'], day=WED44)
+check(now(WED44, 3) == ['Bo', 'Dan', 'Eva'], f'Også Carl deaktiveret: 45 Dan ({now(WED44, 3)})')
+reset(('Anna', 'Bo', 'Carl', 'Dan'))
+save({'participant': ID['Bo'], 'on': False}, WED44)
+c.execute('UPDATE employees SET active=0 WHERE id=?', (ID['Anna'],))
+postman.active_change(c, ID['Anna'], False, ID['Bo'], day=WED44)
+check(now(WED44, 3) == ['Bo', 'Carl', 'Dan'], f'Bo fjernet, derefter Anna deaktiveret: 45 stadig Carl ({now(WED44, 3)})')
+
+print('12) [AFL-105-6 P2] En fejl i aktivitetsloggen ruller hele gemningen tilbage:')
+reset(('Anna', 'Bo', 'Carl', 'Dan'))
+save({'participant': ID['Eva'], 'on': True}, WED44)   # så pin og rev er sat
+def snap():
+    return (postman.order(c), postman._get(c, 'anchor'), postman._get(c, 'pin_week'), postman._get(c, 'pin_id'), postman.rev(c),
+            c.execute("SELECT COUNT(*) FROM activity_log WHERE action='postman_changed'").fetchone()[0],
+            [r[0] for r in c.execute('SELECT id FROM employees WHERE active=1 ORDER BY id')])
+real_log = activity.log
+def broken(*a, **k): raise sqlite3.OperationalError('test: logfejl (opdigtet)')
+for label, act in (('Gem (deltager fjernet)', lambda: save({'participant': ID['Carl'], 'on': False}, WED44)),
+                   ('Gem (ny rækkefølge)', lambda: save({'order': list(reversed(postman.order(c)))}, WED44)),
+                   ('Deaktivering', lambda: (c.execute('UPDATE employees SET active=0 WHERE id=?', (ID['Dan'],)),
+                                             postman.active_change(c, ID['Dan'], False, ID['Bo'], day=WED44)))):
+    before = snap()
+    c.execute('BEGIN')
+    activity.log = broken
+    try:
+        act(); c.execute('COMMIT'); check(False, f'{label}: logfejl afbryder handlingen')
+    except sqlite3.OperationalError:
+        c.execute('ROLLBACK')
+        check(snap() == before, f'{label}: logfejl afbryder, og rækkefølge, startuge, pin, rev, log og aktiv-status er uændrede')
+    finally:
+        activity.log = real_log
+# En meget gammel database uden aktivitetslog gemmer stadig rotationen
+db2 = os.path.abspath('tdb/postman_rotation_old.db')
+for x in (db2, db2 + '-wal', db2 + '-shm'):
+    if os.path.exists(x): os.remove(x)
+c2 = sqlite3.connect(db2, isolation_level=None)
+c2.execute('CREATE TABLE employees(id INTEGER PRIMARY KEY, display_name TEXT, initials TEXT, aliases TEXT, active INTEGER, is_admin INTEGER DEFAULT 0)')
+c2.execute("INSERT INTO employees VALUES(1,'Anna','AN','[]',1,0),(2,'Bo','BO','[]',1,0)")
+postman.setup(c2)
+postman.save(c2, {'participant': 1, 'on': True, 'rev': postman.rev(c2)}, 'Anna', WED44)
+check(postman.order(c2) == [1], 'Database helt uden aktivitetslog: rotationen gemmes uden hændelse')
+c2.close()
 
 print('RESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)
