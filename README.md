@@ -78,7 +78,44 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.36.0 – Brugere, teams, roller og adgang (#55) (23-10-2026, del A lagt sammen, del B under gennemgang – versionsplacering godkendt: v1.36.0)
+# v1.36.0 – samlet pakke (24-10-2026)
+**Testpakke til ejerens afprøvning (#96).** Bygger oven på v1.35.3-pakken og indeholder v1.35.4 og v1.36.0. Ejeren
+afprøver pakken på Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
+
+| Version | Indhold | Issue / PR |
+|---|---|---|
+| v1.35.4 | "Fornyelseskurv" hedder nu **Gentegningskladde**; nye numre GK-, eksisterende FK- bevares; feltet "Navision-kladdenummer" | #73 / #90 |
+| v1.36.0 | **Brugere og adgang:** teams, roller og personlige undtagelser – model og server (del A) og den nye side under Indstillinger (del B) | #55 / #92 og #94 |
+| (kun udvikling) | Fælles testkørsel lokalt og på GitHub – kommer ikke med i pakken | #70 / #72 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Ved første start flyttes alle brugeres rettigheder til den nye model (teams, roller og
+  undtagelser). Programmet kontrollerer for hver bruger, at adgangen er præcis den samme som før, før noget gemmes.
+  Passer bare én ikke, ændres intet, og de gamle regler bruges videre (fejlen vises under Brugere og adgang).
+- **Hvor nogen havde tilpassede flueben**, bliver de til synlige personlige undtagelser med årsagen "Overført fra
+  tilpassede flueben ved v1.36.0". Listen står nederst på Indstillinger → Brugere og adgang.
+- **Tilbage til en ældre version** (gendannelse eller manuel nedgradering): den ældre version læser de gamle felter, som
+  den nye version holder opdateret efter hver gemning – så adgangen er den samme. Ændringer, der laves i den ældre
+  version, gælder, og de afstemmes én gang ved næste start af v1.36.0. Lykkes det ikke, bruges den ældre versions adgang,
+  og rettigheder kan ikke ændres, før en senere start lykkes.
+- **Gentegningskladder:** nye kladder får numre med GK- (fx GK-00003). Eksisterende FK-numre ændres ikke, og rækken
+  fortsætter efter det højeste nummer. Søgning finder begge.
+
+**Hvad ejeren især bør afprøve** (kort vejledning følger med pakken i #96)
+- Indstillinger → Brugere og adgang: at hver kollega har den samme adgang som før; roller, personlige undtagelser med
+  årsag, før/efter, Gem, Annullér og Fortryd; teamkort med træk og knapper; adgangsmatrixen.
+- Gentegningskladder: eksisterende FK-numre, en ny kladde med GK-nummer og søgning.
+- Et almindeligt tilbud og en booking fra start til slut.
+
+**Data og migration:** nye tabeller `access_teams`, `access_roles`, `access_members`, `access_user_roles`,
+`access_exceptions` og `access_users` samt indstillingerne `access_model`, `access_rev` og flytningsrapporten. Intet
+slettes; `employees.teams/perms` bevares og holdes opdateret. Gentegningskladder: ingen ændring af tabeller, kun af numre
+for nye kladder og af tekster. `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel (57 tests, også browsertests) og opdaterings-, pakke- og opgraderingskontroller på
+Linux med opdigtede data – se #96. Ikke afprøvet: Windows, fysisk Mac og rigtige data – det sker i ejerens afprøvning.
+
+## v1.36.0 – Brugere, teams, roller og adgang (#55, PR #92 og #94)
 **Del B – siden Indstillinger → Brugere og adgang** (erstatter den tidligere tabel med flueben):
 - **Tre faner med samme data:** *Brugere* (søgning, filter på team og status, liste med teams, roller, undtagelser og
   administrator), *Teams* (teamkort med medlemmer) og *Adgang* (matrix over brugere eller roller × funktioner, med tekst og farve).
@@ -120,7 +157,7 @@ først, når begge dele er godkendt til pakning.
   før en senere opstart lykkes. Et forsøg på at gemme viser forklaringen (og oversigten `/api/access` viser fejlen).
 - Tests: `tests/access_model_test.py` · med server (tom database): `tests/access_model_http_test.py`.
 
-# v1.35.4 – Gentegningskladde i stedet for fornyelseskurv (#73) (23-10-2026, under gennemgang – versionsplacering godkendt: v1.35.4)
+## v1.35.4 – Gentegningskladde i stedet for fornyelseskurv (#73, PR #90)
 **Issue #73, ejerens beslutninger 23-10-2026.** Kun navne og tekster – ingen ændring af regler, data eller Navision-eksport.
 `VERSION` sættes først, når versionen er godkendt til udlevering.
 - **Gentegningskladde:** mellemleddet, der hed "fornyelseskurv", hedder nu **Gentegningskladde** i hele brugerfladen
