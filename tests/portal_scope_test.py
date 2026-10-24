@@ -48,7 +48,7 @@ check([e['sub_id'] for e in portal.view(c, b)['ea']] == ['SUB2001'] and portal.v
 check(portal.view(c, a2)['ea'] == [], 'A2: ingen EA')
 
 print('3) Kun tilladte felter – ingen interne data:')
-check(set(v1) == {'user', 'accounts', 'counts', 'devices', 'total', 'ea', 'updated', 'today'}, f'Svarets nøgler ({sorted(v1)})')
+check(set(v1) == {'user', 'accounts', 'counts', 'devices', 'total', 'ea', 'contact', 'updated', 'today'}, f'Svarets nøgler ({sorted(v1)})')
 check(all(set(d) == set(portal.DEVICE_FIELDS) for d in v1['devices']), 'Enheder: præcis de tilladte felter')
 check(all(set(e) == set(portal.EA_FIELDS) for e in v1['ea']), 'EA: præcis de tilladte felter')
 check(all(set(a) == set(portal.ACCOUNT_FIELDS) for a in v1['accounts']), 'Konti: præcis de tilladte felter')
@@ -145,6 +145,19 @@ new = dict(F.service_rows()[0], **{'End Customer ID': '1005', 'PAK/Serial Number
 F._import(db, F.service_rows(moved=True) + F.uncovered_rows() + [new], 'service')
 check('FOCF0001' not in serials(portal.view(c, a1)) and '1005' not in portal.allowed_accounts(c, a1),
       'Ny konto under kundens GU tilføjes ikke af sig selv')
+
+print('10b) Kontakt: kun en fælles teamadresse (ejerens beslutning 24-10-2026):')
+check(portal.view(c, a1)['contact'] == {'label': '', 'email': ''}, 'Uden indstilling: tom kontakt (ingen medarbejder vises)')
+check(raises(lambda: portal.set_contact(c, 'Anna', 'Team', 'ikke-en-adresse', 'Test'), ValueError) is not None, 'Ugyldig adresse afvises')
+check(raises(lambda: portal.set_contact(c, 'Anna', 'Team', 'renewal@example.com', ''), ValueError) == 'Angiv en årsag', 'Ændring kræver årsag')
+portal.set_contact(c, 'Anna', 'Cisco Renewal-teamet', 'renewal@example.com', 'Fælles postkasse')
+vc = portal.view(c, a1)
+check(vc['contact'] == {'label': 'Cisco Renewal-teamet', 'email': 'renewal@example.com'} and set(vc['contact']) == set(portal.CONTACT_FIELDS),
+      'Kunden ser teamets navn og fælles adresse')
+check(portal.view(c, b)['contact'] == vc['contact'], 'Samme kontakt for alle kunder')
+check(not any(x in json.dumps(vc, ensure_ascii=False) for x in ('Anna', 'ANDA', 'owner')), 'Ingen medarbejdernavne eller ansvarlige i svaret')
+lg = c.execute("SELECT entity_key, old_value, new_value FROM activity_log WHERE action='setting_changed' AND entity_key='portal_contact'").fetchall()
+check(len(lg) == 1 and 'renewal@example.com' in lg[0][2], 'Ændringen logges')
 
 print('11) Tomme og manglende data:')
 nobody = portal.create_user(c, 'Anna', 'Uden adgang', 'nul@example.com', 'GU100')

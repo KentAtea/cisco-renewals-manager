@@ -34,6 +34,10 @@ DEVICE_FIELDS = ('id', 'type', 'product', 'description', 'serial', 'instance', '
                  'start', 'end', 'coverage', 'seen')
 EA_FIELDS = ('sub_id', 'agreement', 'start', 'end', 'next_true_forward', 'source')
 ACCOUNT_FIELDS = ('account', 'company')
+CONTACT_FIELDS = ('label', 'email')
+# Ejerens beslutning 24-10-2026: kunden ser en FÆLLES teamadresse som kontakt – aldrig en navngiven medarbejder.
+CONTACT_KEY = 'portal_contact'
+EMAIL = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 TYPE_LABELS = {'service': 'Service', 'license': 'Licens'}
 WINDOWS = (30, 60, 90, 180)
 # Fase B: kun opdigtede kundebrugere (RFC 2606/6761-domæner, der aldrig kan være rigtige postkasser).
@@ -205,6 +209,16 @@ def _ea(c, accounts):
              'source': 'Cisco subscription ' + str(r[0])} for r in rows]
 
 
+def contact(c):
+    """Kundens kontakt: den fælles teamadresse fra indstillingen (tom, hvis den ikke er sat)."""
+    try:
+        r = c.execute('SELECT value FROM app_settings WHERE key=?', (CONTACT_KEY,)).fetchone()
+        d = json.loads(r[0]) if r else {}
+    except (sqlite3.OperationalError, ValueError, TypeError):
+        d = {}
+    return {'label': str(d.get('label', '') or ''), 'email': str(d.get('email', '') or '')}
+
+
 def _freshness(c):
     out = {'cisco': '', 'ea': ''}
     try:
@@ -260,7 +274,7 @@ def view(c, user_id, args=None, today=None):
     return {'user': {'name': u['name']} if u['status'] == 'active' else {'name': ''},
             'accounts': [{'account': a, 'company': names.get(a, '')} for a in accounts],
             'counts': counts, 'devices': rows, 'total': len(rows), 'ea': ea,
-            'updated': _freshness(c), 'today': today}
+            'contact': contact(c), 'updated': _freshness(c), 'today': today}
 
 
 def device(c, user_id, device_id):
@@ -281,6 +295,24 @@ def preview_as_customer(c, actor, user_id, args=None, today=None):
 
 
 # ---------------------------------------------------------------- administration (medarbejdere)
+def set_contact(c, actor, label, email, reason):
+    """Sæt den fælles teamadresse, kunden ser som kontakt. Skal være en fælles postkasse – ikke en medarbejders egen."""
+    reason = _reason(reason)
+    label = str(label or '').strip()[:80]
+    email = str(email or '').strip()[:200]
+    if not label:
+        raise ValueError('Angiv et navn til kontakten, fx "Ateas Cisco Renewal-team"')
+    if not EMAIL.match(email):
+        raise ValueError('Angiv en gyldig e-mailadresse til teamets fælles postkasse')
+    old = contact(c)
+    c.execute('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    c.execute('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+              (CONTACT_KEY, json.dumps({'label': label, 'email': email}, ensure_ascii=False)))
+    activity.log(c, 'setting_changed', 'setting', CONTACT_KEY, field='kundeportal-kontakt', old=old['email'], new=email,
+                 reason=reason, actor=actor)
+    return contact(c)
+
+
 def _check_demo_email(email):
     e = str(email or '').strip()
     if not DEMO_EMAIL.match(e):
