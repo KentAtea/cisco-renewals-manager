@@ -156,7 +156,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Koblingsresultat og Line Type (#80, v1.35.1) | `python tests/link_report_test.py` · `python tests/new_coverage_test.py` · med server (tom database): `python tests/link_report_ui_test.py` |
 | Gentegningskladde, GK-numre og Navision-kladdenummer (#73, v1.35.4) | `python tests/gk_terms_test.py` · med server (tom database): `python tests/gk_terms_ui_test.py` |
 | Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` · `python tests/access_ui_test.py` (siden Brugere og adgang) |
-| Samlet brugeradministration og matrix-dropdown (#99, v1.36.1) | med server (tom database): `python tests/user_admin_ui_test.py` |
+| Samlet brugeradministration og matrix-dropdown (#99, v1.36.1) | `python tests/user_admin_test.py` · med server (tom database): `python tests/user_admin_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
@@ -200,7 +200,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `/api/access/preview` og `/api/access/save` (kun administrator, alt eller intet, 409 ved forældet `rev`, log i samme
   transaktion). Import, eksport og sletning kan ikke tildeles endnu.
   **v1.36.1 (#99):** al brugeradministration ligger under Brugere og adgang → Brugere (den gamle sektion er fjernet). Opret
-  bruger (`/api/employees/save` uden id) registrerer straks brugeren i den nye model uden roller (`users.register_new`). En
+  bruger (`/api/employees/save` uden id) registrerer straks brugeren i den nye model uden roller (`users.register_new`) og
+  sætter de gamle kolonner til ingen teams/adgang (ellers giver standardværdien `["renewal"]` adgang ved næste opstart). En
   profilændring bumper `access_rev`. Åbne ansvar vises før deaktivering (`/api/employees/responsibilities`) – intet
   omfordeles eller blokeres (#30). Matrixcellen ændrer kun en personlig undtagelse med årsag (aldrig en rolle);
   Administrator sættes kun på profilen med bekræftelse. Niveauerne hedder Ingen adgang / Se / Se og rette.
