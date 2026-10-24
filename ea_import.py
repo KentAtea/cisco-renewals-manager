@@ -1059,6 +1059,30 @@ def cancel(token):
     return {'ok': True}
 
 
+def drop_previews(scope):
+    """#54: efter en fjernelse kan en ventende forhåndsvisning pege på kunder og muligheder, der ikke længere findes.
+    Alle ventende forhåndsvisninger i datasættet gøres ugyldige – filen skal vælges igen."""
+    with _lock:
+        for k in [k for k, v in _previews.items() if v['plan'].get('scope') == scope]:
+            _previews.pop(k, None)
+
+
+def _stamp_import(obj, imp_id, depth=0):
+    """#54: importens id skrives på hver kilde (src/prov), så en senere fjernelse kan finde præcis denne import."""
+    if depth > 8:
+        return
+    if isinstance(obj, dict):
+        if {'file', 'sheet', 'imported'} <= set(obj):
+            obj['import_id'] = imp_id
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                _stamp_import(v, imp_id, depth + 1)
+    elif isinstance(obj, list):
+        for v in obj:
+            if isinstance(v, (dict, list)):
+                _stamp_import(v, imp_id, depth + 1)
+
+
 # ---------------------------------------------------------------- bekræft (én transaktion)
 def _pick(vals, choice):
     keys = list(vals)
@@ -1112,7 +1136,9 @@ def confirm(db, token, choices=None, actor='', fail_after=None):
     try:
         eaa.setup(c)
         c.execute('BEGIN IMMEDIATE')
-        imp_id = c.execute('INSERT INTO eaa_imports(scope,filename,imported,by_profile) VALUES(?,?,?,?)', (scope, plan['filename'], t, actor)).lastrowid
+        imp_id = c.execute('INSERT INTO eaa_imports(scope,filename,imported,by_profile,format) VALUES(?,?,?,?,?)',
+                           (scope, plan['filename'], t, actor, plan.get('format') or '')).lastrowid
+        _stamp_import(D, imp_id)   # #54: kilderne kender deres import
         res = {'customers_new': 0, 'customers_updated': 0, 'agreements_new': 0, 'agreements_updated': 0, 'opps_new': 0, 'opps_updated': 0,
                'umbrella': 0, 'salg_rows': 0, 'kept_manual': 0}
         ids = {}

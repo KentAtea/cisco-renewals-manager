@@ -86,6 +86,11 @@ def setup(c):
         imported TEXT NOT NULL, by_profile TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}')''')
     for t in ('eaa_customers', 'eaa_activities', 'eaa_opps', 'eaa_agreements', 'eaa_umbrella', 'eaa_raw', 'eaa_mapregs'):
         c.execute(f'CREATE INDEX IF NOT EXISTS {t}_scope ON {t}(scope)')
+    # #54 (v1.40.0): filtypen gemmes på importen, og en fjernet import markeres (rækken slettes aldrig). Kun tilføjelser.
+    icols = {r[1] for r in c.execute('PRAGMA table_info(eaa_imports)')}
+    for col in ('format', 'removed', 'removed_by', 'remove_reason'):
+        if col not in icols:
+            c.execute(f"ALTER TABLE eaa_imports ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
 
 
 def _scope(s):
