@@ -549,6 +549,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` · `python tests/access_ui_test.py` (siden Brugere og adgang) |
 | Samlet brugeradministration og matrix-dropdown (#99, v1.36.1) | `python tests/user_admin_test.py` · med server (tom database): `python tests/user_admin_ui_test.py` |
 | Toplinje, Min profil og Ugens postmand (#102, v1.36.1) | `python tests/postman_rotation_test.py` · med server (tom database): `python tests/postman_ui_test.py` |
+| Kostpriser i kundetilbud (#89, v1.36.1) | med server (tom database): `python tests/cost_price_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
