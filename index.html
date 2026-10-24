@@ -607,7 +607,7 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
 <section class="panel" id="customerPanel"><h2>▣ Kundekartotek</h2><p class="hint">Fælles kundeoplysninger på tværs af Subscriptions og gemte tilbud. Kunde- og kontaktdata indtastet her bevares ved nye importer.</p>
 <div class="customer-layout"><div><label>Søg efter kunde</label><input id="customerSearch" placeholder="Søg i kunder fra Subscriptions og tilbud" style="width:100%"><div id="customerList" class="customer-list"></div><button type="button" id="customerNew">+ Opret kunde</button></div>
 <div id="customerDetail" class="settings-block"><h3>Vælg en kunde til venstre</h3></div></div></section>
-<section class="panel" id="settingsPanel"><h2>⚙ Indstillinger</h2><div id="settingsTabs" class="settings-tabs" role="tablist"></div><div class="settings-block" data-stab="profil"><h3>Min profil</h3><div id="crmMyProfile"></div></div><div class="settings-block" data-stab="brugere"><h3>Brugeradministration – teams og adgang</h3><div id="crmAccess"></div><p id="crmAccessMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="brugere" id="crmPostmanAdmin"><h3>📮 Ugens postmand</h3><div id="crmPostmanCfg"><p class="hint">Henter…</p></div><p id="crmPostmanMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="profil" style="margin:14px 0 20px"><h3>Visning af moduler</h3><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="showCollectionModules"> Vis Dataindsamling og Kundekartotek i venstremenuen</label><p class="hint">Skjult som standard. Ændringen gemmes i denne browser. Moduler og data slettes ikke.</p><label style="display:flex;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="fullWidthLayout"> Brug hele skærmbredden (anbefalet på brede skærme)</label><p class="hint">Slå fra for den tidligere, smallere visning. Gemmes i denne browser.</p></div><p data-stab="data" class="hint">Her administreres de sjældne dataopdateringer og listen over medarbejdere. Subscriptions opdateres via Subscription ID uden at slette noter eller interne statusser. Kontrollér filen inden import.</p><div class="settings-grid" data-stab="data"><div class="settings-block"><h3>Fornyelsesoverblik · PMC-ark eller QS-fil</h3><div class="settings-drop" id="pmcDrop" tabindex="0" role="button" aria-label="Vælg eller slip PMC-arket eller QS-filen (Excel)"><span class="settings-icon">📊</span><strong>Træk PMC-arket eller QS-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil · filtypen genkendes automatisk</small><input type="file" id="pmcFile" accept=".xlsx" hidden></div><p class="hint" id="settingsPmcStatus">Ingen fil valgt. En QS-fil vises først som forhåndsvisning – intet gemmes, før du bekræfter. Den erstatter ikke PMC-arket.</p><div id="qsPreview"></div></div><div class="settings-block"><h3>Subscriptions</h3><div class="settings-drop" id="subDrop" tabindex="0" role="button" aria-label="Vælg eller slip Subscription Excel- eller CSV-fil"><span class="settings-icon">📥</span><strong>Træk Cisco- eller Atea-Subscription-fil hertil</strong><small>eller klik for at vælge en .xlsx- eller .csv-fil</small><input type="file" id="subFile" accept=".xlsx,.csv" hidden></div><p class="hint" id="settingsSubStatus">Ingen fil valgt</p></div><div class="settings-block"><h3>Cisco CCW-R · Service, Licenser og Subscriptions</h3><div class="settings-drop" id="ccwrDrop" tabindex="0" role="button" aria-label="Vælg eller slip CCW-R LineDetails-fil"><span class="settings-icon">🗂</span><strong>Træk CCW-R-eksporten (LineDetails) hertil</strong><small>Assets → Export → Custom Report · .xlsx · store filer kan tage et par minutter</small><input type="file" id="ccwrFile" accept=".xlsx" hidden></div><p class="hint" id="ccwrStatus">Ingen fil valgt. Du får vist en forhåndsvisning, før noget gemmes.</p><div id="ccwrPreview"></div></div></div><div data-stab="data" class="settings-block" id="qsBlock" style="margin-top:18px"><h3>QS-data (testfase) · afstemning mod Ciscos data</h3><p class="hint">QS-filen gemmes for sig og erstatter ikke PMC-arket. QS må opdatere serviceansvarlig og KAM på sikkert matchede linjer. QS-tilbudsnr. gemmes kun som reference. Ved uenighed om Servicetilstand gælder PMC-arket i testfasen. Linjer, der ikke kan matches sikkert, tæller ikke med i mål, prognoser eller booking.</p><div id="qsSummary"><p class="hint">Henter…</p></div><div class="ccwr-actions" style="margin:8px 0"><select id="qsState" aria-label="Vis QS-linjer"><option value="unmatched">Kun i QS – ikke afstemt</option><option value="review">Kræver afklaring</option><option value="selection">Servicetilstand: uenighed med PMC / Fravalgt kun i QS</option><option value="matched">Sikkert matchet</option><option value="">Alle QS-linjer</option></select><input id="qsQ" type="search" placeholder="Søg instans, serie, produkt, debitor…" aria-label="Søg i QS-linjer"><button type="button" class="secondary" id="qsReload">Opdatér</button></div><div id="qsList" style="overflow:auto"></div></div><div data-stab="data" class="settings-block" id="eaaImportBlock" style="margin-top:18px"><h3>EA-data (test) · EA Account Mapping og Kunde attackliste</h3><p class="hint">Træk en EA-Excel-fil hertil. Alle faner læses – også skjulte – og du ser en forhåndsvisning af oprettelser, opdateringer, konflikter og fejl, før noget gemmes. Manuelle kunder, noter og opgaver bevares. Der laves en sikkerhedskopi før import.</p>
+<section class="panel" id="settingsPanel"><h2>⚙ Indstillinger</h2><div id="settingsTabs" class="settings-tabs" role="tablist"></div><div class="settings-block" data-stab="profil"><h3>Min profil</h3><div id="crmMyProfile"></div></div><div class="settings-block" data-stab="brugere"><h3>Brugere og adgang</h3><div id="crmAccess"></div><p id="crmAccessMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="brugere" id="crmPostmanAdmin"><h3>📮 Ugens postmand</h3><div id="crmPostmanCfg"><p class="hint">Henter…</p></div><p id="crmPostmanMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="profil" style="margin:14px 0 20px"><h3>Visning af moduler</h3><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="showCollectionModules"> Vis Dataindsamling og Kundekartotek i venstremenuen</label><p class="hint">Skjult som standard. Ændringen gemmes i denne browser. Moduler og data slettes ikke.</p><label style="display:flex;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="fullWidthLayout"> Brug hele skærmbredden (anbefalet på brede skærme)</label><p class="hint">Slå fra for den tidligere, smallere visning. Gemmes i denne browser.</p></div><p data-stab="data" class="hint">Her administreres de sjældne dataopdateringer og listen over medarbejdere. Subscriptions opdateres via Subscription ID uden at slette noter eller interne statusser. Kontrollér filen inden import.</p><div class="settings-grid" data-stab="data"><div class="settings-block"><h3>Fornyelsesoverblik · PMC-ark eller QS-fil</h3><div class="settings-drop" id="pmcDrop" tabindex="0" role="button" aria-label="Vælg eller slip PMC-arket eller QS-filen (Excel)"><span class="settings-icon">📊</span><strong>Træk PMC-arket eller QS-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil · filtypen genkendes automatisk</small><input type="file" id="pmcFile" accept=".xlsx" hidden></div><p class="hint" id="settingsPmcStatus">Ingen fil valgt. En QS-fil vises først som forhåndsvisning – intet gemmes, før du bekræfter. Den erstatter ikke PMC-arket.</p><div id="qsPreview"></div></div><div class="settings-block"><h3>Subscriptions</h3><div class="settings-drop" id="subDrop" tabindex="0" role="button" aria-label="Vælg eller slip Subscription Excel- eller CSV-fil"><span class="settings-icon">📥</span><strong>Træk Cisco- eller Atea-Subscription-fil hertil</strong><small>eller klik for at vælge en .xlsx- eller .csv-fil</small><input type="file" id="subFile" accept=".xlsx,.csv" hidden></div><p class="hint" id="settingsSubStatus">Ingen fil valgt</p></div><div class="settings-block"><h3>Cisco CCW-R · Service, Licenser og Subscriptions</h3><div class="settings-drop" id="ccwrDrop" tabindex="0" role="button" aria-label="Vælg eller slip CCW-R LineDetails-fil"><span class="settings-icon">🗂</span><strong>Træk CCW-R-eksporten (LineDetails) hertil</strong><small>Assets → Export → Custom Report · .xlsx · store filer kan tage et par minutter</small><input type="file" id="ccwrFile" accept=".xlsx" hidden></div><p class="hint" id="ccwrStatus">Ingen fil valgt. Du får vist en forhåndsvisning, før noget gemmes.</p><div id="ccwrPreview"></div></div></div><div data-stab="data" class="settings-block" id="qsBlock" style="margin-top:18px"><h3>QS-data (testfase) · afstemning mod Ciscos data</h3><p class="hint">QS-filen gemmes for sig og erstatter ikke PMC-arket. QS må opdatere serviceansvarlig og KAM på sikkert matchede linjer. QS-tilbudsnr. gemmes kun som reference. Ved uenighed om Servicetilstand gælder PMC-arket i testfasen. Linjer, der ikke kan matches sikkert, tæller ikke med i mål, prognoser eller booking.</p><div id="qsSummary"><p class="hint">Henter…</p></div><div class="ccwr-actions" style="margin:8px 0"><select id="qsState" aria-label="Vis QS-linjer"><option value="unmatched">Kun i QS – ikke afstemt</option><option value="review">Kræver afklaring</option><option value="selection">Servicetilstand: uenighed med PMC / Fravalgt kun i QS</option><option value="matched">Sikkert matchet</option><option value="">Alle QS-linjer</option></select><input id="qsQ" type="search" placeholder="Søg instans, serie, produkt, debitor…" aria-label="Søg i QS-linjer"><button type="button" class="secondary" id="qsReload">Opdatér</button></div><div id="qsList" style="overflow:auto"></div></div><div data-stab="data" class="settings-block" id="eaaImportBlock" style="margin-top:18px"><h3>EA-data (test) · EA Account Mapping og Kunde attackliste</h3><p class="hint">Træk en EA-Excel-fil hertil. Alle faner læses – også skjulte – og du ser en forhåndsvisning af oprettelser, opdateringer, konflikter og fejl, før noget gemmes. Manuelle kunder, noter og opgaver bevares. Der laves en sikkerhedskopi før import.</p>
 <div class="settings-drop" id="eaaDrop" tabindex="0" role="button" aria-label="Vælg eller slip EA Excel-fil"><span class="settings-icon">◎</span><strong>Træk EA-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil</small><input type="file" id="eaaFile" accept=".xlsx" hidden></div>
 <div id="eaaPreview"></div><p class="hint" id="eaaImportMsg" aria-live="polite"></p>
 <details class="eaa-demo-admin"><summary>Demodata (kun til test)</summary><p class="hint">Indlæser et syntetisk datasæt med opdigtede kunder og personer i et separat demodatasæt. Rigtige data røres ikke. "Ryd demodata" sletter kun demodatasættet.</p><button type="button" class="secondary" id="eaaDemoLoad">Indlæs demodata</button> <button type="button" class="danger" id="eaaDemoClear">Ryd demodata</button></details></div>
@@ -1685,7 +1685,7 @@ function homeAccess(A,joke){const show=(n,on)=>{if(n)n.hidden=!on};const k=g=>do
  if(!A.renewal){show(el('homeFun'),false);/* v1.25.1: dagens joke er ikke data – vises for alle */el('homeJoke').innerHTML=funOn()&&joke?`<span>😄 <b>Dagens joke:</b> ${esc(joke)}</span>`:'';show(el('homeJoke'),true)}
  const M=window.CRM_ME,gs=el('homeGoSettings');if(gs&&M&&!M.admin_missing&&!(M.profile&&M.profile.is_admin))gs.hidden=true;   // import kræver administrator
  let n=el('homeNoAccess');const none=!A.renewal&&!A.subs&&!A.quotes;
- if(none&&!n){n=document.createElement('div');n.id='homeNoAccess';n.className='home-empty';n.textContent='Profilen har ikke adgang til nogen af kortene på Min side. Administratoren kan give adgang under Indstillinger → Brugeradministration (testsimulering).';el('homeKpis').before(n)}
+ if(none&&!n){n=document.createElement('div');n.id='homeNoAccess';n.className='home-empty';n.textContent='Profilen har ikke adgang til nogen af kortene på Min side. Administratoren kan give adgang under Indstillinger → Brugere og adgang (testsimulering).';el('homeKpis').before(n)}
  if(n)n.hidden=!none}
 
 window.homeLoad=async function(){
@@ -2116,7 +2116,7 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
  function bindProfileSelect(sel){if(!sel)return;sel.onchange=()=>{try{localStorage.setItem('crm_me',sel.value)}catch(e){}location.reload()}}
  function bar(){
   const b=$q('#crmProfileBar');if(!b||!ME)return;const p=ME.profile;
-  if(ME.admin_missing){b.innerHTML='<span class="crm-sim crm-sim-off" title="Vælg en administrator under Indstillinger → Brugeradministration for at slå teams og rettigheder til.">Rettigheder ikke slået til – ingen administrator</span>';return}
+  if(ME.admin_missing){b.innerHTML='<span class="crm-sim crm-sim-off" title="Vælg en administrator under Indstillinger → Brugere og adgang for at slå teams og rettigheder til.">Rettigheder ikke slået til – ingen administrator</span>';return}
   const team=p&&p.teams.length>1?`<label class="crm-team">Team <select id="crmTeam">${p.teams.map(t=>`<option value="${t}"${t===p.team?' selected':''}>${t==='ea'?'EA':'Renewal'}</option>`).join('')}</select></label>`:(p&&p.team?`<span class="crm-team">Team ${p.team==='ea'?'EA':'Renewal'}</span>`:'');
   // v1.26.2 (#39): profilskifteren står altid i båndet, så man ikke kan låse sig ude med en profil uden adgang
   b.innerHTML=`<span class="crm-sim" title="Testsimulering: profilen vælges her eller under Testprofil på Min side. Det er ikke et login og giver ikke reel adgangsbeskyttelse.">TESTSIMULERING</span><span class="crm-who">${p?'Profil: <b>'+E(p.name)+'</b>'+(p.is_admin?' · administrator':''):'Vælg testprofil'}</span>${profileSelect('crmProfileSel')}${team}`;
@@ -2141,17 +2141,17 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
   const vis=$qa('main > section.panel').filter(s=>s.offsetParent!==null);
   for(const s of vis){let f=PANEL_FUNC['#'+s.id];if(!f&&['createPanel','servicePanel','managePanel'].includes(s.id))f=(typeof quoteKind==='function'&&quoteKind()==='ea')?'quotes_ea':'quotes_renewal';
    const fdef=(ME.functions||[]).find(x=>x.key===f);   /* #38: kun funktioner, der kan rettes (fx ikke Min side) */
-   if(f&&perm(f)==='view'&&fdef&&fdef.editable){const n=document.createElement('div');n.className='crm-readonly';n.textContent='Kun visning: profilen '+((ME.profile&&ME.profile.name)||'')+' kan se, men ikke rette her (testsimulering). Administratoren kan give adgang under Indstillinger → Brugeradministration.';s.prepend(n)}}
+   if(f&&perm(f)==='view'&&fdef&&fdef.editable){const n=document.createElement('div');n.className='crm-readonly';n.textContent='Kun visning: profilen '+((ME.profile&&ME.profile.name)||'')+' kan se, men ikke rette her (testsimulering). Administratoren kan give adgang under Indstillinger → Brugere og adgang.';s.prepend(n)}}
  }
  function apply(){bar();menu();readonly();settingsTabs();}
  window.crmApplyAccess=apply;
  // ---- Indstillinger i undersider ----
- const TABS=[['profil','Min profil'],['brugere','Brugeradministration'],['data','Data og import'],['log','Aktivitetslog'],['system','System og opdatering']];
+ const TABS=[['profil','Min profil'],['brugere','Brugere og adgang'],['data','Data og import'],['log','Aktivitetslog'],['system','System og opdatering']];
  let tab='profil';try{tab=localStorage.getItem('crm_settings_tab')||'profil'}catch(e){}
  function settingsTabs(){
   const host=$q('#settingsTabs');if(!host)return;const isAdmin=!active()||(ME.profile&&ME.profile.is_admin);
   const allowed=TABS.filter(([k])=>k==='profil'||isAdmin);if(!allowed.some(([k])=>k===tab))tab='profil';if(tab==='log'&&window.crmActivityLoad)setTimeout(window.crmActivityLoad,0);
-  host.innerHTML=allowed.map(([k,l])=>`<button type="button" role="tab" class="settings-tab" data-tab="${k}" aria-selected="${k===tab}">${l}</button>`).join('')+(isAdmin?'':'<span class="hint">Brugeradministration, Data og import, Aktivitetslog samt System kræver en administratorprofil.</span>');
+  host.innerHTML=allowed.map(([k,l])=>`<button type="button" role="tab" class="settings-tab" data-tab="${k}" aria-selected="${k===tab}">${l}</button>`).join('')+(isAdmin?'':'<span class="hint">Brugere og adgang, Data og import, Aktivitetslog samt System kræver en administratorprofil.</span>');
   $qa('#settingsPanel [data-stab]').forEach(x=>x.hidden=x.dataset.stab!==tab);
   $qa('[data-tab]',host).forEach(b=>b.onclick=()=>{tab=b.dataset.tab;try{localStorage.setItem('crm_settings_tab',tab)}catch(e){}settingsTabs();if(tab==='brugere')loadAccess()});
   const prof=$q('#crmMyProfile');if(prof&&ME){const p=ME.profile;prof.innerHTML=(active()?`<p>${profileSelect('crmProfileSel2')}</p>`:'')+(p?`<b>${E(p.name)}</b> · team: ${p.teams.map(t=>t==='ea'?'EA':'Renewal').join(' og ')||'intet'}${p.is_admin?' · administrator':''}<br><span class="hint">Adgang: ${ME.functions.filter(f=>p.perms[f.key]).map(f=>E(f.label)+' ('+(p.perms[f.key]==='edit'?'se og rette':'se')+')').join(', ')||'ingen'}</span>`:'<span class="hint">Ingen testprofil valgt. Vælg en profil ovenfor eller i båndet øverst.</span>');bindProfileSelect($q('#crmProfileSel2'))}
@@ -2161,6 +2161,9 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
  async function loadAccess(){
   const box=$q('#crmAccess');if(!box)return;box.innerHTML='<p class="hint">Henter…</p>';
   const r=await fetch('/api/users');const d=await r.json();if(!r.ok){box.innerHTML='<p class="hint">'+E(d.error||'Ingen adgang')+'</p>';return}
+  // v1.36.0 del B (#55): når der er en administrator, bruges siden Brugere og adgang. Tabellen herunder bruges kun til at
+  // vælge den første administrator (ingen kan ellers åbne siden).
+  if(d.active&&window.crmUA&&window.crmUA.load)return window.crmUA.load(box);
   const F=d.functions;
   box.innerHTML=`<p class="hint">${d.active?'':'<b>Der er ingen administrator endnu.</b> Sæt fluebenet Administrator ved dig selv for at slå teams og rettigheder til. '}Teamet giver et forvalg af funktioner. Du kan derefter tilpasse fluebenene for den enkelte bruger. "Rette" giver også adgang til at se. Import og fælles indstillinger kræver administrator i demoen. Den sidste aktive administrator kan ikke fjernes eller deaktiveres.</p>
   <div class="tablewrap"><table class="crm-access"><thead><tr><th>Medarbejder</th><th>Renewal</th><th>EA</th><th>Admin</th>${F.map(f=>`<th title="${E(f.label)}">${E(f.label.split(' (')[0])}${f.special?' *':''}</th>`).join('')}</tr></thead><tbody>
@@ -2203,7 +2206,7 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
    <button type="button" class="secondary" id="crmEaQuotes">Gå til Gemte EA-tilbud</button></div>`;
   const fCard=!canF?'':`<div class="home-card" id="crmEaFinderCard"><h3>EA Opportunity Finder – udsnit</h3>${(ea.customers||[]).length?`<table class="home-list"><thead><tr><th>Kunde</th><th>Bedste mulighed</th><th>Næste udløb</th></tr></thead><tbody>${ea.customers.slice(0,8).map(x=>`<tr><td>${E(x.customer)}</td><td>${E(((x.candidates||[])[0]||{}).type||'')} ${x.best!=null?'· '+E(x.best):''}</td><td>${E(x.next_end||'')}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">Ingen EA-muligheder at vise (kræver Cisco-data).</p>'}
    <button type="button" class="secondary" id="crmEaFinder">Åbn EA Opportunity Finder</button></div>`;
-  box.innerHTML=(qCard||fCard?`<div class="crm-ea-grid">${qCard}${fCard}</div>`:'<p class="home-empty" id="crmEaNone">Profilen har ikke adgang til EA-tilbud eller EA Opportunity Finder. Administratoren kan give adgang under Indstillinger → Brugeradministration (testsimulering).</p>')+`
+  box.innerHTML=(qCard||fCard?`<div class="crm-ea-grid">${qCard}${fCard}</div>`:'<p class="home-empty" id="crmEaNone">Profilen har ikke adgang til EA-tilbud eller EA Opportunity Finder. Administratoren kan give adgang under Indstillinger → Brugere og adgang (testsimulering).</p>')+`
    <p class="hint">Første version af EA's Min side. Flere punkter og et EA-dashboard med intern konkurrence kommer i en senere opgave.</p>`;
   const go=(href,kind)=>{const a=$qa('.sidebar .nav-item').find(x=>x.getAttribute('href')===href&&(!kind||x.dataset.qkind===kind));if(a)a.click()};
   const q1=$q('#crmEaQuotes');if(q1)q1.onclick=()=>go('#managePanel','ea');const f1=$q('#crmEaFinder');if(f1)f1.onclick=()=>go('#eaPanel');
@@ -2294,7 +2297,7 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
 </script>
 <script>/* v1.25.1 (issue #24/#26): dagens joke på EA's Min side og Ugens postmand.
  Ugens postmand vises på Renewal's Min side for alle profiler (v1.26.2: ikke på EA's Min side – ejerens beslutning). Rotation, startuge og billeder sættes af administratoren under
- Indstillinger → Brugeradministration og gemmes kun lokalt (renewals.db). */
+ Indstillinger → Brugere og adgang og gemmes kun lokalt (renewals.db). */
 (function(){
  const $q=(s,r=document)=>r.querySelector(s),$qa=(s,r=document)=>[...r.querySelectorAll(s)];
  const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2307,7 +2310,7 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
   if(panel.classList.contains('crm-ea-mode')){box.hidden=true;return}   // v1.26.2: ejerens beslutning – ikke på EA's Min side
   let d=null;try{const r=await fetch('/api/postman');if(r.ok)d=await r.json()}catch(e){}
   if(!d||!d.person){
-   if(d&&!d.configured&&isAdmin()){box.innerHTML='<span class="hint">📮 Ugens postmand er ikke sat op endnu. Vælg personer og rækkefølge under Indstillinger → Brugeradministration.</span>';box.hidden=false}else box.hidden=true;
+   if(d&&!d.configured&&isAdmin()){box.innerHTML='<span class="hint">📮 Ugens postmand er ikke sat op endnu. Vælg personer og rækkefølge under Indstillinger → Brugere og adgang.</span>';box.hidden=false}else box.hidden=true;
    return}
   const p=d.person;
   box.innerHTML=(p.photo?`<img class="pm-pic" alt="${E(p.name)}" src="${p.photo}">`:'')+`<div class="pm-ini"${p.photo?' hidden':''} aria-hidden="true">${E(ini(p.name))}</div>`+
@@ -2818,5 +2821,341 @@ if(location.hash==='#basketPanel')setTimeout(loadList,0);
   const h=window.homeLoad;if(typeof h==='function'&&!h.__bell){window.homeLoad=async function(){const r=await h.apply(this,arguments);window.crmBell();return r};window.homeLoad.__bell=true}
   window.crmBell()}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire);else wire()})();
+</script>
+<style id="ua-style">/* v1.36.0 del B (#55): Brugere og adgang – Brugere, Teams og Adgang. Samme data (GET /api/access); kladde vises via
+   /api/access/preview (serveren beregner den effektive adgang), gemmes med /api/access/save. */
+.ua{--ua-edit-bg:var(--color-green-50);--ua-edit-fg:var(--color-green-700);--ua-view-bg:var(--color-teal-50,#e6f2f3);--ua-view-fg:var(--color-teal-700,#0f5c66);--ua-none-fg:var(--color-grey-500)}
+.ua-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px;border-bottom:1px solid var(--color-grey-100)}
+.ua-tab{background:transparent;color:var(--color-grey-600);border-radius:8px 8px 0 0;margin:0;padding:9px 14px;border-bottom:3px solid transparent}
+.ua-tab[aria-selected="true"]{color:var(--color-grey-800,#1d2a36);border-bottom-color:var(--color-green-500);background:var(--color-grey-25)}
+.ua-banner{border-radius:10px;padding:11px 13px;margin:8px 0;font-size:13px;background:var(--color-grey-25);border:1px solid var(--color-grey-100)}
+.ua-banner.warn{background:var(--color-yellow-100);border-color:var(--color-yellow-200)}
+.ua-banner.err{background:var(--color-red-50);border-color:var(--color-red-200,#f2b8b5);color:var(--color-red-700)}
+.ua-draft{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;margin:0 0 12px;border-radius:10px;background:var(--color-yellow-100);border:1px solid var(--color-yellow-200)}
+.ua-draft strong{margin-right:auto}
+.ua-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}
+.ua-tools input[type=search]{min-width:200px;flex:1 1 200px}
+.ua-list{display:flex;flex-direction:column;gap:6px}
+.ua-row{display:grid;grid-template-columns:auto minmax(140px,1.2fr) minmax(120px,1fr) minmax(140px,1.4fr) auto;gap:10px;align-items:center;width:100%;text-align:left;margin:0;padding:9px 11px;border:1px solid var(--color-grey-100);border-radius:10px;background:var(--color-white);color:var(--color-grey-700);font-weight:400;cursor:pointer}
+.ua-row:hover{border-color:var(--color-green-500);background:var(--color-grey-25);transform:none}
+.ua-row[aria-current="true"]{border-color:var(--color-green-500);box-shadow:0 0 0 2px var(--color-green-50)}
+.ua-row.inactive{opacity:.6}
+.ua-av{width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;background:var(--color-grey-500);flex:none;letter-spacing:.3px}
+.ua-name b{display:block;font-size:14px}.ua-name small{color:var(--color-grey-500)}
+.ua-chips{display:flex;flex-wrap:wrap;gap:4px}
+.ua-chip{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:3px 9px;font-size:11px;font-weight:650;background:var(--color-grey-50);color:var(--color-grey-700);border:1px solid transparent}
+.ua-chip .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.ua-chip.exc{background:var(--color-yellow-100);border-color:var(--color-yellow-200)}
+.ua-chip.admin{background:var(--color-grey-700);color:#fff}
+.ua-chip.role{background:var(--color-white);border-color:var(--color-grey-100)}
+.ua-chip button{background:transparent;color:inherit;padding:0 2px;margin:0;font-size:13px;line-height:1}
+.ua-status{font-size:12px;color:var(--color-grey-500);white-space:nowrap}
+.ua-side{position:fixed;top:0;right:0;bottom:0;width:min(520px,100%);background:var(--color-white);box-shadow:-10px 0 30px #0d1f3324;z-index:40;overflow:auto;padding:18px 20px 30px;border-left:1px solid var(--color-grey-100)}
+.ua-side h3{margin:0;font-size:19px}.ua-side h4{margin:18px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:var(--color-grey-500)}
+.ua-sidehead{display:flex;gap:12px;align-items:center}.ua-sidehead .ua-av{width:48px;height:48px;font-size:15px}
+.ua-close{margin-left:auto;background:var(--color-grey-50);color:var(--color-grey-700)}
+.ua-form{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end;margin:6px 0}
+.ua-form label{display:flex;flex-direction:column;gap:3px}
+.ua-form input,.ua-form select{padding:7px;min-width:0}
+.ua-form button{margin:0;padding:8px 12px}
+.ua-eff{width:100%;font-size:12px}.ua-eff td{white-space:normal;vertical-align:top}
+.ua-lv{display:inline-block;min-width:52px;text-align:center;border-radius:6px;padding:2px 7px;font-weight:700;font-size:11px}
+.ua-lv.edit{background:var(--ua-edit-bg);color:var(--ua-edit-fg)}.ua-lv.view{background:var(--ua-view-bg);color:var(--ua-view-fg)}.ua-lv.none{background:transparent;color:var(--ua-none-fg);border:1px dashed var(--color-grey-100)}.ua-lv.all{background:var(--color-grey-700);color:#fff}
+.ua-lv.x{outline:2px solid var(--color-yellow-200)}
+.ua-why{color:var(--color-grey-500)}
+.ua-teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
+.ua-card{border:1px solid var(--color-grey-100);border-radius:13px;background:var(--color-white);padding:12px;border-top:5px solid var(--ua-team,var(--color-grey-500));min-height:150px}
+.ua-card.over{background:var(--color-green-50);border-color:var(--color-green-500)}
+.ua-card h4{margin:0;font-size:15px;display:flex;align-items:center;gap:6px}
+.ua-card .hint{margin:2px 0 8px}
+.ua-mem{display:flex;align-items:center;gap:8px;padding:6px;border-radius:8px;border:1px solid transparent}
+.ua-mem:hover,.ua-mem.over{background:var(--color-grey-25);border-color:var(--color-grey-100)}
+.ua-mem .ua-av{width:28px;height:28px;font-size:11px}
+.ua-mem .grow{flex:1;min-width:0}.ua-mem .grow b,.ua-mem small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ua-mem small{color:var(--color-grey-500)}
+.ua-mem select{width:122px;flex:none;padding:5px;font-size:12px}
+.ua-drag{cursor:grab}.ua-drag:focus-visible{outline:3px solid var(--color-teal-500)}
+.ua-palette{display:flex;flex-wrap:wrap;gap:6px;padding:10px;border:1px dashed var(--color-grey-100);border-radius:10px;margin:0 0 12px;background:var(--color-grey-25)}
+.ua-palette .ua-chip{cursor:grab;background:var(--color-white);border-color:var(--color-grey-100);padding:5px 10px}
+.ua-matrix th,.ua-matrix td{text-align:center}
+.ua-matrix th:first-child,.ua-matrix td:first-child{text-align:left;position:sticky;left:0;background:var(--color-white);z-index:1}
+.ua-matrix thead th:first-child{z-index:2;background:var(--color-grey-50)}
+.ua-matrix th.na,.ua-matrix td.na{background:var(--color-grey-25);color:var(--color-grey-500);font-style:italic}
+.ua-legend{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px;margin:8px 0}
+.ua-dlg{border:0;border-radius:14px;padding:20px;max-width:min(640px,94vw);width:100%;box-shadow:0 20px 60px #0d1f3355}
+.ua-dlg::backdrop{background:#071c3599}
+.ua-dlg h3{margin:0 0 10px}
+.ua-dlg .ua-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-top:14px}
+.ua-dlg label.opt{display:flex;gap:8px;align-items:flex-start;font-weight:400;font-size:13px;color:var(--color-grey-700);margin:8px 0;padding:9px;border:1px solid var(--color-grey-100);border-radius:9px}
+.ua-ch{border:1px solid var(--color-grey-100);border-radius:10px;padding:10px;margin:8px 0}
+.ua-ch .add{color:var(--ua-edit-fg)}.ua-ch .rem{color:var(--color-red-700)}
+.ua-ch ul{margin:4px 0 0 18px;padding:0;font-size:12px}
+.ua-roles td{white-space:normal}
+@media(max-width:760px){
+ .ua-row{grid-template-columns:auto 1fr;grid-template-areas:"av name" "av teams" "av roles" "av status"}
+ .ua-row>.ua-av{grid-area:av;align-self:start}.ua-row>.ua-name{grid-area:name}.ua-row>.t{grid-area:teams}.ua-row>.r{grid-area:roles}.ua-row>.ua-status{grid-area:status}
+ .ua-side{width:100%;padding:14px}
+ .ua-draft{position:static}
+ .ua-teams{grid-template-columns:1fr}
+}
+</style>
+<script>/* v1.36.0 del B (#55): Indstillinger → Brugere og adgang. Kladde (liste af ændringer) → før/efter fra serveren → Gem eller
+   Annullér. Brugerfladen beregner aldrig selv adgang: den viser serverens tal (oversigt eller forhåndsvisning). Træk-og-slip
+   og knapper kalder de samme funktioner og giver derfor præcis samme kladde. */
+(()=>{
+ const $q=(s,r=document)=>r.querySelector(s),$qa=(s,r=document)=>[...r.querySelectorAll(s)];
+ const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const LV={edit:'rette',view:'se','':'ingen',none:'ingen'};
+ const COLORS=['#2e7d5b','#3b6ea8','#8a5a9e','#b5651d','#5f7d1e','#a23b5b','#4a6670'];
+ const S={box:null,base:null,view:null,draft:[],changes:[],stale:false,tab:'users',sel:null,q:'',team:'',status:'active',mx:'users',err:'',busy:false,gen:0,shown:[]};
+ // S.shown er præcis den liste, som S.view/S.changes (før/efter) er beregnet for. Gem kræver, at den er kladden (AFL-94-6).
+ // Gennemgang AFL-94-3: S.gen tælles op ved Annullér, Genindlæs og Gem. Et svar fra et forhåndsvisningskald, der blev startet
+ // før, kasseres – så et forsinket svar aldrig kan genskabe en annulleret kladde. Kun ét kladdekald ad gangen (S.busy).
+ try{S.tab=localStorage.getItem('crm_ua_tab')||'users'}catch(e){}
+ // ---------- data ----------
+ const users=()=>S.view.users, roles=()=>S.view.roles.filter(r=>!r.archived), teams=()=>S.view.teams.filter(t=>t.active);
+ const user=id=>users().find(u=>u.id===id), role=id=>S.view.roles.find(r=>r.id===id), team=k=>S.view.teams.find(t=>t.key===k);
+ const tcolor=k=>(team(k)||{}).color||'#6b7785';
+ const initials=u=>(u.initials||u.name||'?').replace(/[^A-Za-zÆØÅæøå0-9]/g,'').slice(0,2).toUpperCase()||'?';
+ const av=u=>`<span class="ua-av" aria-hidden="true" style="background:${E(u.teams.length?tcolor(u.teams[0]):'#6b7785')}">${E(initials(u))}</span>`;
+ const lvl=(v,x)=>`<span class="ua-lv ${v==='all'?'all':(v||'none')}${x?' x':''}">${v==='all'?'alt':LV[v||'']}${x?' · U':''}</span>`;
+ const FUN=()=>S.base.functions;
+ const why=(u,f)=>{const e=u.explain[f.key]||{};if(u.is_admin)return 'administrator – må alt';
+  if(e.source==='legacy')return 'gamle regler (endnu ikke overført)';
+  if(e.source==='exception')return `personlig undtagelse (årsag: ${e.reason||'–'}) · rollerne gav: ${LV[e.role_level||'']}`;
+  if(e.source==='role')return (e.roles.length>1?'roller: ':'rolle: ')+e.roles.join(', ');
+  return 'ingen rolle giver adgang'};
+ async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});let d={};try{d=await r.json()}catch(e){}return {ok:r.ok,status:r.status,d}}
+ // ---------- kladde ----------
+ async function preview(list){return api('/api/access/preview',{rev:S.base.rev,changes:list})}
+ const WAIT='Vent et øjeblik – kladden opdateres.';
+ async function setDraft(list,msg,err){   // fælles for tilføj og fortryd: kun ét kald ad gangen, gamle svar kasseres
+  if(S.busy){say(WAIT);return false}S.busy=true;const gen=S.gen;
+  try{const r=await preview(list);
+   if(gen!==S.gen)return false;   // annulleret/genindlæst/gemt imens – svaret gælder ikke længere
+   if(!r.ok){say(r.d.error||err,true);return false}
+   S.draft=S.shown=list;S.view=r.d.after;S.changes=r.d.changes;S.stale=r.d.stale;say(msg);render();return true}
+  catch(e){if(gen===S.gen)say(err,true);return false}
+  finally{if(gen===S.gen)S.busy=false}}
+ async function addOps(ops,msg){if(locked())return false;return setDraft(S.draft.concat(ops),msg||'Lagt i kladden – intet er gemt endnu.','Ændringen kunne ikke lægges i kladden.')}
+ async function undo(){if(!S.draft.length)return;if(S.busy){say(WAIT);return}const list=S.draft.slice(0,-1);if(!list.length)return cancel(true);
+  return setDraft(list,'Sidste ændring er fjernet fra kladden.','Kunne ikke fortryde.')}
+ function cancel(quiet){S.gen++;S.busy=false;S.draft=S.shown=[];S.changes=[];S.view=S.base;S.stale=false;render();if(!quiet)say('Kladden er annulleret – intet er ændret.')}
+ const locked=()=>!!(S.base&&S.base.reconcile_failed);
+ function say(t,err){const m=$q('#crmAccessMsg');if(m){m.textContent=t||'';m.classList.toggle('err',!!err)}}
+ // De samme funktioner bruges af knapper og træk-og-slip (krav 5: identisk resultat)
+ const A={
+  addMember:(eid,t)=>addOps([{op:'add_member',employee_id:eid,team:t}],`${user(eid).name} tilføjet til ${team(t).label} (kladde).`),
+  moveMember:(eid,from,to,mode)=>addOps([{op:'move_member',employee_id:eid,from,to,roles:mode}],`${user(eid).name} flyttet fra ${team(from).label} til ${team(to).label} (kladde).`),
+  removeMember:(eid,t,mode)=>addOps([{op:'remove_member',employee_id:eid,team:t,roles:mode}],`${user(eid).name} fjernet fra ${team(t).label} (kladde).`),
+  addRole:(eid,rid)=>addOps([{op:'add_role',employee_id:eid,role_id:rid}],`Rollen ${role(rid).label} tildelt ${user(eid).name} (kladde).`),
+  removeRole:(eid,rid)=>addOps([{op:'remove_role',employee_id:eid,role_id:rid}],`Rollen ${role(rid).label} fjernet fra ${user(eid).name} (kladde).`),
+  setExc:(eid,func,level,reason)=>addOps([{op:'set_exception',employee_id:eid,func,level,reason}]),
+  remExc:(eid,func)=>addOps([{op:'remove_exception',employee_id:eid,func}]),
+  setAdmin:(eid,v)=>addOps([{op:'set_admin',employee_id:eid,is_admin:v}]),
+  saveRole:r=>addOps([{op:'save_role',role:r}],'Rollen er lagt i kladden. Se før/efter for de berørte brugere.'),
+  archiveRole:rid=>addOps([{op:'archive_role',role_id:rid}]),
+  saveTeam:t=>addOps([{op:'save_team',team:t}],'Teamet er lagt i kladden.'),
+ };
+ window.crmUA={A,state:S};
+ // ---------- dialoger ----------
+ function dialog(html,onOpen){return new Promise(res=>{const d=document.createElement('dialog');d.className='ua-dlg';d.innerHTML=html;document.body.append(d);
+   const done=v=>{d.close();d.remove();res(v)};d.addEventListener('cancel',e=>{e.preventDefault();done(null)});
+   $qa('[data-v]',d).forEach(b=>b.onclick=()=>done(b.dataset.v==='form'?Object.fromEntries(new FormData($q('form',d)).entries()):b.dataset.v));
+   const f=$q('form',d);if(f)f.onsubmit=e=>{e.preventDefault();if(f.reportValidity())done(Object.fromEntries(new FormData(f).entries()))};
+   d.showModal();if(onOpen)onOpen(d,done);const first=$q('input,select,textarea,[data-v]',d);if(first)first.focus()})}
+ async function askMove(eid,from,to){const u=user(eid),F=team(from),T=team(to);
+  const fr=u.roles.map(role).filter(r=>r&&r.team===from).map(r=>r.label);
+  const v=await dialog(`<h3>${E(u.name)}: ${E(F.label)} → ${E(T.label)}</h3>
+   <p class="hint">Vælg, hvad der skal ske. Intet gemmes, før du trykker Gem og har set før/efter.</p>
+   <form>
+   <label class="opt"><input type="radio" name="m" value="add" checked> <span><b>Tilføj medlemskab</b> – ${E(u.name)} er med i både ${E(F.label)} og ${E(T.label)}. Ingen roller ændres.</span></label>
+   <label class="opt"><input type="radio" name="m" value="swap"> <span><b>Flyt medlemskab og skift rolle</b> – ud af ${E(F.label)}${fr.length?` (rollen ${E(fr.join(', '))} fjernes)`:''} og ind i ${E(T.label)} med teamets medarbejderrolle.</span></label>
+   <label class="opt"><input type="radio" name="m" value="keep"> <span><b>Flyt medlemskab, behold rollerne</b> – ud af ${E(F.label)} og ind i ${E(T.label)}. Adgangen er uændret.</span></label>
+   <div class="ua-actions"><button type="button" class="secondary" data-v="">Annullér</button><button type="submit">Læg i kladden</button></div></form>`);
+  if(!v)return false;return v.m==='add'?A.addMember(eid,to):A.moveMember(eid,from,to,v.m)}
+ async function askRemove(eid,t){const u=user(eid),T=team(t);const tr=u.roles.map(role).filter(r=>r&&r.team===t).map(r=>r.label);
+  const v=await dialog(`<h3>Fjern ${E(u.name)} fra ${E(T.label)}</h3><form>
+   <p class="hint">At være med i et team giver ingen adgang i sig selv. Adgangen kommer fra rollerne. Vælg, hvad der skal ske med teamets roller.</p>
+   <label class="opt"><input type="radio" name="m" value="remove" required> <span><b>Fjern også teamets roller</b>${tr.length?` (${E(tr.join(', '))})`:' (ingen)'}</span></label>
+   <label class="opt"><input type="radio" name="m" value="keep" required> <span><b>Behold rollerne</b> – adgangen er uændret</span></label>
+   <div class="ua-actions"><button type="button" class="secondary" data-v="">Annullér</button><button type="submit">Læg i kladden</button></div></form>`);
+  if(!v)return false;return A.removeMember(eid,t,v.m)}
+ async function editRole(r){const F=FUN();r=r||{label:'',team:'',perms:{},is_lead:false};
+  const v=await dialog(`<h3>${r.id?'Ret rolle':'Ny rolle'}</h3><form>
+   <div class="ua-form"><label>Navn<input name="label" required maxlength="60" value="${E(r.label)}"></label>
+   <label>Team<select name="team"><option value="">(intet team)</option>${teams().map(t=>`<option value="${E(t.key)}"${t.key===r.team?' selected':''}>${E(t.label)}</option>`).join('')}</select></label>
+   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="is_lead"${r.is_lead?' checked':''}> Teamansvarlig (kun en markering)</label></div>
+   <table class="ua-eff"><thead><tr><th>Funktion</th><th>Rollens adgang</th></tr></thead><tbody>${F.map(f=>`<tr><td>${E(f.label)}</td><td><select name="p_${f.key}" aria-label="${E(f.label)}"><option value="">ingen</option><option value="view"${r.perms[f.key]==='view'?' selected':''}>se</option>${f.editable?`<option value="edit"${r.perms[f.key]==='edit'?' selected':''}>rette</option>`:''}</select></td></tr>`).join('')}</tbody></table>
+   <p class="hint">Import, eksport, sletning og administration kan ikke gives med en rolle i denne udgave.</p>
+   <div class="ua-actions"><button type="button" class="secondary" data-v="">Annullér</button><button type="submit">Læg i kladden</button></div></form>`);
+  if(!v)return;const perms={};F.forEach(f=>{if(v['p_'+f.key])perms[f.key]=v['p_'+f.key]});
+  return A.saveRole({...(r.id?{id:r.id}:{}),label:v.label.trim(),team:v.team,is_lead:!!v.is_lead,perms})}
+ async function editTeam(t){t=t||{label:'',color:COLORS[(S.view.teams.length)%COLORS.length]};
+  const v=await dialog(`<h3>${t.key?'Ret team':'Nyt team'}</h3><form><div class="ua-form"><label>Navn<input name="label" required maxlength="60" value="${E(t.label)}"></label>
+   <label>Farve<select name="color">${COLORS.map(c=>`<option value="${c}"${c===t.color?' selected':''} style="color:${c}">● ${c}</option>`).join('')}</select></label></div>
+   ${t.key?'':'<p class="hint">Et nyt team får ingen egne visninger og giver ingen adgang i sig selv. Giv medlemmerne adgang med roller.</p>'}
+   <div class="ua-actions"><button type="button" class="secondary" data-v="">Annullér</button><button type="submit">Læg i kladden</button></div></form>`);
+  if(!v)return;return A.saveTeam({...(t.key?{key:t.key}:{}),label:v.label.trim(),color:v.color})}
+ function changeHtml(ch){const F=Object.fromEntries(FUN().map(f=>[f.key,f.label]));const b=ch.before,a=ch.after,parts=[];
+  const add=Object.entries(ch.added).map(([f,l])=>`<li class="add">+ ${E(F[f]||f)}: ${LV[l]}</li>`),rem=Object.entries(ch.removed).map(([f,l])=>`<li class="rem">− ${E(F[f]||f)}: ${l==='none'?'ingen adgang':LV[l]}</li>`);
+  const diff=(k,lab)=>{const x=JSON.stringify(b[k]),y=JSON.stringify(a[k]);if(x!==y)parts.push(`<li>${lab}: ${E(fmt(b[k]))} → <b>${E(fmt(a[k]))}</b></li>`)};
+  const fmt=v=>Array.isArray(v)?(v.join(', ')||'ingen'):typeof v==='object'&&v?(Object.entries(v).map(([f,e])=>`${F[f]||f}: ${LV[e.niveau]} (${e['årsag']})`).join('; ')||'ingen'):(v===true?'ja':v===false?'nej':String(v));
+  diff('teams','Teams');diff('roller','Roller');diff('undtagelser','Undtagelser');diff('administrator','Administrator');
+  return `<div class="ua-ch"><b>${E(ch.name)}</b>${ch.active?'':' <span class="hint">(inaktiv)</span>'}${add.length||rem.length?`<ul>${add.join('')}${rem.join('')}</ul>`:'<div class="hint">Adgangen er uændret.</div>'}${parts.length?`<ul class="hint">${parts.join('')}</ul>`:''}</div>`}
+ async function save(){if(!S.draft.length||locked())return;if(S.busy){say(WAIT);return}
+  // Gem sender præcis den liste, hvis før/efter brugeren har set (ingen ændring kan nå at komme ind imellem)
+  const list=S.draft,changes=S.changes,gen=S.gen;
+  if(S.shown!==list){say('Før/efter er ikke opdateret til kladden endnu. Prøv igen om et øjeblik.',true);return}
+  S.busy=true;
+  try{
+  const more=changes.filter(c=>Object.keys(c.added).length).length,less=changes.filter(c=>Object.keys(c.removed).length).length;
+  const v=await dialog(`<h3>Gem ændringerne?</h3><p>${changes.length} bruger${changes.length===1?'':'e'} berøres: <b>${more}</b> får mere adgang, <b>${less}</b> får mindre.</p>
+   ${S.stale?'<p class="ua-banner warn">En anden har gemt ændringer, siden siden blev hentet. Gem afvises – genindlæs først.</p>':''}
+   <div style="max-height:46vh;overflow:auto">${changes.map(changeHtml).join('')||'<p class="hint">Ingen ændring i adgang eller struktur for brugerne (fx kun et nyt team uden medlemmer).</p>'}</div>
+   <div class="ua-actions"><button type="button" class="secondary" data-v="">Tilbage til kladden</button><button type="button" data-v="ok" id="uaConfirm">Gem</button></div>`);
+  if(v!=='ok')return;
+  if(gen!==S.gen||S.draft!==list){say('Kladden er ændret, mens før/efter var åben. Se før/efter igen.',true);return}
+  const r=await api('/api/access/save',{rev:S.base.rev,changes:list});
+  if(gen!==S.gen)return;
+  if(r.status===409){say(r.d.error||'Ændret af en anden – genindlæs.',true);S.stale=true;render();return}
+  if(!r.ok){say(r.d.error||'Kunne ikke gemme. Intet er ændret.',true);return}
+  const n=(r.d.changes||[]).length;S.draft=[];S.busy=false;await load(S.box,true);say(`Gemt. ${n} bruger${n===1?'':'e'} fik ændret adgang eller tilknytning. Ændringen står i aktivitetsloggen.`);
+  if(window.crmRefreshMe)window.crmRefreshMe()}
+  finally{if(gen===S.gen)S.busy=false}}
+ // ---------- visning ----------
+ function render(){const box=S.box;if(!box||!S.view)return;const v=S.view;
+  const ban=[];if(S.base.reconcile_failed)ban.push(`<div class="ua-banner err"><b>Rettigheder kan ikke ændres lige nu.</b> ${E(S.base.migration_error)} Genstart programmet.</div>`);
+  else if(S.base.migration_error)ban.push(`<div class="ua-banner warn">${E(S.base.migration_error)}</div>`);
+  if(S.stale)ban.push(`<div class="ua-banner warn">En anden har gemt ændringer imens. <button type="button" class="secondary" id="uaReload">Genindlæs (kladden kasseres)</button></div>`);
+  const draft=S.draft.length?`<div class="ua-draft" role="region" aria-label="Kladde"><strong>Kladde: ${S.draft.length} ændring${S.draft.length===1?'':'er'} · ${S.changes.length} bruger${S.changes.length===1?'':'e'} berørt – intet er gemt</strong>
+   <button type="button" class="secondary" id="uaUndo">Fortryd sidste</button><button type="button" class="secondary" id="uaCancel">Annullér</button><button type="button" id="uaSave">Vis før/efter og gem</button></div>`:'';
+  box.innerHTML=`<div class="ua">${ban.join('')}
+   <p class="hint">Team = hvor man hører til (giver ingen adgang). Rolle = en pakke rettigheder. Undtagelse = én funktion for én person, altid med årsag. Administrator må alt. Profilskifteren er fortsat en testsimulering – ikke et login.</p>
+   <div class="ua-tabs" role="tablist" aria-label="Brugere og adgang">${[['users','Brugere'],['teams','Teams'],['access','Adgang']].map(([k,l])=>`<button type="button" role="tab" class="ua-tab" data-uatab="${k}" aria-selected="${S.tab===k}" id="uaTab_${k}">${l}</button>`).join('')}</div>
+   ${draft}<div role="tabpanel" aria-labelledby="uaTab_${S.tab}" id="uaBody"></div>${migration()}</div>`;
+  $qa('[data-uatab]',box).forEach(b=>{b.onclick=()=>{S.tab=b.dataset.uatab;try{localStorage.setItem('crm_ua_tab',S.tab)}catch(e){}render();$q(`[data-uatab="${S.tab}"]`,box).focus()};
+   b.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const t=$qa('[data-uatab]',box),i=t.indexOf(b),n=t[(i+(e.key==='ArrowRight'?1:t.length-1))%t.length];n.click()}}});
+  const on=(id,fn)=>{const x=$q('#'+id,box);if(x)x.onclick=fn};
+  on('uaUndo',undo);on('uaCancel',()=>cancel());on('uaSave',save);on('uaReload',()=>{S.draft=[];load(S.box,true)});
+  ({users:renderUsers,teams:renderTeams,access:renderAccess})[S.tab]($q('#uaBody',box));
+  renderSide()}
+ function migration(){const m=S.base.migration||{},items=(m.items||[]).filter(x=>x.kinds.some(k=>k!=='admin'));if(!items.length)return '';
+  const K={custom:'tilpassede flueben er blevet personlige undtagelser',custom_equal:'tilpasningen svarede til teamets forvalg',invalid:'ulæselige flueben – teamets forvalg blev brugt',no_team:'intet team',unknown_team:'ukendt team i data',admin:'administrator'};
+  const nm=id=>((S.base.users.find(u=>u.id===id)||{}).name)||('ID '+id);
+  return `<details class="settings-block" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Overgangen til den nye model: ${items.length} bruger${items.length===1?'':'e'} at tage stilling til</summary>
+   <p class="hint">Alle beholdt præcis samme adgang ved overgangen. Listen viser, hvor det skete med personlige undtagelser eller særlige forhold.</p>
+   <ul>${items.map(x=>`<li><b>${E(nm(x.employee_id))}</b>${x.active?'':' (inaktiv)'}: ${x.kinds.map(k=>K[k]||k).join(' · ')}${Object.keys(x.exceptions||{}).length?' – undtagelser: '+Object.entries(x.exceptions).map(([f,l])=>E((FUN().find(z=>z.key===f)||{}).label||f)+' '+LV[l==='none'?'':l]).join(', '):''}</li>`).join('')}</ul></details>`}
+ function renderUsers(host){const tl=teams();
+  host.innerHTML=`<div class="ua-tools"><input type="search" id="uaQ" placeholder="Søg navn eller initialer" aria-label="Søg bruger" value="${E(S.q)}">
+   <select id="uaTeam" aria-label="Filtrér på team"><option value="">Alle teams</option>${tl.map(t=>`<option value="${E(t.key)}"${S.team===t.key?' selected':''}>${E(t.label)}</option>`).join('')}<option value="-"${S.team==='-'?' selected':''}>Uden team</option></select>
+   <select id="uaStatus" aria-label="Filtrér på status"><option value="active"${S.status==='active'?' selected':''}>Aktive</option><option value="inactive"${S.status==='inactive'?' selected':''}>Inaktive</option><option value="all"${S.status==='all'?' selected':''}>Alle</option></select>
+   <span class="hint" id="uaCount"></span></div><div class="ua-list" id="uaList" role="list"></div>`;
+  const list=()=>{const q=S.q.trim().toLowerCase();const xs=users().filter(u=>(S.status==='all'||(S.status==='active')===u.active)&&(!S.team||(S.team==='-'?!u.teams.length:u.teams.includes(S.team)))&&(!q||(u.name+' '+(u.initials||'')).toLowerCase().includes(q)));
+   $q('#uaCount',host).textContent=`${xs.length} bruger${xs.length===1?'':'e'}`;
+   $q('#uaList',host).innerHTML=xs.map(u=>`<button type="button" role="listitem" class="ua-row${u.active?'':' inactive'}" data-uid="${u.id}" aria-current="${S.sel===u.id}">${av(u)}
+    <span class="ua-name"><b>${E(u.name)}</b><small>${E(u.initials||'')}</small></span>
+    <span class="ua-chips t">${u.teams.map(t=>`<span class="ua-chip" style="color:${E(tcolor(t))}"><span class="dot"></span><span style="color:var(--color-grey-700)">${E((team(t)||{}).label||t)}</span></span>`).join('')||'<span class="hint">intet team</span>'}</span>
+    <span class="ua-chips r">${u.is_admin?'<span class="ua-chip admin">Administrator</span>':''}${u.roles.map(role).filter(Boolean).map(r=>`<span class="ua-chip role">${E(r.label)}</span>`).join('')}${Object.keys(u.exceptions).length?`<span class="ua-chip exc">${Object.keys(u.exceptions).length} undtagelse${Object.keys(u.exceptions).length===1?'':'r'}</span>`:''}${!u.is_admin&&!u.roles.length&&!Object.keys(u.exceptions).length?'<span class="hint">ingen roller</span>':''}</span>
+    <span class="ua-status">${u.active?'Aktiv':'Inaktiv'}${u.migrated?'':' · gamle regler'}</span></button>`).join('')||'<p class="hint">Ingen brugere matcher.</p>';
+   $qa('[data-uid]',host).forEach(b=>b.onclick=()=>{S.sel=+b.dataset.uid;renderSide();$qa('[data-uid]',host).forEach(x=>x.setAttribute('aria-current',String(+x.dataset.uid===S.sel)))})};
+  list();$q('#uaQ',host).oninput=e=>{S.q=e.target.value;list()};$q('#uaTeam',host).onchange=e=>{S.team=e.target.value;list()};$q('#uaStatus',host).onchange=e=>{S.status=e.target.value;list()}}
+ function renderSide(){let side=$q('#uaSide');if(S.sel==null||!S.view||!user(S.sel)){if(side)side.remove();return}
+  const u=user(S.sel),F=FUN(),tl=teams(),rl=roles();
+  const fresh=!side;
+  if(!side){side=document.createElement('aside');side.id='uaSide';side.className='ua-side ua';side.setAttribute('role','dialog');side.setAttribute('aria-labelledby','uaSideName');side.tabIndex=-1;document.body.append(side)}
+  const free=tl.filter(t=>!u.teams.includes(t.key)),freeR=rl.filter(r=>!u.roles.includes(r.id));
+  side.innerHTML=`<div class="ua-sidehead">${av(u)}<div><h3 id="uaSideName">${E(u.name)}</h3><span class="hint">${E(u.initials||'')} · ${u.active?'aktiv':'inaktiv'}${u.migrated?'':' · følger de gamle regler, indtil den første ændring'}</span></div><button type="button" class="ua-close" id="uaSideClose" aria-label="Luk">✕</button></div>
+   ${S.draft.length?`<div class="ua-banner warn">Viser kladden (${S.draft.length} ændring${S.draft.length===1?'':'er'}) – intet er gemt endnu. <button type="button" class="secondary" id="uaSideCancel">Annullér</button><button type="button" id="uaSideSave">Vis før/efter og gem</button></div>`:''}
+   <h4>Administrator</h4><label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--color-grey-700)"><input type="checkbox" id="uaAdmin"${u.is_admin?' checked':''}${locked()?' disabled':''}> Administrator – må alt, også brugere og indstillinger</label>
+   <h4>Teams</h4><div class="ua-chips">${u.teams.map(t=>`<span class="ua-chip" style="color:${E(tcolor(t))}"><span class="dot"></span><span style="color:var(--color-grey-700)">${E((team(t)||{}).label||t)}</span><button type="button" data-rmteam="${E(t)}" aria-label="Fjern ${E(u.name)} fra ${E((team(t)||{}).label||t)}">×</button></span>`).join('')||'<span class="hint">Intet team</span>'}</div>
+   ${free.length?`<div class="ua-form"><label>Team<select id="uaAddTeam">${free.map(t=>`<option value="${E(t.key)}">${E(t.label)}</option>`).join('')}</select></label><button type="button" class="secondary" id="uaAddTeamBtn">Tilføj medlemskab</button>${u.teams.length?`<button type="button" class="secondary" id="uaMoveTeamBtn">Flyt hertil…</button>`:''}</div>`:''}
+   <h4>Roller</h4><div class="ua-chips">${u.roles.map(role).filter(Boolean).map(r=>`<span class="ua-chip role">${E(r.label)}<button type="button" data-rmrole="${r.id}" aria-label="Fjern rollen ${E(r.label)}">×</button></span>`).join('')||'<span class="hint">Ingen roller – brugeren har kun adgang via undtagelser</span>'}</div>
+   ${freeR.length?`<div class="ua-form"><label>Rolle<select id="uaAddRole">${freeR.map(r=>`<option value="${r.id}">${E(r.label)}</option>`).join('')}</select></label><button type="button" class="secondary" id="uaAddRoleBtn">Tildel rolle</button></div>`:''}
+   <h4>Personlige undtagelser</h4>${Object.entries(u.exceptions).map(([f,e])=>`<div class="ua-chip exc" style="margin:3px 0">${E((F.find(x=>x.key===f)||{}).label||f)}: ${LV[e.level==='none'?'':e.level]} · ${E(e.reason)}<button type="button" data-rmexc="${E(f)}" aria-label="Fjern undtagelsen for ${E((F.find(x=>x.key===f)||{}).label||f)}">×</button></div>`).join('')||'<p class="hint">Ingen</p>'}
+   <form class="ua-form" id="uaExcForm"><label>Funktion<select name="func" id="uaExcFunc">${F.map(f=>`<option value="${f.key}" data-ed="${f.editable?1:0}">${E(f.label)}</option>`).join('')}</select></label>
+    <label>Niveau<select name="level" id="uaExcLevel"><option value="none">ingen</option><option value="view">se</option><option value="edit">rette</option></select></label>
+    <label style="flex:1 1 160px">Årsag (skal udfyldes)<input name="reason" id="uaExcReason" required maxlength="200" placeholder="Hvorfor?"></label><button type="submit" class="secondary">Sæt undtagelse</button></form>
+   <h4>Effektiv adgang – og hvorfor</h4><table class="ua-eff"><tbody>${F.map(f=>{const lv=u.is_admin?'all':(u.perms[f.key]||'');const x=!u.is_admin&&(u.explain[f.key]||{}).source==='exception';return `<tr><td>${E(f.label)}</td><td>${lvl(lv,x)}</td><td class="ua-why">${E(why(u,f))}</td></tr>`}).join('')}
+    ${S.base.not_assignable.map(n=>`<tr><td>${E(n.label)}</td><td><span class="ua-lv none">regel</span></td><td class="ua-why">${E(n.rule)} – kan ikke tildeles endnu</td></tr>`).join('')}</tbody></table>
+   <p class="hint">${E(S.base.not_enforced)}</p>
+   <h4>Seneste ændringer</h4><div id="uaHist" class="hint">Henter…</div>`;
+  const on=(sel,ev,fn)=>{const x=$q(sel,side);if(x)x[ev]=fn};
+  on('#uaSideClose','onclick',closeSide);on('#uaSideCancel','onclick',()=>cancel());on('#uaSideSave','onclick',save);
+  if(fresh)$q('#uaSideClose',side).focus();
+  on('#uaAdmin','onchange',e=>A.setAdmin(u.id,e.target.checked).then(ok=>{if(!ok)e.target.checked=!e.target.checked}));
+  on('#uaAddTeamBtn','onclick',()=>A.addMember(u.id,$q('#uaAddTeam',side).value));
+  on('#uaMoveTeamBtn','onclick',async()=>{const to=$q('#uaAddTeam',side).value;const from=u.teams.length===1?u.teams[0]:await pickFrom(u,to);if(from)askMove(u.id,from,to)});
+  on('#uaAddRoleBtn','onclick',()=>A.addRole(u.id,+$q('#uaAddRole',side).value));
+  $qa('[data-rmteam]',side).forEach(b=>b.onclick=()=>askRemove(u.id,b.dataset.rmteam));
+  $qa('[data-rmrole]',side).forEach(b=>b.onclick=()=>A.removeRole(u.id,+b.dataset.rmrole));
+  $qa('[data-rmexc]',side).forEach(b=>b.onclick=()=>A.remExc(u.id,b.dataset.rmexc));
+  const fs=$q('#uaExcFunc',side),ls=$q('#uaExcLevel',side),sync=()=>{const ed=fs.selectedOptions[0].dataset.ed==='1';ls.querySelector('[value=edit]').disabled=!ed;if(!ed&&ls.value==='edit')ls.value='view'};fs.onchange=sync;sync();
+  $q('#uaExcForm',side).onsubmit=async e=>{e.preventDefault();const r=$q('#uaExcReason',side);if(!r.value.trim()){r.setCustomValidity('Skriv en årsag');r.reportValidity();r.setCustomValidity('');return}await A.setExc(u.id,fs.value,ls.value,r.value.trim())};
+  history(u)}
+ async function pickFrom(u,to){const v=await dialog(`<h3>Flyt ${E(u.name)} fra hvilket team?</h3><form><div class="ua-form"><label>Fra<select name="from">${u.teams.map(t=>`<option value="${E(t)}">${E((team(t)||{}).label||t)}</option>`).join('')}</select></label></div><div class="ua-actions"><button type="button" class="secondary" data-v="">Annullér</button><button type="submit">Videre</button></div></form>`);return v&&v.from}
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$q('#uaSide')&&!$q('dialog.ua-dlg[open]')){e.preventDefault();closeSide()}});
+ function closeSide(){const id=S.sel;S.sel=null;renderSide();const b=$q(`[data-uid="${id}"]`);if(b){b.setAttribute('aria-current','false');b.focus()}}
+ async function history(u){const h=$q('#uaHist');if(!h)return;const r=await api('/api/activity/log?'+new URLSearchParams({entity_type:'user',entity_key:String(u.id),limit:'8'}));   // præcist filter på serveren
+  if(!r.ok){h.textContent='Historikken kan ikke hentes.';return}const rows=(r.d.rows||[]).filter(x=>String(x.entity_key)===String(u.id)).slice(0,8);
+  if(!$q('#uaHist'))return;h.innerHTML=rows.length?`<ul style="margin:0;padding-left:18px">${rows.map(x=>`<li>${E(String(x.ts||'').replace('T',' ').slice(0,16))} · ${E(x.label)} · ${E(x.actor||(x.actor_kind==='system'?'systemet':'–'))}${x.reason?' · '+E(x.reason):''}</li>`).join('')}</ul>`:'Ingen registrerede ændringer endnu.'}
+ // ---------- Teams ----------
+ let drag=null;
+ function dragAttrs(data){return `draggable="true" data-drag='${E(JSON.stringify(data))}'`}
+ function renderTeams(host){const tl=teams(),act=users().filter(u=>u.active),rl=roles();
+  host.innerHTML=`<p class="hint">Træk en person til et team for at tilføje medlemskab, eller en rolle til en person for at tildele den. Alt kan også gøres med knapperne og vælgerne – resultatet er det samme. Intet gemmes, før du har set før/efter.</p>
+   <div class="ua-tools"><button type="button" class="secondary" id="uaNewTeam"${locked()?' disabled':''}>+ Nyt team</button></div>
+   <div class="ua-palette" aria-label="Personer og roller, der kan trækkes"><b class="hint" style="width:100%">Personer</b>${act.map(u=>`<span ${dragAttrs({k:'user',id:u.id})} class="ua-chip ua-drag" tabindex="0" role="button" aria-label="Træk ${E(u.name)}">${E(u.name)}</span>`).join('')}
+    <b class="hint" style="width:100%">Roller</b>${rl.map(r=>`<span ${dragAttrs({k:'role',id:r.id})} class="ua-chip role ua-drag" tabindex="0" role="button" aria-label="Træk rollen ${E(r.label)}">${E(r.label)}</span>`).join('')}</div>
+   <div class="ua-teams">${tl.map(t=>{const mem=act.filter(u=>u.teams.includes(t.key));const out=act.filter(u=>!u.teams.includes(t.key));
+    return `<section class="ua-card" data-team="${E(t.key)}" style="--ua-team:${E(t.color||'#6b7785')}" aria-label="Team ${E(t.label)}"><h4><span style="color:${E(t.color)}">●</span> ${E(t.label)} <span class="pill">${mem.length}</span><button type="button" class="linkbtn secondary" data-editteam="${E(t.key)}" style="margin-left:auto;padding:3px 8px;font-size:11px">Ret</button></h4>
+     <p class="hint">${t.has_module?'Har egne visninger (Min side og teamskifter)':'Ingen egne visninger – giver ingen adgang i sig selv'}</p>
+     ${mem.map(u=>{const ur=u.roles.map(role).filter(Boolean);return `<div class="ua-mem" data-mem="${u.id}" data-team="${E(t.key)}">${av(u)}<span class="grow ua-drag" ${dragAttrs({k:'user',id:u.id,from:t.key})} tabindex="0" role="button" aria-label="Træk ${E(u.name)} fra ${E(t.label)}"><b>${E(u.name)}</b><small>${ur.map(r=>E(r.label)).join(', ')||'ingen roller'}${u.is_admin?' · administrator':''}${Object.keys(u.exceptions).length?' · '+Object.keys(u.exceptions).length+' undtagelse(r)':''}</small></span>
+      <select aria-label="Handling for ${E(u.name)} i ${E(t.label)}" data-act="${u.id}"><option value="">Handling…</option>${rl.filter(r=>!u.roles.includes(r.id)).map(r=>`<option value="role:${r.id}">Tildel ${E(r.label)}</option>`).join('')}${tl.filter(x=>x.key!==t.key).map(x=>`<option value="move:${E(x.key)}">Til ${E(x.label)}…</option>`).join('')}<option value="remove">Fjern fra teamet…</option><option value="open">Åbn profil</option></select></div>`}).join('')||'<p class="hint">Ingen medlemmer endnu.</p>'}
+     ${out.length?`<div class="ua-form"><label style="flex:1">Tilføj person<select data-addto="${E(t.key)}">${out.map(u=>`<option value="${u.id}">${E(u.name)}</option>`).join('')}</select></label><button type="button" class="secondary" data-addbtn="${E(t.key)}">Tilføj</button></div>`:''}</section>`}).join('')}</div>`;
+  const on=(sel,fn)=>{const x=$q(sel,host);if(x)x.onclick=fn};on('#uaNewTeam',()=>editTeam());
+  $qa('[data-editteam]',host).forEach(b=>b.onclick=()=>editTeam(team(b.dataset.editteam)));
+  $qa('[data-addbtn]',host).forEach(b=>b.onclick=()=>A.addMember(+$q(`[data-addto="${b.dataset.addbtn}"]`,host).value,b.dataset.addbtn));
+  $qa('select[data-act]',host).forEach(s=>s.onchange=async()=>{const eid=+s.dataset.act,t=s.closest('[data-team]').dataset.team,v=s.value;s.value='';
+   if(v.startsWith('role:'))A.addRole(eid,+v.slice(5));else if(v.startsWith('move:'))askMove(eid,t,v.slice(5));else if(v==='remove')askRemove(eid,t);else if(v==='open'){S.sel=eid;renderSide()}});
+  // træk-og-slip (mus). Tastatur og skærmlæser bruger vælgerne ovenfor.
+  $qa('[draggable="true"]',host).forEach(d=>{d.addEventListener('dragstart',e=>{drag=JSON.parse(d.dataset.drag);e.dataTransfer.setData('text/plain',d.dataset.drag);e.dataTransfer.effectAllowed='copyMove'});d.addEventListener('dragend',()=>{drag=null;$qa('.over',host).forEach(x=>x.classList.remove('over'))})});
+  const getDrag=e=>{try{return JSON.parse(e.dataTransfer.getData('text/plain'))}catch(x){return drag}};
+  $qa('.ua-mem',host).forEach(m=>{m.addEventListener('dragover',e=>{if(drag&&drag.k==='role'){e.preventDefault();e.stopPropagation();m.classList.add('over')}});m.addEventListener('dragleave',()=>m.classList.remove('over'));
+   m.addEventListener('drop',e=>{const d=getDrag(e);if(!d||d.k!=='role')return;e.preventDefault();e.stopPropagation();m.classList.remove('over');const eid=+m.dataset.mem;if(user(eid).roles.includes(d.id)){say('Brugeren har allerede rollen.');return}A.addRole(eid,d.id)})});
+  $qa('.ua-card',host).forEach(c=>{c.addEventListener('dragover',e=>{if(drag&&drag.k==='user'){e.preventDefault();c.classList.add('over')}});c.addEventListener('dragleave',e=>{if(!c.contains(e.relatedTarget))c.classList.remove('over')});
+   c.addEventListener('drop',e=>{const d=getDrag(e);c.classList.remove('over');if(!d||d.k!=='user')return;e.preventDefault();const to=c.dataset.team,u=user(d.id);
+    if(u.teams.includes(to)){say(`${u.name} er allerede med i ${team(to).label}.`);return}
+    if(d.from&&d.from!==to)askMove(d.id,d.from,to);else A.addMember(d.id,to)})})}
+ // ---------- Adgang (matrix) ----------
+ function renderAccess(host){const F=FUN(),NA=S.base.not_assignable,act=users().filter(u=>S.status==='all'||u.active),rl=S.view.roles;
+  const head=`<tr><th scope="col">${S.mx==='users'?'Bruger':'Rolle'}</th>${F.map(f=>`<th scope="col" title="${E(f.label)}">${E(f.label.split(' (')[0])}</th>`).join('')}${NA.map(n=>`<th scope="col" class="na" title="${E(n.rule)}">${E(n.label)}*</th>`).join('')}${S.mx==='roles'?'<th scope="col">Brugere</th><th scope="col"></th>':''}</tr>`;
+  const naCells=()=>NA.map(n=>`<td class="na" title="${E(n.rule)}">regel</td>`).join('');
+  const rows=S.mx==='users'?act.map(u=>`<tr><th scope="row"><button type="button" class="linkbtn secondary" data-open="${u.id}" style="padding:3px 8px;margin:0">${E(u.name)}</button>${u.active?'':' <span class="hint">(inaktiv)</span>'}</th>${F.map(f=>{const lv=u.is_admin?'all':(u.perms[f.key]||'');const x=!u.is_admin&&(u.explain[f.key]||{}).source==='exception';return `<td title="${E(why(u,f))}">${lvl(lv,x)}</td>`}).join('')}${naCells()}</tr>`).join('')
+   :rl.filter(r=>!r.archived).map(r=>{const holders=users().filter(u=>u.roles.includes(r.id)).length;return `<tr><th scope="row">${E(r.label)}${r.team?` <span class="hint">· ${E((team(r.team)||{}).label||r.team)}</span>`:''}${r.is_lead?' <span class="ua-chip role">teamansvarlig</span>':''}</th>${F.map(f=>`<td>${lvl(r.perms[f.key]||'')}</td>`).join('')}${naCells()}<td>${holders}</td><td><button type="button" class="secondary" data-editrole="${r.id}" style="padding:4px 9px;font-size:11px;margin:0"${locked()?' disabled':''}>Ret</button>${holders?'':`<button type="button" class="secondary" data-archrole="${r.id}" style="padding:4px 9px;font-size:11px;margin:0 0 0 4px"${locked()?' disabled':''}>Arkivér</button>`}</td></tr>`}).join('');
+  host.innerHTML=`<div class="ua-tools"><div role="group" aria-label="Vis matrix for"><button type="button" class="${S.mx==='users'?'':'secondary'}" data-mx="users" aria-pressed="${S.mx==='users'}">Brugere</button><button type="button" class="${S.mx==='roles'?'':'secondary'}" data-mx="roles" aria-pressed="${S.mx==='roles'}">Roller</button></div>
+   ${S.mx==='users'?`<label style="display:inline-flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="uaInact"${S.status==='all'?' checked':''}> Vis også inaktive</label>`:`<button type="button" class="secondary" id="uaNewRole"${locked()?' disabled':''}>+ Ny rolle</button>`}</div>
+   <div class="ua-legend" aria-label="Forklaring">${lvl('edit')} kan se og rette ${lvl('view')} kan se ${lvl('')} ingen adgang ${lvl('view',true)} personlig undtagelse ${lvl('all')} administrator</div>
+   <div class="tablewrap"><table class="ua-matrix" id="uaMatrix"><thead>${head}</thead><tbody>${rows}</tbody></table></div>
+   <p class="hint" id="uaMatrixNote">* ${NA.map(n=>`${E(n.label)}: ${E(n.rule)}`).join(' · ')}. Kan ikke tildeles endnu. ${E(S.base.not_enforced)}</p>`;
+  $qa('[data-mx]',host).forEach(b=>b.onclick=()=>{S.mx=b.dataset.mx;render()});
+  const ia=$q('#uaInact',host);if(ia)ia.onchange=()=>{S.status=ia.checked?'all':'active';render()};
+  const nr=$q('#uaNewRole',host);if(nr)nr.onclick=()=>editRole();
+  $qa('[data-editrole]',host).forEach(b=>b.onclick=()=>editRole(role(+b.dataset.editrole)));
+  $qa('[data-archrole]',host).forEach(b=>b.onclick=()=>A.archiveRole(+b.dataset.archrole));
+  $qa('[data-open]',host).forEach(b=>b.onclick=()=>{S.sel=+b.dataset.open;renderSide()})}
+ // ---------- indlæsning ----------
+ // Gennemgang AFL-94-6: indlæsningen er en kladdehandling som de andre – ny generation, S.busy imens, og efter HVER await
+ // kontrolleres generationen. En ældre (eller samtidig, overhalet) indlæsning ændrer derfor hverken grundlag, visning,
+ // kladde eller før/efter. Det nye grundlag tages først i brug sammen med den forhåndsvisning, der passer til det.
+ async function load(box,keepTab){const gen=++S.gen;S.busy=true;S.box=box;if(!S.base)box.innerHTML='<p class="hint">Henter…</p>';
+  try{const r=await api('/api/access');if(gen!==S.gen)return;
+   if(!r.ok){box.innerHTML=`<p class="hint">${E(r.d.error||'Ingen adgang')}</p>`;return}
+   const draft=S.draft;let view=r.d,changes=[],stale=false,keep=draft;
+   if(draft.length){const p=await api('/api/access/preview',{rev:r.d.rev,changes:draft});if(gen!==S.gen)return;
+    if(p.ok){view=p.d.after;changes=p.d.changes;stale=p.d.stale}else{keep=[];say('Kladden passede ikke længere til de gemte rettigheder og er kasseret. Intet er ændret.',true)}}
+   S.base=r.d;S.draft=S.shown=keep;S.view=keep.length?view:r.d;S.changes=changes;S.stale=stale;render()}
+  finally{if(gen===S.gen)S.busy=false}}
+ window.crmUA.load=load;
+})();
 </script>
 </body></html>
