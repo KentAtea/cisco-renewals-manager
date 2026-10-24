@@ -24,11 +24,12 @@ import fun
 import koncern
 import finder, recon, history, renewal
 import activity
+import dktime   # v1.36.1 (#102): dansk dato til Ugens postmand ved deaktivering
 import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.35.3'
+VERSION='1.36.1'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -337,6 +338,7 @@ def init():
     c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,1)',(display_name,initials,'[]'))
   users.setup(c)   # v1.25.0: teams, administrator og flueben
   postman.setup(c)   # v1.25.1: ugens postmand (rotation og billeder gemmes kun lokalt)
+  postman.migrate_from_old(c)   # v1.36.1 (#115): rotation fra før v1.36.1 – denne uges postmand bevares (engang)
   ea_accounts.setup(c)   # v1.26.0: EA-test (#32) – egne eaa_-tabeller med datasæt 'real'/'demo'
   c.execute('CREATE TABLE IF NOT EXISTS quote_autosave (slot TEXT PRIMARY KEY, payload TEXT NOT NULL, updated TEXT NOT NULL)')
   c.execute('CREATE TABLE IF NOT EXISTS quotes (id INTEGER PRIMARY KEY, name TEXT, draft TEXT, dg TEXT, fx TEXT, fx_date TEXT, version INTEGER, created TEXT, source TEXT, lines TEXT)')
@@ -347,7 +349,7 @@ def init():
   c.execute('CREATE TABLE IF NOT EXISTS quote_fx_events (id INTEGER PRIMARY KEY, quote_id INTEGER NOT NULL, at TEXT NOT NULL, mode TEXT, fx TEXT, fx_date TEXT, source_rate TEXT, markup TEXT, source TEXT, reason TEXT, declared_by TEXT)')
   c.execute("CREATE TRIGGER IF NOT EXISTS quote_fx_events_no_update BEFORE UPDATE ON quote_fx_events BEGIN SELECT RAISE(ABORT,'Kurshistorik kan ikke ændres'); END")
   c.execute("CREATE TRIGGER IF NOT EXISTS quote_fx_events_no_delete BEFORE DELETE ON quote_fx_events BEGIN SELECT RAISE(ABORT,'Kurshistorik kan ikke slettes'); END")
-  for col,kind,default in [('fx_meta','TEXT',"'{}'"),('debtor_number','TEXT',"''"),('currency','TEXT',"'DKK'"),('currency_rate','TEXT',"''"),('language','TEXT',"'da'"),('owner','TEXT',"''"),('status','TEXT',"'Kladde'"),('archived','INTEGER','0'),('deleted','INTEGER','0'),('price_protection','TEXT',"''"),('kind','TEXT',"'renewal'")]:
+  for col,kind,default in [('fx_meta','TEXT',"'{}'"),('debtor_number','TEXT',"''"),('currency','TEXT',"'DKK'"),('currency_rate','TEXT',"''"),('language','TEXT',"'da'"),('owner','TEXT',"''"),('status','TEXT',"'Kladde'"),('archived','INTEGER','0'),('deleted','INTEGER','0'),('price_protection','TEXT',"''"),('kind','TEXT',"'renewal'"),('include_cost','INTEGER','0')]:   # include_cost: v1.36.1 (#89), standard fra
    if col not in columns:c.execute(f'ALTER TABLE quotes ADD COLUMN {col} {kind} DEFAULT {default}')
   quote_sync.setup(c)   # v1.28.0 (#50): booking, genåbning, tilbudshistorik og tilbuddets periode pr. linje
   baskets.setup(c)   # v1.31.0 (#59): fornyelseskurve og kurvtilknytninger (kan ikke slettes)
@@ -378,8 +380,55 @@ def save_employee(data):
    for token in [name,initials,*aliases]:
     if token.strip().casefold() in seen:raise ValueError('Alias/navn bruges allerede af '+seen[token.strip().casefold()]+': '+token)
   if eid and not data.get('active',True):users.guard_deactivate(c,eid)   # v1.25.0: den sidste administrator kan ikke deaktiveres
+  was=next((bool(e['active']) for e in existing if str(e['id'])==str(eid)),None) if eid else None
+  now_active=bool(data.get('active',True))
+  pm_this=postman.person_for(postman._state(c),dktime.today()) if eid and was is not None and was!=now_active else None   # v1.36.1 (#102)
+  changed_active=bool(eid) and was is not None and was!=now_active
   if eid:c.execute('UPDATE employees SET display_name=?,initials=?,aliases=?,active=? WHERE id=?',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True))),eid))
-  else:c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,?)',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True)))))
+  else:
+   c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,?)',(name,initials,json.dumps(aliases,ensure_ascii=False),int(bool(data.get('active',True)))))
+   eid=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+   # Gennemgang AFL-103-2 (P1): den gamle kolonne teams har standardværdien ["renewal"]. En NY bruger skal også i de gamle
+   # kolonner have ingen teams og ingen adgang – ellers giver afstemningen ved næste opstart (eller en ældre version)
+   # Renewal-adgang, som ingen administrator har valgt. Samme transaktion som oprettelsen.
+   cols={r[1] for r in c.execute('PRAGMA table_info(employees)')}
+   if 'teams' in cols:c.execute("UPDATE employees SET teams='[]' WHERE id=?",(eid,))
+   if 'perms' in cols:c.execute('UPDATE employees SET perms=NULL WHERE id=?',(eid,))
+   if 'is_admin' in cols:c.execute('UPDATE employees SET is_admin=0 WHERE id=?',(eid,))
+   # v1.36.1 (#99): en ny bruger hører straks til den nye adgangsmodel (ingen teams, roller eller adgang endnu)
+   users.register_new(c,eid,str(data.get('_actor') or ''))
+  # v1.36.1 (#102, regel 2): deaktiveres/genaktiveres en deltager i Ugens postmand, gælder det fra næste mandag
+  if changed_active:postman.active_change(c,eid,now_active,pm_this,str(data.get('_actor') or ''))
+  # v1.36.1 (#99): en åben kladde under Brugere og adgang bygger på brugerlisten – en ændring her gør den forældet (409)
+  if users._has_table(c,'access_users'):users._bump(c)
+  return int(eid)
+
+def employee_responsibilities(eid):
+ """v1.36.1 (#99/#30): åbne ansvar for en medarbejder – vises før deaktivering. Intet omfordeles eller blokeres (#30 er
+ ikke afklaret). Tæller på navn, initialer og aliaser (samme regel som overdragelsen)."""
+ with sqlite3.connect(DB) as c:
+  r=c.execute('SELECT display_name,initials,aliases,active,is_admin FROM employees WHERE id=?',(int(eid),)).fetchone()
+  if not r:raise ValueError('Medarbejder findes ikke')
+  # Gennemgang AFL-103-2 (P2): samme Unicode-regel på begge sider (Python casefold – som overdragelsen). SQLites LOWER
+  # kender kun A–Z, så "TEST ÆBLE" ville ikke matche "test æble".
+  names=sorted({x.strip().casefold() for x in [r[0],r[1],*json.loads(r[2] or '[]')] if x and x.strip()})
+  c.create_function('CRM_CF',1,lambda v:str(v or '').strip().casefold(),deterministic=True)
+  ph=','.join('?'*len(names)) or "''"
+  out=[]
+  def count(label,sql,args=()):
+   try:n=c.execute(sql,(*names,*args)).fetchone()[0]
+   except sqlite3.OperationalError:return
+   if n:out.append({'label':label,'count':n})
+  count('Subscriptions (ansvarlig)',f"SELECT COUNT(*) FROM sub_rows WHERE CRM_CF(agent) IN ({ph})")
+  closed=sorted(statuses.CLOSED)
+  count('Åbne fornyelseslinjer (Service Ansvarlig)',f"SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND CRM_CF(owner) IN ({ph}) "
+        f"AND COALESCE(customer_status,'') NOT IN ({','.join('?'*len(closed))})",closed)
+  count('Tilbud, der ikke er booket',f"SELECT COUNT(*) FROM quotes WHERE CRM_CF(owner) IN ({ph}) AND COALESCE(deleted,0)=0 AND COALESCE(booked_at,'')=''")
+  count('Åbne gentegningskladder',f"SELECT COUNT(*) FROM baskets WHERE CRM_CF(owner) IN ({ph}) AND state='open'")
+  try:
+   if c.execute('SELECT 1 FROM postman_rotation WHERE employee_id=?',(int(eid),)).fetchone():out.append({'label':'Med i Ugens postmand','count':1})
+  except sqlite3.OperationalError:pass
+  return {'id':int(eid),'name':r[0],'active':bool(r[3]),'is_admin':bool(r[4]),'items':out}
 
 def employee_discovery():
  """Read names from imported Atea data, without creating accounts or changing assignments."""
@@ -615,7 +664,7 @@ def calculate(lines,dg,fx,currency='DKK',currency_rate=None):
 
 QUOTE_LOG_FIELDS=(('name','kunde'),('debtor_number','debitornummer'),('price_protection','prisbeskyttelse'),('dg','DG'),('fx','kurs'),
                   ('fx_date','kursdato'),('currency','valuta'),('currency_rate','valutakurs'),('language','sprog'),('source','kilde'),
-                  ('owner','ansvarlig'),('status','status'))
+                  ('owner','ansvarlig'),('status','status'),('include_cost','medtag kostpriser'))   # v1.36.1 (#89)
 def quote_summary(q):
  """v1.30.0: sammendrag af et tilbud til aktivitetsloggen – alle gemte felter, der kan ændres, plus linjernes antal og total
  (ikke hele linjelisten). q: dict med kolonnenavne fra quotes."""
@@ -624,7 +673,7 @@ def quote_summary(q):
  except ValueError:lines=[]
  act=[x for x in lines if isinstance(x,dict) and x.get('excluded') is not True]
  tot=sum((D(str(x.get('sales_currency') or '0')) for x in act),D('0'))
- out={label:str(q.get(k) if q.get(k) is not None else '') for k,label in QUOTE_LOG_FIELDS}
+ out={label:(('ja' if q.get(k) else 'nej') if k=='include_cost' else str(q.get(k) if q.get(k) is not None else '')) for k,label in QUOTE_LOG_FIELDS}
  out|={'total':str(money(tot)),'tilvalgte linjer':len(act),'fravalgte linjer':len(lines)-len(act)}
  return out
 
@@ -694,6 +743,22 @@ def make_link_report_xlsx(data):
  ws.freeze_panes(4,0);ws.autofilter(3,0,3+len(rows),len(cols)-1)
  wb.close();return out.getvalue()
 
+def quote_include_cost(quote):
+ """v1.36.1 (#89): kostpriser kommer KUN med, når feltet er slået til på et Renewal-tilbud (aldrig EA)."""
+ keys=quote.keys()
+ return ('include_cost' in keys and bool(quote['include_cost'])) and (('kind' in keys and quote['kind']) or 'renewal')=='renewal'
+
+def line_cost(x):
+ """(kostpris pr. stk., kostpris i alt) i USD fra tilbudslinjens net_usd – samme tal som Navision-journalen. Ingen omregning."""
+ total=D(str(x.get('net_usd') or '0'));qty=D(str(x.get('qty') or 1))
+ return (money(total/qty) if qty else money(total)),money(total)
+
+def pdf_cost_columns(quote,lines,en=False):
+ """v1.36.1 (#89): PDF'ens kostpriskolonner – (overskrifter, værdier pr. linje). Tomme, når valget ikke gælder. Samme
+ funktion bruges af make_pdf, så indholdet også kan kontrolleres uden reportlab (fx i GitHub-testene)."""
+ if not quote_include_cost(quote):return [],[[] for _ in lines]
+ return (['Cost/unit (USD)','Cost total (USD)'] if en else ['Kostpris pr. stk. (USD)','Kostpris i alt (USD)']),[list(line_cost(x)) for x in lines]
+
 def make_customer_xlsx(quote):
  """Excel-compatible customer workbook generated with bundled XlsxWriter."""
  import xlsxwriter
@@ -725,12 +790,17 @@ def make_customer_xlsx(quote):
  ws.write('E7',tr('Gyldigt til','Valid until'),body);ws.write('G7',quote_valid_until(quote).strftime('%d.%m.%Y'),body)
  ws.merge_range('A10:K10',tr('PRODUKTER OG SERVICE','PRODUCTS AND SERVICES'),heading)
  headers=([ 'Product','Description','Serial number','Instance number','Subscription ID','Service','From','To','Quantity',f'Unit price ({cur})',f'Line total ({cur})'] if en else ['Produkt','Beskrivelse','Serienummer','Instansnummer','Subscription ID','Service','Fra','Til','Antal',f'Enhedspris ({cur})',f'Linjetotal ({cur})'])
+ cost=quote_include_cost(quote)   # v1.36.1 (#89): to ekstra kolonner efter salgspriserne – ellers findes de slet ikke i filen
+ if cost:
+  headers+=['Cost price per unit (USD)','Cost price total (USD)'] if en else ['Kostpris pr. stk. (USD)','Kostpris i alt (USD)']
+  for i in (11,12):ws.set_column(i,i,22)
  for i,h in enumerate(headers):ws.write(10,i,h,heading)
  lines=customer_visible_lines(quote)
  for i,x in enumerate(lines,11):
   ws.set_row(i,33)
   qty=D(str(x.get('qty') or 1));value=money(x.get('sales_currency',x.get('sales_dkk',0)))
   values=[x.get('product',''),x.get('description',''),str(x.get('serial') or ''),str(x.get('instance') or ''),str(x.get('subscription_id') or x.get('sub_id') or ''),service_label(x),excel_date(x.get('start','')),excel_date(x.get('end','')),float(qty),float(value/qty) if qty else 0,float(value)]
+  if cost:values+=[float(v) for v in line_cost(x)]
   for j,v in enumerate(values):ws.write(i,j,v,amount if j>=9 else (alternate if i%2==0 else body))
  r=11+len(lines)+1
  ws.merge_range(r,0,r,9,tr('TOTAL EKSKL. MOMS','TOTAL EXCL. VAT'),totaltext);ws.write_number(r,10,float(line_total(lines,'sales_currency')),totalfmt)
@@ -739,7 +809,7 @@ def make_customer_xlsx(quote):
  ws.merge_range(r+4,0,r+4,10,tr('Alle priser er ekskl. moms. Der tages forbehold for fejl og prisændringer.','All prices exclude VAT. Subject to errors and price changes.'),body)
  ws.merge_range(r+6,0,r+6,10,'Atea A/S · Lautrupvang 6 · 2750 Ballerup · +45 70 25 25 50 · atea.dk',body)
  ws.freeze_panes(11,0)
- if lines:ws.autofilter(10,0,10+len(lines),10)
+ if lines:ws.autofilter(10,0,10+len(lines),12 if cost else 10)
  wb.close();return out.getvalue()
 
 def make_xlsx(quote,kind):
@@ -874,8 +944,10 @@ def make_pdf(quote):
  story.extend([mast,Spacer(1,22)])
  story.extend([P(quote['name'],'ACustomer'),Spacer(1,19)])
  headers=['Product / serial','Description / service','Qty','Unit price','Total'] if en else ['Produkt / serienr.','Beskrivelse / service','Antal','Enhedspris','Total']
+ cost_head,cost_vals=pdf_cost_columns(quote,lines,en)   # v1.36.1 (#89): kun når valget er slået til på et Renewal-tilbud
+ cost=bool(cost_head);headers+=cost_head
  data=[[P(x,'AHead') for x in headers]]
- for x in lines:
+ for li,x in enumerate(lines):
   details=[str(x.get('product') or '—')]
   if x.get('serial'):details.append('S/N: '+str(x['serial']))
   if x.get('instance'):details.append('Instance: '+str(x['instance']))
@@ -883,8 +955,11 @@ def make_pdf(quote):
   if sub:details.append('Subscription ID: '+str(sub))
   desc=[str(x.get('description') or ''),service_label(x),(excel_date(x.get('start')) or '—')+' – '+(excel_date(x.get('end')) or '—')]
   qty=D(str(x.get('qty') or 1));amount=money(x.get('sales_currency',x.get('sales_dkk',0)))
-  data.append([Paragraph('<br/>'.join(escape(z) for z in details),st['ASmall']),Paragraph('<br/>'.join(escape(z) for z in desc),st['ASmall']),P(x.get('qty') or 1),P(fmt(amount/qty) if qty>0 else '—','ARight'),P(fmt(amount),'ARight')])
- tbl=Table(data,colWidths=[cw*.29,cw*.35,cw*.08,cw*.14,cw*.14],repeatRows=1,hAlign='LEFT')
+  row=[Paragraph('<br/>'.join(escape(z) for z in details),st['ASmall']),Paragraph('<br/>'.join(escape(z) for z in desc),st['ASmall']),P(x.get('qty') or 1),P(fmt(amount/qty) if qty>0 else '—','ARight'),P(fmt(amount),'ARight')]
+  if cost:row+=[P(fmt(v),'ARight') for v in cost_vals[li]]
+  data.append(row)
+ widths=[cw*.22,cw*.26,cw*.06,cw*.115,cw*.115,cw*.11,cw*.11] if cost else [cw*.29,cw*.35,cw*.08,cw*.14,cw*.14]
+ tbl=Table(data,colWidths=widths,repeatRows=1,hAlign='LEFT')
  tbl.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),pale),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor(A.GREY_25)]),('VALIGN',(0,0),(-1,-1),'TOP'),('TOPPADDING',(0,0),(-1,-1),9),('BOTTOMPADDING',(0,0),(-1,-1),9),('LINEBELOW',(0,0),(-1,0),.8,colors.HexColor(A.GREY_200)),('LINEBELOW',(0,1),(-1,-1),.4,colors.HexColor(A.GREY_100))]));story.extend([tbl,Spacer(1,8)])
  bar=Table([[P('TOTAL EKSKL. MOMS' if not en else 'TOTAL EXCL. VAT','AWhite'),P(cur+' '+fmt(total),'ATotal')]],colWidths=[cw*.6,cw*.4]);bar.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),green),('TOPPADDING',(0,0),(-1,-1),10),('BOTTOMPADDING',(0,0),(-1,-1),10)]));story.extend([bar,Spacer(1,16)])
  story.extend([P('Levering og betingelser' if not en else 'Delivery and terms','AHead'),Spacer(1,7),P('• Alle priser er ekskl. moms.' if not en else '• All prices exclude VAT.'),P('• Tilbuddet er gyldigt til '+expiry.strftime('%d.%m.%Y') if not en else '• Offer valid until '+expiry.strftime('%d.%m.%Y')),P('• Der tages forbehold for fejl og prisændringer.' if not en else '• Subject to errors and price changes.')])
@@ -1092,6 +1167,12 @@ class Handler(BaseHTTPRequestHandler):
    except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p=='/api/postman':   # v1.25.1: ugens postmand – synlig for alle profiler og teams
    self.respond(200,postman.current(DB));return
+  elif re.fullmatch(r'/api/photo/\d+',p):   # v1.36.1 (#102): profilbillede (samme billede i toplinje, profil og postmandkort)
+   with sqlite3.connect(DB) as c:
+    try:r=c.execute('SELECT mime,data FROM employee_photos WHERE employee_id=?',(int(p.rsplit('/',1)[-1]),)).fetchone()
+    except sqlite3.OperationalError:r=None
+   if not r:self.respond(404,{'error':'Intet billede'});return
+   self.send_response(200);self.send_header('Content-Type',r[0]);self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(r[1])));self.end_headers();self.wfile.write(r[1]);return
   elif p=='/api/postman/config':
    try:self.need_admin()
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
@@ -1108,6 +1189,14 @@ class Handler(BaseHTTPRequestHandler):
    return
   elif p=='/api/employees':
    self.respond(200,{'employees':employee_list(),'discovered':employee_discovery()});return
+  elif p=='/api/employees/responsibilities':   # v1.36.1 (#99): åbne ansvar før deaktivering – kun administrator
+   from urllib.parse import parse_qs
+   try:
+    self.need_admin()
+    self.respond(200,employee_responsibilities(int(parse_qs(urlparse(self.path).query).get('id',['0'])[0] or 0)))
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True})
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
   elif p=='/api/subscriptions/lines':
    from urllib.parse import parse_qs
    sid=parse_qs(urlparse(self.path).query).get('id',[''])[0]
@@ -1212,7 +1301,8 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+str(exc),'hint':f'Kør {PDF_INSTALLER} ved manglende reportlab, og genstart programmet.' if kind=='pdf' else ''})
     return
    self.alog('export','quote',f"{(row['kind'] if 'kind' in row.keys() else '') or 'renewal'}:{row['draft']}",ref=f"{row['draft']} v{row['version']}",customer=row['name'] or '',
-             details={'eksport':{'pdf':'Kundetilbud (PDF)','customer':'Kundetilbud (Excel)','journal':'Navision-journal'}[kind],'quote_id':int(qid)})   # v1.30.0
+             details={'eksport':{'pdf':'Kundetilbud (PDF)','customer':'Kundetilbud (Excel)','journal':'Navision-journal'}[kind],'quote_id':int(qid),
+                      'med kostpriser':'ja' if kind in ('pdf','customer') and quote_include_cost(row) else 'nej'})   # v1.30.0 · v1.36.1 (#89)
    filename=clean_name(row['draft'])+('_'+clean_name(row['name']) if kind in ('pdf','customer') and row['name'] else '')+('_Kundetilbud.pdf' if kind=='pdf' else '_Kundetilbud.xlsx' if kind=='customer' else '_Journal.xlsx')
    self.send_response(200);self.send_header('Content-Type','application/pdf' if kind=='pdf' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{filename}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p in ('/api/activity','/api/activity/log','/api/activity/verify'):
@@ -1263,7 +1353,7 @@ class Handler(BaseHTTPRequestHandler):
  # profilskifteren i browseren og giver ikke reel adgangsbeskyttelse. Før der findes en administrator, er alt åbent som hidtil.
  ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/access/preview','/api/access/save','/api/subscriptions/import',
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
-             '/api/settings/proxy','/api/backups/now','/api/postman/config','/api/postman/photo',
+             '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
  FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
@@ -1335,12 +1425,42 @@ class Handler(BaseHTTPRequestHandler):
      else:r={'/api/eaa/customer/create':ea_accounts.create_customer,'/api/eaa/customer/update':ea_accounts.update_customer,
              '/api/eaa/activity':ea_accounts.add_activity,'/api/eaa/opp':ea_accounts.save_opp}.get(p,lambda c,d,a:ea_accounts.set_task_done(c,d))(c,d,actor)
     self.respond(200,r);return
-   if p in ('/api/postman/config','/api/postman/photo'):   # v1.25.1: kun administrator (ADMIN_POST)
+   if p in ('/api/postman/photo','/api/me/photo'):   # v1.25.1: administrator (ADMIN_POST) · v1.36.1 (#102): /api/me/photo = kun EGET billede
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>700000:raise ValueError('Ugyldig forespørgsel eller for stort billede')
     d=json.loads(self.rfile.read(length))
-    with sqlite3.connect(DB) as c:
-     r=postman.save_config(c,d) if p=='/api/postman/config' else postman.save_photo(c,d)
+    c=sqlite3.connect(DB,timeout=30,isolation_level=None)
+    try:
+     c.execute('BEGIN IMMEDIATE')
+     if p=='/api/me/photo':   # serveren afgør, hvis billede: den valgte profils eget ID – aldrig et ID fra browseren
+      prof=users.profile(c,self.profile_name())
+      if not prof:raise users.Forbidden('Vælg din testprofil først. Du kan kun skifte dit eget billede.')
+      d={k:v for k,v in d.items() if k in ('data','remove')}|{'id':prof['id']}
+     r=postman.save_photo(c,d)
+     activity.log(c,'employee_photo','user',str(r['id']),new='billede' if r['photo'] else 'intet billede',customer='',
+                  details={'selvbetjening':p=='/api/me/photo'})
+     c.execute('COMMIT')
+    except BaseException:
+     if c.in_transaction:c.execute('ROLLBACK')
+     raise
+    finally:c.close()
+    self.respond(200,r);return
+   if p in ('/api/postman/preview','/api/postman/save'):   # v1.36.1 (#102): kun administrator (ADMIN_POST); regler 1–7 i postman.py
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>20000:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length))
+    c=sqlite3.connect(DB,timeout=30,isolation_level=None)
+    try:
+     c.execute('BEGIN IMMEDIATE')
+     if p=='/api/postman/preview':r=postman.preview(c,d);c.execute('ROLLBACK')
+     else:r=postman.save(c,d,self.profile_name());c.execute('COMMIT')
+    except postman.Stale as e:
+     if c.in_transaction:c.execute('ROLLBACK')
+     self.respond(409,{'error':str(e),'stale':True});return
+    except BaseException:
+     if c.in_transaction:c.execute('ROLLBACK')
+     raise
+    finally:c.close()
     self.respond(200,r);return
    if p=='/api/users/access':
     length=int(self.headers.get('Content-Length','0'))
@@ -1419,9 +1539,9 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/employees/save':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<12000:raise ValueError('Ugyldige medarbejderdata')
-    d=json.loads(self.rfile.read(length));save_employee(d)
-    self.alog('employee_saved','user',str(d.get('id') or ''),new=str(d.get('display_name',''))[:80],details={'aktiv':d.get('active'),'initialer':str(d.get('initials',''))[:30]})
-    self.respond(200,{'ok':True,'employees':employee_list()});return
+    d=json.loads(self.rfile.read(length));eid=save_employee(d)
+    self.alog('employee_saved','user',str(eid),new=str(d.get('display_name',''))[:80],details={'aktiv':d.get('active'),'initialer':str(d.get('initials',''))[:30],'ny':not d.get('id')})
+    self.respond(200,{'ok':True,'id':eid,'employees':employee_list()});return
    if p=='/api/subscriptions/import':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<=30000000:raise ValueError('Ugyldig filstørrelse')
@@ -1681,6 +1801,10 @@ class Handler(BaseHTTPRequestHandler):
      with sqlite3.connect(DB) as c0:
       k0=c0.execute('SELECT kind FROM quotes WHERE id=?',(int(data['quote_id']),)).fetchone()
      if k0:self.need('quotes_'+('ea' if (k0[0] or '')=='ea' else 'renewal'))
+    # v1.36.1 (#89): "Medtag kostpriser" findes kun på Renewal-tilbud (også når et eksisterende EA-tilbud gemmes)
+    include_cost=data.get('include_cost') is True
+    if include_cost and (qkind=='ea' or (data.get('quote_id') is not None and k0 and (k0[0] or '')=='ea')):
+     raise ValueError('Kostpriser kan kun medtages i Renewal-tilbud. Intet er gemt.')
     if qkind=='ea':debtor=''  # v1.17.0: Cisco EA Team – no Navision debtor/journal
     if qkind=='ea' and not draft:raise ValueError('Tilbudsreference mangler. Importér Cisco EA-filen igen.')
     if not name or not draft:raise ValueError('Kunde og Navision-kladdenummer er påkrævet')
@@ -1714,15 +1838,15 @@ class Handler(BaseHTTPRequestHandler):
       fx_meta=check_fx_meta(data,c.execute('SELECT fx,fx_date,fx_meta FROM quotes WHERE id=?',(existing_id,)).fetchone())
       c.execute('UPDATE quotes SET fx_meta=? WHERE id=?',(fx_meta,existing_id))
       log_fx_event(c,existing_id,data['fx'],fx_meta)
-      c.execute('UPDATE quotes SET price_protection=?,debtor_number=?,name=?,dg=?,fx=?,fx_date=?,currency=?,currency_rate=?,language=?,source=?,lines=?,owner=?,status=? WHERE id=?',
-       (pp,debtor,name,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '')),language,str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde')),existing_id))
+      c.execute('UPDATE quotes SET price_protection=?,debtor_number=?,name=?,dg=?,fx=?,fx_date=?,currency=?,currency_rate=?,language=?,source=?,lines=?,owner=?,status=?,include_cost=? WHERE id=?',
+       (pp,debtor,name,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '')),language,str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde')),int(include_cost),existing_id))
       after_cur=c.cursor();after_cur.row_factory=sqlite3.Row
       after=dict(after_cur.execute('SELECT * FROM quotes WHERE id=?',(existing_id,)).fetchone())
       ka,kb=quote_diff(quote_summary(prev),quote_summary(after),prev.get('lines'),after.get('lines'))
       if ka:log_quote(c,'quote_updated',existing_id,ka,kb)   # v1.30.0: alle ændrede felter (fx prisbeskyttelse, debitornummer)
       c.commit()   # v1.28.0: gemt, før linjerne i Fornyelsesoverblikket opdateres (egen transaktion)
       sync=self.quote_sync(existing_id)   # v1.28.0 (#50) – kun Renewal-tilbud
-      self.respond(200,{'version':old[2],'id':existing_id,'message':'Tilbud opdateret','sync':sync});return
+      self.respond(200,{'version':old[2],'id':existing_id,'message':'Tilbud opdateret','sync':sync,'include_cost':include_cost});return
      # "Gem som ny version" af et eksisterende tilbud: kontrollér mod seneste version; helt nyt tilbud: ingen undtagelser
      bk=quote_sync.draft_booked(c,qkind,draft)
      if bk and not data.get('confirm_booked'):   # v1.28.0 (#50): ny version ophæver ikke bookingen, men kræver bekræftelse
@@ -1731,7 +1855,12 @@ class Handler(BaseHTTPRequestHandler):
      fx_meta=check_fx_meta(data,prior)
      previous=c.execute("SELECT MAX(version) FROM quotes WHERE draft=? AND COALESCE(kind,'renewal')=?",(draft,qkind)).fetchone()[0] or 0
      version=previous+1
-     c.execute('INSERT INTO quotes(kind,price_protection,debtor_number,name,draft,dg,fx,fx_date,currency,currency_rate,language,version,created,source,lines,owner,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(qkind,pp,debtor,name,draft,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '' )),language,version,datetime.datetime.now().isoformat(timespec='seconds'),str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde'))))
+     # v1.36.1 (#89): en kopi til et andet tilbud (andet kladdenummer end det åbnede) starter med kostpriser slået fra –
+     # medmindre brugeren har bekræftet valget for netop denne kopi (include_cost_ack fra bekræftelsen i browseren)
+     if include_cost and data.get('quote_id') is not None and not data.get('include_cost_ack'):
+      src=c.execute('SELECT draft FROM quotes WHERE id=?',(int(data['quote_id']),)).fetchone()
+      if src and (src[0] or '')!=draft:include_cost=False
+     c.execute('INSERT INTO quotes(kind,price_protection,debtor_number,name,draft,dg,fx,fx_date,currency,currency_rate,language,version,created,source,lines,owner,status,include_cost) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(qkind,pp,debtor,name,draft,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '' )),language,version,datetime.datetime.now().isoformat(timespec='seconds'),str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde')),int(include_cost)))
      saved_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
      c.execute('UPDATE quotes SET fx_meta=? WHERE id=?',(fx_meta,saved_id))
      log_fx_event(c,saved_id,data['fx'],fx_meta)
@@ -1739,7 +1868,7 @@ class Handler(BaseHTTPRequestHandler):
      log_quote(c,'quote_created' if version==1 else 'quote_new_version',saved_id,None,quote_summary(dict(new_cur.execute('SELECT * FROM quotes WHERE id=?',(saved_id,)).fetchone())))   # v1.30.0
      deadlines.ensure_quotes(c)   # #64: fristen regnes fra oprettelsesdatoen og gemmes én gang (samme transaktion)
     sync=self.quote_sync(saved_id) if qkind=='renewal' else None   # v1.28.0 (#50)
-    self.respond(200,{'version':version,'id':saved_id,'message':'Tilbudsversion gemt lokalt','sync':sync});return
+    self.respond(200,{'version':version,'id':saved_id,'message':'Tilbudsversion gemt lokalt','sync':sync,'include_cost':include_cost});return
    if p=='/api/quote-action':
     qid=int(data['id']);action=data['action']
     if action not in ('status','owner','archive','restore','trash','untrash','book','reopen'):raise ValueError('Ukendt handling')

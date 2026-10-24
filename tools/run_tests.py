@@ -59,6 +59,8 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('qs_test', [], ()), ('link_report_test', [], ()), ('new_coverage_test', [], ()),
     ('subs_search_test', [], ()), ('home_speed_test', [], ()),
     ('gk_terms_test', [], ()), ('access_model_test', [], ()),   # #73 (v1.35.4) og #55 (v1.36.0)
+    ('postman_rotation_test', [], ()),   # #102 (v1.36.1): rotationsregler 1–7
+    ('user_admin_test', [], ()),   # #99 (v1.36.1, AFL-103-2): ny bruger uden adgang efter genstart; åbne ansvar med æ/ø/å
     ('pending_decline_test', [], ()),   # #74 del 1 (v1.37.0): foreløbigt fravalg i tilbud
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
@@ -79,6 +81,9 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('gk_terms_ui_test', [], (S, F, B)),          # #73 (v1.35.4)
     ('access_model_http_test', [], (S, F)),       # #55 (v1.36.0): rettigheder – egen tom database
     ('access_ui_test', [], (S, F, B)),             # #55 (v1.36.0 del B): siden Brugere og adgang – egen tom database
+    ('user_admin_ui_test', [], (S, F, B)),         # #99 (v1.36.1): samlet brugeradministration og matrix-dropdown – egen tom database
+    ('postman_ui_test', [], (S, F, B)),            # #102 (v1.36.1): toplinje, Min profil, Ugens postmand – egen tom database
+    ('cost_price_test', [], (S, F, B)),            # #89 (v1.36.1): "Medtag kostpriser" i kundetilbud Excel/PDF – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
     # access_test/teams-testene (de giver 403 "Uden valgt profil …"). Derfor starter gruppen altid med frisk database.
     ('fx_test', [], (S, F, B)),
@@ -100,7 +105,6 @@ REST_SERVER = [  # resten af servertestene (~6-7 min.) – kun lokalt/manuelt (s
     ('ea_accounts_ui_test', [], (S, F, B)),
     ('ea_fy27_ui_test', [], (S, F, B)),
     ('basket_ui_test', [], (S, F, B)),
-    ('postman_ui_test', [], (S, F, B)),
     ('subs_search_ui_test', ['ark'], (S, F, B)),
     # Ustabil (som activity_ui_test): fejler ind imellem ved "Profil og bruger kan ikke hentes ved opstart"
     # (30 sek. ventetid) – også på main. Ikke i ci, før den er gjort stabil i en særskilt opgave.

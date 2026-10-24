@@ -52,8 +52,8 @@ Bevis for at fejl opdages: `--inject-fail` (bevidst fejlende test) og `--inject-
 
 | Suite | Indhold | Tid (Linux, ca.) | Hvor |
 |---|---|---|---|
-| `core` | 36 hurtige tests uden server | ca. 1 min. | lokalt |
-| `ci` (standard) | `core` + 22 udvalgte server-/browsertests | ca. 5 min. lokalt; ca. 4–5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
+| `core` | 38 hurtige tests uden server | ca. 1 min. | lokalt |
+| `ci` (standard) | `core` + 25 udvalgte server-/browsertests | ca. 5 min. lokalt; ca. 4–5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
 | `full` | `ci` + resten af server-/browsertestene | 10–12 min. | lokalt/manuelt |
 | `slow` | `speed_test` (60.000 linjer) og `large_import_test` (120.003 linjer) | 5–6 min. | lokalt/manuelt |
 | `all` | `full` + `slow` | 16–18 min. | lokalt/manuelt |
@@ -85,7 +85,7 @@ koblingsresultat, QS-import, fristoverførsel og søgning i Subscriptions – og
 | `home_speed_ui_test` | **Ustabil:** fejler ind imellem ved "Profil og bruger kan ikke hentes ved opstart" (30 sek. ventetid) – også på main. | I `full` |
 | `deadline_ui_test` | Genstarter selv programmet med simuleret dato og kalder `stop_server.py`, som stopper **alle** `app.py`-processer. | Kun manuelt, når intet andet program kører |
 | `subs_search_ui_test ark` | Anden rækkefølge af samme test; `cisco` er i `ci`. | I `full` |
-| Øvrige servertests (`teams_ui_test`, `home_access_test`, `ea_accounts_ui_test`, `ea_fy27_ui_test`, `basket_ui_test`, `postman_ui_test`, `speed_ui_test`, `wait_ui_test`, `kam_ui_test`, `renewal_ui`, `recon_ui`, `ui_test`, `sidebar_test`, `cf_ui_test2`) | Holder GitHub-tiden nede (ca. 7 min. ekstra pr. kørsel). | I `full` |
+| Øvrige servertests (`teams_ui_test`, `home_access_test`, `ea_accounts_ui_test`, `ea_fy27_ui_test`, `basket_ui_test`, `speed_ui_test`, `wait_ui_test`, `kam_ui_test`, `renewal_ui`, `recon_ui`, `ui_test`, `sidebar_test`, `cf_ui_test2`) | Holder GitHub-tiden nede (ca. 7 min. ekstra pr. kørsel). | I `full` |
 | `renewal_ui`, `recon_ui`, `ui_test`, `sidebar_test`, `cf_ui_test2`, `kam_ui_test` | Kontrollerer ikke selv resultater – kun programfejl/undtagelser opdages. Markeres "kun programfejl kontrolleres". | I `full` |
 | `speed_test`, `large_import_test`, `speed_test.py 830000`, `http_test.py --big` | Store datamængder/lang tid. `--big` kræver en datafil, der ikke ligger i repoet. | `slow` / manuelt |
 | `mac_compat_test` | Kan starte `START_MAC.command` og kalde `stop_server.py`, som stopper **alle** `app.py`-processer på maskinen, når `python3.10` findes på stien. Bruger selv port 8765. | Kun manuelt, når intet andet program kører |

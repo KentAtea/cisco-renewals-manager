@@ -72,6 +72,36 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Kostpriser i kundetilbud – #89 (ejerens beslutninger 24-10-2026)
+
+- Kundetilbud Excel og PDF; kun Renewal (EA aldrig); valget gemmes på tilbuddet, indtil det slås fra (erstatter
+  anbefalingen "pr. eksport"). Fra som standard, bekræftelse (Annullér = fra), markering, mens det er til.
+- Kolonner "Kostpris pr. stk. (USD)" = net_usd/antal og "Kostpris i alt (USD)" = net_usd; ingen omregning, ingen DG.
+- Ny version arver; kopi til et andet kladdenummer starter fra. Navision-journalen er uændret.
+- Log: tilbudsfeltet "medtag kostpriser" (QUOTE_LOG_FIELDS) og "med kostpriser: ja/nej" på eksporten.
+- Version: v1.36.1 (PR C, sammen med #99 og #102).
+
+## Toplinje, Min profil og Ugens postmand – #102 (ejerens beslutninger 24-10-2026)
+
+- Klokke og profilbillede i toplinjen ("TESTSIMULERING – ikke login"); Min profil: kun eget billede (serveren kontrollerer).
+  Senere (ikke bygget): nulstil adgangskode (når login kommer, #31) og notifikationer på mail.
+- Ugens postmand til højre; deltagelse på brugerprofilen (administrator); rækkefølge med træk/knapper; 8 uger før/efter;
+  +/− folder kun indstillingerne.
+- Rotation: alle ændringer gælder fra næste mandag; denne uges postmand ændres aldrig; næste uge = efter denne uges postmand
+  i den nye rækkefølge (regler 1–7 på #102). Konsekvens: også den første postmand ved en ny opsætning starter næste mandag.
+- Version: v1.36.1 (PR B oven på PR A).
+
+## Samlet brugeradministration – #99 (ejerens beslutninger 24-10-2026)
+
+- Al brugeradministration under Brugere og adgang → Brugere: Opret bruger, ret profil, deaktivér/genaktivér på profilen
+  med visning af åbne ansvar (#30 – ingen automatisk omfordeling eller blokering), aktiv/inaktiv-filter. Den gamle
+  sektion "Brugere / medarbejdere" er fjernet, efter at alle funktioner (inkl. aliaser og overdragelse af subscriptions)
+  er flyttet.
+- Matrix: klik på cellen → Ingen adgang / Se / Se og rette (kun gyldige niveauer) + Følg roller. Personændring = personlig
+  undtagelse med årsag; kladde → før/efter → Gem/Annullér. "Alt" hedder Administrator og styres kun på profilen (med
+  bekræftelse). Import/eksport/sletning udvides ikke.
+- Version: v1.36.1 (PR A = #99, PR B = #102), før #74 PR 1.
+
 ## Brugere, teams, roller og adgang – #55 (ejerens beslutninger 23-10-2026)
 
 - **Version:** #55 = **v1.36.0** (to PR'er: A model og server, B brugerflade; udgives samlet). #74 → v1.37.0, #75 → v1.38.0.
