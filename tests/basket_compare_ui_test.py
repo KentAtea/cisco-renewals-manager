@@ -135,6 +135,55 @@ with sync_playwright() as p:
     h = pg.inner_text('#histBody')
     check('Gentegningskladde sammenholdt med CCWR-eksport' in h and 'Bo · testprofil' in h, 'Historikken viser sammenholdningen med person')
     pg.click('#histClose')
+
+    print('3) Sene svar overtager ikke en ny dialog (gennemgang af PR #119):')
+    held, posts, previews = [], [], {}
+    def hold(route):
+        held.append(route)
+    pg.route('**/api/baskets/compare/preview**', hold)
+    pg.on('request', lambda r: posts.append(json.loads(r.post_data)) if r.method == 'POST' and '/api/baskets/compare/confirm' in r.url else None)
+    def on_resp(r):
+        if '/api/baskets/compare/preview' in r.url:
+            try: previews[urllib.parse.unquote(r.request.headers.get('x-filename', ''))] = r.json()
+            except Exception: pass
+    pg.on('response', on_resp)
+    def release(i):
+        held[i].continue_(); pg.wait_for_timeout(1200)
+    fA, fB, fC = (os.path.abspath(f'shots/ccwr_{k}.xlsx') for k in 'ABC')
+    open(fA, 'wb').write(FILE)                                               # GK-00001: linje 4 mangler → kræver valg
+    open(fB, 'wb').write(quote_file([(n, 0) for n in (1, 2, 3, 4, 5, 6)]))   # GK-00001: alt stemmer
+    open(fC, 'wb').write(quote_file([(7, 0)]))                               # GK-00002: linje 7 kan lægges i
+    def ncompares(b): return len(call('GET', f'/api/baskets/detail?id={b}', profile=REN)[1]['compares'])
+    n1, n2 = ncompares(bid), ncompares(bid2)
+    # a) To kladder: preview A på GK-00001 holdes tilbage; Escape; ny dialog på GK-00002 med fil C; C svarer, derefter A.
+    pg.click('#bkCompare'); pg.wait_for_selector('#bkCmpFile', state='attached'); pg.set_input_files('#bkCmpFile', fA); pg.wait_for_timeout(500)
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    check(not pg.locator('#bkCmpDlg').is_visible() and len(held) == 1, 'Escape lukker dialogen, mens svaret på fil A holdes tilbage')
+    pg.click('#bkList tr[data-bk] >> text=GK-00002'); pg.wait_for_selector('#bkDetail h3 >> text=GK-00002')
+    pg.click('#bkCompare'); pg.wait_for_selector('#bkCmpFile', state='attached'); pg.set_input_files('#bkCmpFile', fC); pg.wait_for_timeout(500)
+    release(1); release(0)
+    txt = pg.inner_text('#bkCmpPlan')
+    check('Sammenhold GK-00002' in pg.inner_text('#bkCmpTitle') and 'ccwr_C.xlsx' in txt and 'ccwr_A.xlsx' not in txt and 'lægges i GK-00002' in txt,
+          'Det sene svar for GK-00001 overtager ikke dialogen for GK-00002')
+    pg.click('#bkCmpGo'); pg.wait_for_timeout(1800)
+    check(posts and posts[-1]['basket_id'] == bid2 and posts[-1]['token'] == previews.get('ccwr_C.xlsx', {}).get('token'),
+          f"Gem sender GK-00002 med fil C's forhåndsvisning ({posts[-1].get('basket_id') if posts else None})")
+    check(ncompares(bid2) == n2 + 1 and ncompares(bid) == n1, 'Sammenholdningen er gemt på GK-00002 – intet på GK-00001')
+    # b) Samme kladde: fil A og derefter fil B; B svarer først, A sidst → B gælder, og Gem sender B.
+    held.clear()
+    pg.click('#bkList tr[data-bk] >> text=GK-00001'); pg.wait_for_selector('#bkDetail h3 >> text=GK-00001')
+    pg.click('#bkCompare'); pg.wait_for_selector('#bkCmpFile', state='attached')
+    pg.set_input_files('#bkCmpFile', fA); pg.wait_for_timeout(400); pg.set_input_files('#bkCmpFile', fB); pg.wait_for_timeout(400)
+    check(len(held) == 2, 'To forhåndsvisninger holdes tilbage')
+    release(1); release(0)
+    txt = pg.inner_text('#bkCmpPlan')
+    check('ccwr_B.xlsx' in txt and 'ccwr_A.xlsx' not in txt, 'Det seneste filvalg (B) gælder, selv om svaret på A kommer sidst')
+    check(not pg.locator('#bkCmpGo').is_disabled(), 'Gem er muligt (B kræver intet valg – A ville have krævet et valg)')
+    pg.click('#bkCmpGo'); pg.wait_for_timeout(1800)
+    check(posts[-1]['basket_id'] == bid and posts[-1]['token'] == previews.get('ccwr_B.xlsx', {}).get('token') and posts[-1]['token'] != previews.get('ccwr_A.xlsx', {}).get('token'),
+          'Gem sender GK-00001 med fil B\'s forhåndsvisning')
+    check(ncompares(bid) == n1 + 1, 'Én ny sammenholdning på GK-00001')
+    pg.unroute('**/api/baskets/compare/preview**')
     check(not errs, f'Ingen JavaScript-fejl ({errs[:2]})')
     br.close()
 

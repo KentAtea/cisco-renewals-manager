@@ -202,6 +202,61 @@ try:
 except baskets.Conflict as e:
     check('ikke åben' in str(e), 'Lukket kladde afvises')
 
+print('9) NEW holdes adskilt fra fornyelsesmatch (gennemgang af PR #119):')
+# Kladden GK-00001 har nu linje 1, 2 (låst), 3, 4, 6, 7, 8.
+pn = preview(AID, [L(1), L(3), L(4, type='NEW'), L(6), L(7), L(8)])
+check(INST(4) in grp(pn, 'missing') and grp(pn, 'missing')[INST(4)]['state'] == 'choice' and INST(4) not in grp(pn, 'match'),
+      'NEW alene for en kladdelinje giver ikke "Stemmer" – fornyelsen mangler og kræver fortsat et valg')
+check([x['state'] for x in pn['groups']['extra'] if x['instance'] == INST(4)] == ['new_coverage'], 'NEW-linjen vises som ny dækning (kan ikke vælges)')
+def tenth(spec):
+    q = preview(AID, [L(1), L(3), L(4), L(6), L(7), L(8)] + spec)
+    return sorted(x['state'] for x in q['groups']['extra'] if x['instance'] == INST(10)), [s for s in q['skipped'] if INST(10) in s['line']], q
+a1, s1, q1 = tenth([L(10, type='NEW'), L(10)])
+a2, s2, q2 = tenth([L(10), L(10, type='NEW')])
+check(a1 == a2 == ['new_coverage', 'selectable'] and not s1 and not s2,
+      f"[NEW, RENEW] og [RENEW, NEW] med samme nummer giver samme resultat ({a1} / {a2})")
+log9, comp9 = nlog(), ncomp()
+r9 = basket_compare.confirm(db, {'token': q1['token'], 'key': q1['key'], 'missing': {}, 'extra': {'I:' + INST(10): {'add': True}}}, 'Anna')
+check(r9['counts']['added'] == 1 and INST(10) in members(AID), 'Fornyelseslinjen kan lægges i, selv om NEW med samme nummer står først')
+with sqlite3.connect(db) as c:
+    dec = dict(c.execute("SELECT state,decision FROM basket_compare_lines WHERE compare_id=(SELECT MAX(id) FROM basket_compares) AND instance=?", (INST(10),)).fetchall())
+check(dec == {'selectable': 'add', 'new_coverage': ''}, f'Kun fornyelseslinjen får beslutningen "lagt i" ({dec})')
+
+print('10) En nyere sammenholdning gør ældre forhåndsvisninger forældede (gennemgang af PR #119):')
+spec10 = [L(1), L(3), L(6), L(7), L(8), L(10)]   # linje 4 mangler; linje 2 er låst
+pa, pb = preview(AID, spec10), preview(AID, spec10)
+mid4 = grp(pa, 'missing')[INST(4)]['member_id']
+check(pa['key'] == pb['key'], 'To samtidige forhåndsvisninger har samme kontrolnøgle')
+rb = basket_compare.confirm(db, {'token': pb['token'], 'key': pb['key'], 'missing': {str(mid4): {'action': 'decline', 'reason': 'Kunden har fravalgt'}}}, 'Bo')
+log10, comp10 = nlog(), ncomp()
+try:
+    basket_compare.confirm(db, {'token': pa['token'], 'key': pa['key'], 'missing': {str(mid4): {'action': 'keep'}}}, 'Anna')
+    check(False, 'A skulle afvises')
+except baskets.Conflict as e:
+    check('ændret siden forhåndsvisningen' in str(e) and e.data.get('plan', {}).get('key') != pa['key'], 'A (forældet) afvises med 409 og den nye forhåndsvisning')
+check(nlog() == log10 and ncomp() == comp10, 'Ingen ekstra runde og ingen hændelser fra A')
+with sqlite3.connect(db) as c:
+    cur_marks = basket_compare.latest_marks(c, AID)
+check(cur_marks[mid4]['decision'] == 'decline' and cur_marks[mid4]['run_no'] == rb['run_no'], 'B\'s foreløbige fravalg gælder stadig')
+import threading
+pc, pd = preview(AID, spec10), preview(AID, spec10)
+res, gate = [], threading.Barrier(2)
+def run(p, who, act):
+    gate.wait()
+    try:
+        res.append(('ok', basket_compare.confirm(db, {'token': p['token'], 'key': p['key'], 'missing': {str(mid4): {'action': act}}}, who)['run_no']))
+    except baskets.Conflict:
+        res.append(('409', None))
+ts = [threading.Thread(target=run, args=(pc, 'Anna', 'keep')), threading.Thread(target=run, args=(pd, 'Bo', 'remove'))]
+[t.start() for t in ts]; [t.join() for t in ts]
+check(sorted(r[0] for r in res) == ['409', 'ok'] and ncomp()[0] == comp10[0] + 1, f'To samtidige bekræftelser: præcis én gemmes, den anden får 409 ({res})')
+
+print('11) "Ændret dato" – grænsen (ejerens beslutning 25-10-2026, ±1 dag):')
+cases = {'2026-12-30': True, '2026-12-31': False, '2027-01-01': False, '2027-01-02': False, '2027-01-03': True}
+got = {d: basket_compare._date_changed(d, '2026-12-31') for d in cases}
+check(got == cases, f'Ciscos slutdato 31-12: 31-12, 01-01 og 02-01 = Stemmer; 30-12 og 03-01 = Ændret dato ({got})')
+check(basket_compare._date_changed('', '2026-12-31') is False and basket_compare._date_changed('2027-01-05', '') is False, 'Manglende dato = Stemmer (kan ikke afgøres)')
+
 print()
 print('ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

@@ -2825,19 +2825,24 @@ function cmpHistHtml(){const rs=cur.compares||[];if(!rs.length)return '';
   rs.map(r=>{const c=r.counts||{};return '<tr><td>'+H(r.run_no)+(r.current?' <span class="bk-tag">gælder</span>':'')+'</td><td>'+DK(r.created_at)+' '+H(String(r.created_at||'').slice(11,16))+'</td><td>'+H(r.created_by)+'</td><td>'+H(r.file_name)+'</td><td>'+H(r.quote_number)+'</td><td class="hint">'+
    N(c.match)+' stemmer · '+N(c.date)+' ændret dato · '+N(c.missing)+' mangler i filen · '+N(c.extra)+' kun i filen · lagt i '+N(c.added)+(c.moved?' (heraf flyttet '+N(c.moved)+')':'')+' · fjernet '+N(c.removed)+' · foreløbigt fravalgt '+N(c.declined_pending)+' · beholdt '+N(c.kept)+'</td></tr>'}).join('')+
   '</tbody></table><p class="hint">Den nyeste sammenholdning gælder for markeringerne på linjerne. Tidligere runder bevares som historik.</p></details>'}
+// Gennemgang af PR #119 (P2): hver dialog og hver indlæsning har en generation. Lukning (også Escape), genåbning og et nyt
+// filvalg gør tidligere svar ugyldige, så et sent svar aldrig kan overtage en ny dialog eller gemme på en anden kladde.
+let cmpGen=0;
 function cmpDlg(){let d=$('bkCmpDlg');if(d)return d;d=document.createElement('dialog');d.id='bkCmpDlg';d.className='bk-dialog bk-wide';d.setAttribute('aria-labelledby','bkCmpTitle');
  d.innerHTML='<div class="bk-head"><b id="bkCmpTitle"></b><button type="button" class="secondary" id="bkCmpClose">Luk</button></div><div class="bk-body" id="bkCmpBody"></div>';
- document.body.append(d);$('bkCmpClose').onclick=()=>d.close();return d}
-function compareDialog(){const d=cmpDlg(),b=$('bkCmpBody'),bk=cur.basket;$('bkCmpTitle').textContent='Sammenhold '+bk.number+' med CCWR-eksport';if(!d.open)d.showModal();
+ document.body.append(d);$('bkCmpClose').onclick=()=>d.close();d.addEventListener('close',()=>{cmpGen++});return d}
+function compareDialog(){const d=cmpDlg(),b=$('bkCmpBody'),bk={id:cur.basket.id,number:cur.basket.number};const gen=++cmpGen;const live=()=>gen===cmpGen&&d.open;$('bkCmpTitle').textContent='Sammenhold '+bk.number+' med CCWR-eksport';if(!d.open)d.showModal();
  b.innerHTML='<p>Vælg Ciscos tilbudseksport fra CCWR (samme fil, som Renewal-tilbud oprettes fra). Linjerne matches på instansnummer – ellers serienummer + produkt, aldrig kundenavn. Du ser forskellene, før noget gemmes.</p>'+
   '<p><label>CCWR-fil <input type="file" id="bkCmpFile" accept=".xlsx"></label> <span class="hint" id="bkCmpMsg" aria-live="polite"></span></p><div id="bkCmpPlan"></div>';
- const st={plan:null,missing:{},extra:{},busy:false};
- $('bkCmpFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('bkCmpMsg').textContent='Læser filen…';$('bkCmpPlan').innerHTML='';
-  try{const r=await fetch('/api/baskets/compare/preview?id='+bk.id,{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:await f.arrayBuffer()});const p=await r.json();if(!r.ok)throw Error(p.error||'Filen kunne ikke læses');
-   st.missing={};st.extra={};st.plan=p;$('bkCmpMsg').textContent='';draw()}catch(err){$('bkCmpMsg').textContent=err.message}};
+ const st={plan:null,missing:{},extra:{},busy:false,load:0};
+ $('bkCmpFile').onchange=async e=>{const f=e.target.files[0];const lg=++st.load;st.plan=null;$('bkCmpPlan').innerHTML='';if(!f){$('bkCmpMsg').textContent='';return}$('bkCmpMsg').textContent='Læser filen…';
+  const ok=()=>live()&&lg===st.load;   // dialogen, kladden og filvalget er stadig de samme
+  try{const body=await f.arrayBuffer();if(!ok())return;const r=await fetch('/api/baskets/compare/preview?id='+bk.id,{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body});const p=await r.json();if(!ok())return;if(!r.ok)throw Error(p.error||'Filen kunne ikke læses');
+   if(!p.basket||p.basket.id!==bk.id)throw Error('Svaret hører til en anden gentegningskladde. Vælg filen igen.');
+   st.missing={};st.extra={};st.plan=p;$('bkCmpMsg').textContent='';draw()}catch(err){if(ok())$('bkCmpMsg').textContent=err.message}};
  const row=(x,extra)=>'<td>'+H(x.customer)+'</td><td>'+H(x.product)+'</td><td>'+H(x.serial)+'</td><td>'+H(x.instance)+'</td>'+(extra||'');
  function sect(title,n,body,open){return '<details class="bk-cmp-sec"'+(open?' open':'')+'><summary><b>'+H(title)+'</b> ('+N(n)+')</summary>'+body+'</details>'}
- function draw(msg){const p=st.plan,g=p.groups,rs=p.reasons;
+ function draw(msg){if(!live()||!st.plan)return;const p=st.plan,g=p.groups,rs=p.reasons;
   const head='<table class="pmc-table"><thead><tr>';
   const mt=g.match.length?head+'<th>Kunde</th><th>Produkt</th><th>Serienummer</th><th>Instans</th><th>Ciscos slutdato</th><th>Filens periode</th></tr></thead><tbody>'+g.match.map(x=>'<tr>'+row(x,'<td>'+DK(x.cisco_end)+'</td><td>'+DK(x.file_start)+' – '+DK(x.file_end)+'</td>')+'</tr>').join('')+'</tbody></table>':'<p class="hint">Ingen.</p>';
   const dt=g.date.length?'<p class="hint">Linjen findes i begge, men CCWR-perioden starter ikke dagen efter Ciscos nuværende slutdato (fx tilpasset en fælles udløbsdato). Intet ændres – kun en markering.</p>'+head+'<th>Kunde</th><th>Produkt</th><th>Serienummer</th><th>Instans</th><th>Ciscos slutdato</th><th>Filens periode</th></tr></thead><tbody>'+g.date.map(x=>'<tr>'+row(x,'<td>'+DK(x.cisco_end)+'</td><td><b>'+DK(x.file_start)+'</b> – '+DK(x.file_end)+'</td>')+'</tr>').join('')+'</tbody></table>':'<p class="hint">Ingen.</p>';
@@ -2871,12 +2876,17 @@ function compareDialog(){const d=cmpDlg(),b=$('bkCmpBody'),bk=cur.basket;$('bkCm
   p.groups.missing.filter(x=>x.state==='choice').forEach(x=>{const c=st.missing[x.member_id]||{};if(!c.action||(c.action==='decline'&&!c.reason))n++});
   p.groups.extra.filter(x=>x.state==='selectable'&&(x.others||[]).length).forEach(x=>{const c=st.extra[x.ident]||{add:true};if(c.add!==false&&!c.mode)n++});return n}
  function todo(){const n=missingTodo();$('bkCmpGo').disabled=n>0;$('bkCmpGoMsg').textContent=n?N(n)+' '+(n===1?'linje mangler':'linjer mangler')+' et valg':''}
- async function go(){if(st.busy)return;st.busy=true;$('bkCmpGo').disabled=true;$('bkCmpGoMsg').textContent='Gemmer…';
+ async function go(){if(st.busy||!live()||!st.plan)return;const plan=st.plan,lg=st.load;   // Gem er bundet til netop den viste plan og kladde
+  if(plan.basket.id!==bk.id)return;st.busy=true;$('bkCmpGo').disabled=true;$('bkCmpGoMsg').textContent='Gemmer…';
+  const ok=()=>live()&&lg===st.load&&st.plan===plan;
   const missing={},extra={};for(const[k,v]of Object.entries(st.missing))if(v.action)missing[k]={action:v.action,reason:v.reason||''};
-  for(const x of st.plan.groups.extra)if(x.state==='selectable'){const c=st.extra[x.ident]||{add:true};extra[x.ident]={add:c.add!==false,mode:c.mode||''}}
-  try{const r=await api('/api/baskets/compare/confirm',{token:st.plan.token,key:st.plan.key,basket_id:bk.id,missing,extra});d.close();await openBasket(bk.id);loadList();if(window.rnReload)window.rnReload();
+  for(const x of plan.groups.extra)if(x.state==='selectable'){const c=st.extra[x.ident]||{add:true};extra[x.ident]={add:c.add!==false,mode:c.mode||''}}
+  try{const r=await api('/api/baskets/compare/confirm',{token:plan.token,key:plan.key,basket_id:bk.id,missing,extra});
+   loadList();if(window.rnReload)window.rnReload();
+   if(!ok()){if(cur&&cur.basket&&cur.basket.id===bk.id)openBasket(bk.id);return}   // dialogen er lukket/genåbnet imens – rør ikke den nye
+   d.close();await openBasket(bk.id);
    const c=r.counts||{};$('bkMsg')&&($('bkMsg').textContent='Sammenholdning '+r.run_no+' gemt: lagt i '+N(c.added)+' · fjernet '+N(c.removed)+' · foreløbigt fravalgt '+N(c.declined_pending)+' · beholdt '+N(c.kept)+'.')}
-  catch(e){if(e.status===409&&e.data&&e.data.plan){st.plan=e.data.plan;draw(e.message)}else{$('bkCmpGoMsg').textContent=e.message;todo()}}
+  catch(e){if(!ok())return;if(e.status===409&&e.data&&e.data.plan&&e.data.plan.basket&&e.data.plan.basket.id===bk.id){st.plan=e.data.plan;draw(e.message)}else{$('bkCmpGoMsg').textContent=e.message;todo()}}
   finally{st.busy=false}}}
 function wire(){if(!$('bkList'))return;$('bkState').onchange=loadList;$('bkMine').onchange=loadList;let t;$('bkQ').oninput=()=>{clearTimeout(t);t=setTimeout(loadList,300)};
  $('bkList').addEventListener('click',e=>{const r=e.target.closest('tr[data-bk]');if(r)openBasket(Number(r.dataset.bk))})}

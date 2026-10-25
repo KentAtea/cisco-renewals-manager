@@ -159,8 +159,8 @@ def _locked(r):
 
 
 def _date_changed(file_start, cisco_end):
-    """Ændret dato: CCWR-linjen starter ikke dagen efter Ciscos nuværende slutdato (±1 dag), fx tilpasset til en fælles
-    udløbsdato i CCWR. Mangler en af datoerne, kan det ikke afgøres (linjen tæller som Stemmer)."""
+    """Ændret dato (ejerens beslutning 25-10-2026, #74): CCWR-linjens start ligger mere end 1 dag fra dagen efter Ciscos
+    nuværende slutdato (±1 dag tæller som Stemmer), fx tilpasset til en fælles udløbsdato i CCWR. Kun en markering. Mangler en af datoerne, kan det ikke afgøres (linjen tæller som Stemmer)."""
     a, b = _d(file_start), _d(cisco_end)
     return bool(a and b and abs((a - (b + datetime.timedelta(days=1))).days) > 1)
 
@@ -193,6 +193,16 @@ def plan(c, b, lines):
         else:
             r = None
             ident = history.ident(base['instance'], base['serial'], base['product'])
+        if base['line_type'] == 'NEW':
+            # Gennemgang af PR #119 (P2): ny dækning holdes helt adskilt fra fornyelsesmatch og dubletnøgler. Den kan aldrig
+            # matche et kladdemedlem eller "forbruge" en RENEW-linje med samme nummer – filrækkefølgen afgør intet.
+            if ('N', ident) in seen:
+                skipped.append({'line': _label(base), 'reason': 'Står flere gange i filen – første forekomst bruges'})
+                continue
+            seen[('N', ident)] = True
+            groups['extra'].append(dict(base, ident=ident, member_id=None, cisco_end=str((r or {}).get('end_iso') or '')[:10],
+                                        state='new_coverage', note='Ny dækning (NEW) – ikke en fornyelse i overblikket'))
+            continue
         if ident in seen:
             skipped.append({'line': _label(base), 'reason': 'Står flere gange i filen – første forekomst bruges'})
             continue
@@ -205,9 +215,7 @@ def plan(c, b, lines):
             groups['date' if _date_changed(base['file_start'], cisco_end) else 'match'].append(item)
             continue
         item = dict(base, ident=ident, member_id=None, cisco_end=str((r or {}).get('end_iso') or '')[:10])
-        if base['line_type'] == 'NEW':
-            item.update(state='new_coverage', note='Ny dækning (NEW) – ikke en fornyelse i overblikket')
-        elif len(rows) > 1:
+        if len(rows) > 1:
             item.update(state='ambiguous', note='Flere linjer i programmet passer – kan ikke afgøres sikkert')
         elif r is None:
             item.update(state='unknown', note='Ukendt i programmet – hent ny Cisco-import')
@@ -239,7 +247,10 @@ def plan(c, b, lines):
     counts['skipped'] = len(skipped)
     essence = {g: [(x['ident'], x.get('member_id'), x.get('state', ''), x.get('cisco_end', ''), x.get('file_start', ''),
                     [o['member_id'] for o in x.get('others') or []]) for x in groups[g]] for g in GROUPS}
-    key = hashlib.sha256(json.dumps([b['id'], b['state'], essence], sort_keys=True, default=str).encode()).hexdigest()[:24]
+    # Gennemgang af PR #119 (P2): kladdens seneste sammenholdning indgår, så en ny gemt runde (også én, der kun ændrer
+    # markeringer) gør alle andre forhåndsvisninger forældede. Kontrolleres i confirm under samme skrivelås som gemningen.
+    rev = c.execute('SELECT COALESCE(MAX(id),0) FROM basket_compares WHERE basket_id=?', (b['id'],)).fetchone()[0] if _has(c) else 0
+    key = hashlib.sha256(json.dumps([b['id'], b['state'], rev, essence], sort_keys=True, default=str).encode()).hexdigest()[:24]
     return {'basket': {'id': b['id'], 'number': b['number'], 'name': b['name']}, 'groups': groups, 'counts': counts, 'skipped': skipped,
             'key': key, 'labels': GROUP_LABELS, 'reasons': list(_reasons()), 'remove_reason': REMOVE_REASON, 'keep_label': KEEP_LABEL}
 
@@ -297,6 +308,7 @@ def _choices(data, p):
     extra = {str(k): v for k, v in (data.get('extra') or {}).items()}
     reasons = set(_reasons())
     todo_missing, todo_extra, errors = [], [], []
+    selectable = {x['ident'] for x in p['groups']['extra'] if x.get('state') == 'selectable'}
     for x in p['groups']['missing']:
         if x['state'] != 'choice':
             continue
@@ -313,7 +325,7 @@ def _choices(data, p):
     for x in p['groups']['extra']:
         ch = extra.get(x['ident'])
         if x.get('state') != 'selectable':
-            if ch and ch.get('add'):
+            if ch and ch.get('add') and x['ident'] not in selectable:   # en NEW-linje deler nøgle med sin fornyelse
                 errors.append(f"{_label(x)}: kan ikke vælges ({x.get('note')})")
             continue
         if ch is None:
@@ -422,7 +434,7 @@ def confirm(db, data, actor=''):
                     dec, rsn = decisions.get(('m', x['member_id']), ('locked', '') if x['state'] == 'locked' else ('', ''))
                     mid = x['member_id']
                 elif g == 'extra':
-                    dec, rsn = decisions.get(x['ident'], ('', ''))
+                    dec, rsn = decisions.get(x['ident'], ('', '')) if x.get('state') == 'selectable' else ('', '')
                     mid = x.get('_new_member')
                 else:
                     dec, rsn, mid = '', '', x['member_id']
