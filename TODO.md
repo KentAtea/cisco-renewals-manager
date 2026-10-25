@@ -136,6 +136,11 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Ingen migration: fravalg skrevet ved gem før v1.37.0 bevares og mærkes "Fravalgt ved gem (før v1.37.0)"; genvalg bruger
   den hidtidige sikre tilbagerulning.
 - Versionsplacering: v1.37.0 – PR 1 foreløbigt fravalg i tilbud (start godkendt 24-10-2026), PR 2 sammenholdning efter PR 1.
+- **PR 2 – Sammenhold med CCWR-eksport (bygget 25-10-2026, i PR):** `basket_compare.py` (tabellerne `basket_compares` og
+  `basket_compare_lines`, kun tilføjelse). Fire grupper, valg pr. linje, foreløbigt fravalg uden status, flere runder (den
+  nyeste gælder), alt eller intet. Rører ikke tilbud, booking, bookinglås eller "Annullér booking".
+  **Fortolkning til ejerens bekræftelse:** "Ændret dato" = CCWR-linjens startdato ligger mere end 1 dag fra dagen efter
+  Ciscos nuværende slutdato. Kun en markering.
 - **Åbent (spørgsmål til ejeren, ikke bygget):** et tilbud med kun ny dækning (NEW) tilvalgt og fornyelseslinjer fravalgt
   kan hverken bookes eller afsluttes som "alle fravalgt" (NEW tæller som tilvalgt). Fravalgene forbliver foreløbige, indtil
   status sættes i Fornyelsesoverblikket.
