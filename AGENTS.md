@@ -553,6 +553,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Sammenhold med CCWR-eksport (#74 del 2, v1.37.0) | `python tests/basket_compare_test.py` · med server (tom database): `python tests/basket_compare_ui_test.py` |
 | Foreløbigt fravalg i tilbud (#74 del 1, v1.37.0) | `python tests/pending_decline_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` · `python tests/cancel_booking_ui_test.py` |
 | Bookede dækning "Booket til … – afventer Cisco" (#88 del 1, v1.37.1) | `python tests/booked_cov_test.py` · med server (tom database): `python tests/booked_cov_ui_test.py` |
+| Tilbud fra gentegningskladde (#75 PR B, v1.38.0) | `python tests/basket_quote_test.py` · med server (tom database): `python tests/basket_quote_ui_test.py` |
 | Booking med ny dækning (NEW) (#75 PR A, v1.38.0) | `python tests/new_booking_test.py` · med server (tom database): `python tests/new_booking_ui_test.py` |
 | Adressen åbner sin egen side ved direkte åbning/genindlæsning (#34, v1.37.1) | med server (tom database): `python tests/homepanel_address_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
@@ -662,6 +663,15 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   selve tilbuddet med "Annullér booking…" (`new: true`). Den aktive booking findes på kladdenummeret på tværs af versioner
   (`quote_sync._active_bookings` – alle bookede versioner vises, kontrolleres og annulleres samlet); NEW-grundlaget er det bookede (gemt i bookinghændelsen), og kontrolnøglen bruger
   bookinghændelsens id – ikke et tidsstempel eller tilbuddets nuværende linjer.
+- **Tilbud fra gentegningskladde (#75 PR B, ejerens beslutninger 23–25-10-2026):** sammenholdningen gemmer CCW-R-filens
+  linjer (`basket_compare_file_lines`, kun tilføjelse) og kladdens tilknytninger (`basket_compares.members`).
+  `basket_compare.quote_source` bygger tilbuddets linjer af den NYESTE sammenholdning: kladdens linjer + NEW (Minor følger
+  hovedlinjen), ikke låste linjer og ikke linjer, der mangler i filen. En sammenholdning uden fillinjer (fra før v1.38.0) eller
+  en ændret kladde kræver ny sammenholdning (ingen overgangsløsning – ejerens afklaring 25-10-2026). Tilbuddet oprettes i den
+  almindelige tilbudsskærm; `/api/save` sætter `quotes.basket_id/basket_compare_id` (kun nyeste sammenholdning og åben kladde,
+  `basket_compare.link_for_save`), og nye versioner arver henvisningen. Booking (`quote_sync._plan_basket_declines`) gør
+  kladdens foreløbige fravalg (nyeste sammenholdning) endelige med den valgte årsag og de almindelige værn; de er ikke
+  tilbudslinjer og kommer ikke i Navision-udtrækket. Efter booking foreslås afslutning af kladden (`close_suggestion`) – aldrig automatisk.
 - **Sammenhold med CCWR-eksport (#74 del 2, v1.37.0):** defineres i `basket_compare.py` (tabellerne `basket_compares` og
   `basket_compare_lines`, kun tilføjelse). Forhåndsvisning gemmer intet; bekræftelsen genberegner planen inde i skrivelåsen
   (kontrolnøgle → 409) og gemmer alt eller intet med aktivitetslog. Match kun på instans, ellers serie + produkt – aldrig

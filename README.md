@@ -80,6 +80,25 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # v1.38.0 – under udvikling (VERSION er ikke ændret)
 
+## v1.38.0 – Opret tilbud fra gentegningskladde (#75, PR B)
+**Ejerens beslutninger 23–25-10-2026 (#75).**
+- På en åben gentegningskladde: **Opret tilbud fra gentegningskladde…**. Tilbuddet åbner i den almindelige tilbudsskærm med
+  linjerne fra Cisco-filen i kladdens **nyeste sammenholdning** – med Ciscos priser og datoer. Udfyld Navision-kladdenummer,
+  ansvarlig og kurs som altid, og tryk Opret tilbud og Gem.
+- **Med kommer:** kladdens linjer, der står i filen, og filens ny dækning (NEW). Minor-linjer følger deres hovedlinje.
+- **Med kommer ikke:** linjer, der er Booket (låst), kladdelinjer, der mangler i filen (også de foreløbigt fravalgte), og
+  filens øvrige linjer.
+- Programmet kræver en ny sammenholdning, hvis kladden er ændret siden (linjer lagt i, fjernet eller flyttet), og for
+  sammenholdninger fra før v1.38.0 – de har ikke filens linjer gemt.
+- En kladde kan have **flere tilbud**. Kladden viser sine tilbud, og tilbuddet viser sin kladde. Nye versioner hører til samme kladde.
+- **Booking:** kladdelinjer, der er foreløbigt fravalgt i kladdens nyeste sammenholdning, bliver endeligt fravalgt med den
+  valgte årsag (fx "Anden partner") – med de samme værn som tilbuddets egne fravalg. De kommer ikke i Navision-udtrækket.
+  "Annullér booking…" kan fortryde dem.
+- Når alle kladdens fornyelseslinjer er Booket eller Fravalgt, foreslår programmet at afslutte kladden. Du vælger selv.
+- Tilbud oprettet direkte fra en CCW-R-fil virker som hidtil. (Sikker kobling af sådanne tilbud til en kladde kommer i en senere del af #75.)
+
+Tests: `tests/basket_quote_test.py` · med server: `tests/basket_quote_ui_test.py` (begge nye).
+
 ## v1.38.0 – Booking med ny dækning (NEW) (#75, PR A)
 **Ejerens beslutning 25-10-2026 (#75).** Et Renewal-tilbud må bestå af kun fornyelseslinjer, kun ny dækning (Ciscos Line
 Type NEW) eller begge.

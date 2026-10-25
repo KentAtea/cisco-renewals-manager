@@ -59,8 +59,16 @@ def setup(c):
               "decision TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')")
     c.execute('CREATE INDEX IF NOT EXISTS basket_compare_lines_run ON basket_compare_lines(compare_id)')
     c.execute('CREATE INDEX IF NOT EXISTS basket_compare_lines_member ON basket_compare_lines(member_id)')
+    # #75 PR B (v1.38.0): CCW-R-filens linjer (med Ciscos priser og datoer) gemmes på sammenholdningen, så et tilbud kan
+    # oprettes fra kladden. members = kladdens aktive tilknytninger (id'er) lige efter sammenholdningen – ændres kladden
+    # bagefter, skal den sammenholdes igen, før der oprettes et tilbud. Sammenholdninger fra før v1.38.0 har ingen fillinjer.
+    c.execute("CREATE TABLE IF NOT EXISTS basket_compare_file_lines (id INTEGER PRIMARY KEY, compare_id INTEGER NOT NULL, seq INTEGER NOT NULL, "
+              "line TEXT NOT NULL DEFAULT '{}')")
+    c.execute('CREATE INDEX IF NOT EXISTS basket_compare_file_lines_run ON basket_compare_file_lines(compare_id, seq)')
+    if 'members' not in {r[1] for r in c.execute('PRAGMA table_info(basket_compares)')}:
+        c.execute("ALTER TABLE basket_compares ADD COLUMN members TEXT NOT NULL DEFAULT ''")
     # Kun tilføjelse: en sammenholdning er historik og kan hverken ændres eller slettes.
-    for t in ('basket_compares', 'basket_compare_lines'):
+    for t in ('basket_compares', 'basket_compare_lines', 'basket_compare_file_lines'):
         c.execute(f"CREATE TRIGGER IF NOT EXISTS {t}_no_delete BEFORE DELETE ON {t} BEGIN SELECT RAISE(ABORT,'En sammenholdning kan ikke slettes'); END")
         c.execute(f"CREATE TRIGGER IF NOT EXISTS {t}_no_update BEFORE UPDATE ON {t} BEGIN SELECT RAISE(ABORT,'En sammenholdning kan ikke ændres'); END")
 
@@ -426,8 +434,13 @@ def confirm(db, data, actor=''):
             decisions[('m', x['member_id'])] = (act, reason)
         # 3) Sammenholdningen gemmes som historik (kun tilføjelse)
         counts = dict(p['counts'], **done)
-        cid = c.execute('INSERT INTO basket_compares(basket_id,run_no,file_name,file_sha,quote_number,created_at,created_by,counts) VALUES(?,?,?,?,?,?,?,?)',
-                        (b['id'], run_no, st['file_name'], st['file_sha'], st['quote_number'], stamp, who, json.dumps(counts, ensure_ascii=False))).lastrowid
+        members = sorted(m['id'] for m in _members(c, b))   # #75 PR B: kladdens tilknytninger efter denne sammenholdning
+        cid = c.execute('INSERT INTO basket_compares(basket_id,run_no,file_name,file_sha,quote_number,created_at,created_by,counts,members) '
+                        'VALUES(?,?,?,?,?,?,?,?,?)',
+                        (b['id'], run_no, st['file_name'], st['file_sha'], st['quote_number'], stamp, who, json.dumps(counts, ensure_ascii=False),
+                         json.dumps(members))).lastrowid
+        for seq, ln in enumerate(st['lines']):   # #75 PR B: filens linjer (samme felter som tilbudsimporten) til "Opret tilbud"
+            c.execute('INSERT INTO basket_compare_file_lines(compare_id,seq,line) VALUES(?,?,?)', (cid, seq, json.dumps(ln, ensure_ascii=False)))
         for g in GROUPS:
             for x in p['groups'][g]:
                 if g == 'missing':
@@ -453,3 +466,110 @@ def confirm(db, data, actor=''):
         return {'ok': True, 'basket': b['number'], 'run_no': run_no, 'counts': counts}
     finally:
         baskets._end(c, ok)
+
+
+# ---------------------------------------------------------------- #75 PR B: tilbud fra gentegningskladde
+OLD_RUN_MSG = ('Den nyeste sammenholdning er fra før v1.38.0 og har ikke Cisco-filens linjer. Sammenhold gentegningskladden igen med en '
+               'CCW-R-eksport, før der oprettes et tilbud. Intet er ændret.')
+
+
+def quote_source(db, basket_id):
+    """#75 PR B (ejerens beslutninger 23-10, 24-10 og 25-10-2026): linjerne til "Opret tilbud fra gentegningskladde" – fra
+    CCW-R-filen i kladdens NYESTE sammenholdning. Skriver intet.
+    * Fornyelseslinjer: filens linjer, hvis enhed (instans, ellers serie + produkt – aldrig kundenavn) er en aktiv kladdelinje.
+    * NEW (ny dækning): alle filens NEW-linjer. Minor-linjer følger deres hovedlinje.
+    * Ikke med: kladdelinjer, der mangler i filen (også de foreløbigt fravalgte), bookede (låste) linjer og filens øvrige linjer.
+    * Kladden skal være åben og uændret siden sammenholdningen; en sammenholdning uden gemte fillinjer (fra før v1.38.0)
+      kan ikke bruges (ejerens afklaring 25-10-2026: sammenhold igen)."""
+    import renewal
+    renewal.rebuild(db)
+    with sqlite3.connect(db) as c:
+        c.row_factory = sqlite3.Row
+        b = baskets._basket(c, basket_id)
+        run = c.execute('SELECT * FROM basket_compares WHERE basket_id=? ORDER BY id DESC LIMIT 1', (b['id'],)).fetchone()
+        if not run:
+            raise Conflict('Sammenhold gentegningskladden med en CCW-R-eksport, før der oprettes et tilbud. Intet er ændret.')
+        run = dict(run)
+        file_lines = [json.loads(r[0]) for r in c.execute('SELECT line FROM basket_compare_file_lines WHERE compare_id=? ORDER BY seq', (run['id'],))]
+        if not file_lines:
+            raise Conflict(OLD_RUN_MSG, old_run=True)
+        members = _members(c, b)
+        try:
+            snap = json.loads(run.get('members') or '[]')
+        except ValueError:
+            snap = None
+        if snap != sorted(m['id'] for m in members):
+            raise Conflict(f"Gentegningskladden er ændret siden sammenholdning {run['run_no']} (linjer er lagt i, fjernet eller flyttet). "
+                           'Sammenhold igen med en CCW-R-eksport, før der oprettes et tilbud. Intet er ændret.', changed=True)
+        idents = {m['ident'] for m in members}
+        out, skipped, seen, keep_minor = [], [], set(), False
+        for ln in file_lines:
+            line = {k: v for k, v in ln.items() if k not in ('start_iso', 'end_iso')}
+            if _is_minor(ln):
+                if keep_minor:
+                    out.append(line)
+                continue
+            keep_minor = False
+            if str(ln.get('line_type') or '').upper() == 'NEW':
+                out.append(line)
+                keep_minor = True
+                continue
+            rows, _how = _find_rows(c, ln)
+            if len(rows) != 1 or rows[0]['ident'] not in idents:
+                skipped.append({'line': _label(ln), 'reason': 'Ikke i gentegningskladden'})
+                continue
+            r = rows[0]
+            if r['ident'] in seen:
+                skipped.append({'line': _label(ln), 'reason': 'Står flere gange i filen – første forekomst bruges'})
+                continue
+            seen.add(r['ident'])
+            if _locked(r):
+                skipped.append({'line': _label(ln), 'reason': 'Booket (låst) – kan ikke vælges'})
+                continue
+            out.append(line)
+            keep_minor = True
+        if not out:
+            raise Conflict('Ingen af Cisco-filens linjer kan komme med i et tilbud fra gentegningskladden. ' +
+                           '; '.join(f"{x['line']}: {x['reason']}" for x in skipped[:5]), skipped=skipped)
+        return {'basket': {'id': b['id'], 'number': b['number'], 'name': b['name']}, 'compare_id': run['id'], 'run_no': run['run_no'],
+                'file_name': run['file_name'], 'quote_number': run['quote_number'], 'lines': out, 'skipped': skipped,
+                'end_customers': sorted({str(x.get('end_customer') or '').strip() for x in out if str(x.get('end_customer') or '').strip()})}
+
+
+def link_for_save(c, compare_id):
+    """#75 PR B: kontrol ved gem af et nyt tilbud fra kladden -> (basket_id, compare_id). Sammenholdningen skal findes og være
+    kladdens nyeste, og kladden skal være åben."""
+    r = c.execute('SELECT id,basket_id FROM basket_compares WHERE id=?', (int(compare_id),)).fetchone()
+    if not r:
+        raise ValueError('Sammenholdningen findes ikke. Opret tilbuddet fra gentegningskladden igen. Intet er gemt.')
+    newest = c.execute('SELECT MAX(id) FROM basket_compares WHERE basket_id=?', (r[1],)).fetchone()[0]
+    st = c.execute('SELECT state,number FROM baskets WHERE id=?', (r[1],)).fetchone()
+    if newest != r[0]:
+        raise baskets.Conflict(f'{st[1]} er sammenholdt igen, siden tilbuddet blev oprettet. Opret tilbuddet fra gentegningskladden igen. Intet er gemt.')
+    if not st or st[0] != 'open':
+        raise baskets.Conflict(f'{st[1] if st else "Gentegningskladden"} er ikke åben. Intet er gemt.')
+    return r[1], r[0]
+
+
+def pending_declines(c, basket_id):
+    """#75 PR B (ejerens beslutning 24-10-2026 punkt 3): kladdelinjer, der er foreløbigt fravalgt i kladdens NYESTE
+    sammenholdning og stadig ligger i kladden -> [{'ident','reason','member_id','period'}]. Bruges af bookingen af et tilbud
+    fra kladden (quote_sync), som gør dem endeligt fravalgt med de almindelige værn."""
+    out = []
+    for mid, mk in latest_marks(c, basket_id).items():
+        if mk['decision'] != 'decline':
+            continue
+        m = c.execute("SELECT ident,period FROM basket_lines WHERE id=? AND basket_id=? AND removed_at=''", (mid, basket_id)).fetchone()
+        if m:
+            out.append({'ident': m[0], 'period': m[1], 'reason': mk['reason'], 'member_id': mid})
+    return out
+
+
+def close_suggestion(db, basket_id):
+    """#75 PR B: alle kladdens aktuelle fornyelseslinjer er Booket eller Fravalgt -> forslag om at afslutte kladden (brugeren
+    vælger selv). None, når kladden ikke er åben, eller noget stadig er åbent."""
+    d = baskets.detail(db, basket_id)
+    cur = [x for x in d['lines'] if x.get('state') == 'current']
+    if d['basket']['state'] != 'open' or not cur or any(x.get('status_cat_key') not in ('booked', 'declined') for x in cur):
+        return None
+    return {'id': d['basket']['id'], 'number': d['basket']['number'], 'lines': len(cur)}

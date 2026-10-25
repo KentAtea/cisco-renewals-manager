@@ -812,7 +812,22 @@ def detail(db, bid):
         cur_dl = min(opn) if opn else ''
         dinfo = {'current': cur_dl, 'proposal': deadlines.proposal(cur_dl, day) if cur_dl else '', 'today': day, 'open_lines': len(opn),
                  'can_extend': b['state'] == 'open' and bool(opn), 'months': deadlines.MONTHS, 'extended': ext}
-        return {'basket': b, 'lines': out_lines, 'removed': removed, 'counts': counts, 'deadline': dinfo, 'compares': compares}
+        # #75 PR B: tilbud oprettet fra gentegningskladden (alle versioner; nyeste pr. kladdenummer markeres)
+        qs = []
+        if 'basket_id' in {r[1] for r in c.execute('PRAGMA table_info(quotes)')}:
+            for qid, draft, ver, st, bk, run in c.execute("SELECT q.id,q.draft,q.version,q.status,COALESCE(q.booked_at,''),COALESCE(r.run_no,0) FROM quotes q "
+                                                         'LEFT JOIN basket_compares r ON r.id=q.basket_compare_id '
+                                                         'WHERE q.basket_id=? AND COALESCE(q.deleted,0)=0 ORDER BY q.draft, q.version', (b['id'],)):
+                qs.append({'id': qid, 'draft': draft, 'version': ver, 'status': st, 'booked': bool(bk), 'run_no': run})
+            latest = {}
+            for x in qs:
+                latest[x['draft']] = x['id']
+            for x in qs:
+                x['latest'] = latest[x['draft']] == x['id']
+        newest_run = compares[0] if compares else None
+        can_quote = bool(newest_run) and c.execute('SELECT 1 FROM basket_compare_file_lines WHERE compare_id=? LIMIT 1', (newest_run['id'],)).fetchone() is not None
+        return {'basket': b, 'lines': out_lines, 'removed': removed, 'counts': counts, 'deadline': dinfo, 'compares': compares, 'quotes': qs,
+                'quote_ready': can_quote}
 
 
 def renewal_members(r, bmap):

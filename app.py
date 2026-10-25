@@ -350,7 +350,7 @@ def init():
   c.execute('CREATE TABLE IF NOT EXISTS quote_fx_events (id INTEGER PRIMARY KEY, quote_id INTEGER NOT NULL, at TEXT NOT NULL, mode TEXT, fx TEXT, fx_date TEXT, source_rate TEXT, markup TEXT, source TEXT, reason TEXT, declared_by TEXT)')
   c.execute("CREATE TRIGGER IF NOT EXISTS quote_fx_events_no_update BEFORE UPDATE ON quote_fx_events BEGIN SELECT RAISE(ABORT,'Kurshistorik kan ikke ændres'); END")
   c.execute("CREATE TRIGGER IF NOT EXISTS quote_fx_events_no_delete BEFORE DELETE ON quote_fx_events BEGIN SELECT RAISE(ABORT,'Kurshistorik kan ikke slettes'); END")
-  for col,kind,default in [('fx_meta','TEXT',"'{}'"),('debtor_number','TEXT',"''"),('currency','TEXT',"'DKK'"),('currency_rate','TEXT',"''"),('language','TEXT',"'da'"),('owner','TEXT',"''"),('status','TEXT',"'Kladde'"),('archived','INTEGER','0'),('deleted','INTEGER','0'),('price_protection','TEXT',"''"),('kind','TEXT',"'renewal'"),('include_cost','INTEGER','0')]:   # include_cost: v1.36.1 (#89), standard fra
+  for col,kind,default in [('fx_meta','TEXT',"'{}'"),('debtor_number','TEXT',"''"),('currency','TEXT',"'DKK'"),('currency_rate','TEXT',"''"),('language','TEXT',"'da'"),('owner','TEXT',"''"),('status','TEXT',"'Kladde'"),('archived','INTEGER','0'),('deleted','INTEGER','0'),('price_protection','TEXT',"''"),('kind','TEXT',"'renewal'"),('include_cost','INTEGER','0'),('basket_id','INTEGER','NULL'),('basket_compare_id','INTEGER','NULL')]:   # include_cost: v1.36.1 (#89), standard fra
    if col not in columns:c.execute(f'ALTER TABLE quotes ADD COLUMN {col} {kind} DEFAULT {default}')
   quote_sync.setup(c)   # v1.28.0 (#50): booking, genåbning, tilbudshistorik og tilbuddets periode pr. linje
   baskets.setup(c)   # v1.31.0 (#59): fornyelseskurve og kurvtilknytninger (kan ikke slettes)
@@ -1079,6 +1079,15 @@ class Handler(BaseHTTPRequestHandler):
    try:self.respond(200,deadlines.listing(DB,self.profile_name()))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
+  elif p=='/api/baskets/quote-source':   # #75 PR B: linjer til "Opret tilbud fra gentegningskladde" (skriver intet)
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('renewal','view');self.need('quotes_renewal')
+    self.respond(200,basket_compare.quote_source(DB,int(args.get('id','0') or 0)));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except baskets.Conflict as e:self.respond(409,{'error':str(e),**getattr(e,'data',{})});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p in ('/api/baskets','/api/baskets/detail','/api/baskets/open'):   # v1.31.0 (#59): fornyelseskurve – se-ret til Fornyelsesoverblikket
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
@@ -1295,7 +1304,8 @@ class Handler(BaseHTTPRequestHandler):
     latest_id=c.execute("SELECT id FROM quotes WHERE draft=? AND COALESCE(kind,'renewal')=COALESCE(?,'renewal') AND COALESCE(deleted,0)=0 ORDER BY version DESC LIMIT 1",(row['draft'],row['kind'] if 'kind' in row.keys() else 'renewal')).fetchone()
     qk=(row['kind'] if 'kind' in row.keys() else '') or 'renewal'
     qdl=deadlines.quote_info(c,qk,row['draft'])   # #64: intern behandlingsfrist og hvilken dato den regnes fra
-   self.respond(200,dict(row)|{'lines':json.loads(row['lines']),'owner_events':events,'fx_history':fx_hist,'overlaps':info.get('overlaps',[]),
+    bnum=c.execute('SELECT number FROM baskets WHERE id=?',(row['basket_id'],)).fetchone() if 'basket_id' in row.keys() and row['basket_id'] else None   # #75 PR B
+   self.respond(200,dict(row)|{'basket_number':bnum[0] if bnum else '','lines':json.loads(row['lines']),'owner_events':events,'fx_history':fx_hist,'overlaps':info.get('overlaps',[]),
                 'latest':bool(latest_id and latest_id[0]==qid),'quote_history':qhist,'locks':qlocks,
                 'cancellable':quote_sync.cancellable(c,dict(row)|{'kind':qk}) if qk=='renewal' else 0,   # #77
                 'deadline':qdl});return
@@ -1898,6 +1908,17 @@ class Handler(BaseHTTPRequestHandler):
       if src and (src[0] or '')!=draft:include_cost=False
      c.execute('INSERT INTO quotes(kind,price_protection,debtor_number,name,draft,dg,fx,fx_date,currency,currency_rate,language,version,created,source,lines,owner,status,include_cost) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(qkind,pp,debtor,name,draft,str(data['dg']),str(data['fx']),str(data.get('fx_date','')),str(data.get('currency','DKK')),str(data.get('currency_rate') or (data['fx'] if data.get('currency','DKK')=='DKK' else '1' if data.get('currency')=='USD' else '' )),language,version,datetime.datetime.now().isoformat(timespec='seconds'),str(data.get('source','')),json.dumps(lines),str(data.get('owner','')),str(data.get('status','Kladde')),int(include_cost)))
      saved_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+     # #75 PR B: tilbud fra gentegningskladde – henvisning til kladden og sammenholdningen (ny tilbud fra kladden), ellers
+     # arver en ny version henvisningen fra kladdenummerets tidligere versioner. Kun Renewal-tilbud.
+     if qkind=='renewal':
+      inh=c.execute("SELECT basket_id,basket_compare_id FROM quotes WHERE draft=? AND COALESCE(kind,'renewal')='renewal' AND basket_id IS NOT NULL AND id<>? "
+                    'ORDER BY version DESC LIMIT 1',(draft,saved_id)).fetchone()
+      link=None
+      if data.get('basket_compare_id') not in (None,''):
+       link=basket_compare.link_for_save(c,data['basket_compare_id'])
+       if inh and inh[0]!=link[0]:raise ValueError('Kladdenummeret hører allerede til en anden gentegningskladde. Brug et nyt Navision-kladdenummer. Intet er gemt.')
+      elif inh:link=inh
+      if link:c.execute('UPDATE quotes SET basket_id=?,basket_compare_id=? WHERE id=?',(link[0],link[1],saved_id))
      c.execute('UPDATE quotes SET fx_meta=? WHERE id=?',(fx_meta,saved_id))
      log_fx_event(c,saved_id,data['fx'],fx_meta)
      new_cur=c.cursor();new_cur.row_factory=sqlite3.Row
@@ -1915,7 +1936,14 @@ class Handler(BaseHTTPRequestHandler):
     # v1.28.0 (#50): Booket og Genåbn – samme serverhandling bag knappen i oversigten og knappen i tilbuddet
     if action=='book':
      self.need('renewal')   # booking ændrer status i Fornyelsesoverblikket
-     self.respond(200,quote_sync.book(DB,qid,self.profile_name(),bool(data.get('confirm')),bool(data.get('ack_overlap'))));return
+     res=quote_sync.book(DB,qid,self.profile_name(),bool(data.get('confirm')),bool(data.get('ack_overlap')))
+     if data.get('confirm') and not res.get('dry_run'):   # #75 PR B: forslag om at afslutte gentegningskladden (brugeren vælger selv)
+      with sqlite3.connect(DB) as c:
+       bid=c.execute('SELECT basket_id FROM quotes WHERE id=?',(qid,)).fetchone()
+      if bid and bid[0]:
+       try:res['suggest_close']=basket_compare.close_suggestion(DB,bid[0])
+       except ValueError:pass
+     self.respond(200,res);return
     if action=='reopen':
      if not data.get('confirm'):raise ValueError('Genåbning skal bekræftes')
      self.respond(200,quote_sync.reopen(DB,qid,self.profile_name()));return

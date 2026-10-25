@@ -36,7 +36,9 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 
 - PR A (bygget 25-10-2026): booking med NEW efter ejerens beslutning 25-10-2026 – rent NEW-tilbud kan bookes og er ikke
   "alle fravalgt"; NEW får aldrig status/lås i overblikket; en booking uden fornyelseslinjer annulleres på tilbuddet.
-- PR B (Opret tilbud fra gentegningskladde) afventer designnoten på #75.
+- PR B (bygget 25-10-2026): Opret tilbud fra gentegningskladde efter designnoten (#75 6396336757) og ejerens afklaring
+  25-10-2026 (#75 6399355492): ingen overgangsløsning for sammenholdninger fra før v1.38.0 – sammenhold igen.
+- PR C (sikker kobling af tilbud oprettet direkte fra en CCW-R-fil til en kladde, krav 8) er ikke bygget.
 
 ## Udgivelse v1.37.1 – #121 (25-10-2026)
 
