@@ -78,6 +78,37 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.37.0 – Sammenhold med CCWR-eksport (#74, del 2) (25-10-2026, under gennemgang – versionsplacering godkendt: v1.37.0; VERSION er ikke ændret)
+**Ejerens beslutninger 23-10-2026 og 24-10-2026 (#74).** På en åben gentegningskladde: **Sammenhold med CCWR-eksport…**
+
+- Læg Ciscos **CCWR-tilbudseksport** ind (samme fil, som Renewal-tilbud oprettes fra). Du ser en **forhåndsvisning** –
+  intet gemmes, før du trykker **Gem sammenholdningen**.
+- Linjerne matches på **instansnummer**, ellers **serienummer + produkt** – aldrig på kundenavn. Minor-linjer følger
+  hovedlinjen og springes over.
+- **Fire grupper:**
+  - **Stemmer** – linjen er både i kladden og i filen.
+  - **I gentegningskladden, men ikke i filen** – hver linje skal have et valg (intet er valgt på forhånd). Knappen
+    "Sæt markerede til…" sætter samme valg på flere linjer.
+    - **Fravælg (foreløbigt)** med årsag fra den faste liste. Der skrives **ingen status**: linjen er fortsat **I gang**
+      og vises som "Foreløbigt fravalgt i gentegningskladde GK-… (årsag)". Det endelige fravalg kommer ved booking af
+      tilbuddet fra kladden (#75, v1.38.0).
+    - **Fjern fra gentegningskladden** (årsag "Ikke med i Cisco-eksporten"). Kun tilknytningen fjernes.
+    - **Behold** – linjen markeres "Mangler i Cisco-eksporten".
+    - En **Booket (låst)** linje kan ikke ændres og kræver intet valg.
+  - **I filen, men ikke i gentegningskladden** – flueben sat på forhånd. Ligger linjen i en anden åben kladde, vælger du
+    **Flyt hertil** eller **Læg også her** (fristen følger linjen som ved flytning). Bookede linjer er gråtonede; en linje,
+    programmet ikke kender, viser "Ukendt i programmet – hent ny Cisco-import"; ny dækning (NEW) kan ikke vælges.
+  - **Ændret dato** – linjen er i begge, men CCWR-perioden starter ikke dagen efter Ciscos nuværende slutdato (fx
+    tilpasset en fælles udløbsdato). Kun en markering – intet ændres.
+- Alt gemmes **samlet** med aktivitetslog. Fejler noget, gemmes intet. Er kladden eller Ciscos data ændret siden
+  forhåndsvisningen, vises den nye forhåndsvisning, og du bekræfter igen.
+- **Flere runder:** kladden kan sammenholdes igen. Den **nyeste** sammenholdning gælder for markeringerne; tidligere
+  runder ses under "Sammenholdninger med CCWR-eksport" på kladden og i historikken.
+- Ciscos data ændres ikke. Sammenholdninger kan hverken ændres eller slettes.
+- Kræver ret til at rette i Fornyelsesoverblikket.
+
+Tests: `tests/basket_compare_test.py` · med server (tom database): `tests/basket_compare_ui_test.py` (begge nye, i suiten `ci`).
+
 # v1.37.0 – Foreløbigt fravalg i tilbud (#74, del 1) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.37.0; VERSION er ikke ændret)
 **Ejerens beslutninger 24-10-2026 (#74/#59/#75).** Erstatter v1.28.0-reglen "fravalgte linjer får 'Kunden har fravalgt'
 ved gem" for nye gemninger.

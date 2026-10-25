@@ -1030,6 +1030,8 @@ def search(db, args):
         lf = pmc.link_for_row(r, links)   # v1.28.0 (#50): tilbud i programmet – kan åbnes fra linjen; ⚠ ved flere tilbud
         if treatment == 'declined_pending' and lf.get('pending'):   # v1.37.0 (#74): "Foreløbigt fravalgt i tilbud KL-… vN"
             r['treatment'] = pmc.TREATMENT_LABELS['declined_pending'] + ' ' + ', '.join(lf['pending'])
+        if treatment == 'in_basket' and lf.get('basket_pending'):   # v1.37.0 (#74, PR 2): "Foreløbigt fravalgt i gentegningskladde GK-… (årsag)"
+            r['treatment'] = pmc.BASKET_PENDING_LABEL + ' ' + ', '.join(lf['basket_pending'])
         if r.get('ident') in legacy:   # v1.37.0 (#74): fravalg skrevet ved gem før v1.37.0 – kun en markering
             r['legacy_decline'] = legacy[r['ident']]
         r['quotes'] = [{k: q.get(k) for k in ('id', 'draft', 'version', 'status', 'kind', 'booked', 'excluded', 'archived')} for q in lf['quote_links']]
@@ -1363,6 +1365,8 @@ def export_xlsx(db, args):
         lf = pmc.link_for_row(r, links)
         if treatment == 'declined_pending' and lf.get('pending'):   # v1.37.0 (#74)
             r['treatment'] += ' ' + ', '.join(lf['pending'])
+        if treatment == 'in_basket' and lf.get('basket_pending'):   # v1.37.0 (#74, PR 2)
+            r['treatment'] = pmc.BASKET_PENDING_LABEL + ' ' + ', '.join(lf['basket_pending'])
         r['quote_refs'] = ', '.join(f"{q['draft']} v{q['version']}" + (' (fravalgt)' if q.get('excluded') else ' (booket)' if q.get('booked') else '')
                                     for q in lf['quote_links'])
         r['basket_refs'] = ', '.join(b['number'] for b in lf.get('baskets') or [])

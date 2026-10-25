@@ -82,6 +82,10 @@ CATALOG = {
     'basket_reopened': 'Gentegningskladde genåbnet',
     'deadline_extended': 'Behandlingsfrist forlænget',
     'deadline_carried': 'Behandlingsfrist overført ved flytning',
+    # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
+    'basket_compared': 'Gentegningskladde sammenholdt med CCWR-eksport',
+    'basket_line_pending_decline': 'Linje foreløbigt fravalgt i gentegningskladde',
+    'basket_line_kept_missing': 'Linje beholdt – mangler i Cisco-eksporten',
 }
 SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', 'system': 'System'}
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.

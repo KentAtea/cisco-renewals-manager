@@ -27,6 +27,7 @@ import activity
 import dktime   # v1.36.1 (#102): dansk dato til Ugens postmand ved deaktivering
 import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
+import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import urllib.request, logging, traceback
 import secrets, hmac
 VERSION='1.36.1'
@@ -353,6 +354,7 @@ def init():
    if col not in columns:c.execute(f'ALTER TABLE quotes ADD COLUMN {col} {kind} DEFAULT {default}')
   quote_sync.setup(c)   # v1.28.0 (#50): booking, genåbning, tilbudshistorik og tilbuddets periode pr. linje
   baskets.setup(c)   # v1.31.0 (#59): fornyelseskurve og kurvtilknytninger (kan ikke slettes)
+  basket_compare.setup(c)   # v1.37.0 (#74, PR 2): sammenholdninger med CCWR-eksport (kan ikke ændres eller slettes)
   deadlines.setup(c)   # #64: aktiveringsdato (én gang), tilbudsfrister og notifikationer
 
 def employee_list():
@@ -586,6 +588,16 @@ def parse_xlsx(data):
    result.append({'row':row,'product':v.get('A',''),'description':v.get('B',''),'last_support':excel_date(v.get('C','')),'address':' '.join(part.strip() for part in (v.get('AF',''),v.get('AG','')) if part.strip()),'city':v.get('AH',''),'serial':v.get('D',''),'instance':v.get('E',''),'major_minor':v.get('F',''),'parent_instance':v.get('G',''),'service':v.get('J',''),'start':v.get('Q',''),'end':v.get('R',''),'qty':str(qty),'net_usd':str(net),'end_customer':str(v.get('AE','')).strip(),'price_protection':ccwr_date(v.get(pp_col,'')) if pp_col else '','line_type':str(v.get(lt_col,'') if lt_col else '').strip().upper()})
   if not result:raise ValueError('Ingen servicelinjer fundet')
   return result
+
+def compare_file(raw):
+ """v1.37.0 (#74, PR 2): CCWR-tilbudseksporten til "Sammenhold med CCWR-eksport" – samme læsning som Renewal-tilbud
+ (parse_xlsx), datoer som ISO (ccwr_date; tvetydige datoer gættes ikke). EA-filer afvises."""
+ lines=parse_xlsx(raw)
+ if lines and lines[0].get('fmt')=='ea':raise ValueError('Filen er en Cisco CX EA-fil. Sammenhold kræver en CCWR-tilbudseksport.')
+ try:qn=preview_xlsx(raw).get('quote_number','')
+ except Exception:qn=''
+ for x in lines:x['start_iso'],x['end_iso']=ccwr_date(x.get('start')),ccwr_date(x.get('end'))
+ return lines,qn
 
 def preview_xlsx(data):
  """Read quote metadata from the same uploaded CCW-R workbook, without saving it."""
@@ -1355,7 +1367,7 @@ class Handler(BaseHTTPRequestHandler):
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
- FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
+ FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
             '/api/koncern/move':'koncern',
@@ -1715,6 +1727,24 @@ class Handler(BaseHTTPRequestHandler):
     except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
     try:res=deadlines.extend_quote(DB,data,activity.current()[0])
     except deadlines.Conflict as e:self.respond(409,{'error':str(e),**getattr(e,'data',{})});return
+    renewal._changed(DB)
+    self.respond(200,res);return
+   if p=='/api/baskets/compare/preview':   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport – forhåndsvisning, intet gemmes
+    from urllib.parse import parse_qs,unquote
+    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=15_000_000:raise ValueError('Ugyldig filstørrelse (maks. 15 MB)')
+    raw=self.rfile.read(length)
+    lines,qn=compare_file(raw)
+    try:res=basket_compare.preview(DB,int(args.get('id','0') or 0),lines,unquote(self.headers.get('X-Filename','')),hashlib.sha256(raw).hexdigest(),qn)
+    except baskets.Conflict as e:self.respond(409,{'error':str(e),**getattr(e,'data',{})});return
+    self.respond(200,res);return
+   if p=='/api/baskets/compare/confirm':   # v1.37.0 (#74, PR 2): gem sammenholdningen – alt eller intet, log i samme transaktion
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>2_000_000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    try:res=basket_compare.confirm(DB,data,activity.current()[0])
+    except baskets.Conflict as e:self.respond(409,{'error':str(e),**getattr(e,'data',{})});return
     renewal._changed(DB)
     self.respond(200,res);return
    if p in ('/api/baskets/move','/api/baskets/remove','/api/baskets/update','/api/baskets/close','/api/baskets/reopen','/api/baskets/extend'):   # v1.31.0 (#59/#62): rettighed i FUNC_POST; log i samme transaktion
