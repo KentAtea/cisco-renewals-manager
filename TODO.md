@@ -41,6 +41,14 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
   (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
 
+## Udgivelse v1.39.0 – #131 (25-10-2026)
+
+- Samlet testpakke: #95 fase B (PR #97 model, afgrænsning og kunde-API; PR #100 fanen Kundeportal og "Vis som kunde").
+  Bygger oven på v1.38.0. Ikke med: PR #106 (#54, v1.40.0), #117 og #118.
+- Intern demo: ingen kundelogin, ingen åbning mod internettet, ikke godkendt Atea-design (logo er pladsholder).
+- Klargøring godkendt (#131). Merge af release-PR'en, ejerens test, udlevering, kundeadgang og kundepilot er separate
+  trin, som kræver ejerens udtrykkelige godkendelse.
+
 ## Udgivelse v1.38.0 – #127 (25-10-2026)
 
 - Samlet pakke: #75 (PR #123 booking med NEW, PR #124 tilbud fra gentegningskladde, PR #126 sikker kobling af tilbud uden kladde).

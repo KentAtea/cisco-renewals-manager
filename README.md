@@ -78,6 +78,74 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.39.0 – samlet pakke (25-10-2026)
+Dette er en **intern demo af en kundeportal** (#95). Pakken bygger oven på v1.38.0 (#131). Ejeren afprøver pakken på
+Windows med en **kopi af programmappen og testdatabasen**, før den eventuelt udleveres til teamet. Programmet kører
+fortsat kun som testmiljø.
+
+**Hvad det ikke er:** Kunden kan ikke logge ind. Løsningen er ikke åben mod internettet. Udseendet er ikke et godkendt
+Atea-design, og logoet er en pladsholder. Ingen kunde har adgang.
+
+| Indhold | Issue / PR |
+|---|---|
+| **Kundeportal i kundekartoteket:** en ny fane **"Kundeportal"** på en Cisco-koncern (GU). Den vises kun for profiler med den nye ret **"Kundeportal"**. Der er ingen nye menupunkter | #95 / #100 |
+| **"Vis som kunde":** viser, hvad en kundebruger ville se. Kun læsning, og et gult bånd viser, at det er en forhåndsvisning. Visningen indeholder antal enheder, "udløber inden for 30/60/90/180 dage", søgning og filtre, enhedsopslag, EA-aftaler og den fælles kontakt | #95 / #100 |
+| **Kundeportalbrugere og adgang:** opret opdigtede kundebrugere, og giv dem adgang til **udvalgte Cisco-kundekonti (selskaber)**, ét ad gangen. Adgang gives aldrig automatisk via team eller koncern (GU), og nye konti kommer ikke med af sig selv. Adgang ændres med "Vis ændringen" → årsag → "Gem adgang". Tilbagekald kræver årsag, og intet slettes | #95 / #97, #100 |
+| **Afgrænsning på serveren:** serveren udleverer kun de tildelte konti og ikke andre selskaber. Interne felter som status, kommentarer, tilbud, priser og medarbejdere udleveres heller ikke. En konto, som hos Cisco ligger under en anden eller flere GU'er, giver ingen adgang ("I bero") | #95 / #97 |
+| **Enheder og EA ud fra dokumenterede kilder:** enheder kommer kun fra Ciscos data (CCW-R, hovedlinjer for service og licenser) med "sidst set hos Cisco". EA-aftaler vises kun for rigtige aftaler, der hører til en tildelt konto via subscription-ID. Ingen bookingoplysninger | #95 / #97 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af testdatabasen.** Opdateringen ændrer ingen eksisterende status, tilbud, kladder, brugere, rettigheder
+  eller indstillinger.
+- **Ingen får den nye ret af sig selv** (undtagen administrator). Retten "Kundeportal" gives under **Brugere og adgang**.
+- **Brug kun opdigtede kundebrugere** (fx `kunde@example.com`). Kontakten på kundens forside er en fælles teamadresse,
+  aldrig en navngiven medarbejder.
+
+**Hvad ejeren især bør afprøve** (kort vejledning på #131)
+- Kundekartoteket → en Cisco-koncern → **Kundeportal** → opret en opdigtet kundebruger → giv adgang til én konto.
+- **Vis som kunde:** kun den tildelte konto vises. Ingen andre selskaber og ingen interne felter.
+- Fjern adgangen, og vis igen: kontoen er væk. Tilbagekald brugeren med en årsag.
+- En profil uden retten "Kundeportal" ser ikke fanen.
+
+**Data og migration:** to nye tabeller, `portal_users` og `portal_grants`. De oprettes ved opstart, og intet slettes. Der er
+ingen ændringer i import, eksport, status eller eksisterende rettigheder. `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel, de målrettede kundeportal-, adgangs- og navigationstests og en opgradering fra
+v1.38.0-pakken med opdigtede data på Linux. Detaljer står på #131. Ikke afprøvet: Windows, fysisk Mac, skærmlæser og
+ejerens egne testdata. Det sker i ejerens afprøvning.
+
+## v1.39.0 – Kundeportal: fanen i kundekartoteket og "Vis som kunde" (#95, fase B2, #100)
+- Fanen **Kundeportal** i kundekartoteket findes kun på en Cisco-koncern (GU) og kun med retten "Kundeportal".
+  - Med **se-ret** kan man se listen over kundebrugere og bruge "Vis som kunde".
+  - Med **rette-ret** kan man oprette kundebrugere, rette adgang pr. Cisco-kundekonto, tilbagekalde med årsag og sætte den
+    fælles kontakt.
+- **Ændring af adgang:** vælg konti → "Vis ændringen" (før/efter) → årsag → "Gem adgang". Har en anden ændret adgangen
+  imens, vises en besked, og intet gemmes.
+- **"Vis som kunde"** viser serverens kundesvar i en dialog med et gult forhåndsvisningsbånd. Der er ingen "Fornyelse
+  booket" og ingen interne data. En planlagt søgning stoppes, når der trykkes Nulstil eller Luk, eller når dialogen åbnes
+  igen.
+- **Tastatur:** fokus flyttes ved åbn, luk, gem og annullér. Escape lukker dialogen.
+- **Smal skærm (375 px):** tabellerne vises som kort, og der er ingen vandret rulning.
+- **Logoet er en pladsholder.** Brandet er ikke valideret.
+
+Tests: `tests/portal_ui_test.py` (ny).
+
+## v1.39.0 – Kundeportal: model, afgrænsning og kunde-API (#95, fase B1, #97)
+- **Ny ret "Kundeportal"** (`users.py`). Den er særskilt og følger ikke Renewal-rollen. Administrator har den altid.
+- **Kundebrugere og tildelinger** (`portal.py`, tabellerne `portal_users` og `portal_grants`). Adgang gives pr.
+  Cisco-kundekonto og vælges aktivt.
+  - Koncernen (GU) giver aldrig adgang, og der er ingen navnekobling.
+  - Brugere og tildelinger slettes aldrig. De markeres som fjernet eller tilbagekaldt, med årsag.
+- **Kundesvaret** består kun af Ciscos service- og licenslinjer (ikke minor), rigtige EA-aftaler via subscription-ID på en
+  tildelt konto og den fælles kontakt.
+  - En Cisco-periode, der starter efter i dag, vises som **"Ikke startet"**.
+- **Ruter** `/api/portal/*` (kun POST) med rettighedskontrol pr. rute.
+  - Forældet kontrolnøgle giver 409.
+  - Ukendt eller uvedkommende ID giver samme 404-svar.
+- **Log:** loggen gemmer kun ID'er. "Vis som kunde" logges højst én gang pr. 10 minutter pr. medarbejder og kundebruger.
+
+Tests: `tests/portal_scope_test.py` · med server: `tests/portal_http_test.py` (begge nye).
+
 # v1.38.0 – samlet pakke (25-10-2026)
 **Gentegningskladde 2/3: tilbud fra kladden** (#75). Bygger oven på v1.37.1 (#127). Ejeren afprøver pakken på Windows med
 en **kopi af programmappen og testdatabasen**, før den udleveres til teamet. Programmet kører fortsat kun som testmiljø.
