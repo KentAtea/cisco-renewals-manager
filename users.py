@@ -31,6 +31,9 @@ FUNCTIONS = (
     ('ea_accounts', 'EA-kunder og muligheder (EA-test)', True, False),
     ('customers', 'Kundekartotek (kontakter og noter)', True, False),
     ('koncern', 'Koncernstruktur (flytte selskaber, koble navne)', True, True),
+    # #95 fase B (v1.39.0, ejerens beslutning 24-10-2026): "se" = Vis som kunde og se kundebrugere; "rette" = oprette,
+    # tilbagekalde og tildele kundekonti. Særskilt tilladelse – ikke i noget teams forvalg.
+    ('portal', 'Kundeportal – administrér adgang (Vis som kunde)', True, True),
 )
 FUNC_KEYS = tuple(f[0] for f in FUNCTIONS)
 EDITABLE = {f[0] for f in FUNCTIONS if f[2]}

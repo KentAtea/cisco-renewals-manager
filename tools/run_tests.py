@@ -67,6 +67,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('basket_match_test', [], ()),   # #75 PR C (v1.38.0): sikker kobling af tilbud uden gentegningskladde
     ('basket_quote_test', [], ()),   # #75 PR B (v1.38.0): tilbud fra gentegningskladde   # #74 PR 2 (v1.37.0): sammenhold gentegningskladde med CCWR-eksport
     ('booked_cov_test', [], ()),   # #88 del 1 (v1.37.1): "Booket til <dato> – afventer Cisco"
+    ('portal_scope_test', [], ()),   # #95 fase B1 (v1.39.0): kundeportalens afgrænsning
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs
@@ -95,6 +96,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('basket_match_ui_test', [], (S, F, B)),       # #75 PR C (v1.38.0): tilbud uden kladde vist på kladden – egen tom database
     ('basket_quote_ui_test', [], (S, F, B)),       # #75 PR B (v1.38.0): tilbud fra gentegningskladde – egen tom database     # #74 PR 2 (v1.37.0): sammenhold med CCWR-eksport – egen tom database
     ('homepanel_address_ui_test', [], (S, F, B)),  # #34 (v1.37.1): adressen åbner sin egen side ved direkte åbning/genindlæsning – egen tom database
+    ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
     # access_test/teams-testene (de giver 403 "Uden valgt profil …"). Derfor starter gruppen altid med frisk database.
     ('fx_test', [], (S, F, B)),

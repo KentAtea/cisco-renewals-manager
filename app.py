@@ -10,6 +10,7 @@ import users, postman, jokes
 import ea_accounts, ea_import, ea_demo
 import pmc
 import deadlines
+import portal   # #95 fase B (v1.39.0): kundeportal – kun intern "Vis som kunde"
 import qs
 import pmc_assistant
 import ea_finder
@@ -318,6 +319,7 @@ def init():
  db_wal(DB)
  activity.APP_VERSION=VERSION
  with sqlite3.connect(DB) as c:activity.setup(c)   # v1.30.0: fælles aktivitetslog (kan kun tilføjes til)
+ with sqlite3.connect(DB) as c:portal.setup(c)   # #95: kundebrugere og deres kundekonti (egne tabeller)
  pmc.setup(DB)
  qs.setup(DB)   # #66: QS-import (eget lager)
  ea_finder.setup(DB)
@@ -1402,6 +1404,50 @@ class Handler(BaseHTTPRequestHandler):
   except Exception as exc:
    log_failure('quote_sync',exc)
    return {'error':'Tilbuddet er gemt, men Fornyelsesoverblikket kunne ikke opdateres. Gem tilbuddet igen om lidt. Se Systemloggen.'}
+
+ PORTAL_READ={'/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts'}
+ PORTAL_WRITE={'/api/portal/user/create','/api/portal/user/revoke','/api/portal/grants/preview','/api/portal/grants/save','/api/portal/contact'}
+ def portal_post(self,p):
+  """#95: kundeportalens ruter. Alle er POST (sikkerhedsnøgle og aktør i loggen). Kræver at rettighederne er slået til og
+  retten "Kundeportal – administrér adgang": se (vis som kunde, oversigt) eller rette (brugere, tildelinger, kontakt).
+  Kundesvaret bygges KUN af portal.view – samme funktion som et senere kunde-API."""
+  if p not in self.PORTAL_READ and p not in self.PORTAL_WRITE:
+   self.respond(404,{'error':'Findes ikke'});return
+  length=int(self.headers.get('Content-Length','0') or 0)
+  if length<0 or length>20000:raise ValueError('Ugyldig forespørgsel')
+  data=json.loads(self.rfile.read(length) or b'{}') if length else {}
+  if not isinstance(data,dict):raise ValueError('Ugyldig forespørgsel')
+  nm=self.profile_name();actor=activity.current()[0]
+  c=sqlite3.connect(DB,timeout=30,isolation_level=None)
+  try:
+   if not users.active(c):
+    self.respond(403,{'error':'Kundeportalen kræver, at rettighederne er slået til (mindst én administrator).','forbidden':True});return
+   try:users.require(c,nm,'portal','edit' if p in self.PORTAL_WRITE else 'view')
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   c.execute('BEGIN IMMEDIATE')
+   try:
+    if p=='/api/portal/view':
+     args={k:data.get(k,'') for k in ('q','account','window','coverage')}
+     res=portal.preview_as_customer(c,actor,data.get('user'),args)
+    elif p=='/api/portal/device':res=portal.device(c,data.get('user'),data.get('id'))
+    elif p=='/api/portal/users':res=portal.list_users(c,data.get('gu',''))
+    elif p=='/api/portal/accounts':res={'accounts':portal.gu_accounts(c,data.get('gu',''))}
+    elif p=='/api/portal/user/create':res={'id':portal.create_user(c,actor,data.get('name'),data.get('email'),data.get('gu'))}
+    elif p=='/api/portal/user/revoke':portal.revoke_user(c,actor,data.get('user'),data.get('reason'));res={'ok':True}
+    elif p=='/api/portal/grants/preview':res=portal.preview_grants(c,data.get('user'),data.get('accounts') or [])
+    elif p=='/api/portal/grants/save':res=portal.save_grants(c,actor,data.get('user'),data.get('accounts') or [],data.get('reason'),data.get('key'))
+    else:res={'contact':portal.set_contact(c,actor,data.get('label'),data.get('email'),data.get('reason'))}
+    c.execute('COMMIT')
+   except portal.NotFound as e:
+    c.execute('ROLLBACK');self.respond(404,{'error':str(e)});return
+   except portal.Conflict as e:
+    c.execute('ROLLBACK');self.respond(409,{'error':str(e),'stale':True});return
+   except Exception:
+    if c.in_transaction:c.execute('ROLLBACK')
+    raise
+   self.respond(200,res)
+  finally:
+   c.close()
  def need(self,func,level='edit'):
   with sqlite3.connect(DB) as c:users.require(c,self.profile_name(),func,level)
  def need_admin(self):
@@ -1416,6 +1462,8 @@ class Handler(BaseHTTPRequestHandler):
   except users.Forbidden as e:
    self.respond(403,{'error':str(e),'forbidden':True});return
   try:
+   if p.startswith('/api/portal/'):   # #95 fase B (v1.39.0): kun via "Vis som kunde" i kundekartoteket – ingen anden indgang
+    self.portal_post(p);return
    if p=='/api/me/team':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>500:raise ValueError('Ugyldig forespørgsel')
