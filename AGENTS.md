@@ -619,6 +619,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Sammenhold med CCWR-eksport (#74 del 2, v1.37.0) | `python tests/basket_compare_test.py` · med server (tom database): `python tests/basket_compare_ui_test.py` |
 | Foreløbigt fravalg i tilbud (#74 del 1, v1.37.0) | `python tests/pending_decline_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` · `python tests/cancel_booking_ui_test.py` |
 | Bookede dækning "Booket til … – afventer Cisco" (#88 del 1, v1.37.1) | `python tests/booked_cov_test.py` · med server (tom database): `python tests/booked_cov_ui_test.py` |
+| Kobling af tilbud uden kladde (#75 PR C, v1.38.0) | `python tests/basket_match_test.py` · med server (tom database): `python tests/basket_match_ui_test.py` |
 | Tilbud fra gentegningskladde (#75 PR B, v1.38.0) | `python tests/basket_quote_test.py` · med server (tom database): `python tests/basket_quote_ui_test.py` |
 | Booking med ny dækning (NEW) (#75 PR A, v1.38.0) | `python tests/new_booking_test.py` · med server (tom database): `python tests/new_booking_ui_test.py` |
 | Adressen åbner sin egen side ved direkte åbning/genindlæsning (#34, v1.37.1) | med server (tom database): `python tests/homepanel_address_ui_test.py` |
@@ -738,6 +739,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `basket_compare.link_for_save`), og nye versioner arver henvisningen. Booking (`quote_sync._plan_basket_declines`) gør
   kladdens foreløbige fravalg (nyeste sammenholdning) endelige med den valgte årsag og de almindelige værn; de er ikke
   tilbudslinjer og kommer ikke i Navision-udtrækket. Efter booking foreslås afslutning af kladden (`close_suggestion`) – aldrig automatisk.
+- **Kobling af tilbud uden kladde (#75 PR C, krav 8):** `baskets.matched_quotes` er en ren aflæsning i kladdens detaljer – intet gemmes og tilbud
+  ændres aldrig. Match på instans, ellers serie, samme fornyelse (`pmc.quote_links_c`/`link_is_old`) – aldrig kundenavn; kun nyeste version, Renewal, hovedlinjer. Usikre
+  (nummer på flere linjer, anden fornyelse) springes over og vises som sprunget over. Booking af et tilbud uden kladde gør aldrig kladdens fravalg endelige.
 - **Sammenhold med CCWR-eksport (#74 del 2, v1.37.0):** defineres i `basket_compare.py` (tabellerne `basket_compares` og
   `basket_compare_lines`, kun tilføjelse). Forhåndsvisning gemmer intet; bekræftelsen genberegner planen inde i skrivelåsen
   (kontrolnøgle → 409) og gemmer alt eller intet med aktivitetslog. Match kun på instans, ellers serie + produkt – aldrig
