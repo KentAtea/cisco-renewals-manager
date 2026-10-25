@@ -131,6 +131,72 @@ ejerens beslutninger altid.
 | Microsoft Copilot · CRM · Atea Videnspartner | Interne kilder og Atea-arbejdsgange. Adgang til GitHub er ikke bekræftet (se #15). |
 | Ejeren | Retning, forretningsregler, prioritering, versionsplan og endelige godkendelser, herunder udtrykkelig godkendelse af merge, release og udlevering. |
 
+**Roller og arbejdssessioner med sagsnummer (ejerens beslutning 25-10-2026):**
+
+Rollerne i modtagertabellen er faste. En arbejdssession er en chat, der udfører rollen for en bestemt sag.
+Opret ikke en ny faglig rolle, blot fordi en ny sag starter.
+
+| Sessionstype | Chatnavn uden platform |
+|---|---|
+| Fast koordinering | `CRM · PA & Stabschef` og `CRM · Project Manager` |
+| Udvikling pr. hovedissue | `CRM · Udvikler · I<issue> · <kort emne>` |
+| Fejlrettelse pr. hovedissue | `CRM · Fejlretter · I<issue> · <kort emne>` |
+| Review pr. PR | `CRM · PR-reviewer · PR<nummer> · <kort emne>` |
+
+Eksempler på navne, ikke opgavefordeling: `CRM · Fejlretter · I34 · Navigation`,
+`CRM · Udvikler · I75 · Tilbud fra kladde`, `CRM · PR-reviewer · PR124 · Tilbud fra kladde`.
+Fejlkoordinator, EA Beregningsspecialist, Promt Eksperten og Atea Videnspartner beholder deres eksisterende
+rollenavne; denne beslutning kræver ingen nye sessioner til dem.
+
+- Brug platform + fuldt sessionsnavn i AFL-afsender, modtager, returmodtager og kvittering, fx
+  `Claude · CRM · Fejlretter · I34 · Navigation`. Sessionsnavnet er en præcisering af rollen i tabellen og er tilladt
+  overalt, hvor skabelonerne bruger rollenavnet. Et chatnavn er ikke et GitHub-brugernavn.
+- Kontrollér hovedissue/PR og seneste kvitteringer før valg af modtager. Registrér ansvarlig rolle, fuldt
+  sessionsnavn, planlagt/bekræftet session og et faktisk sessionslink, hvis tilgængeligt, på den relevante sag.
+  Opfind ikke links eller adgang til en chatoversigt. En planlagt session bliver først bekræftet ved ejerens
+  bekræftelse eller sessionens egen kvittering. Opgavestatus og ejerskab forbliver på GitHub.
+- Ny selvstændig sag får sit eget sessionsnavn. Samme sag genbruger sin session gennem rettelser og genreviews.
+  Udviklerens issuenavn bevares, når en PR oprettes; en reviewer bruger PR-nummeret. Skift ikke emnet i navnet
+  løbende. Har et issue flere leverancer, bevares udviklersessionen; flere udførende kræver eksplicit fordeling.
+- Opret eller omdøb ikke automatisk eksisterende chats. En eksisterende PR-ejer fortsætter arbejdet, indtil et
+  udtrykkeligt sessionsskifte er aftalt. Gamle, generelle sessionsnavne og historiske AFL'er er stadig gyldige;
+  en ny navngivning giver ikke en ny session ret til at overtage igangværende arbejde.
+- Når en ny session er nødvendig, skriv:
+  **"Kent: Kopiér nedenstående til [platform · fuldt sessionsnavn]. Har du ikke denne session, opretter du en ny
+  med præcis det navn."**
+  Giv én almindelig kodeblok med kopiknap, som både kan starte den nye session og fortsætte den eksisterende.
+  Den indeholder AFL-id, fuld rolle/session og platform, repository, hovedissue/PR, direkte overleveringslink,
+  konkret handling, eventuel fuld head-SHA og forventet resultat/næste ansvarlig. Instruér modtageren om at læse
+  aktuel AGENTS.md og de relevante beslutninger og kvittere før arbejde. Kopiér ikke hele gammel chathistorik.
+- **Opsætning i selve kopifeltet (ejerens præcisering 25-10-2026):** behold AFL-linjen som første linje efter
+  AFL-reglerne, og sæt umiddelbart derefter `Chatnavn:`, `Platform:`, `Arbejdsflade:`, `Model:`,
+  `Ræsonnement:`, `Hastighed:` og `Adgang/tilstand:` på hver sin korte linje. Chatnavnet skal stå selvstændigt,
+  så det let kan kopieres ved omdøbning. Alle felter følger med kopiknappen; de må ikke kun stå uden for blokken.
+  Angiv også: "Brug eksisterende session; findes den ikke, opret en ny med dette navn."
+- Arbejdsflade og model er forskellige valg: angiv konkret ChatGPT Chat, ChatGPT Work, Codex eller Claude Code
+  (web/desktop/terminal, hvis kendt). Vælg en arbejdsflade med de nødvendige forbindelser; modelvalg giver ikke
+  GitHub-adgang. Ren sparring kan ske i Chat, mens en GitHub-handling kræver en faktisk fungerende forbindelse.
+- Anbefal én konkret, passende model og de relevante indstillinger til opgaven frem for at lade ejeren gætte.
+  Kontrollér aktuelle officielle muligheder og kendt kontotilgængelighed. Hvis ejerens valgmuligheder er ukendte,
+  markér modellen "anbefalet, hvis tilgængelig" og oplys et verificeret alternativ eller bed kun om modelmenuen,
+  hvis valget er nødvendigt for at komme videre. Opfind ikke modeller, menupunkter, adgang eller besparelser.
+- Brug almindelig hastighed og passende ræsonnement som udgangspunkt. Begrund højere forbrug, ekstra agenter eller
+  særlige tilstande, når opgaven kræver det. Anbefal ikke automatisk dyreste model, maksimal tænkning eller udvidede
+  tilladelser. Review er læsning og dokumentation uden ændringer i udviklerens gren; implementering bruger den
+  godkendte arbejdsgren. Planlægningstilstand må ikke fremstilles som tilladelse til implementering.
+- En kopieret prompt ændrer ikke i sig selv model, arbejdsflade eller appindstillinger. Ejeren vælger dem i
+  brugerfladen, medmindre en konkret understøttet ændring faktisk udføres og verificeres. Modtageren oplyser
+  manglende nødvendig adgang; den påstår ikke at kunne skifte en indstilling, den ikke kan kontrollere.
+
+- Registrering af en overlevering opretter eller aktiverer ikke en chat. Hvis det er ukendt, om sessionen findes,
+  sig det. Bevar reglen om kun at aktivere ved konkret handling; ingen ekstra orienteringskæder.
+- Ved aftalt udskiftning af en session: gem status, godkendelser, links og næste handling i GitHub. Afklar
+  ejerskab, gren, ikke-committede ændringer og kørende processer før udviklingsarbejde overtages. Den gamle session
+  ophører med at arbejde på sagen; den nye bekræfter overtagelsen. Historik og brugte AFL-numre bevares.
+- Når sessionens arbejde er afsluttet, kan ejeren omdøbe den gamle chat til `ARKIV · <hidtidigt chatnavn>`.
+  Arkivering af en session lukker ikke i sig selv issuet og stopper ikke automatiseringer. Genåbnes sagen, kontrollér
+  den registrerede ejer og aftal genbrug eller erstatning; undgå to aktive ejere.
+
 **Fordeling (ejerens beslutning 24-10-2026):**
 - Claude · CRM · Project Manager fordeler nye udviklingsopgaver.
 - Rettelser efter review går direkte til den agent, der ejer PR'en – ikke gennem Project Manager.
@@ -368,7 +434,7 @@ Formålet er, at ejeren altid kan se, hvilke beskeder der er sendt mellem agente
      er kopieret af ejeren). Den anden er annulleret, og afsenderen nævner det i sin næste besked.
 2. **Afsender.**
    - Første linje er: `AFL-83-3 · fra <afsenderagent> · til <modtageragent>`.
-   - Brug de faste navne fra modtagertabellen, fx Claude · CRM · Project Manager, Claude · CRM · Fejlretter,
+   - Brug rollen fra modtagertabellen med det registrerede fulde sessionsnavn, når der er en sagssession, fx Claude · CRM · Project Manager, Claude · CRM · Fejlretter,
      ChatGPT · CRM · PR-reviewer, ChatGPT · CRM · Fejlkoordinator og ChatGPT · CRM · EA Beregningsspecialist.
    - Beskeden indeholder altid (et felt, der ikke passer, skrives som "ikke relevant"):
      - issue-link; når der findes en PR også PR-link, gren, fuld head-SHA og base-SHA
