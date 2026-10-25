@@ -88,6 +88,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('booked_cov_ui_test', [], (S, F, B)),         # #88 del 1 (v1.37.1): bookede dækning, Find enhed, afvigelse og "Set" – egen tom database
     ('cost_price_test', [], (S, F, B)),            # #89 (v1.36.1): "Medtag kostpriser" i kundetilbud Excel/PDF – egen tom database
     ('basket_compare_ui_test', [], (S, F, B)),     # #74 PR 2 (v1.37.0): sammenhold med CCWR-eksport – egen tom database
+    ('homepanel_address_ui_test', [], (S, F, B)),  # #34 (v1.37.1): adressen åbner sin egen side ved direkte åbning/genindlæsning – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
     # access_test/teams-testene (de giver 403 "Uden valgt profil …"). Derfor starter gruppen altid med frisk database.
     ('fx_test', [], (S, F, B)),
