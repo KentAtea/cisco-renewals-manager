@@ -97,6 +97,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('basket_quote_ui_test', [], (S, F, B)),       # #75 PR B (v1.38.0): tilbud fra gentegningskladde – egen tom database     # #74 PR 2 (v1.37.0): sammenhold med CCWR-eksport – egen tom database
     ('homepanel_address_ui_test', [], (S, F, B)),  # #34 (v1.37.1): adressen åbner sin egen side ved direkte åbning/genindlæsning – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
+    ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
     # access_test/teams-testene (de giver 403 "Uden valgt profil …"). Derfor starter gruppen altid med frisk database.
     ('fx_test', [], (S, F, B)),
