@@ -61,6 +61,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('gk_terms_test', [], ()), ('access_model_test', [], ()),   # #73 (v1.35.4) og #55 (v1.36.0)
     ('postman_rotation_test', [], ()),   # #102 (v1.36.1): rotationsregler 1–7
     ('user_admin_test', [], ()),   # #99 (v1.36.1, AFL-103-2): ny bruger uden adgang efter genstart; åbne ansvar med æ/ø/å
+    ('pending_decline_test', [], ()),   # #74 del 1 (v1.37.0): foreløbigt fravalg i tilbud
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs

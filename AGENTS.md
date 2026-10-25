@@ -550,6 +550,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Samlet brugeradministration og matrix-dropdown (#99, v1.36.1) | `python tests/user_admin_test.py` · med server (tom database): `python tests/user_admin_ui_test.py` |
 | Toplinje, Min profil og Ugens postmand (#102, v1.36.1) | `python tests/postman_rotation_test.py` · med server (tom database): `python tests/postman_ui_test.py` |
 | Kostpriser i kundetilbud (#89, v1.36.1) | med server (tom database): `python tests/cost_price_test.py` |
+| Foreløbigt fravalg i tilbud (#74 del 1, v1.37.0) | `python tests/pending_decline_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` · `python tests/cancel_booking_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
@@ -639,6 +640,17 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   En tilbudsbooking frigives kun med "Annullér booking…" (#77, `quote_sync.cancel`: årsag, valg pr. linje Fravælg/Tilbage til
   ikke behandlet, bookingposten markeres annulleret – intet slettes, kun nuværende fornyelse). Skift mellem Booket-statusser bevarer tilbudsbookingens oprindelse
   (`locks._booked_since`). Manuel årsag kun fra den aktuelle registrering i linjens nuværende periode (`locks._manual_source`).
+  **v1.37.0 (#74):** "Annullér booking…" omfatter også bookingens (og "alle fravalgt"s) endelige fravalg – pr. linje,
+  standard "Behold Fravalgt", kun når status stadig er handlingens egen (`quote_sync._cancel_decline_candidates`, `_still_ours`).
+- **Foreløbigt fravalg i tilbud (#74, ejerens beslutninger 24-10-2026):** erstatter v1.28.0-reglen (#50) "fravalgte linjer
+  får 'Kunden har fravalgt' ved gem". Gem (`quote_sync.sync_saved`) skriver aldrig status på fravalgte linjer. Et fravalg i
+  et ubooket Renewal-tilbud giver den afledte behandling `declined_pending` (I gang, "Foreløbigt fravalgt i tilbud KL-… vN")
+  i `pmc._quote_link_for_row` – kun nyeste version, nuværende fornyelse, ikke EA, ikke booket, kun behandlingsstatus
+  (`deadlines.HANDLING`) og kun før fristen. En manuel tilbudsstatus gør ikke fravalg endelige. Det endelige fravalg skrives
+  kun af `book` (også "alle fravalgt") i samme transaktion, med værnene i `quote_sync._plan_declines`, og registreres som
+  `quote_line_sync.action='declined_booking'` (`DECLINE_ACTION`). Action `'declined'` (fravalg fra gem før v1.37.0)
+  skrives ikke længere, men bevares og læses (genvalg via `_active_decline`/`_still_ours`, mærket "Fravalgt ved gem (før
+  v1.37.0)" via `renewal.legacy_declines`). Ingen migration. Navision-kolonne Q følger fortsat tilbuddets `excluded`.
 - **QS-import (#66):** defineres i `qs.py` (tabellerne `qs_imports`, `qs_lines`, `qs_field_log`, `qs_stage`). QS-filen
   lægges i PMC-feltet og genkendes på faner og overskrifter (`qs.detect`). Den rører aldrig PMC-snapshottet, status,
   kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme
