@@ -78,6 +78,25 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.38.0 – under udvikling (VERSION er ikke ændret)
+
+## v1.38.0 – Booking med ny dækning (NEW) (#75, PR A)
+**Ejerens beslutning 25-10-2026 (#75).** Et Renewal-tilbud må bestå af kun fornyelseslinjer, kun ny dækning (Ciscos Line
+Type NEW) eller begge.
+- Et tilbud med tilvalgte **NEW-linjer** kan bookes – også når der ingen tilvalgte fornyelseslinjer er. Det behandles ikke
+  som "alle fravalgt".
+- NEW-linjer indgår i tilbuddet og i **Navision-udtrækket**, men får **ingen status** og ingen bookinglås i
+  Fornyelsesoverblikket – heller ikke, når nummeret findes på en fornyelseslinje.
+- I et **blandet tilbud** bliver de fravalgte fornyelseslinjer endeligt Fravalgt ved bookingen (som hidtil). Eksempel: 3
+  fravalgte fornyelseslinjer og 1 NEW-linje → tilbuddet bookes, de 3 linjer bliver "Kunden har fravalgt".
+- **Annullér booking…:** er tilbuddet booket uden fornyelseslinjer (kun NEW), vælger du "Annullér bookingen af tilbuddet".
+  Tilbuddet får sin forrige status igen og kan bookes igen. Bookingens fravalg beholder Fravalgt, medmindre du vælger andet.
+  Det virker også fra en nyere version af tilbuddet, og selv om linjerne er ændret efter bookingen – annulleringen gælder
+  det, der faktisk blev booket.
+- Tilbud, hvor alle linjer er fravalgt, afsluttes fortsat som "alle fravalgt".
+
+Tests: `tests/new_booking_test.py` · med server: `tests/new_booking_ui_test.py` (begge nye).
+
 # v1.37.1 – samlet pakke (25-10-2026)
 **Første pakke med v1.37.0-indholdet** (v1.37.0 blev ikke udgivet for sig selv). Bygger oven på v1.36.1 (#121). Ejeren
 afprøver pakken på Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
