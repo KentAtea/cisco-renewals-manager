@@ -469,6 +469,7 @@ def _plan(c, q, can):
                   'old_period': 'Linjen er forlænget hos Cisco siden tilbuddet – tidligere periode'}[k]
         s['blocked'] += [{'line': x, 'reason': reason} for x in s[k]]
     _plan_declines(c, q, s, excluded_items, others, sel_idents)
+    _plan_basket_declines(c, q, s, others, sel_idents)
     if not can:
         s['no_access'] = len(s['to_book'])
     return s
@@ -508,6 +509,52 @@ def _plan_declines(c, q, s, items, others, taken):
             s['to_decline'].append({'line': _label(item), 'row': r})
 
 
+def _plan_basket_declines(c, q, s, others, taken):
+    """#75 PR B (ejerens beslutning 24-10-2026 punkt 3): et tilbud oprettet fra en gentegningskladde gør ved booking de
+    kladdelinjer endeligt fravalgt, der er foreløbigt fravalgt i kladdens nyeste sammenholdning (de mangler i Cisco-filen og
+    er derfor ikke tilbudslinjer – de kommer heller ikke i Navision-udtrækket). Status = den valgte fravalgsårsag. Samme værn
+    som tilbuddets egne fravalg: Navision-fravalg, Booket/låst, tilvalgt i et andet tilbud, allerede Fravalgt; kun linjens
+    nuværende fornyelse."""
+    bid = q.get('basket_id')
+    if not bid:
+        return
+    import basket_compare
+    have = {x['row']['ident'] for x in s['to_decline']}
+    cur = c.cursor()
+    cur.row_factory = sqlite3.Row
+    s['basket_declines'] = 0
+    for p in basket_compare.pending_declines(c, bid):
+        if p['ident'] in taken or p['ident'] in have:
+            continue
+        rr = cur.execute('SELECT * FROM renewal_rows WHERE ident=? AND minor=0 ORDER BY rid LIMIT 1', (p['ident'],)).fetchone()
+        label = p['ident'].split(':', 1)[-1].split('|', 1)[0]
+        if not rr:
+            s['decline_skipped'].append({'line': label, 'reason': 'Foreløbigt fravalgt i gentegningskladden – findes ikke længere i Fornyelsesoverblikket'})
+            continue
+        r = dict(rr)
+        label = r.get('instance') or r.get('serial') or label
+        anchor = str(r.get('end_iso') or '')[:10]
+        if p['period'] and anchor and not _same_period(p['period'], anchor):
+            s['decline_skipped'].append({'line': label, 'reason': 'Foreløbigt fravalgt i en tidligere fornyelse – fravælges ikke'})
+            continue
+        st = (r['customer_status'] or '').strip()
+        other = [o for o in others.get(r['ident'], []) if _same_period(o.get('period'), anchor)]
+        if statuses.is_optout(r['nav']):
+            s['navision'] += 1
+        elif st in statuses.BOOKED:
+            s['decline_skipped'].append({'line': label, 'reason': f'Linjen står som "{st}" – det foreløbige fravalg i gentegningskladden overføres ikke.'})
+        elif any(not o['excluded'] for o in other):
+            drafts = ', '.join(sorted({o['draft'] for o in other if not o['excluded']}))
+            s['decline_skipped'].append({'line': label, 'reason': f'Tilvalgt i et andet tilbud ({drafts}) – fravælges ikke.'})
+        elif st in statuses.DECLINED_SET:
+            s['already_declined'] += 1
+        else:
+            have.add(r['ident'])
+            s['to_decline'].append({'line': label, 'row': r, 'status': p['reason'] if p['reason'] in statuses.DECLINED_STATUSES else DECLINE_STATUS,
+                                    'basket': True})
+            s['basket_declines'] += 1
+
+
 def _write_declines(c, q, plan, stamp, done, actor):
     """Skriver bookingens endelige fravalg i den åbne transaktion (samme skrivevej og aktivitetslog som fluebenet)."""
     n = 0
@@ -515,8 +562,10 @@ def _write_declines(c, q, plan, stamp, done, actor):
         r = x['row']
         had = _had_override(c, r)
         prev = (r['customer_status'] or '').strip()
-        if renewal.write_c(c, r, 'customer_status', DECLINE_STATUS, stamp, done, ref=_ref(q), reason='Fravalgt i tilbuddet'):
-            _record(c, q, r, DECLINE_ACTION, prev, DECLINE_STATUS, had, actor)
+        new = x.get('status') or DECLINE_STATUS   # #75 PR B: kladdens fravalgsårsag
+        why = 'Foreløbigt fravalgt i gentegningskladden – endeligt ved booking' if x.get('basket') else 'Fravalgt i tilbuddet'
+        if renewal.write_c(c, r, 'customer_status', new, stamp, done, ref=_ref(q), reason=why):
+            _record(c, q, r, DECLINE_ACTION, prev, new, had, actor)
             n += 1
     return n
 
