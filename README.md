@@ -78,7 +78,61 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.37.0 – Sammenhold med CCWR-eksport (#74, del 2) (25-10-2026, under gennemgang – versionsplacering godkendt: v1.37.0; VERSION er ikke ændret)
+# v1.37.1 – samlet pakke (25-10-2026)
+**Første pakke med v1.37.0-indholdet** (v1.37.0 blev ikke udgivet for sig selv). Bygger oven på v1.36.1 (#121). Ejeren
+afprøver pakken på Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
+
+| Indhold | Issue / PR |
+|---|---|
+| **Foreløbigt fravalg i tilbud:** et fravalg i et ubooket Renewal-tilbud skriver ingen status – linjen er I gang ("Foreløbigt fravalgt i tilbud KL-… vN"). Først **booking** eller **"alle fravalgt"** gør fravalget endeligt ("Kunden har fravalgt"). "Annullér booking…" kan også fortryde bookingens fravalg | #74 / #101 |
+| **Sammenhold gentegningskladde med CCWR-eksport:** læg Ciscos tilbudsfil ind og se fire grupper (Stemmer · i kladden, men ikke i filen · i filen, men ikke i kladden · Ændret dato) før noget gemmes; valg pr. linje; foreløbigt fravalg; flere runder | #74 / #119 |
+| **"Booket til <dato> – afventer Cisco":** ved en tilbudsbooking vises den bookede dæknings slutdato under Ciscos slutdato, indtil Cisco opdaterer; afvigelser markeres med knappen "Set" | #88 del 1 / #120 |
+| **Direkte links og genindlæsning:** en adresse som `…/#renewalPanel` åbner nu sin egen side ved direkte åbning og genindlæsning (før endte man på Min side) | #34 / #114 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Opdateringen ændrer ingen eksisterende status, tilbud, kladder, brugere, rettigheder,
+  Ugens postmand eller kostprisvalg.
+- **Tal kan ændre sig:** linjer, der er fravalgt i et tilbud, som endnu ikke er booket, tæller nu som **I gang** (ikke
+  Fravalgt), indtil tilbuddet bookes. Fravalg, der blev skrevet ved gem i tidligere versioner, bevares og mærkes
+  "Fravalgt ved gem (før v1.37.0)".
+- **"Booket til …"** vises kun for bookinger, hvor tilbuddets datoer kan aflæses sikkert. Ældre bookinger aflæses kun,
+  hvis tilbuddet ikke er gemt igen efter bookingen – ellers vises ingen dato. Ciscos dato ændres aldrig.
+
+**Hvad ejeren især bør afprøve** (kort vejledning på #121)
+- Et Renewal-tilbud med en fravalgt linje: gem (linjen er I gang, foreløbigt fravalgt) → book (linjen bliver Fravalgt) →
+  "Annullér booking…" (vælg Behold Fravalgt eller Tilbage til ikke behandlet).
+- En gentegningskladde → **Sammenhold med CCWR-eksport…** med en rigtig CCWR-tilbudsfil: grupperne, valg pr. linje, gem
+  og historik.
+- En booket linje i Fornyelsesoverblikket: "Booket til <dato> – afventer Cisco" under Slutdato.
+- Genindlæs siden (F5) på fx Fornyelsesoverblikket – samme side skal åbne igen.
+
+**Data og migration:** to nye tabeller `basket_compares` og `basket_compare_lines` (kan kun tilføjes til) og to nye
+kolonner `quote_line_sync.cov_start` og `cov_end` (tomme for ældre bookinger). Ingen migration af status, intet slettes.
+`renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel og en opgradering fra v1.36.1-pakken med opdigtede data på Linux – se #121.
+Ikke afprøvet: Windows, fysisk Mac, rigtige data og rigtige Cisco-filer – det sker i ejerens afprøvning.
+
+## v1.37.1 – Booket til <dato> – afventer Cisco (#88 del 1, PR #120)
+**Ejerens beslutning 24-10-2026 (#88 punkt 1).**
+- Ved booking af et Renewal-tilbud gemmes tilbudslinjens dækning (start og slut) på bookingen – kun entydige datoer.
+- Fornyelsesoverblikket og Find enhed viser under Ciscos slutdato **"Booket til <slut> – afventer Cisco"**, når linjen er
+  låst af en tilbudsbooking, og dækningen starter 1–30 dage efter Ciscos slutdato. Ellers vises "⚠ Datoerne i tilbuddet
+  passer ikke med Ciscos slutdato" uden dato. En manuel Booket viser ingen dato.
+- Når Cisco opdaterer med samme dato, forsvinder visningen af sig selv. En ny fornyelse med en anden dato giver
+  "⚠ Afvigelse: booket til X, Cisco viser Y" med knappen **Set** (kun en hændelse i aktivitetsloggen).
+- "Annullér booking…" fjerner datoen. Excel-eksporten af overblikket får kolonnen "Booket dækning til".
+- Forudbooking (#88 del 2) er ikke med.
+
+Tests: `tests/booked_cov_test.py` · med server: `tests/booked_cov_ui_test.py` (begge nye).
+
+## v1.37.1 – Direkte links og genindlæsning (#34, PR #114)
+- Åbnes programmet direkte på en sides adresse (fx et bogmærke) eller genindlæses siden, åbner den side, adressen peger
+  på – også når den gamle indstilling "Vis datamoduler" er fra. Kun sider, profilen har adgang til.
+
+Tests: `tests/homepanel_address_ui_test.py` (ny).
+
+## v1.37.0 – Sammenhold med CCWR-eksport (#74, del 2, PR #119)
 **Ejerens beslutninger 23-10-2026 og 24-10-2026 (#74).** På en åben gentegningskladde: **Sammenhold med CCWR-eksport…**
 
 - Læg Ciscos **CCWR-tilbudseksport** ind (samme fil, som Renewal-tilbud oprettes fra). Du ser en **forhåndsvisning** –
@@ -109,7 +163,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 Tests: `tests/basket_compare_test.py` · med server (tom database): `tests/basket_compare_ui_test.py` (begge nye, i suiten `ci`).
 
-# v1.37.0 – Foreløbigt fravalg i tilbud (#74, del 1) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.37.0; VERSION er ikke ændret)
+## v1.37.0 – Foreløbigt fravalg i tilbud (#74, del 1, PR #101)
 **Ejerens beslutninger 24-10-2026 (#74/#59/#75).** Erstatter v1.28.0-reglen "fravalgte linjer får 'Kunden har fravalgt'
 ved gem" for nye gemninger.
 
