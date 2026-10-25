@@ -27,18 +27,22 @@ with sqlite3.connect(db) as c:
     users.set_access(c, 'Anna', ids['Bo'], ['renewal'], False)
 HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_ccwr_services.xlsx', read_only=True).active.iter_rows(values_only=True)
                        if r and 'Product /Offer Name' in r) if h]
+NOINST = {15: 'FOCS0015', 16: 'FOCS0016', 17: 'FOCS0016'}   # AFL-120-2 fund 3: uden instansnummer (16 og 17 deler serie + produkt)
+SER = lambda n: NOINST.get(n, 'FOCS%04d' % n)
+INS = lambda n: '' if n in NOINST else INST(n)
 def svc(n, end):
     return {'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': '7%07d' % n, 'Status': 'ACTIVE', 'End Date': end.strftime('%d-%b-%Y'),
-            'PAK/Serial Number': 'FOCS%04d' % n, 'Instance Number': INST(n), 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT',
+            'PAK/Serial Number': SER(n), 'Instance Number': INS(n), 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT',
             'End Customer ID': '883', 'End Customer Name': 'TESTKUNDE SIGMA A/S', 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
-END = {n: T + datetime.timedelta(days=60 + n) for n in range(1, 13)}
-def ccwr(ends):
+END = {n: T + datetime.timedelta(days=60 + n) for n in range(1, 17)}   # 17 kommer først med i en senere import
+def ccwr(ends, rebuild=True):
     b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
     ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
     for i, n in enumerate(sorted(ends)): ws.write_row(5 + i, 0, [svc(n, ends[n]).get(h, '') for h in HDR])
     wb.close()
     p = ccwr_lines.preview(db, b.getvalue(), 'svc.xlsx'); ccwr_lines.confirm(db, p['token'], 'svc.xlsx', '', 'service')
-    renewal.rebuild(db, force=True)
+    if rebuild:   # rebuild=False: samme vej som serverruten /api/ccwr/confirm (overblikket genberegnes ikke her) – AFL-120-2 fund 2
+        renewal.rebuild(db, force=True)
 ccwr(END)
 
 D = datetime.timedelta
@@ -49,7 +53,7 @@ dk = lambda d: d.strftime('%d-%m-%Y')
 def qline(n, start=None, end=None, excluded=False):
     start = txt(END[n] + D(1)) if start is None else start
     end = txt(END[n] + D(365)) if end is None else end
-    return {'product': 'C9300-48P', 'serial': 'FOCS%04d' % n, 'instance': INST(n), 'qty': '1', 'service': 'C4P', 'major_minor': 'Major',
+    return {'product': 'C9300-48P', 'serial': SER(n), 'instance': INS(n), 'qty': '1', 'service': 'C4P', 'major_minor': 'Major',
             'start': start, 'end': end, 'net_usd': '100', 'excluded': excluded}
 def save(draft, lines):
     with sqlite3.connect(db) as c:
@@ -75,7 +79,12 @@ def q1(sql, *a):
 def nlog(**kw):
     w = ' AND '.join(f'{k}=?' for k in kw) or '1'
     return q1(f'SELECT COUNT(*) FROM activity_log WHERE {w}', *kw.values())[0]
-def ident(n): return 'I:' + INST(n)
+def ident(n): return 'I:' + INST(n) if n not in NOINST else 'S:' + SER(n) + '|C9300-48P'
+def raises(fn, exc=ValueError):
+    try:
+        fn(); return ''
+    except exc as e:
+        return str(e) or 'fejl'
 def build(): return renewal.search(db, {'q': 'TESTKUNDE SIGMA'})['build']
 def snap():
     with sqlite3.connect(db) as c:
@@ -176,16 +185,89 @@ check(not cov(1) and cov(2) and cov(2)['state'] == 'deviation' and q1("SELECT CO
 
 print('9) "Set" på en afvigelse – kun en markering:')
 s0 = snap(); n0 = nlog(action='booked_coverage_seen')
-check(quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking'] + 999}).get('unchanged') and nlog(action='booked_coverage_seen') == n0,
-      'Forkert booking-id: intet registreres')
+check('Genindlæs' in str(raises(lambda: quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking'] + 999, 'cisco': dv['cisco']}), quote_sync.Conflict))
+      and nlog(action='booked_coverage_seen') == n0, 'Forkert booking-id: afvist (409), intet registreres')
+check(raises(lambda: quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking']})) and nlog(action='booked_coverage_seen') == n0,
+      'Uden den viste Cisco-dato: afvist, intet registreres')
 activity.set_context('Bo', 'testprofil')
-check(quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking']})['ok'] and nlog(action='booked_coverage_seen') == n0 + 1, 'Set: én hændelse i aktivitetsloggen')
+check(quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking'], 'cisco': dv['cisco']})['ok'] and nlog(action='booked_coverage_seen') == n0 + 1, 'Set: én hændelse i aktivitetsloggen')
 ev = q1("SELECT actor,old_value,new_value,ref FROM activity_log WHERE action='booked_coverage_seen' ORDER BY id DESC LIMIT 1")
 check(ev[0] == 'Bo' and ev[3] == f"booking:{dv['booking']}", f'Aktør sat af serveren og bookingposten som reference ({ev})')
 check(not cov(2) and snap() == s0, 'Afvigelsen er væk – status, bookinger, periodehistorik og tilbud er uændrede')
-check(quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking']}).get('unchanged') and nlog(action='booked_coverage_seen') == n0 + 1,
+check(quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking'], 'cisco': dv['cisco']}).get('unchanged') and nlog(action='booked_coverage_seen') == n0 + 1,
       'Gentaget "Set": intet nyt')
 check(not cov(3) and row(3)['customer_status'] == 'Booket', 'Manuel Booket: stadig ingen dato')
+
+
+print('10) "Set" gælder kun den viste afvigelse (review AFL-120-2 fund 1):')
+CUR = dict(NEW)
+CUR[2] = NEW[2] + D(10)               # Cisco ændrer datoen igen (samme nye fornyelse) efter "Set"
+n1 = nlog(action='booked_coverage_seen')
+ccwr(CUR, rebuild=False)              # som serverruten: overblikket genberegnes ikke ved importen
+dv2 = cov(2)
+check(dv2 and dv2['state'] == 'deviation' and dv2['cisco'] == iso(CUR[2]) and dv2['text'] == f'Afvigelse: booket til {dk(END[2] + D(400))}, Cisco viser {dk(CUR[2])}',
+      f'Ny Cisco-dato efter "Set": ny afvigelse vises – kun {dk(NEW[2])} er set ({dv2})')
+s1 = snap()
+e = raises(lambda: quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking'], 'cisco': dv['cisco']}), quote_sync.Conflict)
+check('Genindlæs' in e and nlog(action='booked_coverage_seen') == n1 and cov(2) and snap() == s1,
+      f'Gammel visning ({dk(NEW[2])}) kvitterer ikke den nye forskel: 409, intet logget, afvigelsen vises stadig ({e})')
+# forældet overblik under "Set": ny import uden genberegning – kvitteringen bygger aldrig på en gammel liste
+CUR[2] = NEW[2] + D(20)
+ccwr(CUR, rebuild=False)
+e = raises(lambda: quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking'], 'cisco': iso(NEW[2] + D(10))}), quote_sync.Conflict)
+check('Genindlæs' in e and nlog(action='booked_coverage_seen') == n1,
+      f'Visning fra før en ny import (overblikket ikke genberegnet endnu): afvist, intet logget ({e})')
+real_log = activity.log
+def boom(*a, **k): raise sqlite3.OperationalError('Testfejl i aktivitetsloggen')
+quote_sync.activity.log = boom
+try:
+    e = raises(lambda: quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking'], 'cisco': iso(CUR[2])}), sqlite3.OperationalError)
+finally:
+    quote_sync.activity.log = real_log
+check(e and nlog(action='booked_coverage_seen') == n1 and cov(2) and cov(2)['cisco'] == iso(CUR[2]) and snap() == s1,
+      'Fejl i loggen: alt rulles tilbage, afvigelsen vises stadig')
+activity.set_context('Bo', 'testprofil')
+check(quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking'], 'cisco': iso(CUR[2])})['ok'] and nlog(action='booked_coverage_seen') == n1 + 1 and not cov(2),
+      'Den aktuelle afvigelse kan sættes som set (én hændelse)')
+ev = q1("SELECT period,new_value FROM activity_log WHERE action='booked_coverage_seen' ORDER BY id DESC LIMIT 1")
+check(ev == (iso(CUR[2]), iso(CUR[2])), f'Loggen nævner netop den viste Cisco-dato ({ev})')
+ccwr(CUR, rebuild=False)
+check(not cov(2) and quote_sync.coverage_seen(db, {'ident': ident(2), 'booking': dv['booking'], 'cisco': iso(CUR[2])}).get('unchanged')
+      and nlog(action='booked_coverage_seen') == n1 + 1, 'Samme import gentaget og samme klik igen: intet nyt')
+
+print('11) Find enhed efter Cisco-import uden mellemliggende overblik (review AFL-120-2 fund 2):')
+QH = save('KL-8808', [qline(12), qline(13), qline(14)])
+book(QH)
+check(all(cov(n) and cov(n)['state'] == 'pending' for n in (12, 13, 14)), 'Forudsætning: tre bookede linjer med "afventer Cisco"')
+fcov = lambda q: [x.get('booked_cov') for x in finder.find(db, q)['ccwr'] if x.get('in_latest')]
+CUR[12] = END[12] + D(365)            # Cisco bekræfter den bookede dato
+CUR[13] = END[13] + D(500)            # Cisco viser en anden dato
+ccwr(CUR, rebuild=False)              # ingen overbliks-søgning, Min side eller eksport imellem
+f12, f13 = fcov(INST(12)), fcov(INST(13))
+check(f12 == [None], f'Bekræftet dato: Find enhed viser ikke længere "afventer Cisco" ({f12})')
+check(len(f13) == 1 and f13[0] and f13[0]['state'] == 'deviation' and f13[0]['cisco'] == iso(CUR[13]),
+      f'Afvigende dato: Find enhed viser straks afvigelsen ({f13})')
+CUR[14] = END[14] + D(365)
+ccwr(CUR, rebuild=False)
+app.init()                            # som en opstart med ændrede kildedata
+f14 = fcov(INST(14))
+check(f14 == [None], f'Efter opstart med ændrede kildedata: samme aktuelle visning ({f14})')
+f = [x for x in finder.find(db, INST(12))['ccwr'] if x.get('in_latest')]
+check(len(f) == 1 and f[0]['end'] == txt(CUR[12]), f'Find enhed viser Ciscos nye dato som kildedato ({f[0]["end"] if f else None})')
+
+print('12) Linjer uden instansnummer: serienummer + produkt (review AFL-120-2 fund 3):')
+QI = save('KL-8809', [qline(15), qline(16)])
+book(QI)
+r15 = next(r for r in renewal.search(db, {'q': 'FOCS0015'})['rows'] if r['ident'] == ident(15))
+check(r15['customer_status'] == 'Booket' and r15.get('booked_cov') and r15['booked_cov']['state'] == 'pending', f'Overblikket: booket på serie + produkt ({r15.get("booked_cov")})')
+f15 = [x.get('booked_cov') for x in finder.find(db, 'FOCS0015')['ccwr'] if x.get('in_latest')]
+check(len(f15) == 1 and f15[0] and f15[0]['text'] == r15['booked_cov']['text'], f'Find enhed viser samme dato som overblikket ({f15})')
+f16 = [x.get('booked_cov') for x in finder.find(db, 'FOCS0016')['ccwr'] if x.get('in_latest')]
+check(len(f16) == 1 and f16[0] and f16[0]['state'] == 'pending', f'Forudsætning: entydig linje 16 viser datoen ({f16})')
+CUR[15], CUR[16], CUR[17] = END[15], END[16], END[16] + D(3)    # ny Cisco-linje med samme serie + produkt og intet instansnummer
+ccwr(CUR, rebuild=False)
+f16 = [x.get('booked_cov') for x in finder.find(db, 'FOCS0016')['ccwr'] if x.get('in_latest')]
+check(len(f16) == 2 and not any(f16), f'Tvetydigt (to linjer med samme serie + produkt): ingen dato udledes ({f16})')
 
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

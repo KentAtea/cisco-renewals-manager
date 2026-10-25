@@ -1041,10 +1041,12 @@ def _dk(iso):
     return f'{iso[8:10]}-{iso[5:7]}-{iso[:4]}' if iso and len(iso) >= 10 else ''
 
 
-def _seen(c, ident, rec_id):
+def _seen(c, ident, rec_id, cisco):
+    """Er netop DENNE afvigelse set: samme linje, samme booking og samme Cisco-dato (AFL-120-2 fund 1)? En ny Cisco-dato
+    efter "Set" giver en ny afvigelse."""
     try:
-        return bool(c.execute("SELECT 1 FROM activity_log WHERE action='booked_coverage_seen' AND entity_type='line' AND entity_key=? AND ref=?",
-                              (ident, f'booking:{rec_id}')).fetchone())
+        return bool(c.execute("SELECT 1 FROM activity_log WHERE action='booked_coverage_seen' AND entity_type='line' AND entity_key=? AND ref=? AND period=?",
+                              (ident, f'booking:{rec_id}', cisco)).fetchone())
     except sqlite3.OperationalError:
         return False
 
@@ -1066,7 +1068,7 @@ def _deviation(c, r):
     if not prev or not locks._same(prev['period'], rec[1]) or prev['status'] not in statuses.BOOKED:
         return None
     start, end = _rec_cov(c, rec[0])
-    if not end or end == cur or _seen(c, ident, rec[0]):
+    if not end or end == cur or _seen(c, ident, rec[0], cur):
         return None
     v = c.execute('SELECT version FROM quotes WHERE id=?', (rec[3],)).fetchone()
     ref = f'{rec[2]} v{v[0]}' if v else rec[2]
@@ -1127,25 +1129,41 @@ def coverage_map(c, rows, locks_by_ident=None):
     return out
 
 
+COV_STALE = 'Oplysningerne er ændret, siden siden blev vist (fx en ny Cisco-import). Genindlæs og se afvigelsen igen. Intet er gemt.'
+
+
 def coverage_seen(db, data):
     """"Set" på en afvigelse mellem bookede dækning og Ciscos nye dato. Kun en registrering i aktivitetsloggen – ingen status,
-    dato eller booking ændres. Afvigelsen skal stadig findes (kontrol under skrivelåsen); gentaget klik ændrer intet."""
+    dato eller booking ændres. AFL-120-2 fund 1: kvitteringen gælder den VISTE afvigelse (linje, booking og Cisco-dato).
+    Under skrivelåsen kontrolleres, at overblikket er bygget af de aktuelle kilder, og at afvigelsen stadig er præcis den viste;
+    ellers 409 (Conflict) uden log. Samme afvigelse sat én gang til giver ingen ny hændelse."""
     ident = str(data.get('ident') or '').strip()
+    cisco = str(data.get('cisco') or '').strip()[:10]
     try:
         rec = int(data.get('booking'))
+        datetime.date.fromisoformat(cisco)
     except (TypeError, ValueError):
         raise ValueError('Ugyldig forespørgsel')
     if not ident:
         raise ValueError('Ugyldig forespørgsel')
+    renewal.rebuild(db)   # overblikket skal være bygget af de aktuelle kilder (fx efter en Cisco-import)
     c = sqlite3.connect(db, timeout=30, isolation_level=None)
     c.row_factory = sqlite3.Row
     try:
         c.execute('BEGIN IMMEDIATE')
-        r = c.execute('SELECT * FROM renewal_rows WHERE ident=? AND minor=0 ORDER BY rid LIMIT 1', (ident,)).fetchone()
-        dv = _deviation(c, dict(r)) if r else None
-        if not dv or dv['booking'] != rec:
-            c.execute('ROLLBACK')
-            return {'ok': True, 'unchanged': True}
+        have = c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone()
+        if not have or have[0] != renewal._fingerprint(c):
+            raise Conflict(COV_STALE)
+        r = c.execute('SELECT * FROM renewal_rows WHERE ident=? AND minor=0 ORDER BY rid LIMIT 2', (ident,)).fetchall()
+        dv = _deviation(c, dict(r[0])) if len(r) == 1 else None
+        if not dv:
+            if _seen(c, ident, rec, cisco):
+                c.execute('ROLLBACK')
+                return {'ok': True, 'unchanged': True}   # netop denne afvigelse er allerede set
+            raise Conflict(COV_STALE)
+        if dv['booking'] != rec or dv['cisco'] != cisco:
+            raise Conflict(COV_STALE)   # en ældre visning kvitterer aldrig en ny forskel
+        r = r[0]
         activity.log(c, 'booked_coverage_seen', 'line', ident, field='booked_coverage', old=dv['end'], new=dv['cisco'],
                      period=dv['cisco'], customer=r['customer'] or '', ref=f'booking:{rec}',
                      details={'booket til': dv['end'], 'Cisco viser': dv['cisco'], 'tilbud': dv['ref']})   # aktøren sættes af serveren

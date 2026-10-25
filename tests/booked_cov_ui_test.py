@@ -91,6 +91,12 @@ with sync_playwright() as p:
     ov = overview()[INST(2)]
     st, r = call('POST', '/api/renewal/coverage-seen', {'ident': ov['ident'], 'booking': ov['booked_cov']['booking']}, EA)
     check(st == 403 and 'booked_cov' in overview()[INST(2)], f'EA-profil uden ret til at rette Fornyelsesoverblik: afvist ({st})')
+    stale = (END[2] + D(380)).isoformat()   # AFL-120-2: en anden Cisco-dato end den viste
+    st, r = call('POST', '/api/renewal/coverage-seen', {'ident': ov['ident'], 'booking': ov['booked_cov']['booking'], 'cisco': stale}, REN)
+    check(st == 409 and 'booked_cov' in overview()[INST(2)], f'Forældet Cisco-dato: 409, intet logget ({st}, {r.get("error")})')
+    st, r = call('POST', '/api/renewal/coverage-seen', {'ident': ov['ident'], 'booking': ov['booked_cov']['booking']}, REN)
+    check(st == 400 and 'booked_cov' in overview()[INST(2)], f'Uden den viste Cisco-dato: afvist ({st})')
+    check(end_cell(2).locator('[data-cov-seen]').get_attribute('data-cov-cisco') == NEW[2].isoformat(), 'Knappen sender den viste Cisco-dato')
     end_cell(2).locator('[data-cov-seen]').click(); pg.wait_for_timeout(1500)
     check('Afvigelse' not in end_cell(2).inner_text() and 'booked_cov' not in overview()[INST(2)], 'Efter "Set" er afvigelsen væk')
     st, h = call('GET', '/api/activity?' + urllib.parse.urlencode({'type': 'line', 'key': ov['ident']}), profile=REN)

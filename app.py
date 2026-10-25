@@ -1771,7 +1771,8 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/renewal/coverage-seen':   # #88 del 1: afvigelse mellem bookede dækning og Ciscos nye dato er set – redigeringsret (FUNC_POST), kun log
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>10000:raise ValueError('Ugyldig forespørgsel')
-    self.respond(200,quote_sync.coverage_seen(DB,json.loads(self.rfile.read(length))))
+    try:self.respond(200,quote_sync.coverage_seen(DB,json.loads(self.rfile.read(length))))
+    except quote_sync.Conflict as e:self.respond(409,{'error':str(e),'stale':True})   # AFL-120-2: forældet visning – intet logget
     return
    if p=='/api/renewal/release-booked':   # #63: "Ophæv manuel Booket" – redigeringsret (FUNC_POST), årsag, log i samme transaktion
     length=int(self.headers.get('Content-Length','0'))
