@@ -553,6 +553,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Sammenhold med CCWR-eksport (#74 del 2, v1.37.0) | `python tests/basket_compare_test.py` · med server (tom database): `python tests/basket_compare_ui_test.py` |
 | Foreløbigt fravalg i tilbud (#74 del 1, v1.37.0) | `python tests/pending_decline_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` · `python tests/cancel_booking_ui_test.py` |
 | Bookede dækning "Booket til … – afventer Cisco" (#88 del 1, v1.37.1) | `python tests/booked_cov_test.py` · med server (tom database): `python tests/booked_cov_ui_test.py` |
+| Booking med ny dækning (NEW) (#75 PR A, v1.38.0) | `python tests/new_booking_test.py` · med server (tom database): `python tests/new_booking_ui_test.py` |
 | Adressen åbner sin egen side ved direkte åbning/genindlæsning (#34, v1.37.1) | med server (tom database): `python tests/homepanel_address_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
@@ -654,6 +655,11 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `quote_line_sync.action='declined_booking'` (`DECLINE_ACTION`). Action `'declined'` (fravalg fra gem før v1.37.0)
   skrives ikke længere, men bevares og læses (genvalg via `_active_decline`/`_still_ours`, mærket "Fravalgt ved gem (før
   v1.37.0)" via `renewal.legacy_declines`). Ingen migration. Navision-kolonne Q følger fortsat tilbuddets `excluded`.
+- **Booking med ny dækning (#75 PR A, ejerens beslutning 25-10-2026):** et Renewal-tilbud må bestå af kun Renewal, kun NEW
+  eller begge. Tilvalgte NEW-linjer (Ciscos Line Type NEW) kan bookes – også uden tilvalgte fornyelseslinjer (`quote_sync.book`)
+  – og et sådant tilbud er aldrig "alle fravalgt" (kun når ingen linje er tilvalgt). NEW kobles aldrig, skrives aldrig som
+  Booket og får ingen bookinglås; NEW indgår i Navision-udtrækket. En booking uden aktive fornyelsesbookinger annulleres på
+  selve tilbuddet med "Annullér booking…" (`new: true`, `quote_sync._new_in_booking`).
 - **Sammenhold med CCWR-eksport (#74 del 2, v1.37.0):** defineres i `basket_compare.py` (tabellerne `basket_compares` og
   `basket_compare_lines`, kun tilføjelse). Forhåndsvisning gemmer intet; bekræftelsen genberegner planen inde i skrivelåsen
   (kontrolnøgle → 409) og gemmer alt eller intet med aktivitetslog. Match kun på instans, ellers serie + produkt – aldrig
