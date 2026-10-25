@@ -1014,9 +1014,13 @@ def search(db, args):
         import locks   # #63: bookinglås på de viste linjer (reference eller årsag)
         lk = locks.locks_for(c3, [r for r in rows if (r.get('customer_status') or '') in BOOKED])
         legacy = legacy_declines(c3, [r for r in rows if (r.get('customer_status') or '') in statuses.DECLINED_SET])
+        import quote_sync   # #88 del 1: "Booket til <dato> – afventer Cisco" (kun aktiv tilbudsbooking med dokumenteret dækning)
+        cov = quote_sync.coverage_map(c3, rows, lk)
     for r in rows:
         if r.get('ident') in lk:
             r['lock'] = {k: lk[r['ident']][k] for k in ('kind', 'label', 'ref', 'reason', 'by', 'at') if k in lk[r['ident']]}
+        if r.get('ident') in cov:
+            r['booked_cov'] = cov[r['ident']]
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r.pop('stext', None)
@@ -1329,7 +1333,8 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
                ('Servicetilstand (E)', 'nav'), ('Tilbudsnr. (PMC)', 'quote_no'), ('Afledt status', 'derived_status'), ('Tilbudsbehandling', 'treatment'),
                ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
                ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig'),
-               ('Tilbud i programmet', 'quote_refs'), ('Gentegningskladde', 'basket_refs')]   # v1.28.0 (#50), v1.31.0 (#59)
+               ('Tilbud i programmet', 'quote_refs'), ('Gentegningskladde', 'basket_refs'),   # v1.28.0 (#50), v1.31.0 (#59)
+               ('Booket dækning til', 'booked_cov_end')]   # v1.37.1 (#88 del 1): kun en aktiv tilbudsbooking, der afventer Cisco
 
 
 def export_xlsx(db, args):
@@ -1339,6 +1344,8 @@ def export_xlsx(db, args):
         clause, params, _ = _list_clause(c, args)   # samme søgeregel som listen
         rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY end_iso=\'\', end_iso, customer LIMIT 200000', params)]
         offers = _offers(c, [r.get('pmc_id') for r in rows])
+        import quote_sync   # #88 del 1: samme regel som visningen; kun den bookede dato, der afventer Cisco
+        cov = {k: v['end'] for k, v in quote_sync.coverage_map(c, rows).items() if v.get('state') == 'pending'}
     links = pmc.quote_links(db)
     out = io.BytesIO()
     wb = A.workbook(out)
@@ -1359,6 +1366,7 @@ def export_xlsx(db, args):
         r['quote_refs'] = ', '.join(f"{q['draft']} v{q['version']}" + (' (fravalgt)' if q.get('excluded') else ' (booket)' if q.get('booked') else '')
                                     for q in lf['quote_links'])
         r['basket_refs'] = ', '.join(b['number'] for b in lf.get('baskets') or [])
+        r['booked_cov_end'] = quote_sync._dk(cov.get(r.get('ident'), ''))
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)
             if k in ('value', 'value_est_amt') and v is not None:
@@ -1367,7 +1375,7 @@ def export_xlsx(db, args):
                 ws.write_string(i, j, str(v))
     ws.freeze_panes(1, 0)
     ws.autofilter(0, 0, max(1, len(rows)), len(EXPORT_COLS) - 1)
-    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30, 30]):
+    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30, 30, 16]):
         ws.set_column(j, j, w)
     wb.close()
     return out.getvalue()

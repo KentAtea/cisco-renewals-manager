@@ -46,6 +46,7 @@ CATALOG = {
     'quote_all_declined': 'Tilbud afsluttet – alle linjer fravalgt (intet booket)',
     'quote_booking_cancelled': 'Booking annulleret',
     'manual_booked_released': 'Manuel Booket ophævet',
+    'booked_coverage_seen': 'Afvigelse i bookede dækning set',   # v1.37.1 (#88 del 1): kun en markering – intet andet ændres
     'import_ccwr': 'Cisco-data (CCW-R) importeret',
     'import_pmc': 'PMC-ark importeret',
     'import_qs': 'QS-fil importeret',   # #66

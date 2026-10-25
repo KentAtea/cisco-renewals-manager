@@ -74,5 +74,27 @@ def find(db, q):
                 out['quotes'].append({'id': qrow['id'], 'name': qrow['name'], 'draft': qrow['draft'], 'version': qrow['version'], 'status': qrow['status'] or 'Kladde'})
                 if len(out['quotes']) >= 20:
                     break
+    _booked_cov(db, out['ccwr'] + out['pmc'])
     out['total'] = len(out['ccwr']) + len(out['pmc']) + len(out['quotes'])
     return out
+
+
+def _booked_cov(db, items):
+    """#88 del 1 (v1.37.1): "Booket til <dato> – afventer Cisco" (eller en afvigelse) på de fundne linjer – samme regel som
+    Fornyelsesoverblikket. Kun når instansnummeret entydigt svarer til én hovedlinje i overblikket. Læser kun."""
+    try:
+        import renewal, quote_sync
+        with sqlite3.connect(db) as c:
+            c.row_factory = sqlite3.Row
+            cache = {}
+            for it in items:
+                key = renewal.num_key(it.get('instance') or '')
+                if not key:
+                    continue
+                if key not in cache:
+                    rows = [dict(r) for r in c.execute('SELECT * FROM renewal_rows WHERE minor=0 AND instance_n=? LIMIT 2', (key,))]
+                    cache[key] = quote_sync.coverage(c, rows[0]) if len(rows) == 1 else None
+                if cache[key]:
+                    it['booked_cov'] = cache[key]
+    except sqlite3.OperationalError:
+        pass

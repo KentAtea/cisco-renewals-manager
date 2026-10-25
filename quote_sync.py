@@ -79,6 +79,12 @@ def setup(c):
     # #77 (v1.35.0): annulleret booking – bookingposten slettes ikke; den markeres som fortrudt (undone_at) med årsag.
     if 'cancel_reason' not in {r[1] for r in c.execute('PRAGMA table_info(quote_line_sync)')}:
         c.execute("ALTER TABLE quote_line_sync ADD COLUMN cancel_reason TEXT NOT NULL DEFAULT ''")
+    # #88 del 1 (v1.37.1): tilbuddets dækning (start/slut) fastfryses på bookingposten ved booking (ISO-dato; tom, når den
+    # ikke kan aflæses entydigt). Kun tilføjelser – ingen eksisterende data ændres.
+    lcols = {r[1] for r in c.execute('PRAGMA table_info(quote_line_sync)')}
+    for col in ('cov_start', 'cov_end'):
+        if col not in lcols:
+            c.execute(f"ALTER TABLE quote_line_sync ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     qcols = {r[1] for r in c.execute('PRAGMA table_info(quotes)')}
     for col in ('booking_cancelled_at', 'booking_cancelled_by', 'booking_cancel_reason'):
         if qcols and col not in qcols:
@@ -153,13 +159,16 @@ def _lines(q):
         # Gennemgang af PR #81 (P1): NEW (ny dækning) holdes adskilt fra fornyelseslinjen med samme nummer, FØR dubletter
         # samles – ellers afgør filens rækkefølge, om en fravalgt fornyelse bliver booket, eller om en tilvalgt forsvinder.
         dkey = (key, line_type == 'NEW')
+        cov = (cov_date(line.get('start')), cov_date(line.get('end')))   # #88 del 1: tilbuddets dækning (kun entydige datoer)
         if dkey in seen:   # samme nummer to gange (samme slags linje): tilvalgt vinder
             if not excluded:
                 seen[dkey]['excluded'] = False
+            if (seen[dkey]['cov_start'], seen[dkey]['cov_end']) != cov:
+                seen[dkey]['cov_start'] = seen[dkey]['cov_end'] = ''   # forskellige datoer for samme nummer: ingen dato (intet gæt)
             continue
         item = {'key': key, 'excluded': excluded, 'instance': str(line.get('instance') or ''), 'serial': str(line.get('serial') or ''),
                 'product': str(line.get('product') or ''), 'description': str(line.get('description') or '')[:200],
-                'line_type': line_type}
+                'line_type': line_type, 'cov_start': cov[0], 'cov_end': cov[1]}
         seen[dkey] = item
         out.append(item)
     return out
@@ -223,14 +232,15 @@ def _last_event(c, r):
     return c.execute('SELECT COALESCE(MAX(id),0) FROM pmc_status_events WHERE line_key=?', (_event_key(c, r),)).fetchone()[0]
 
 
-def _record(c, q, r, action, prev, new, had_override, actor):
+def _record(c, q, r, action, prev, new, had_override, actor, cov=('', '')):
     # ref_event = den statushændelse, tilbuddets egen ændring gav. Gennemgang af PR #56: en senere hændelse på linjen betyder,
     # at nogen har ændret status siden – også hvis teksten bagefter er den samme som tilbuddets.
     key = _event_key(c, r)
     ev = c.execute('SELECT MAX(id) FROM pmc_status_events WHERE line_key=? AND new_status=?', (key, new)).fetchone()[0]
-    c.execute('INSERT INTO quote_line_sync(kind,draft,quote_id,ident,period,action,prev_status,new_status,had_override,at,actor,ref_event,ref_key) '
-              'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', (q['kind'], q['draft'], q['id'], r['ident'], r['end_iso'] or '', action, prev or '', new,
-                                                     had_override, _now(), str(actor or '')[:120], ev, key))
+    c.execute('INSERT INTO quote_line_sync(kind,draft,quote_id,ident,period,action,prev_status,new_status,had_override,at,actor,ref_event,ref_key,'
+              'cov_start,cov_end) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+              (q['kind'], q['draft'], q['id'], r['ident'], r['end_iso'] or '', action, prev or '', new, had_override, _now(),
+               str(actor or '')[:120], ev, key, cov[0] or '', cov[1] or ''))
 
 
 def _still_ours(c, r, rec):
@@ -453,7 +463,7 @@ def _plan(c, q, can):
         elif st in statuses.DECLINED_SET:
             s['blocked'].append({'line': _label(item), 'reason': f'Status "{st}" (Fravalgt) – ret status i Fornyelsesoverblikket først'})
         else:
-            s['to_book'].append({'line': _label(item), 'row': r})
+            s['to_book'].append({'line': _label(item), 'row': r, 'cov': _valid_cov(item)})
     for k in ('unmatched', 'ambiguous', 'old_period'):
         reason = {'unmatched': 'Ikke fundet i Fornyelsesoverblikket', 'ambiguous': 'Nummeret findes på flere linjer – usikker kobling',
                   'old_period': 'Linjen er forlænget hos Cisco siden tilbuddet – tidligere periode'}[k]
@@ -579,7 +589,7 @@ def book(db, quote_id, actor='', confirm=False, ack_overlap=False):
             had = _had_override(c, r)
             prev = (r['customer_status'] or '').strip()
             if renewal.write_c(c, r, 'customer_status', BOOK_STATUS, stamp, done, ref=_ref(q), reason='Tilbud booket'):
-                _record(c, q, r, 'booked', prev, BOOK_STATUS, had, actor)
+                _record(c, q, r, 'booked', prev, BOOK_STATUS, had, actor, x.get('cov') or ('', ''))   # #88: dækningen fastfryses
                 booked += 1
         # v1.37.0 (#74): bookingen er den endelige handling – tilbuddets fravalgte linjer bliver Fravalgt i samme transaktion.
         declined = _write_declines(c, q, plan, stamp, done, actor)
@@ -952,3 +962,198 @@ def history(c, quote_id):
                 for r in c.execute('SELECT action,actor,at,details FROM quote_events WHERE quote_id=? ORDER BY id DESC LIMIT 50', (quote_id,))]
     except sqlite3.OperationalError:
         return []
+
+
+# ---------------------------------------------------------------- #88 del 1 (v1.37.1): bookede dækning – "afventer Cisco"
+# Ejerens beslutning 24-10-2026 (#88 punkt 1): Fornyelsesoverblikket viser Ciscos slutdato og under den
+# "Booket til <dato> – afventer Cisco". Kun ved en aktiv tilbudsbooking med dokumenteret dækning; en manuel Booket viser
+# ingen ny dato. Ciscos dato ændres aldrig – den er stadig kildedatoen. Intet skrives ved visningen.
+COV_GAP_DAYS = 30           # tilbuddets nye dækning skal starte 1–30 dage efter Ciscos slutdato ved bookingen
+_MON = {m: i for i, m in enumerate(('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1)}
+
+
+def cov_date(value):
+    """Tilbudslinjens start/slut (kolonne Q/R i Ciscos fil) -> ISO-dato, kun når den er entydig: Excel-tal, ÅÅÅÅ-MM-DD eller
+    DD-Mon-ÅÅÅÅ (fx 01-Dec-2026). Alt andet (fx 03/04/2027) giver '' – datoen gættes ikke."""
+    import re
+    raw = str(value if value is not None else '').strip()
+    if not raw:
+        return ''
+    try:
+        n = float(raw)
+        if 20000 <= n <= 80000 and n == int(n):
+            return (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(n))).isoformat()
+        return ''
+    except ValueError:
+        pass
+    m = re.fullmatch(r'(\d{4})-(\d{2})-(\d{2})(?:[ T][0-9:.]*)?', raw)
+    if m:
+        y, mo, d = int(m[1]), int(m[2]), int(m[3])
+    else:
+        m = re.fullmatch(r'(\d{1,2})[- ]([A-Za-z]{3})[- ](\d{4})', raw)
+        if not m or m[2].lower() not in _MON:
+            return ''
+        y, mo, d = int(m[3]), _MON[m[2].lower()], int(m[1])
+    try:
+        return datetime.date(y, mo, d).isoformat()
+    except ValueError:
+        return ''
+
+
+def _valid_cov(item):
+    """(start, slut) til bookingposten – kun når begge datoer er kendte, og slut ligger efter start. Ellers ('', '')."""
+    a, b = item.get('cov_start') or '', item.get('cov_end') or ''
+    return (a, b) if a and b and b > a else ('', '')
+
+
+def _rec_cov(c, rec_id):
+    """Bookingpostens dækning (start, slut). Fastfrosset ved booking fra v1.37.1. Ældre bookinger: aflæses af den bookede
+    version – men KUN hvis tilbuddet ikke er gemt (opdateret) efter bookingen; ellers ('', '') (ingen gæt)."""
+    try:
+        rec = c.execute('SELECT cov_start,cov_end,quote_id,at,ident FROM quote_line_sync WHERE id=?', (rec_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return '', ''
+    if not rec:
+        return '', ''
+    if rec[1]:
+        return rec[0] or '', rec[1]
+    at = str(rec[3] or '')
+    # Bookingens egen hændelse i tilbudshistorikken (samme transaktion som bookingposten). Findes den ikke, kan det ikke
+    # dokumenteres, at linjerne er uændrede – så vises ingen dato.
+    bk = c.execute("SELECT MIN(id) FROM quote_events WHERE quote_id=? AND action='booked' AND at>=?", (rec[2], at)).fetchone()[0] if at else None
+    if not bk or c.execute("SELECT 1 FROM quote_events WHERE quote_id=? AND action='saved' AND id>?", (rec[2], bk)).fetchone():
+        return '', ''   # tilbuddet er gemt igen efter bookingen – linjernes datoer kan være ændret siden
+    try:
+        q = _quote(c, rec[2])
+    except ValueError:
+        return '', ''
+    found = set()
+    for item in _lines(q):
+        if _is_new(item) or item['excluded']:
+            continue
+        rows = _rows(c, item['key'])
+        if len(rows) == 1 and rows[0]['ident'] == rec[4]:
+            found.add(_valid_cov(item))
+    return found.pop() if len(found) == 1 else ('', '')
+
+
+def _dk(iso):
+    return f'{iso[8:10]}-{iso[5:7]}-{iso[:4]}' if iso and len(iso) >= 10 else ''
+
+
+def _seen(c, ident, rec_id):
+    try:
+        return bool(c.execute("SELECT 1 FROM activity_log WHERE action='booked_coverage_seen' AND entity_type='line' AND entity_key=? AND ref=?",
+                              (ident, f'booking:{rec_id}')).fetchone())
+    except sqlite3.OperationalError:
+        return False
+
+
+def _deviation(c, r):
+    """Cisco viser en ny fornyelse, men en anden slutdato end den bookede dækning: "Afvigelse: booket til X, Cisco viser Y",
+    indtil en medarbejder har markeret den som set (aktivitetsloggen). Kun når linjens seneste tidligere fornyelse netop er
+    den bookede (periodehistorikken står som Booket), og bookingen ikke er annulleret. Intet overskrives."""
+    import locks
+    import periods
+    cur, ident = str(r.get('end_iso') or '')[:10], r.get('ident')
+    if not cur or not ident:
+        return None
+    rec = c.execute("SELECT id,period,draft,quote_id FROM quote_line_sync WHERE ident=? AND action='booked' AND undone_at='' ORDER BY id DESC LIMIT 1",
+                    (ident,)).fetchone()
+    if not rec or not rec[1] or not periods.is_new(rec[1], cur):
+        return None
+    prev = (periods.lookup(c, 'line', [ident], limit=1).get(ident) or [None])[0]
+    if not prev or not locks._same(prev['period'], rec[1]) or prev['status'] not in statuses.BOOKED:
+        return None
+    start, end = _rec_cov(c, rec[0])
+    if not end or end == cur or _seen(c, ident, rec[0]):
+        return None
+    v = c.execute('SELECT version FROM quotes WHERE id=?', (rec[3],)).fetchone()
+    ref = f'{rec[2]} v{v[0]}' if v else rec[2]
+    return {'state': 'deviation', 'start': start, 'end': end, 'cisco': cur, 'booking': rec[0], 'ref': ref,
+            'text': f'Afvigelse: booket til {_dk(end)}, Cisco viser {_dk(cur)}'}
+
+
+def coverage(c, r, lk=None):
+    """Den bookede dækning, der skal vises på overbliks-linjen r (dict fra renewal_rows) – eller None.
+    lk: linjens bookinglås, hvis den allerede er beregnet (locks.lock_for); ellers beregnes den her."""
+    import locks
+    if not r or r.get('minor') or not r.get('ident'):
+        return None
+    cur = str(r.get('end_iso') or '')[:10]
+    if lk is None and (r.get('customer_status') or '').strip() in statuses.BOOKED:
+        lk = locks.lock_for(c, r)
+    if lk and lk.get('kind') == 'quote' and lk.get('rec_id'):
+        start, end = _rec_cov(c, lk['rec_id'])
+        if not end or not cur or end <= cur:
+            return None   # ingen dokumenteret dækning, eller Cisco viser allerede den bookede slutdato (eller senere)
+        # Afstanden måles fra Ciscos slutdato ved bookingen (bookingpostens periode): en lille rettelse hos Cisco (≤ 30 dage,
+        # samme fornyelse) ændrer ikke, at tilbuddet passede til fornyelsen.
+        anchor = str(lk.get('period') or cur)[:10]
+        try:
+            gap = (datetime.date.fromisoformat(start) - datetime.date.fromisoformat(anchor)).days
+        except ValueError:
+            gap = None
+        if gap is None or not 1 <= gap <= COV_GAP_DAYS:
+            return {'state': 'mismatch', 'start': start, 'end': end, 'ref': lk.get('ref', ''),
+                    'text': 'Datoerne i tilbuddet passer ikke med Ciscos slutdato'}
+        return {'state': 'pending', 'start': start, 'end': end, 'ref': lk.get('ref', ''),
+                'text': f'Booket til {_dk(end)} – afventer Cisco'}
+    if lk:
+        return None   # manuel Booket: ingen ny dato (ejerens beslutning)
+    return _deviation(c, r)
+
+
+def coverage_map(c, rows, locks_by_ident=None):
+    """{ident: dækning} for de viste linjer. Kun linjer med en booking (aktiv i nuværende eller seneste fornyelse) undersøges."""
+    idents = [r['ident'] for r in rows if r and r.get('ident') and not r.get('minor')]
+    if not idents:
+        return {}
+    has = set()
+    try:
+        for i in range(0, len(idents), 500):
+            part = idents[i:i + 500]
+            has |= {x[0] for x in c.execute(f"SELECT DISTINCT ident FROM quote_line_sync WHERE action='booked' AND undone_at='' AND ident IN ({','.join('?' * len(part))})", part)}
+    except sqlite3.OperationalError:
+        return {}
+    out = {}
+    for r in rows:
+        if r and r.get('ident') in has and r['ident'] not in out:
+            booked = (r.get('customer_status') or '').strip() in statuses.BOOKED
+            lk = locks_by_ident.get(r['ident']) if booked and locks_by_ident is not None else None
+            cv = coverage(c, r, lk)   # lk=None: beregnes i coverage (Booket) – eller afvigelse (ikke Booket)
+            if cv:
+                out[r['ident']] = cv
+    return out
+
+
+def coverage_seen(db, data):
+    """"Set" på en afvigelse mellem bookede dækning og Ciscos nye dato. Kun en registrering i aktivitetsloggen – ingen status,
+    dato eller booking ændres. Afvigelsen skal stadig findes (kontrol under skrivelåsen); gentaget klik ændrer intet."""
+    ident = str(data.get('ident') or '').strip()
+    try:
+        rec = int(data.get('booking'))
+    except (TypeError, ValueError):
+        raise ValueError('Ugyldig forespørgsel')
+    if not ident:
+        raise ValueError('Ugyldig forespørgsel')
+    c = sqlite3.connect(db, timeout=30, isolation_level=None)
+    c.row_factory = sqlite3.Row
+    try:
+        c.execute('BEGIN IMMEDIATE')
+        r = c.execute('SELECT * FROM renewal_rows WHERE ident=? AND minor=0 ORDER BY rid LIMIT 1', (ident,)).fetchone()
+        dv = _deviation(c, dict(r)) if r else None
+        if not dv or dv['booking'] != rec:
+            c.execute('ROLLBACK')
+            return {'ok': True, 'unchanged': True}
+        activity.log(c, 'booked_coverage_seen', 'line', ident, field='booked_coverage', old=dv['end'], new=dv['cisco'],
+                     period=dv['cisco'], customer=r['customer'] or '', ref=f'booking:{rec}',
+                     details={'booket til': dv['end'], 'Cisco viser': dv['cisco'], 'tilbud': dv['ref']})   # aktøren sættes af serveren
+        c.execute('COMMIT')
+    except BaseException:
+        if c.in_transaction:
+            c.execute('ROLLBACK')
+        raise
+    finally:
+        c.close()
+    return {'ok': True}
