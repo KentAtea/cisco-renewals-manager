@@ -2084,14 +2084,16 @@ async function onSubmit(e){const f=e.target.closest('form[data-pt-form]');if(!f)
 /* ---------------- "Vis som kunde" – kun serverens kundesvar ---------------- */
 const C={user:null,args:{q:'',account:'',window:'',coverage:''},opener:null,timer:null,seq:0,dev:0};
 const dropDetail=()=>{C.dev++;const b=$('ptDetail');if(b)b.innerHTML=''};   // et igangværende enhedsopslag gælder ikke længere
+const stopSearch=()=>{clearTimeout(C.timer);C.timer=null};   // en planlagt søgning gælder ikke efter Nulstil, Luk eller åbning (review AFL-100-6, P3)
 function dialog(){let d=$('ptDialog');if(d)return d;d=document.createElement('dialog');d.id='ptDialog';d.className='pt-dialog';d.setAttribute('aria-labelledby','ptTitle');
  d.innerHTML='<div class="pt-bar" role="note"><span><b>Vis som kunde</b> – sådan ser <b id="ptWho"></b> det. Testfase: kunden kan ikke logge ind.</span><button type="button" class="secondary" id="ptClose">Luk</button></div><div class="pt-portal" id="ptPortal"></div>';
  document.body.append(d);$('ptClose').onclick=()=>d.close();
- d.addEventListener('close',()=>{C.seq++;C.dev++;const o=C.opener;C.opener=null;if(o&&o.isConnected)o.focus()});
+ d.addEventListener('close',()=>{stopSearch();C.seq++;C.dev++;const o=C.opener;C.opener=null;if(o&&o.isConnected)o.focus()});
  d.addEventListener('click',onPortalClick);d.addEventListener('change',onPortalChange);
- d.addEventListener('input',e=>{if(e.target.id!=='ptQ')return;clearTimeout(C.timer);C.timer=setTimeout(()=>{C.args.q=e.target.value.trim();refresh()},300)});
+ d.addEventListener('input',e=>{if(e.target.id!=='ptQ')return;stopSearch();const inp=e.target,user=C.user;
+  const t=setTimeout(()=>{if(C.timer!==t||C.user!==user||!d.open||!inp.isConnected)return;C.timer=null;C.args.q=inp.value.trim();refresh()},300);C.timer=t});
  return d}
-async function openCustomer(u,opener){if(!u)return;const d=dialog();C.seq++;C.dev++;C.user=u.id;C.opener=opener||null;C.args={q:'',account:'',window:'',coverage:''};
+async function openCustomer(u,opener){if(!u)return;const d=dialog();stopSearch();C.seq++;C.dev++;C.user=u.id;C.opener=opener||null;C.args={q:'',account:'',window:'',coverage:''};
  $('ptWho').textContent=u.name;$('ptPortal').innerHTML='<p class="hint">Henter kundens overblik…</p>';if(!d.open)d.showModal();$('ptClose').focus();
  await refresh(true)}
 async function refresh(first){const box=$('ptPortal');if(!box)return;const my=++C.seq;
@@ -2121,7 +2123,7 @@ function paint(v,first){const box=$('ptPortal');const a=C.args,c=v.counts||{};
 function contactHtml(v){const k=v.contact||{};return `<section class="pt-contact" aria-labelledby="ptConTitle"><h3 id="ptConTitle">Kontakt</h3>${k.email?`<p><b>${esc(k.label)}</b><br><a href="mailto:${esc(k.email)}">${esc(k.email)}</a></p>`:'<p class="hint">Ingen kontakt angivet.</p>'}</section>`}
 async function onPortalClick(e){
  const w=e.target.closest('[data-win]');if(w){C.args.window=C.args.window===w.dataset.win?'':w.dataset.win;await refresh();const n=document.querySelector(`#ptPortal [data-win="${w.dataset.win}"]`);if(n)n.focus();return}
- if(e.target.closest('[data-reset]')){C.args={q:'',account:'',window:'',coverage:''};$('ptQ').value='';dropDetail();await refresh();$('ptQ').focus();return}
+ if(e.target.closest('[data-reset]')){stopSearch();C.args={q:'',account:'',window:'',coverage:''};$('ptQ').value='';dropDetail();await refresh();$('ptQ').focus();return}
  const dv=e.target.closest('[data-dev]');if(dv){const box=$('ptDetail');const my=++C.dev,user=C.user,id=dv.dataset.dev;box.innerHTML='<p class="hint">Henter enheden…</p>';
   const fresh=()=>my===C.dev&&user===C.user&&box.isConnected;
   try{const x=await post('/api/portal/device',{user,id});if(!fresh())return;   // et nyere opslag, luk, nulstil eller anden kunde

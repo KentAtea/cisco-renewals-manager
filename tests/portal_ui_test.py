@@ -310,6 +310,17 @@ with sync_playwright() as p:
     release(3); pg.unroute('**/api/portal/device')
     check(pg.inner_text('#ptDetail') == '', 'Et svar, der ankommer efter "Nulstil", vises ikke')
 
+    print('7c) Planlagt søgning efter Nulstil, Luk og genåbning (review AFL-100-6, P3):')
+    views = []
+    pg.on('request', lambda r: views.append(json.loads(r.post_data or '{}').get('q', '')) if r.url.endswith('/api/portal/view') else None)
+    pg.click('#ptQ'); pg.keyboard.type('foca', delay=10); pg.click('[data-reset]'); pg.wait_for_timeout(1000)
+    check(len(rows()) == 6 and pg.input_value('#ptQ') == '' and views == [''], f'Nulstil inden for 300 ms: kun Nulstils egen forespørgsel – den planlagte søgning sendes ikke ({views})')
+    views.clear()
+    pg.click('#ptQ'); pg.keyboard.type('foca', delay=10); pg.click('#ptClose')
+    pg.click(f'[data-pt="view"][data-user="{a1}"]'); pg.wait_for_timeout(1500)
+    check(len(rows()) == 6 and pg.input_value('#ptQ') == '' and 'foca' not in views,
+          f'Luk og genåbn inden for 300 ms: den gamle søgning genindsættes ikke ({views})')
+
     print('8) Escape lukker, fokus tilbage; loggen kun med ID:')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(400)
     check(not pg.evaluate("document.getElementById('ptDialog').open") and active() == 'view', 'Escape lukker; fokus tilbage på "Vis som kunde"')
