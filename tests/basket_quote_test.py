@@ -135,6 +135,21 @@ with sqlite3.connect(db) as c:
     check(conflict(lambda: basket_compare.link_for_save(c, src['compare_id']), 'sammenholdt igen'), 'Gem med en ældre sammenholdning afvises')
 src = basket_compare.quote_source(db, AID)
 check(src['run_no'] == 2, 'Ny sammenholdning: tilbuddet bygges af runde 2')
+# Review PR #124 (P2): kladden ændres EFTER hentningen, men før gem -> gem afvises, og intet gemmes (heller ikke delvist)
+move([9], {'basket_id': AID})
+with sqlite3.connect(db) as c:
+    nq0 = c.execute('SELECT COUNT(*) FROM quotes').fetchone()[0]; nl0 = c.execute('SELECT COUNT(*) FROM activity_log').fetchone()[0]
+check(conflict(lambda: save_quote('KL-75B-CHG', calc(src['lines']), src), 'ændret siden sammenholdning 2'), 'Linje lagt i efter hentning: gem afvises')
+with sqlite3.connect(db) as c:
+    nq1 = c.execute('SELECT COUNT(*) FROM quotes').fetchone()[0]; nl1 = c.execute('SELECT COUNT(*) FROM activity_log').fetchone()[0]
+    m9 = c.execute("SELECT id FROM basket_lines WHERE basket_id=? AND ident LIKE ? AND removed_at=''", (AID, '%' + INST(9) + '%')).fetchone()
+check((nq1, nl1) == (nq0, nl0), f'Intet er gemt – hverken tilbud eller log ({nq0}->{nq1}, {nl0}->{nl1})')
+baskets.remove(db, {'basket_id': AID, 'member_ids': [m9[0]], 'confirm': True}, 'Bo')   # tilbage som ved runde 2
+p3 = preview(AID, spec)
+confirm(p3, {mid(p3, 5): {'action': 'decline', 'reason': 'Anden partner'}, mid(p3, 6): {'action': 'decline', 'reason': 'Kunden har fravalgt'},
+             mid(p3, 8): {'action': 'keep'}}, {'I:' + INST(9): {'add': False}})
+src = basket_compare.quote_source(db, AID)
+check(src['run_no'] == 3, 'Efter ny sammenholdning kan tilbuddet oprettes igen (runde 3)')
 
 print('4) Gem og booking af tilbud fra kladden:')
 other = save_quote('KL-OTHER-75', calc([L(6, product='C9300-48P') | {'qty': '1', 'net_usd': '100', 'service': 'C4P', 'major_minor': 'Major'}]))

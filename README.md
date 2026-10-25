@@ -89,7 +89,10 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 - **Med kommer ikke:** linjer, der er Booket (låst), kladdelinjer, der mangler i filen (også de foreløbigt fravalgte), og
   filens øvrige linjer.
 - Programmet kræver en ny sammenholdning, hvis kladden er ændret siden (linjer lagt i, fjernet eller flyttet), og for
-  sammenholdninger fra før v1.38.0 – de har ikke filens linjer gemt.
+  sammenholdninger fra før v1.38.0 – de har ikke filens linjer gemt. Det kontrolleres også, når tilbuddet gemmes: er kladden
+  ændret i mellemtiden, gemmes intet, og du får besked om at sammenholde igen.
+- Har du allerede et tilbud åbent i tilbudsskærmen (også et, der ikke er gemt), spørger programmet, før det ryddes.
+  Vælger du Annullér, er tilbuddet uændret.
 - En kladde kan have **flere tilbud**. Kladden viser sine tilbud, og tilbuddet viser sin kladde. Nye versioner hører til samme kladde.
 - **Booking:** kladdelinjer, der er foreløbigt fravalgt i kladdens nyeste sammenholdning, bliver endeligt fravalgt med den
   valgte årsag (fx "Anden partner") – med de samme værn som tilbuddets egne fravalg. De kommer ikke i Navision-udtrækket.

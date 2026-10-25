@@ -778,6 +778,9 @@ function suggestOwner(meta){
 // tilbudsskærm og beregning som en CCW-R-fil). Tilbuddet får en henvisning til kladden, når det gemmes første gang.
 let pendingBasket=null;window.qBasketLink=null;
 window.quoteFromBasket=async function(src){
+ // #75 PR B: et åbent tilbud (også et ikke-gemt eller autogemt) ryddes kun efter bekræftelse. Annullér bevarer alt.
+ if((source.length||$('name').value||$('draft').value)&&!confirm('Opret tilbud fra gentegningskladde? Det åbne tilbud i tilbudsskærmen og dets servicelinjer ryddes. Gemte tilbud ændres ikke.'))return false;
+ if(quoteKind()!=='renewal')setQuoteKind('renewal');   // allerede bekræftet ovenfor – ingen ekstra spørgsmål ved skift fra EA
  const nav=document.querySelector('a.nav-item[href="#createPanel"][data-qkind="renewal"]');if(nav)nav.click();
  await newQuote();pendingBasket=src;window.qBasketLink=null;
  pendingFile={name:src.basket.number+' – '+(src.file_name||'CCW-R-eksport')};previewReady=true;

@@ -88,8 +88,13 @@ with sync_playwright() as pw:
     br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 1500, 'height': 1000})
     errs, alerts = [], []
     pg.on('pageerror', lambda e: errs.append(str(e)))
+    dismiss = {'next': False}
     def on_dialog(d):
-        alerts.append(d.message); d.accept()
+        alerts.append(d.message)
+        if dismiss['next'] and d.message.startswith('Opret tilbud fra gentegningskladde?'):
+            dismiss['next'] = False; d.dismiss()
+        else:
+            d.accept()
     pg.on('dialog', on_dialog)
     pg.goto(B + '/'); pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(REN)})"); pg.reload(); pg.wait_for_timeout(1500)
     pg.click('a.nav-item[href="#basketPanel"]'); pg.wait_for_timeout(1200)
@@ -109,6 +114,47 @@ with sync_playwright() as pw:
         pg.click('#unlock'); pg.fill('#fx', '6.9'); pg.fill('#fxdate', T.isoformat()); pg.fill('#fxReason', 'Testkurs (opdigtet)'); pg.click('#relock'); pg.wait_for_timeout(300)
     pg.click('#createQuote'); pg.wait_for_timeout(2000)
     check(pg.locator('#lines tr').count() == 3, f"Tre tilbudslinjer i tilbuddet ({pg.locator('#lines tr').count()})")
+    # Review PR #124 (P2-1): kladden ændres EFTER hentningen -> gem afvises med 409, og intet gemmes
+    st, r = call('POST', '/api/baskets/move', {'source': 'overview', 'rids': [O[INST(5)]['rid']], 'build': ov()['build'],
+                                                'target': {'basket_id': bid}, 'confirm': True}, REN)
+    check(st == 200, f'Linje 5 lagt i GK-00001 efter hentningen ({st})')
+    with pg.expect_response(lambda x: '/api/save' in x.url) as resp:
+        pg.click('#save')
+    pg.wait_for_timeout(800)
+    stat = pg.inner_text('#status')
+    check(resp.value.status == 409 and 'ændret siden sammenholdning 1' in stat, f'Gem afvises (409) med besked ({resp.value.status}: {stat[:90]})')
+    st, ql = call('GET', '/api/quotes', profile=REN)
+    check(not any(x['draft'] == 'KL-UI-75B' for x in (ql.get('quotes') if isinstance(ql, dict) else ql)), 'Intet tilbud er gemt')
+    mid5 = next(m['id'] for m in call('GET', f'/api/baskets/detail?id={bid}', profile=REN)[1]['lines'] if m.get('instance') == INST(5))
+    st, r = call('POST', '/api/baskets/remove', {'basket_id': bid, 'member_ids': [mid5], 'confirm': True}, REN)
+    st, p2 = call('POST', f'/api/baskets/compare/preview?id={bid}', raw=FILE, profile=REN, headers={'X-Filename': 'ccwr_my.xlsx'})
+    m3 = str({x['instance']: x for x in p2['groups']['missing']}[INST(3)]['member_id'])
+    st, r = call('POST', '/api/baskets/compare/confirm', {'token': p2['token'], 'key': p2['key'], 'missing': {m3: {'action': 'decline', 'reason': 'Tech refresh'}}}, REN)
+    check(st == 200 and r['run_no'] == 2, f'Ny sammenholdning (runde 2) ({st})')
+    # Review PR #124 (P2-2): et åbent, ikke-gemt tilbud ryddes kun efter bekræftelse; Annullér bevarer det og autosave
+    pg.wait_for_timeout(2500)
+    auto0 = call('GET', '/api/autosave', profile=REN)[1].get('payload')
+    pg.click('a.nav-item[href="#basketPanel"]'); pg.wait_for_timeout(1200)
+    pg.click('#bkList tr[data-bk] >> text=GK-00001'); pg.wait_for_selector('#bkDetail h3 >> text=GK-00001')
+    n0 = len(alerts); dismiss['next'] = True
+    pg.click('#bkQuote'); pg.wait_for_timeout(1500)
+    asked = [a for a in alerts[n0:] if a.startswith('Opret tilbud fra gentegningskladde?')]
+    auto1 = call('GET', '/api/autosave', profile=REN)[1].get('payload')
+    check(len(asked) == 1, f'Åbent tilbud: bekræftelse før det ryddes ({alerts[n0:]})')
+    check(pg.evaluate('source.length') == 3 and pg.evaluate("document.getElementById('draft').value") == 'KL-UI-75B' and auto0 and auto1 == auto0,
+          'Annullér: tilbuddet, formularen og autosave er bevaret')
+    n0 = len(alerts)
+    pg.click('#bkQuote'); pg.wait_for_timeout(2500)
+    msg = pg.inner_text('#importMessage')
+    check(any(a.startswith('Opret tilbud fra gentegningskladde?') for a in alerts[n0:]) and '3 linjer fra gentegningskladden GK-00001' in msg
+          and 'sammenholdning 2' in pg.inner_text('#selectedFile') and pg.input_value('#draft') == '',
+          f'Bekræftet: tilbudsskærmen er ryddet og har kladdens linjer fra runde 2 ({msg[:60]})')
+    pg.fill('#draft', 'KL-UI-75B')
+    pg.select_option('#owner', owner)
+    if not pg.input_value('#fx'):
+        pg.click('#unlock'); pg.fill('#fx', '6.9'); pg.fill('#fxdate', T.isoformat()); pg.fill('#fxReason', 'Testkurs (opdigtet)'); pg.click('#relock'); pg.wait_for_timeout(300)
+    pg.click('#createQuote'); pg.wait_for_timeout(2000)
+    check(pg.locator('#lines tr').count() == 3, 'Tre tilbudslinjer igen')
     pg.click('#save'); pg.wait_for_timeout(2500)
     st, ql = call('GET', '/api/quotes', profile=REN)
     q = next(x for x in (ql.get('quotes') if isinstance(ql, dict) else ql) if x['draft'] == 'KL-UI-75B')

@@ -734,7 +734,7 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `basket_compare.quote_source` bygger tilbuddets linjer af den NYESTE sammenholdning: kladdens linjer + NEW (Minor følger
   hovedlinjen), ikke låste linjer og ikke linjer, der mangler i filen. En sammenholdning uden fillinjer (fra før v1.38.0) eller
   en ændret kladde kræver ny sammenholdning (ingen overgangsløsning – ejerens afklaring 25-10-2026). Tilbuddet oprettes i den
-  almindelige tilbudsskærm; `/api/save` sætter `quotes.basket_id/basket_compare_id` (kun nyeste sammenholdning og åben kladde,
+  almindelige tilbudsskærm; `/api/save` sætter `quotes.basket_id/basket_compare_id` (kun nyeste sammenholdning, åben og uændret kladde – ellers 409 og intet gemt,
   `basket_compare.link_for_save`), og nye versioner arver henvisningen. Booking (`quote_sync._plan_basket_declines`) gør
   kladdens foreløbige fravalg (nyeste sammenholdning) endelige med den valgte årsag og de almindelige værn; de er ikke
   tilbudslinjer og kommer ikke i Navision-udtrækket. Efter booking foreslås afslutning af kladden (`close_suggestion`) – aldrig automatisk.

@@ -548,6 +548,22 @@ def link_for_save(c, compare_id):
         raise baskets.Conflict(f'{st[1]} er sammenholdt igen, siden tilbuddet blev oprettet. Opret tilbuddet fra gentegningskladden igen. Intet er gemt.')
     if not st or st[0] != 'open':
         raise baskets.Conflict(f'{st[1] if st else "Gentegningskladden"} er ikke åben. Intet er gemt.')
+    # Samme kontrol af kladdens linjer som ved hentning (quote_source): er der lagt linjer i, fjernet eller flyttet efter
+    # hentningen, afvises gemningen – hele gemningen rulles tilbage af kalderens transaktion.
+    old_rf = c.row_factory
+    c.row_factory = sqlite3.Row
+    try:
+        members = _members(c, {'id': r[1]})
+        snap_raw = c.execute('SELECT members,run_no FROM basket_compares WHERE id=?', (r[0],)).fetchone()
+    finally:
+        c.row_factory = old_rf
+    try:
+        snap = json.loads(snap_raw[0] or '[]')
+    except ValueError:
+        snap = None
+    if snap != sorted(m['id'] for m in members):
+        raise baskets.Conflict(f'{st[1]} er ændret siden sammenholdning {snap_raw[1]} (linjer er lagt i, fjernet eller flyttet). '
+                               'Sammenhold igen, og opret tilbuddet fra gentegningskladden igen. Intet er gemt.', changed=True)
     return r[1], r[0]
 
 

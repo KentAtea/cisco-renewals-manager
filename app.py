@@ -1972,6 +1972,8 @@ class Handler(BaseHTTPRequestHandler):
    self.respond(409,{'error':str(e),'stale':True,**e.data})
   except quote_sync.Conflict as e:   # v1.28.0 (#50): kræver bekræftelse eller allerede udført – intet er ændret
    self.respond(409,{'error':str(e),**e.data})
+  except baskets.Conflict as e:   # #75 PR B: fx kladden er ændret efter "Opret tilbud fra gentegningskladde" – intet er gemt
+   self.respond(409,{'error':str(e),**getattr(e,'data',{})})
   except Exception as e:
    log_failure(p,e)
    self.respond(400,{'error':str(e)})
