@@ -78,9 +78,36 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.38.0 – under udvikling (VERSION er ikke ændret)
+# v1.38.0 – samlet pakke (25-10-2026)
+**Gentegningskladde 2/3: tilbud fra kladden** (#75). Bygger oven på v1.37.1 (#127). Ejeren afprøver pakken på Windows med
+en **kopi af programmappen og testdatabasen**, før den udleveres til teamet. Programmet kører fortsat kun som testmiljø.
 
-## v1.38.0 – Kobling af tilbud uden gentegningskladde (#75, PR C)
+| Indhold | Issue / PR |
+|---|---|
+| **Renewal, NEW eller en blanding:** et tilbud kan bestå af kun fornyelseslinjer, kun ny dækning (NEW) eller begge – og kan bookes i alle tre tilfælde. NEW får ingen status eller lås i Fornyelsesoverblikket | #75 / #123 |
+| **Tilbud fra gentegningskladde:** på en åben kladde kan du oprette et tilbud efter en **ny sammenholdning** med Ciscos CCW-R-eksport. Kun linjer fra den aktuelle eksport kommer med, og **låste (bookede) linjer kan ikke vælges**. Kladden viser sine tilbud, og tilbuddet viser sin kladde | #75 / #124 |
+| **Tilbud oprettet direkte fra CCW-R** vises på kladden, når koblingen er entydig og sikker. Usikre koblinger springes over – tilbud og kladde ændres ikke | #75 / #126 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af testdatabasen.** Opdateringen ændrer ingen eksisterende status, tilbud, kladder, brugere eller indstillinger.
+- **Sammenhold igen:** en sammenholdning lavet i v1.37.1 har ikke Cisco-filens linjer gemt. Vil du oprette et tilbud fra en
+  kladde, beder programmet dig sammenholde med CCW-R-filen igen. Den gamle sammenholdning og dens historik bevares.
+
+**Hvad ejeren især bør afprøve** (kort vejledning på #127)
+- En gentegningskladde → **Sammenhold med CCWR-eksport…** → **Opret tilbud fra gentegningskladde…** → gem → book.
+  Kontrollér, at kladden viser tilbuddet, og tilbuddet viser kladden.
+- Et tilbud med kun NEW-linjer og et blandet tilbud: book og "Annullér booking…".
+- En kladde, hvor en linje allerede er Booket: linjen kan ikke vælges i tilbuddet.
+- Et tilbud oprettet direkte fra en CCW-R-fil med de samme linjer som en kladde: det vises på kladden.
+
+**Data og migration:** ny tabel `basket_compare_file_lines` (kan kun tilføjes til), ny kolonne `basket_compares.members`
+(kladdens tilknytninger ved sammenholdningen) og to nye kolonner på tilbud (`basket_id`, `basket_compare_id`). Ingen migration af status, intet
+slettes. `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel, de målrettede #75-tests og en opgradering fra v1.37.1-pakken med opdigtede data på
+Linux – se #127. Ikke afprøvet: Windows, fysisk Mac og ejerens egne testdata – det sker i ejerens afprøvning.
+
+## v1.38.0 – Kobling af tilbud uden gentegningskladde (#75, PR C, #126)
 **Krav 8 i #75.** Et tilbud, der er oprettet direkte fra en CCW-R-fil uden gentegningskladde, vises nu på den kladde, som
 har de samme linjer – men kun når koblingen er helt sikker.
 - På kladden står et nyt afsnit "Tilbud uden gentegningskladde med de samme linjer": Navision-kladdenummer, version, kunde,
@@ -94,7 +121,7 @@ har de samme linjer – men kun når koblingen er helt sikker.
 
 Tests: `tests/basket_match_test.py` · med server: `tests/basket_match_ui_test.py` (begge nye).
 
-## v1.38.0 – Opret tilbud fra gentegningskladde (#75, PR B)
+## v1.38.0 – Opret tilbud fra gentegningskladde (#75, PR B, #124)
 **Ejerens beslutninger 23–25-10-2026 (#75).**
 - På en åben gentegningskladde: **Opret tilbud fra gentegningskladde…**. Tilbuddet åbner i den almindelige tilbudsskærm med
   linjerne fra Cisco-filen i kladdens **nyeste sammenholdning** – med Ciscos priser og datoer. Udfyld Navision-kladdenummer,
@@ -116,7 +143,7 @@ Tests: `tests/basket_match_test.py` · med server: `tests/basket_match_ui_test.p
 
 Tests: `tests/basket_quote_test.py` · med server: `tests/basket_quote_ui_test.py` (begge nye).
 
-## v1.38.0 – Booking med ny dækning (NEW) (#75, PR A)
+## v1.38.0 – Booking med ny dækning (NEW) (#75, PR A, #123)
 **Ejerens beslutning 25-10-2026 (#75).** Et Renewal-tilbud må bestå af kun fornyelseslinjer, kun ny dækning (Ciscos Line
 Type NEW) eller begge.
 - Et tilbud med tilvalgte **NEW-linjer** kan bookes – også når der ingen tilvalgte fornyelseslinjer er. Det behandles ikke

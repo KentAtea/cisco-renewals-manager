@@ -41,6 +41,14 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
   (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
 
+## Udgivelse v1.38.0 – #127 (25-10-2026)
+
+- Samlet pakke: #75 (PR #123 booking med NEW, PR #124 tilbud fra gentegningskladde, PR #126 sikker kobling af tilbud uden kladde).
+  Bygger oven på v1.37.1. Ikke med: PR #97, #100 og #106 samt #91 og #88 del 2.
+- Sammenholdninger fra før v1.38.0 kræver en ny sammenholdning, før der kan dannes tilbud (ejerens afklaring 25-10-2026 – ingen migration).
+- Klargøring godkendt (#127). Merge af release-PR'en, ejerens test og udlevering til teamet er separate trin, som kræver
+  ejerens udtrykkelige godkendelse.
+
 ## Udgivelse v1.37.1 – #121 (25-10-2026)
 
 - Samlet pakke: #74 (v1.37.0, PR #101 og #119), #88 del 1 (PR #120) og #34 (PR #114). v1.37.0 blev ikke udgivet for sig selv.
