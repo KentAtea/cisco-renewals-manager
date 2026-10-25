@@ -46,6 +46,10 @@ for i, n in enumerate(sorted(END)):
          'PAK/Serial Number': SERIAL[n], 'Instance Number': INST(n), 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT',
          'End Customer ID': '773', 'End Customer Name': CUST, 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
     ws.write_row(5 + i, 0, [r.get(h, '') for h in HDR])
+r11 = {'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': '6%07d' % 11, 'Status': 'ACTIVE', 'End Date': '',
+       'PAK/Serial Number': 'FOCM0011', 'Instance Number': '993311', 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT',
+       'End Customer ID': '773', 'End Customer Name': CUST, 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
+ws.write_row(5 + len(END), 0, [r11.get(h, '') for h in HDR])   # enhed 11: Ciscos slutdato mangler (periode kan ikke afgøres)
 wb.close()
 p = ccwr_lines.preview(db, b.getvalue(), 'svc.xlsx'); ccwr_lines.confirm(db, p['token'], 'svc.xlsx', '', 'service')
 pmc.save_import(db, 'pmc.xlsx', [{'row_number': n, 'customer': CUST, 'product': 'C9300-48P', 'serial': SERIAL[n], 'instance': INST(n),
@@ -191,6 +195,30 @@ with sqlite3.connect(db) as c:
 renewal.quotes_changed(db)
 qa4, _ = mq(AID)
 check(qa4['KL-C-12']['lines'] == 1 and qa4['KL-C-12']['excluded'] == 1, 'En linje, der er fravalgt i tilbuddet, tælles med og markeres som fravalgt i tilbuddet')
+
+print('4b) Perioden kan ikke afgøres (krav: samme fornyelse skal kunne bekræftes):')
+q15 = save_quote('KL-C-15', calc([L(6)]))
+q16 = save_quote('KL-C-16', calc([L(5)]))
+with sqlite3.connect(db) as c:
+    c.execute('DELETE FROM quote_periods WHERE quote_id=?', (q15,))                                  # tilbuddets periode mangler
+    c.execute('UPDATE quote_periods SET period=? WHERE quote_id=?', ((END[5] + D(300)).isoformat(), q16))   # tilbuddet er til en SENERE fornyelse
+renewal.quotes_changed(db)
+before4 = digest()
+qa7, da7 = mq(AID)
+why = {x['draft']: x['reason'] for x in da7['matched_skipped']}
+check('KL-C-15' not in qa7 and 'afgøres' in why.get('KL-C-15', ''), f"Manglende tilbudsperiode: tilbuddet springes over med forklaring ({why.get('KL-C-15')})")
+check('KL-C-16' not in qa7 and 'senere fornyelse' in why.get('KL-C-16', ''), f"Tilbud til en senere fornyelse springes over ({why.get('KL-C-16')})")
+C_ = move([11], {'new': {'name': 'MU kladde C (opdigtet)'}}); CID = C_['target_id']
+q14 = save_quote('KL-C-14', calc([L(1, serial='FOCM0011', instance='993311', start='2027-01-01', end='2027-12-31')]))
+with sqlite3.connect(db) as c:
+    c.execute('UPDATE quote_periods SET period=? WHERE quote_id=?', ((T + D(100)).isoformat(), q14))   # tilbuddets periode kendes, kladdelinjens gør ikke
+renewal.quotes_changed(db)
+qc, dc = mq(CID)
+check(dc['matched_basket_lines'] == 1 and 'KL-C-14' not in qc and any(x['draft'] == 'KL-C-14' and 'afgøres' in x['reason'] for x in dc['matched_skipped']),
+      f"Manglende kladdeperiode: tilbuddet springes over med forklaring ({dc['matched_skipped']})")
+digest_after = digest()
+mq(AID); mq(CID)
+check(digest() == digest_after, 'Visningen af usikre perioder skriver stadig intet')
 
 print('5) Arkiveret og lukket kladde:')
 with sqlite3.connect(db) as c:

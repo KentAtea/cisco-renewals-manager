@@ -87,8 +87,8 @@ har de samme linjer – men kun når koblingen er helt sikker.
   status, hvor mange af kladdens linjer tilbuddet har (og hvor mange der er fravalgt i tilbuddet), og en knap til at åbne det.
 - Koblingen sker kun på instansnummer, ellers serienummer, i samme fornyelse – **aldrig på kundenavn**. Kun nyeste version, ikke slettede,
   kun Renewal-tilbud (ikke EA) og kun hovedlinjer.
-- Usikre koblinger springes over og vises som "usikre koblinger er sprunget over" med årsag (fx nummeret findes på flere linjer, eller
-  tilbuddet hører til en tidligere fornyelse).
+- Usikre koblinger springes over og vises som "usikre koblinger er sprunget over" med årsag (fx nummeret findes på flere linjer,
+  tilbuddet hører til en tidligere eller senere fornyelse, eller **perioden ikke kan afgøres** fordi tilbuddets eller kladdelinjens periode mangler).
 - **Intet ændres:** visningen er kun en aflæsning. Tilbuddet, kladden, statusser og booking er uændrede, og intet gemmes. Booking af et tilbud uden kladde gør ikke kladdens foreløbige fravalg endelige.
 - Ikke med (mulig opfølgning): visning af kladden på selve tilbudsskærmen.
 

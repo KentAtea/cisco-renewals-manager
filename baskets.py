@@ -788,8 +788,16 @@ def matched_quotes(c, links, current):
                         continue
                     skip(e, label, 'Kan ikke afgøres sikkert')
                     continue
+                # Samme fornyelse skal kunne bekræftes: begge perioder kendes, og tilbuddets periode ligger ikke
+                # mere end 30 dage før eller efter kladdelinjens. Ellers springes koblingen over.
+                if not e.get('period') or not per:
+                    skip(e, label, 'Perioden kan ikke afgøres')
+                    continue
                 if pmc.link_is_old(e, per):
                     skip(e, label, 'Tilbuddet hører til en tidligere fornyelse')
+                    continue
+                if pmc.periods.is_new(per, e['period']):
+                    skip(e, label, 'Tilbuddet hører til en senere fornyelse')
                     continue
                 if (e['id'], m['id']) in seen_pairs:
                     continue   # samme tilbud og tilknytning via både instans og serie – tælles én gang
