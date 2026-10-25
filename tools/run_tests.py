@@ -59,6 +59,14 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('qs_test', [], ()), ('link_report_test', [], ()), ('new_coverage_test', [], ()),
     ('subs_search_test', [], ()), ('home_speed_test', [], ()),
     ('gk_terms_test', [], ()), ('access_model_test', [], ()),   # #73 (v1.35.4) og #55 (v1.36.0)
+    ('postman_rotation_test', [], ()),   # #102 (v1.36.1): rotationsregler 1–7
+    ('user_admin_test', [], ()),   # #99 (v1.36.1, AFL-103-2): ny bruger uden adgang efter genstart; åbne ansvar med æ/ø/å
+    ('pending_decline_test', [], ()),   # #74 del 1 (v1.37.0): foreløbigt fravalg i tilbud
+    ('basket_compare_test', [], ()),
+    ('new_booking_test', [], ()),   # #75 PR A (v1.38.0): booking med ny dækning (NEW)
+    ('basket_match_test', [], ()),   # #75 PR C (v1.38.0): sikker kobling af tilbud uden gentegningskladde
+    ('basket_quote_test', [], ()),   # #75 PR B (v1.38.0): tilbud fra gentegningskladde   # #74 PR 2 (v1.37.0): sammenhold gentegningskladde med CCWR-eksport
+    ('booked_cov_test', [], ()),   # #88 del 1 (v1.37.1): "Booket til <dato> – afventer Cisco"
     ('portal_scope_test', [], ()),   # #95 fase B1 (v1.39.0): kundeportalens afgrænsning
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
@@ -79,6 +87,15 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('gk_terms_ui_test', [], (S, F, B)),          # #73 (v1.35.4)
     ('access_model_http_test', [], (S, F)),       # #55 (v1.36.0): rettigheder – egen tom database
     ('access_ui_test', [], (S, F, B)),             # #55 (v1.36.0 del B): siden Brugere og adgang – egen tom database
+    ('user_admin_ui_test', [], (S, F, B)),         # #99 (v1.36.1): samlet brugeradministration og matrix-dropdown – egen tom database
+    ('postman_ui_test', [], (S, F, B)),            # #102 (v1.36.1): toplinje, Min profil, Ugens postmand – egen tom database
+    ('booked_cov_ui_test', [], (S, F, B)),         # #88 del 1 (v1.37.1): bookede dækning, Find enhed, afvigelse og "Set" – egen tom database
+    ('cost_price_test', [], (S, F, B)),            # #89 (v1.36.1): "Medtag kostpriser" i kundetilbud Excel/PDF – egen tom database
+    ('basket_compare_ui_test', [], (S, F, B)),
+    ('new_booking_ui_test', [], (S, F, B)),        # #75 PR A (v1.38.0): booking og annullering med NEW – egen tom database
+    ('basket_match_ui_test', [], (S, F, B)),       # #75 PR C (v1.38.0): tilbud uden kladde vist på kladden – egen tom database
+    ('basket_quote_ui_test', [], (S, F, B)),       # #75 PR B (v1.38.0): tilbud fra gentegningskladde – egen tom database     # #74 PR 2 (v1.37.0): sammenhold med CCWR-eksport – egen tom database
+    ('homepanel_address_ui_test', [], (S, F, B)),  # #34 (v1.37.1): adressen åbner sin egen side ved direkte åbning/genindlæsning – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
@@ -102,7 +119,6 @@ REST_SERVER = [  # resten af servertestene (~6-7 min.) – kun lokalt/manuelt (s
     ('ea_accounts_ui_test', [], (S, F, B)),
     ('ea_fy27_ui_test', [], (S, F, B)),
     ('basket_ui_test', [], (S, F, B)),
-    ('postman_ui_test', [], (S, F, B)),
     ('subs_search_ui_test', ['ark'], (S, F, B)),
     # Ustabil (som activity_ui_test): fejler ind imellem ved "Profil og bruger kan ikke hentes ved opstart"
     # (30 sek. ventetid) – også på main. Ikke i ci, før den er gjort stabil i en særskilt opgave.

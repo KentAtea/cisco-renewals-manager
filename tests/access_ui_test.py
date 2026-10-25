@@ -139,7 +139,7 @@ with sync_playwright() as p:
     print('8) Adgang: matrix med tekst og farve, roller og ærlig markering:')
     tab('access')
     m = pg.inner_text('#uaMatrix')
-    check('alt' in m and 'rette' in m and 'se · U' in m and 'regel' in m, 'Matrixen viser niveau som tekst, undtagelse (U), administrator (alt) og regel for import m.m.')
+    check('Administrator' in m and 'Se og rette' in m and 'Se · U' in m and 'regel' in m, 'Matrixen viser niveau som tekst (v1.36.1: Ingen adgang/Se/Se og rette), undtagelse (U), Administrator og regel for import m.m.')
     note = pg.inner_text('#uaMatrixNote')
     check('#27' in note and 'Kun administrator' in note, 'Reglerne for import m.m. og det, serveren endnu ikke kontrollerer (#27), står under matrixen')
     pg.screenshot(path='shots/access_matrix.png')

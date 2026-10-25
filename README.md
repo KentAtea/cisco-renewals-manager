@@ -78,7 +78,368 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.36.0 – Brugere, teams, roller og adgang (#55) (23-10-2026, del A lagt sammen, del B under gennemgang – versionsplacering godkendt: v1.36.0)
+# v1.38.0 – samlet pakke (25-10-2026)
+**Gentegningskladde 2/3: tilbud fra kladden** (#75). Bygger oven på v1.37.1 (#127). Ejeren afprøver pakken på Windows med
+en **kopi af programmappen og testdatabasen**, før den udleveres til teamet. Programmet kører fortsat kun som testmiljø.
+
+| Indhold | Issue / PR |
+|---|---|
+| **Renewal, NEW eller en blanding:** et tilbud kan bestå af kun fornyelseslinjer, kun ny dækning (NEW) eller begge – og kan bookes i alle tre tilfælde. NEW får ingen status eller lås i Fornyelsesoverblikket | #75 / #123 |
+| **Tilbud fra gentegningskladde:** på en åben kladde kan du oprette et tilbud efter en **ny sammenholdning** med Ciscos CCW-R-eksport. Kun linjer fra den aktuelle eksport kommer med, og **låste (bookede) linjer kan ikke vælges**. Kladden viser sine tilbud, og tilbuddet viser sin kladde | #75 / #124 |
+| **Tilbud oprettet direkte fra CCW-R** vises på kladden, når koblingen er entydig og sikker. Usikre koblinger springes over – tilbud og kladde ændres ikke | #75 / #126 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af testdatabasen.** Opdateringen ændrer ingen eksisterende status, tilbud, kladder, brugere eller indstillinger.
+- **Sammenhold igen:** en sammenholdning lavet i v1.37.1 har ikke Cisco-filens linjer gemt. Vil du oprette et tilbud fra en
+  kladde, beder programmet dig sammenholde med CCW-R-filen igen. Den gamle sammenholdning og dens historik bevares.
+
+**Hvad ejeren især bør afprøve** (kort vejledning på #127)
+- En gentegningskladde → **Sammenhold med CCWR-eksport…** → **Opret tilbud fra gentegningskladde…** → gem → book.
+  Kontrollér, at kladden viser tilbuddet, og tilbuddet viser kladden.
+- Et tilbud med kun NEW-linjer og et blandet tilbud: book og "Annullér booking…".
+- En kladde, hvor en linje allerede er Booket: linjen kan ikke vælges i tilbuddet.
+- Et tilbud oprettet direkte fra en CCW-R-fil med de samme linjer som en kladde: det vises på kladden.
+
+**Data og migration:** ny tabel `basket_compare_file_lines` (kan kun tilføjes til), ny kolonne `basket_compares.members`
+(kladdens tilknytninger ved sammenholdningen) og to nye kolonner på tilbud (`basket_id`, `basket_compare_id`). Ingen migration af status, intet
+slettes. `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel, de målrettede #75-tests og en opgradering fra v1.37.1-pakken med opdigtede data på
+Linux – se #127. Ikke afprøvet: Windows, fysisk Mac og ejerens egne testdata – det sker i ejerens afprøvning.
+
+## v1.38.0 – Kobling af tilbud uden gentegningskladde (#75, PR C, #126)
+**Krav 8 i #75.** Et tilbud, der er oprettet direkte fra en CCW-R-fil uden gentegningskladde, vises nu på den kladde, som
+har de samme linjer – men kun når koblingen er helt sikker.
+- På kladden står et nyt afsnit "Tilbud uden gentegningskladde med de samme linjer": Navision-kladdenummer, version, kunde,
+  status, hvor mange af kladdens linjer tilbuddet har (og hvor mange der er fravalgt i tilbuddet), og en knap til at åbne det.
+- Koblingen sker kun på instansnummer, ellers serienummer, i samme fornyelse – **aldrig på kundenavn**. Kun nyeste version, ikke slettede,
+  kun Renewal-tilbud (ikke EA) og kun hovedlinjer.
+- Usikre koblinger springes over og vises som "usikre koblinger er sprunget over" med årsag (fx nummeret findes på flere linjer,
+  tilbuddet hører til en tidligere eller senere fornyelse, eller **perioden ikke kan afgøres** fordi tilbuddets eller kladdelinjens periode mangler).
+- **Intet ændres:** visningen er kun en aflæsning. Tilbuddet, kladden, statusser og booking er uændrede, og intet gemmes. Booking af et tilbud uden kladde gør ikke kladdens foreløbige fravalg endelige.
+- Ikke med (mulig opfølgning): visning af kladden på selve tilbudsskærmen.
+
+Tests: `tests/basket_match_test.py` · med server: `tests/basket_match_ui_test.py` (begge nye).
+
+## v1.38.0 – Opret tilbud fra gentegningskladde (#75, PR B, #124)
+**Ejerens beslutninger 23–25-10-2026 (#75).**
+- På en åben gentegningskladde: **Opret tilbud fra gentegningskladde…**. Tilbuddet åbner i den almindelige tilbudsskærm med
+  linjerne fra Cisco-filen i kladdens **nyeste sammenholdning** – med Ciscos priser og datoer. Udfyld Navision-kladdenummer,
+  ansvarlig og kurs som altid, og tryk Opret tilbud og Gem.
+- **Med kommer:** kladdens linjer, der står i filen, og filens ny dækning (NEW). Minor-linjer følger deres hovedlinje.
+- **Med kommer ikke:** linjer, der er Booket (låst), kladdelinjer, der mangler i filen (også de foreløbigt fravalgte), og
+  filens øvrige linjer.
+- Programmet kræver en ny sammenholdning, hvis kladden er ændret siden (linjer lagt i, fjernet eller flyttet), og for
+  sammenholdninger fra før v1.38.0 – de har ikke filens linjer gemt. Det kontrolleres også, når tilbuddet gemmes: er kladden
+  ændret i mellemtiden, gemmes intet, og du får besked om at sammenholde igen.
+- Har du allerede et tilbud åbent i tilbudsskærmen (også et, der ikke er gemt), spørger programmet, før det ryddes.
+  Vælger du Annullér, er tilbuddet uændret.
+- En kladde kan have **flere tilbud**. Kladden viser sine tilbud, og tilbuddet viser sin kladde. Nye versioner hører til samme kladde.
+- **Booking:** kladdelinjer, der er foreløbigt fravalgt i kladdens nyeste sammenholdning, bliver endeligt fravalgt med den
+  valgte årsag (fx "Anden partner") – med de samme værn som tilbuddets egne fravalg. De kommer ikke i Navision-udtrækket.
+  "Annullér booking…" kan fortryde dem.
+- Når alle kladdens fornyelseslinjer er Booket eller Fravalgt, foreslår programmet at afslutte kladden. Du vælger selv.
+- Tilbud oprettet direkte fra en CCW-R-fil virker som hidtil. (Sikker visning af sådanne tilbud på kladden er bygget i del C, se nedenfor.)
+
+Tests: `tests/basket_quote_test.py` · med server: `tests/basket_quote_ui_test.py` (begge nye).
+
+## v1.38.0 – Booking med ny dækning (NEW) (#75, PR A, #123)
+**Ejerens beslutning 25-10-2026 (#75).** Et Renewal-tilbud må bestå af kun fornyelseslinjer, kun ny dækning (Ciscos Line
+Type NEW) eller begge.
+- Et tilbud med tilvalgte **NEW-linjer** kan bookes – også når der ingen tilvalgte fornyelseslinjer er. Det behandles ikke
+  som "alle fravalgt".
+- NEW-linjer indgår i tilbuddet og i **Navision-udtrækket**, men får **ingen status** og ingen bookinglås i
+  Fornyelsesoverblikket – heller ikke, når nummeret findes på en fornyelseslinje.
+- I et **blandet tilbud** bliver de fravalgte fornyelseslinjer endeligt Fravalgt ved bookingen (som hidtil). Eksempel: 3
+  fravalgte fornyelseslinjer og 1 NEW-linje → tilbuddet bookes, de 3 linjer bliver "Kunden har fravalgt".
+- **Annullér booking…:** er tilbuddet booket uden fornyelseslinjer (kun NEW), vælger du "Annullér bookingen af tilbuddet".
+  Tilbuddet får sin forrige status igen og kan bookes igen. Bookingens fravalg beholder Fravalgt, medmindre du vælger andet.
+  Det virker også fra en nyere version af tilbuddet, og selv om linjerne er ændret efter bookingen – annulleringen gælder
+  det, der faktisk blev booket.
+- Tilbud, hvor alle linjer er fravalgt, afsluttes fortsat som "alle fravalgt".
+
+Tests: `tests/new_booking_test.py` · med server: `tests/new_booking_ui_test.py` (begge nye).
+
+# v1.37.1 – samlet pakke (25-10-2026)
+**Første pakke med v1.37.0-indholdet** (v1.37.0 blev ikke udgivet for sig selv). Bygger oven på v1.36.1 (#121). Ejeren
+afprøver pakken på Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
+
+| Indhold | Issue / PR |
+|---|---|
+| **Foreløbigt fravalg i tilbud:** et fravalg i et ubooket Renewal-tilbud skriver ingen status – linjen er I gang ("Foreløbigt fravalgt i tilbud KL-… vN"). Først **booking** eller **"alle fravalgt"** gør fravalget endeligt ("Kunden har fravalgt"). "Annullér booking…" kan også fortryde bookingens fravalg | #74 / #101 |
+| **Sammenhold gentegningskladde med CCWR-eksport:** læg Ciscos tilbudsfil ind og se fire grupper (Stemmer · i kladden, men ikke i filen · i filen, men ikke i kladden · Ændret dato) før noget gemmes; valg pr. linje; foreløbigt fravalg; flere runder | #74 / #119 |
+| **"Booket til <dato> – afventer Cisco":** ved en tilbudsbooking vises den bookede dæknings slutdato under Ciscos slutdato, indtil Cisco opdaterer; afvigelser markeres med knappen "Set" | #88 del 1 / #120 |
+| **Direkte links og genindlæsning:** en adresse som `…/#renewalPanel` åbner nu sin egen side ved direkte åbning og genindlæsning (før endte man på Min side) | #34 / #114 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Opdateringen ændrer ingen eksisterende status, tilbud, kladder, brugere, rettigheder,
+  Ugens postmand eller kostprisvalg.
+- **Tal kan ændre sig:** linjer, der er fravalgt i et tilbud, som endnu ikke er booket, tæller nu som **I gang** (ikke
+  Fravalgt), indtil tilbuddet bookes. Fravalg, der blev skrevet ved gem i tidligere versioner, bevares og mærkes
+  "Fravalgt ved gem (før v1.37.0)".
+- **"Booket til …"** vises kun for bookinger, hvor tilbuddets datoer kan aflæses sikkert. Ældre bookinger aflæses kun,
+  hvis tilbuddet ikke er gemt igen efter bookingen – ellers vises ingen dato. Ciscos dato ændres aldrig.
+
+**Hvad ejeren især bør afprøve** (kort vejledning på #121)
+- Et Renewal-tilbud med en fravalgt linje: gem (linjen er I gang, foreløbigt fravalgt) → book (linjen bliver Fravalgt) →
+  "Annullér booking…" (vælg Behold Fravalgt eller Tilbage til ikke behandlet).
+- En gentegningskladde → **Sammenhold med CCWR-eksport…** med en rigtig CCWR-tilbudsfil: grupperne, valg pr. linje, gem
+  og historik.
+- En booket linje i Fornyelsesoverblikket: "Booket til <dato> – afventer Cisco" under Slutdato.
+- Genindlæs siden (F5) på fx Fornyelsesoverblikket – samme side skal åbne igen.
+
+**Data og migration:** to nye tabeller `basket_compares` og `basket_compare_lines` (kan kun tilføjes til) og to nye
+kolonner `quote_line_sync.cov_start` og `cov_end` (tomme for ældre bookinger). Ingen migration af status, intet slettes.
+`renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel og en opgradering fra v1.36.1-pakken med opdigtede data på Linux – se #121.
+Ikke afprøvet: Windows, fysisk Mac, rigtige data og rigtige Cisco-filer – det sker i ejerens afprøvning.
+
+## v1.37.1 – Booket til <dato> – afventer Cisco (#88 del 1, PR #120)
+**Ejerens beslutning 24-10-2026 (#88 punkt 1).**
+- Ved booking af et Renewal-tilbud gemmes tilbudslinjens dækning (start og slut) på bookingen – kun entydige datoer.
+- Fornyelsesoverblikket og Find enhed viser under Ciscos slutdato **"Booket til <slut> – afventer Cisco"**, når linjen er
+  låst af en tilbudsbooking, og dækningen starter 1–30 dage efter Ciscos slutdato. Ellers vises "⚠ Datoerne i tilbuddet
+  passer ikke med Ciscos slutdato" uden dato. En manuel Booket viser ingen dato.
+- Når Cisco opdaterer med samme dato, forsvinder visningen af sig selv. En ny fornyelse med en anden dato giver
+  "⚠ Afvigelse: booket til X, Cisco viser Y" med knappen **Set** (kun en hændelse i aktivitetsloggen).
+- "Annullér booking…" fjerner datoen. Excel-eksporten af overblikket får kolonnen "Booket dækning til".
+- Forudbooking (#88 del 2) er ikke med.
+
+Tests: `tests/booked_cov_test.py` · med server: `tests/booked_cov_ui_test.py` (begge nye).
+
+## v1.37.1 – Direkte links og genindlæsning (#34, PR #114)
+- Åbnes programmet direkte på en sides adresse (fx et bogmærke) eller genindlæses siden, åbner den side, adressen peger
+  på – også når den gamle indstilling "Vis datamoduler" er fra. Kun sider, profilen har adgang til.
+
+Tests: `tests/homepanel_address_ui_test.py` (ny).
+
+## v1.37.0 – Sammenhold med CCWR-eksport (#74, del 2, PR #119)
+**Ejerens beslutninger 23-10-2026 og 24-10-2026 (#74).** På en åben gentegningskladde: **Sammenhold med CCWR-eksport…**
+
+- Læg Ciscos **CCWR-tilbudseksport** ind (samme fil, som Renewal-tilbud oprettes fra). Du ser en **forhåndsvisning** –
+  intet gemmes, før du trykker **Gem sammenholdningen**.
+- Linjerne matches på **instansnummer**, ellers **serienummer + produkt** – aldrig på kundenavn. Minor-linjer følger
+  hovedlinjen og springes over.
+- **Fire grupper:**
+  - **Stemmer** – linjen er både i kladden og i filen.
+  - **I gentegningskladden, men ikke i filen** – hver linje skal have et valg (intet er valgt på forhånd). Knappen
+    "Sæt markerede til…" sætter samme valg på flere linjer.
+    - **Fravælg (foreløbigt)** med årsag fra den faste liste. Der skrives **ingen status**: linjen er fortsat **I gang**
+      og vises som "Foreløbigt fravalgt i gentegningskladde GK-… (årsag)". Det endelige fravalg kommer ved booking af
+      tilbuddet fra kladden (#75, v1.38.0).
+    - **Fjern fra gentegningskladden** (årsag "Ikke med i Cisco-eksporten"). Kun tilknytningen fjernes.
+    - **Behold** – linjen markeres "Mangler i Cisco-eksporten".
+    - En **Booket (låst)** linje kan ikke ændres og kræver intet valg.
+  - **I filen, men ikke i gentegningskladden** – flueben sat på forhånd. Ligger linjen i en anden åben kladde, vælger du
+    **Flyt hertil** eller **Læg også her** (fristen følger linjen som ved flytning). Bookede linjer er gråtonede; en linje,
+    programmet ikke kender, viser "Ukendt i programmet – hent ny Cisco-import"; ny dækning (NEW) kan ikke vælges.
+  - **Ændret dato** – linjen er i begge, men CCWR-perioden starter ikke dagen efter Ciscos nuværende slutdato (fx
+    tilpasset en fælles udløbsdato). Kun en markering – intet ændres.
+- Alt gemmes **samlet** med aktivitetslog. Fejler noget, gemmes intet. Er kladden eller Ciscos data ændret siden
+  forhåndsvisningen, vises den nye forhåndsvisning, og du bekræfter igen.
+- **Flere runder:** kladden kan sammenholdes igen. Den **nyeste** sammenholdning gælder for markeringerne; tidligere
+  runder ses under "Sammenholdninger med CCWR-eksport" på kladden og i historikken.
+- Ciscos data ændres ikke. Sammenholdninger kan hverken ændres eller slettes.
+- Kræver ret til at rette i Fornyelsesoverblikket.
+
+Tests: `tests/basket_compare_test.py` · med server (tom database): `tests/basket_compare_ui_test.py` (begge nye, i suiten `ci`).
+
+## v1.37.0 – Foreløbigt fravalg i tilbud (#74, del 1, PR #101)
+**Ejerens beslutninger 24-10-2026 (#74/#59/#75).** Erstatter v1.28.0-reglen "fravalgte linjer får 'Kunden har fravalgt'
+ved gem" for nye gemninger.
+
+**Når et Renewal-tilbud gemmes**
+- En fravalgt linje får **ingen status**. Den er **foreløbigt fravalgt** og tæller som **I gang** med markeringen
+  "Foreløbigt fravalgt i tilbud KL-… vN" (kolonnen Tilbudsbehandling, også i Excel-eksporten).
+- Det gælder kun Renewal-tilbud, tilbuddets nyeste version i linjens nuværende fornyelse, et tilbud, der ikke er booket,
+  med status Kladde/Sendt til kunden/Afventer svar/Godkendt, og kun indtil tilbuddets frist (#64) er udløbet.
+- **EA-tilbud** giver ikke foreløbigt fravalg. Er linjen tilvalgt i et andet tilbud under behandling, vinder det.
+- Sættes tilbuddets status manuelt til **Afvist, Fravalgt eller Udløbet**, forsvinder det foreløbige I gang. Fravalget
+  bliver **ikke** endeligt (beslutning A), og der skrives intet.
+- Beskeden efter gem viser, hvor mange linjer der er foreløbigt fravalgt.
+
+**Booking og "alle fravalgt" er den endelige handling**
+- Ved booking får tilbuddets fravalgte, sikkert koblede linjer status **"Kunden har fravalgt"** i samme handling som
+  Booket. Bookingvinduet viser linjerne først.
+- Samme værn som før ved gem: Navision-fravalg (Servicetilstand), Booket/låst, tilvalgt i et andet tilbud for samme
+  fornyelse, allerede Fravalgt (intet skrives) og manglende ret. Usikre koblinger fravælges ikke.
+- **"Alle fravalgt"** skriver nu også "Kunden har fravalgt" på linjerne. Tilbuddet får status Fravalgt. Der er ingen
+  bookinglås og ingen bookingomsætning.
+- **Genåbn** bevarer både Booket og de endelige fravalg. Et genvalg ruller dem ikke tilbage.
+
+**Annullér booking…** (beslutning 2 og B)
+- Viser også de linjer, bookingen (eller "alle fravalgt") fravalgte. Valget gøres pr. linje: **Behold Fravalgt**
+  (standard) eller **Tilbage til ikke behandlet**.
+- Det er kun muligt, når linjens status stadig er handlingens egen. Er status ændret siden (også til samme tekst),
+  bevares den, og linjen vises som sprunget over.
+- Knappen findes også på et tilbud, der er afsluttet som "alle fravalgt". Fortrydes alle fravalg, får tilbuddet sin
+  forrige status igen.
+
+**Eksisterende data – ingen migration, intet nulstilles**
+- Fravalg, der blev skrevet ved gem før v1.37.0, bevares som de er og vises med mærket **"Fravalgt ved gem (før
+  v1.37.0)"**. Vælges sådan en linje aktivt til igen, gælder den hidtidige sikre tilbagerulning uændret.
+- Opdateringen ændrer ingen status. Navision-udtrækkets kolonne Q er uændret.
+
+**Tal, der ændrer sig:** Min uge, forsiden, prognosen og konkurrencen tæller en foreløbigt fravalgt linje som åben
+(I gang) indtil booking – ikke som Fravalgt. Antal Fravalgt kan derfor være lavere, indtil tilbuddene bookes.
+
+Tests: `tests/pending_decline_test.py` (ny) · tilpasset: `quote_booking_test`, `activity_quote_test`,
+`booking_lock_test`, `new_coverage_test` og brugerfladetestene for booking og annullering.
+
+# v1.36.1 – samlet pakke (24-10-2026)
+**Rettelser og ønsker efter ejerens test af v1.36.0 (#115).** Bygger oven på v1.36.0-pakken. Ejeren afprøver pakken på
+Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
+
+| Indhold | Issue / PR |
+|---|---|
+| **Samlet brugeradministration:** Opret bruger, ret profil, deaktivér/genaktivér med visning af åbne ansvar, matrixcelle med Ingen adgang / Se / Se og rette / Følg roller, Administrator kun på profilen | #99 / #103 |
+| **Toplinje og Min profil:** klokke og profilbillede i toplinjen, eget billede på Min profil; **Ugens postmand** til højre på Min side med deltagelse på brugerprofilen og rotation, der gælder fra næste mandag | #102 / #105 |
+| **Kostpriser i kundetilbud (kun Renewal):** valgfri kolonner med kostpris pr. stk. og i alt (USD) i Excel og PDF, med bekræftelse | #89 / #104 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Opdateringen ændrer ingen eksisterende brugere, roller, teams, undtagelser, billeder
+  eller tilbud. Den gamle sektion "Brugere / medarbejdere" er væk – alt ligger under Indstillinger → Brugere og adgang → Brugere.
+- **Ugens postmand:** den nuværende rækkefølge bevares. Alle ændringer (tilføj, fjern, deaktivér, omrokér) gælder fra
+  **næste mandag** – denne uges postmand ændres aldrig. Også den første postmand i en helt ny opsætning starter næste mandag.
+  Stod en deaktiveret kollega i rækkefølgen fra v1.36.0, beholder ugen den postmand, v1.36.0 viste; fra næste mandag
+  springes deaktiverede over (engangsoverførsel ved første start, logget i aktivitetsloggen).
+- **Kostpriser:** feltet er slået fra på alle eksisterende tilbud. Det skal slås til og bekræftes pr. tilbud.
+- **En ny bruger** får ingen adgang, før en administrator giver den på profilen eller i Adgang.
+
+**Hvad ejeren især bør afprøve** (kort vejledning på #115)
+- Brugere og adgang → Brugere: opret, ret, deaktivér og genaktivér en testbruger; åbne ansvar; matrixcellens dropdown.
+- Toplinjen: klokken og profilbilledet; Min profil med eget billede; Ugens postmand og ændring af rækkefølgen.
+- Et Renewal-tilbud med og uden kostpriser i Excel og PDF.
+
+**Data og migration:** én ny kolonne `quotes.include_cost` (standard: fra) og nye nøgler i `postman_settings`
+(`pin_week`, `pin_id`, `rev`, `migrated_1361`). Ingen nye tabeller, intet slettes. `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel og opdaterings-, pakke- og opgraderingskontroller fra v1.36.0 på Linux med
+opdigtede data – se #115. Ikke afprøvet: Windows, fysisk Mac og rigtige data – det sker i ejerens afprøvning.
+
+## v1.36.1 – Valgfri kostpriser i kundetilbud (#89, PR #104)
+**Ejerens beslutninger 24-10-2026 (#89).**
+- Under Tilbud og eksport findes fluebenet **"Medtag kostpriser"** (kun Renewal-tilbud). Det er **fra som standard**.
+- Sættes det, spørger programmet: "Kostpriser bliver synlige i tilbuddet. Vil du fortsætte?" **Annullér = fra.**
+- Mens valget er slået til, står der **"⚠ Kostpriser kommer med i Excel og PDF"** ved eksportknapperne.
+- Valget **gemmes på tilbuddet** (med Gem/Opdater), indtil det slås fra. En **ny version arver** valget. En **kopi** til et
+  andet kladdenummer **starter fra**.
+- Med valget får **kundetilbuddet i Excel og PDF** to kolonner efter salgspriserne: **"Kostpris pr. stk. (USD)"** (net_usd
+  / antal) og **"Kostpris i alt (USD)"** (net_usd). Ingen omregning, ingen DG-kolonne. Salgspriser, kurs, DG og totaler er
+  uændrede. Uden valget findes kostpriserne slet ikke i filerne (heller ikke i skjulte kolonner eller faner).
+- Navision-journalen er uændret. **EA-tilbud** kan aldrig få kostpriser – serveren afviser det.
+- Aktivitetsloggen viser ændringen af "medtag kostpriser" på tilbuddet, og eksporten får "med kostpriser: ja/nej".
+- **Data:** ny kolonne `quotes.include_cost` (standard 0). Eksisterende tilbud er uændrede (fra).
+
+Tests: `tests/cost_price_test.py` (ny).
+
+## v1.36.1 – Toplinje, Min profil og Ugens postmand fra brugerprofilerne (#102, PR #105)
+**Ejerens ønsker og beslutninger 24-10-2026 (#102).** Bygger på PR A (#99).
+
+**Toplinje**
+- **Klokken** (notifikationer, #64) er flyttet fra Min side op i toplinjen. Listen, ulæst-tælleren og læs/ulæst/slet er
+  uændrede.
+- **Profilbillede** (eller initialer) for den valgte profil. Klik åbner **Min profil**. Båndet siger nu
+  **"TESTSIMULERING – ikke login"** – det er fortsat ikke et login.
+
+**Min profil**
+- En almindelig bruger kan **kun ændre sit eget billede** (ejerens beslutning). Serveren bruger altid den valgte profils
+  eget ID – et andet ID fra browseren ignoreres. Billedet gøres lille i browseren og gemmes kun lokalt.
+- Samme billede bruges i toplinjen, på brugerprofilen og i Ugens postmand (initialer, hvis der intet billede er).
+
+**Ugens postmand**
+- Kortet står nu **til højre** øverst på Min side (under hovedet på smal skærm).
+- **Deltagelse sættes på brugerprofilen**: "☑ Deltager i Ugens postmand" (kun administrator) med visning af de kommende
+  uger før/efter. Billedet til postmandkortet skiftes også på profilen.
+- Under Brugere og adgang → Ugens postmand ændres **rækkefølgen** med træk eller ↑↓ (samme resultat). De **kommende 8
+  uger før → efter** vises før Gem; Annullér ændrer intet. **+ / −** folder kun indstillingerne sammen – funktionen og
+  kortet kører videre. Startugen beregnes nu af programmet.
+- **Regler (ejerens beslutning):** kun aktive deltagere; **alle ændringer gælder fra næste mandag**, og **denne uges
+  postmand ændres aldrig**; næste uge er personen efter denne uges postmand i den nye rækkefølge (er denne uges postmand
+  selv fjernet: den første efter vedkommendes gamle plads); nye deltagere kommer nederst; deaktivering følger samme regel;
+  ingen deltagere = ingen postmand, én deltager = samme person hver uge. **Første opsætning: den første postmand starter
+  også næste mandag.**
+- Hver ændring står i aktivitetsloggen. En forældet kladde (en anden har gemt imens) afvises (409).
+
+**Data:** ingen ny tabel (`employee_photos`, `postman_rotation`, `postman_settings` genbruges; nye nøgler `rev`, `pin_week`,
+`pin_id`). Den nuværende rotation og startuge bevares ved opdateringen.
+
+Tests: `tests/postman_rotation_test.py` (ny) · `tests/postman_ui_test.py` (omskrevet, nu i `ci`).
+
+## v1.36.1 – Samlet brugeradministration (#99, PR #103)
+**Ejerens feedback efter test af v1.36.0 og beslutninger 24-10-2026 (#99).** Al brugeradministration ligger nu ét sted:
+Indstillinger → Brugere og adgang → **Brugere**. Den gamle sektion "Brugere / medarbejdere" nederst er fjernet, når alle
+dens funktioner var flyttet.
+
+**Brugere**
+- **+ Opret bruger** (navn, initialer, aliaser). Den nye bruger får ingen teams, roller eller adgang. Giv adgang bagefter på
+  profilen eller i Adgang. Også før den første administrator kan en bruger oprettes i tabellen til første administrator.
+- På profilen (sidepanelet):
+  - **Ret navn, initialer og aliaser**;
+  - **Åbne ansvar** (subscriptions, åbne fornyelseslinjer, tilbud, der ikke er booket, åbne gentegningskladder, Ugens
+    postmand). De vises kun – intet omfordeles eller blokeres automatisk (#30 er ikke afklaret);
+  - **Overdrag subscriptions** til en aktiv bruger (samme handling som før);
+  - **Deaktivér bruger…** / **Genaktivér bruger…** med bekræftelse. Deaktivering er ikke sletning: historik og ansvar
+    bevares, og profilen kan ikke længere vælges. Den sidste aktive administrator kan ikke deaktiveres.
+- Filteret Aktive / Inaktive / Alle.
+- **Navne fra data uden bruger** (PMC-arket, Subscriptions, tilbud): knyt navnet til en bruger som alias, eller opret en ny bruger.
+
+**Adgang (matrix)**
+- Klik på en celle for en bruger: en dropdown med **Følg roller**, **Ingen adgang**, **Se** og **Se og rette** (kun hvor
+  funktionen kan rettes). Et valg bliver en **personlig undtagelse med årsag** – en rolle ændres aldrig skjult. "Følg roller"
+  fjerner undtagelsen. Alt går gennem kladden → før/efter → Gem/Annullér.
+- Niveauerne hedder overalt Ingen adgang / Se / Se og rette. "alt" hedder nu **Administrator**.
+- **Administrator** styres kun på brugerprofilen og kræver en bekræftelse. Administratorens celler er låst.
+- Import, eksport, sletning og administratorhandlinger kan fortsat ikke tildeles.
+
+**Sikkerhed:** Opret/ret/deaktivér kræver administrator (serveren kontrollerer) og står i aktivitetsloggen. En ændring af en
+profil gør en åben adgangskladde forældet, så Gem afvises (409), indtil siden er genindlæst.
+
+**Data:** ingen ny tabel. En ny bruger registreres i den nye adgangsmodel (`access_users`) uden roller, og de gamle
+kolonner sættes til ingen teams og ingen adgang (også efter genstart og i en ældre version). Åbne ansvar findes med samme
+regel for store/små bogstaver (også æ/ø/å) som overdragelsen. Ingen eksisterende data ændres ved opdateringen.
+
+Tests: `tests/user_admin_ui_test.py` (ny) · tilpasset: `tests/access_ui_test.py`.
+
+# v1.36.0 – samlet pakke (24-10-2026)
+**Testpakke til ejerens afprøvning (#96).** Bygger oven på v1.35.3-pakken og indeholder v1.35.4 og v1.36.0. Ejeren
+afprøver pakken på Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
+
+| Version | Indhold | Issue / PR |
+|---|---|---|
+| v1.35.4 | "Fornyelseskurv" hedder nu **Gentegningskladde**; nye numre GK-, eksisterende FK- bevares; feltet "Navision-kladdenummer" | #73 / #90 |
+| v1.36.0 | **Brugere og adgang:** teams, roller og personlige undtagelser – model og server (del A) og den nye side under Indstillinger (del B) | #55 / #92 og #94 |
+| (kun udvikling) | Fælles testkørsel lokalt og på GitHub – kommer ikke med i pakken | #70 / #72 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Ved første start flyttes alle brugeres rettigheder til den nye model (teams, roller og
+  undtagelser). Programmet kontrollerer for hver bruger, at adgangen er præcis den samme som før, før noget gemmes.
+  Passer bare én ikke, ændres intet, og de gamle regler bruges videre (fejlen vises under Brugere og adgang).
+- **Hvor nogen havde tilpassede flueben**, bliver de til synlige personlige undtagelser med årsagen "Overført fra
+  tilpassede flueben ved v1.36.0". Listen står nederst på Indstillinger → Brugere og adgang.
+- **Tilbage til en ældre version** (gendannelse eller manuel nedgradering): den ældre version læser de gamle felter, som
+  den nye version holder opdateret efter hver gemning – så adgangen er den samme. Ændringer, der laves i den ældre
+  version, gælder, og de afstemmes én gang ved næste start af v1.36.0. Lykkes det ikke, bruges den ældre versions adgang,
+  og rettigheder kan ikke ændres, før en senere start lykkes.
+- **Gentegningskladder:** nye kladder får numre med GK- (fx GK-00003). Eksisterende FK-numre ændres ikke, og rækken
+  fortsætter efter det højeste nummer. Søgning finder begge.
+
+**Hvad ejeren især bør afprøve** (kort vejledning følger med pakken i #96)
+- Indstillinger → Brugere og adgang: at hver kollega har den samme adgang som før; roller, personlige undtagelser med
+  årsag, før/efter, Gem, Annullér og Fortryd; teamkort med træk og knapper; adgangsmatrixen.
+- Gentegningskladder: eksisterende FK-numre, en ny kladde med GK-nummer og søgning.
+- Et almindeligt tilbud og en booking fra start til slut.
+
+**Data og migration:** nye tabeller `access_teams`, `access_roles`, `access_members`, `access_user_roles`,
+`access_exceptions` og `access_users` samt indstillingerne `access_model`, `access_rev` og flytningsrapporten. Intet
+slettes; `employees.teams/perms` bevares og holdes opdateret. Gentegningskladder: ingen ændring af tabeller, kun af numre
+for nye kladder og af tekster. `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel (57 tests, også browsertests) og opdaterings-, pakke- og opgraderingskontroller på
+Linux med opdigtede data – se #96. Ikke afprøvet: Windows, fysisk Mac og rigtige data – det sker i ejerens afprøvning.
+
+## v1.36.0 – Brugere, teams, roller og adgang (#55, PR #92 og #94)
 **Del B – siden Indstillinger → Brugere og adgang** (erstatter den tidligere tabel med flueben):
 - **Tre faner med samme data:** *Brugere* (søgning, filter på team og status, liste med teams, roller, undtagelser og
   administrator), *Teams* (teamkort med medlemmer) og *Adgang* (matrix over brugere eller roller × funktioner, med tekst og farve).
@@ -120,7 +481,7 @@ først, når begge dele er godkendt til pakning.
   før en senere opstart lykkes. Et forsøg på at gemme viser forklaringen (og oversigten `/api/access` viser fejlen).
 - Tests: `tests/access_model_test.py` · med server (tom database): `tests/access_model_http_test.py`.
 
-# v1.35.4 – Gentegningskladde i stedet for fornyelseskurv (#73) (23-10-2026, under gennemgang – versionsplacering godkendt: v1.35.4)
+## v1.35.4 – Gentegningskladde i stedet for fornyelseskurv (#73, PR #90)
 **Issue #73, ejerens beslutninger 23-10-2026.** Kun navne og tekster – ingen ændring af regler, data eller Navision-eksport.
 `VERSION` sættes først, når versionen er godkendt til udlevering.
 - **Gentegningskladde:** mellemleddet, der hed "fornyelseskurv", hedder nu **Gentegningskladde** i hele brugerfladen
@@ -540,8 +901,9 @@ Installeres som almindelig opdatering fra v1.27.0. Ingen data slettes.
 **Når et Renewal-tilbud gemmes**
 - **Tilvalgte linjer** er **I gang** i Fornyelsesoverblikket (som i #42). Der skrives ingen status – programmet sætter
   aldrig "Tilbud sendt" på en kladde.
-- **Fravalgte linjer** får status **"Kunden har fravalgt"** (kategorien Fravalgt) med det samme – uden at vente på
-  Navision-udtræk og ny PMC-import. Fravalgte linjer kommer stadig med i Navision-udtrækket med "Fravalgt" i kolonne Q.
+- ~~**Fravalgte linjer** får status **"Kunden har fravalgt"** (kategorien Fravalgt) med det samme~~ – **erstattet i
+  v1.37.0 (#74):** et fravalg i et ubooket tilbud er foreløbigt og bliver først Fravalgt ved booking (se v1.37.0).
+  Fravalgte linjer kommer stadig med i Navision-udtrækket med "Fravalgt" i kolonne Q.
 - **Tilbudsreferencen** vises på linjerne i Fornyelsesoverblikket (også de fravalgte) og åbner tilbuddet med et klik.
   ⚠ vises, når linjen er med i flere tilbud.
 - **Ansvarlig (ejerens beslutning 22-10-2026):** tilbuddets ansvarlige (ikke den, der gemmer) bruges **kun som sidste
@@ -555,7 +917,7 @@ Installeres som almindelig opdatering fra v1.27.0. Ingen data slettes.
   bookes (fx ikke fundet, flere linjer med samme nummer, fravalgt i Navision, Fravalgt-status, forlænget hos Cisco).
 - Findes linjerne også i et andet tilbud, skal medarbejderen aktivt bekræfte overlappet. Det andet tilbud ændres ikke.
 - Kun sikkert koblede, **tilvalgte** linjer får status **Booket** for den aktuelle fornyelsesperiode. Fravalgte linjer
-  forbliver Fravalgt. Booket er en status – ikke dokumenteret bookingomsætning (ingen bookingdato eller -beløb opfindes).
+  forbliver Fravalgt (**v1.37.0:** fravalgte linjer *bliver* Fravalgt ved bookingen). Booket er en status – ikke dokumenteret bookingomsætning (ingen bookingdato eller -beløb opfindes).
 - Tilbuddet får status **Godkendt** og registreres som booket (hvem og hvornår). Godkendt = kunden har sagt ja; Booket
   er registreringen oven på. Der er ingen ny konkurrerende status.
 - Kun tilbuddets nyeste version kan bookes. Et booket tilbud kan ikke bookes igen (dobbeltklik er sikkert).
@@ -571,7 +933,8 @@ Installeres som almindelig opdatering fra v1.27.0. Ingen data slettes.
   tælles kun én gang.
 
 **Genvalg, flere tilbud og perioder**
-- Vælges en fravalgt linje til igen og gemmes, rulles netop tilbuddets eget fravalg tilbage: en linje i PMC-arket følger
+- Vælges en fravalgt linje til igen og gemmes, rulles netop tilbuddets eget fravalg tilbage (**v1.37.0:** gælder kun
+  fravalg, der blev skrevet ved gem før v1.37.0 – bookingens fravalg fortrydes kun med "Annullér booking…"): en linje i PMC-arket følger
   igen det **aktuelle** PMC-ark (samme regel som "Følg PMC-arket igen"; kommentar og anden forrang bevares), andre linjer
   får deres status fra før fravalget. Der rulles kun tilbage, når statusloggen positivt viser, at linjens status stadig er
   tilbuddets egen ændring. Har nogen ændret status siden (også hvis teksten bagefter er den samme), har Cisco forlænget
@@ -591,7 +954,7 @@ Installeres som almindelig opdatering fra v1.27.0. Ingen data slettes.
 
 **Rettigheder:** Booket kræver redigeringsadgang til både Renewal tilbud og Fornyelsesoverblik. Genåbn kræver
 redigeringsadgang til Renewal tilbud. Uden adgang til Fornyelsesoverblikket gemmes tilbuddet, men fravalg overføres
-ikke (det vises). EA-team-tilbud er uændrede.
+ikke (det vises; **v1.37.0:** gem overfører aldrig fravalg). EA-team-tilbud er uændrede.
 
 **Data:** nye tabeller `quote_periods`, `quote_line_sync` og `quote_events` (tilbudshistorik – kan kun tilføjes til) og
 nye kolonner på tilbud (booket/genåbnet af og hvornår). Overblikket bygges én gang om efter opdateringen.

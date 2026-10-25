@@ -39,13 +39,13 @@ def svc(n):
             'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
 b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
 ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
-for i, n in enumerate(range(1, 4)): ws.write_row(5 + i, 0, [svc(n).get(h, '') for h in HDR])
+for i, n in enumerate(range(1, 6)): ws.write_row(5 + i, 0, [svc(n).get(h, '') for h in HDR])
 wb.close()
 st, pv = call('POST', '/api/ccwr/preview', raw=b.getvalue(), profile=ADMIN, headers={'X-Filename': 'svc.xlsx'})
 st2, cf = call('POST', '/api/ccwr/confirm', {'token': pv.get('token'), 'filename': 'svc.xlsx', 'category': 'service', 'force_category': 'service'}, ADMIN)
 check(st == 200 and st2 == 200, f'CCW-R-eksport indlæst ({st}/{st2})')
-def line(n): return {'product': 'C9300-24P', 'serial': 'FOCT%04d' % n, 'instance': INST(n), 'qty': '1', 'net_usd': '100', 'service': 'C4P',
-                     'major_minor': 'Major', 'start': '46000', 'end': '46365', 'excluded': False}
+def line(n, excluded=False): return {'product': 'C9300-24P', 'serial': 'FOCT%04d' % n, 'instance': INST(n), 'qty': '1', 'net_usd': '100', 'service': 'C4P',
+                     'major_minor': 'Major', 'start': '46000', 'end': '46365', 'excluded': excluded}
 st, q = call('POST', '/api/save', {'kind': 'renewal', 'save_mode': 'new_version', 'lines': [line(1), line(2), line(3)], 'name': 'TESTKUNDE TAU A/S',
                                    'draft': 'KL-UI-77', 'owner': REN, 'status': 'Sendt til kunden', 'dg': '20', 'fx': '6.9', 'fx_date': T.isoformat(),
                                    'fx_meta': {'mode': 'manual', 'reason': 'Test'}, 'currency': 'DKK', 'language': 'da'}, REN)
@@ -139,6 +139,31 @@ with sync_playwright() as p:
     pg.locator('#servicePanel').screenshot(path='shots/cancel_booking_after.png')
     st, h = call('GET', '/api/activity?' + urllib.parse.urlencode({'type': 'quote', 'key': 'renewal:KL-UI-77'}), profile=REN)
     check(any(r_.get('action') == 'quote_booking_cancelled' and r_.get('actor') == REN for r_ in h.get('rows', [])), 'Historikken på tilbuddet viser "Booking annulleret" med person')
+
+    print('3) v1.37.0 (#74): bookingens fravalg kan fortrydes pr. linje – standard "Behold Fravalgt":')
+    st, q8 = call('POST', '/api/save', {'kind': 'renewal', 'save_mode': 'new_version', 'lines': [line(4), line(5, True)], 'name': 'TESTKUNDE TAU A/S',
+                                        'draft': 'KL-UI-78', 'owner': REN, 'status': 'Sendt til kunden', 'dg': '20', 'fx': '6.9', 'fx_date': T.isoformat(),
+                                        'fx_meta': {'mode': 'manual', 'reason': 'Test'}, 'currency': 'DKK', 'language': 'da'}, REN)
+    q8id = q8['id']
+    check(st == 200 and q8['sync']['pending'] == 1 and overview()[INST(5)]['customer_status'] == '', 'Gem: linje 5 er foreløbigt fravalgt (ingen status)')
+    st, r8 = call('POST', '/api/quote-action', {'id': q8id, 'action': 'book', 'confirm': True, 'ack_overlap': True}, REN)
+    check(st == 200 and r8.get('booked_now') == 1 and r8.get('declined_now') == 1 and overview()[INST(5)]['customer_status'] == 'Kunden har fravalgt',
+          'Booking: linje 4 Booket, linje 5 "Kunden har fravalgt"')
+    pg.reload(); pg.wait_for_timeout(1500)   # tilbuddet er oprettet via API – hent oversigten igen
+    pg.click('a.nav-item[href="#managePanel"][data-qkind="renewal"]'); pg.wait_for_timeout(900)
+    pg.click(f'#history tr[data-qid="{q8id}"] button:has-text("Åbn")'); pg.wait_for_timeout(1500)
+    pg.click('#qCancelBooking'); pg.wait_for_selector('#qcGo')
+    body = pg.inner_text('#qCancelBody')
+    check('Fravalgt ved bookingen (1)' in body and pg.input_value(f'[data-qc-decl="I:{INST(5)}"]') == 'keep', 'Dialogen viser bookingens fravalg med standardvalget "Behold Fravalgt"')
+    pg.uncheck('#qcAll'); pg.wait_for_timeout(200)
+    check(pg.is_disabled('#qcGo'), 'Intet markeret og fravalget beholdes: knappen er inaktiv')
+    pg.select_option(f'[data-qc-decl="I:{INST(5)}"]', 'reset'); pg.wait_for_timeout(200)
+    check('Fortryd' not in pg.inner_text('#qcGo') and '1 af 1 fravalg fortrydes' in pg.inner_text('#qcCount') and pg.is_enabled('#qcGo'), 'Valget pr. linje tælles med')
+    pg.check('input[name="qcR"][value="Fejlbooket"]')
+    pg.click('#qcGo'); pg.wait_for_timeout(2500)
+    O = overview()
+    check(O[INST(5)]['customer_status'] == '' and O[INST(4)]['customer_status'] == 'Booket', 'Kun fravalget er fortrudt – linje 4 er stadig Booket')
+    check(any('1 fravalg fra bookingen er fortrudt' in a for a in alerts), 'Kvitteringen siger, at fravalget er fortrudt')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     br.close()
 st, v = call('GET', '/api/activity/verify', profile=ADMIN)

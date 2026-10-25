@@ -31,7 +31,9 @@ _ALL = {s: IN_PROGRESS for s in IN_PROGRESS_STATUSES} | {s: BOOKED_CAT for s in 
 # 'in_quote' (kladde), 'sent' (sendt til kunden/afventer svar) og 'approved' (godkendt) er igangværende behandling.
 # 'closed' (fx afvist/udløbet tilbud) og 'not_started' er ikke.
 # v1.31.0 (#59): 'in_basket' = linjen ligger i en åben fornyelseskurv (nuværende periode). Afledt – skrives aldrig som status.
-HANDLING_TREATMENTS = frozenset(('in_quote', 'sent', 'approved', 'in_basket'))
+# v1.37.0 (#74): 'declined_pending' = fravalgt i et ubooket Renewal-tilbud under behandling (foreløbigt fravalgt) – I gang,
+# indtil bookingen (eller "alle fravalgt") skriver det endelige fravalg. Afledt – skrives aldrig som status.
+HANDLING_TREATMENTS = frozenset(('in_quote', 'sent', 'approved', 'in_basket', 'declined_pending'))
 DERIVED_OFFER = 'Tilbud sendt'
 
 

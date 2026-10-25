@@ -487,6 +487,8 @@ def link_for_row(row,links):
  if bm:
   mem=baskets_mod.members_for(row,bm,row_period(row))
   res['baskets']=[{'id':m['id'],'number':m['number'],'name':m['name']} for m in mem]
+  # v1.37.0 (#74, PR 2): foreløbigt fravalgt i gentegningskladden (nyeste sammenholdning) – afledt, ingen status skrevet
+  res['basket_pending']=[f"{m['number']} ({m['pending']})" for m in mem if m.get('pending')]
   if mem and res['treatment'] in ('not_started','closed'):res['treatment']='in_basket'
  return res
 
@@ -499,16 +501,27 @@ def _quote_link_for_row(row,links):
  shown=sorted(matches,key=lambda m:-m['id'])[:8]
  active=[m for m in matches if not m.get('excluded') and not m.get('deadline_expired')]   # #64: udløbet frist = ingen behandling
  drafts={(m.get('kind'),m['draft']) for m in matches}
- if not active:return {'treatment':'not_started','quote_links':shown,'quote_conflict':len(drafts)>1}
+ # v1.37.0 (#74, ejerens beslutning 1 og A): fravalgt i et UBOOKET Renewal-tilbud under behandling = foreløbigt fravalgt
+ # (I gang, afledt – der skrives ingen status). Kun tilbuddets nyeste version i linjens nuværende fornyelse (som ovenfor), ikke
+ # EA-tilbud, ikke bookede tilbud, kun behandlingsstatus (Kladde/Sendt/Afventer/Godkendt – en manuel Afvist/Fravalgt/Udløbet
+ # giver det ikke) og kun før fristen (#64) er udløbet. Et tilvalg i et andet tilbud under behandling vinder.
+ import deadlines
+ pending=[m for m in matches if m.get('excluded') and (m.get('kind') or 'renewal')=='renewal' and not m.get('booked')
+          and not m.get('deadline_expired') and str(m.get('status') or 'Kladde').strip().casefold() in deadlines.HANDLING]
+ pend=[f"{m.get('draft','')} v{m.get('version','')}" for m in sorted(pending,key=lambda m:-m.get('id',0))]
+ if not active:
+  return {'treatment':'declined_pending' if pend else 'not_started','quote_links':shown,'quote_conflict':len(drafts)>1,'pending':pend}
  quote_statuses=[str(q['status']).lower() for q in active]   # v1.24.0: må ikke hedde 'statuses' (modulet)
  if any(st in ('godkendt',) for st in quote_statuses) or any(q.get('booked') for q in active): treatment='approved'
  elif any(st in ('sendt til kunden','afventer svar') for st in quote_statuses):treatment='sent'
  elif any(st=='kladde' for st in quote_statuses):treatment='in_quote'
- else:treatment='closed'
- return {'treatment':treatment,'quote_links':shown,'quote_conflict':len(drafts)>1}
+ else:treatment='declined_pending' if pend else 'closed'
+ return {'treatment':treatment,'quote_links':shown,'quote_conflict':len(drafts)>1,'pending':pend}
 
 COLUMN_EXPR={'customer':'customer','product':'product','serial':'serial','instance':'instance','service':'service','selection':'selection','source_table':'source_table','expiry':'ISODATE(expiry)','d_item_end':'ISODATE(d_item_end)','n_item_end':'ISODATE(n_item_end)','owner':'OWNERMAP(owner)','kam':'kam','status':'status','customer_status':'customer_status','treatment':'TREATMENT(instance,serial,expiry)','comment':'comment','offer':'offer'}
-TREATMENT_LABELS={'not_started':'Ikke startet','in_quote':'I tilbud','sent':'Sendt til kunde','approved':'Godkendt','closed':'Afsluttet','in_basket':'I gentegningskladde'}
+TREATMENT_LABELS={'not_started':'Ikke startet','in_quote':'I tilbud','sent':'Sendt til kunde','approved':'Godkendt','closed':'Afsluttet','in_basket':'I gentegningskladde',
+ 'declined_pending':'Foreløbigt fravalgt i tilbud'}   # v1.37.0 (#74)
+BASKET_PENDING_LABEL='Foreløbigt fravalgt i gentegningskladde'   # v1.37.0 (#74, PR 2): afledt fra sammenholdning – kategorien er fortsat I gang
 def _per(value):
  """v1.23.0: en dato som 'YYYY-MM-DD' (periode), ellers ''."""
  x=iso_date(value)[:10]

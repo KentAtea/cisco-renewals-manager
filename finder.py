@@ -74,5 +74,41 @@ def find(db, q):
                 out['quotes'].append({'id': qrow['id'], 'name': qrow['name'], 'draft': qrow['draft'], 'version': qrow['version'], 'status': qrow['status'] or 'Kladde'})
                 if len(out['quotes']) >= 20:
                     break
+    _booked_cov(db, out['ccwr'] + out['pmc'])
     out['total'] = len(out['ccwr']) + len(out['pmc']) + len(out['quotes'])
     return out
+
+
+def _booked_cov(db, items):
+    """#88 del 1 (v1.37.1): "Booket til <dato> – afventer Cisco" (eller en afvigelse) på de fundne linjer – samme regel som
+    Fornyelsesoverblikket. Læser kun.
+    AFL-120-2: (fund 2) overblikket bringes først up to date med de aktuelle kilder (samme genberegning som de øvrige
+    visninger – fx efter en Cisco-import); (fund 3) samme sikre identifikation som overblikket og bookingen: instansnummer,
+    ellers serienummer + produkt (history.ident). Kun når identen svarer til præcis én hovedlinje – ved tvivl ingen dato."""
+    try:
+        import history, renewal, quote_sync
+        for it in items:
+            it['_ident'] = (history.ident(it.get('instance') or '', it.get('serial') or '', it.get('product') or ''),
+                            renewal.num_key(it.get('instance') or ''))
+        if not any(any(it['_ident']) for it in items):
+            return
+        renewal.rebuild(db)
+        with sqlite3.connect(db) as c:
+            c.row_factory = sqlite3.Row
+            cache = {}
+            for it in items:
+                key = it['_ident']
+                if not any(key):
+                    continue
+                if key not in cache:
+                    rows = [dict(r) for r in c.execute('SELECT * FROM renewal_rows WHERE minor=0 AND ident=? LIMIT 2', (key[0],))] if key[0] else []
+                    if not rows and key[1]:   # som før: instansnummeret efter overblikkets opslagsregel (fx med bindestreg i PMC-arket)
+                        rows = [dict(r) for r in c.execute('SELECT * FROM renewal_rows WHERE minor=0 AND instance_n=? LIMIT 2', (key[1],))]
+                    cache[key] = quote_sync.coverage(c, rows[0]) if len(rows) == 1 else None
+                if cache[key]:
+                    it['booked_cov'] = cache[key]
+    except sqlite3.OperationalError:
+        pass
+    finally:
+        for it in items:
+            it.pop('_ident', None)

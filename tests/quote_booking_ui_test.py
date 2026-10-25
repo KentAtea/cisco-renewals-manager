@@ -53,14 +53,16 @@ def save(draft, lines, owner, profile=REN, **kw):
             'dg': '20', 'fx': '6.9', 'fx_date': T.isoformat(), 'fx_meta': {'mode': 'manual', 'reason': 'Test'}, 'currency': 'DKK', 'language': 'da', **kw}
     return call('POST', '/api/save', body, profile)
 st, r1 = save('KL-UI-1', [line(1), line(2, True), line(3)], REN)
-check(st == 200 and r1['sync']['declined_now'] == 1 and r1['sync']['selected'] == 2, f"Gem: fravalgt linje overført, tilvalgte I gang ({st}, {r1.get('sync') or r1})")
+check(st == 200 and r1['sync']['declined_now'] == 0 and r1['sync']['pending'] == 1 and r1['sync']['selected'] == 2,
+      f"v1.37.0: gem – fravalgt linje foreløbigt fravalgt (intet skrevet), tilvalgte I gang ({st}, {r1.get('sync') or r1})")
 st, r2 = save('KL-UI-2', [line(3), line(4)], ADMIN, profile=ADMIN)
 q1, q2 = r1['id'], r2['id']
 st, re_ = save('KL-UI-1', [line(1), line(2, True), line(3)], REN, save_mode='update', quote_id=q1)
-check(st == 200 and re_['sync']['declined_now'] == 0, 'Gentaget gem: intet registreres to gange')
+check(st == 200 and re_['sync']['declined_now'] == 0 and re_['sync']['pending'] == 1, 'Gentaget gem: intet registreres')
 def overview(): return {r['instance']: r for r in call('GET', '/api/renewal?' + urllib.parse.urlencode({'q': 'TESTKUNDE TAU', 'minor': 'show'}), profile=REN)[1]['rows']}
 O = overview()
-check(O[INST(2)]['status_cat'] == 'Fravalgt' and O[INST(1)]['status_cat'] == 'I gang' and O[INST(1)]['customer_status'] == '', 'Overblikket: Fravalgt og I gang efter gem')
+check(O[INST(2)]['status_cat'] == 'I gang' and O[INST(2)]['customer_status'] == '' and O[INST(2)]['treatment'] == 'Foreløbigt fravalgt i tilbud KL-UI-1 v1'
+      and O[INST(1)]['status_cat'] == 'I gang' and O[INST(1)]['customer_status'] == '', f"Overblikket: foreløbigt fravalgt (I gang, markering) og I gang efter gem ({O[INST(2)]['treatment']})")
 
 print('1) Rettigheder på serveren:')
 st, x = call('POST', '/api/quote-action', {'id': q1, 'action': 'book', 'confirm': True, 'ack_overlap': True}, EA)
@@ -85,25 +87,32 @@ with sync_playwright() as p:
         pg.click('a.nav-item[href="#managePanel"][data-qkind="renewal"]'); pg.wait_for_timeout(900)
     pg.goto(B); use(REN)
 
+    print('1b) v1.37.0 (#74): foreløbigt fravalg vises på linjen i Fornyelsesoverblikket:')
+    pg.click('a.nav-item[href="#renewalPanel"]'); pg.wait_for_timeout(800)
+    pg.fill('#rnQ', INST(2)); pg.wait_for_timeout(2500)
+    txt = pg.inner_text('#rnRows')
+    check('Foreløbigt fravalgt i tilbud KL-UI-1 v1' in txt and 'I gang' in txt, 'Linjen viser "I gang" og "Foreløbigt fravalgt i tilbud KL-UI-1 v1"')
+    check('foreløbigt fravalgt' in (pg.get_attribute('#rnRows .rn-qlink.excl', 'title') or ''), 'Tilbudsreferencen forklarer, at fravalget er foreløbigt')
+
     print('2) Booket fra tilbudsoversigten (ved siden af Åbn):')
     manage()
     row = f'#history tr[data-qid="{q1}"]'
     check(pg.is_visible(f'{row} .q-warn') and pg.is_visible(f'{row} [data-book="{q1}"]'), '⚠ ved overlap og Booket-knap ved siden af Åbn')
     dialogs.clear(); policy['answer'] = False
     pg.click(f'{row} [data-book="{q1}"]'); pg.wait_for_timeout(1500)
-    check(dialogs and 'tilvalgte linjer får status "Booket"' in dialogs[0] and 'forbliver Fravalgt' in dialogs[0], 'Bekræftelse viser, hvad der sker med linjerne')
+    check(dialogs and 'tilvalgte linjer får status "Booket"' in dialogs[0] and '1 fravalgte linjer får status "Kunden har fravalgt"' in dialogs[0], 'Bekræftelse viser, hvad der sker med linjerne (også det endelige fravalg)')
     check(not pg.is_visible(f'{row}.q-booked') and overview()[INST(1)]['customer_status'] == '', 'Annulleret: intet booket')
     dialogs.clear(); policy['answer'] = True
     pg.click(f'{row} [data-book="{q1}"]'); pg.click(f'{row} [data-book="{q1}"]', timeout=500, no_wait_after=True) if pg.is_enabled(f'{row} [data-book="{q1}"]') else None
     pg.wait_for_timeout(2500)
     check(any('findes også i andre tilbud' in d and 'KL-UI-2' in d for d in dialogs), 'Overlap skal bekræftes aktivt (andet tilbud vises)')
-    check(any(d.startswith('✓ Tilbuddet er booket. 2 linjer') for d in dialogs), f'Booket: 2 linjer sat til Booket ({[d[:60] for d in dialogs]})')
+    check(any(d.startswith('✓ Tilbuddet er booket. 2 linjer') and '1 fravalgte linjer er sat til "Kunden har fravalgt"' in d for d in dialogs), f'Booket: 2 linjer sat til Booket, 1 fravalgt ({[d[:60] for d in dialogs]})')
     check(sum(d.startswith('✓ Tilbuddet er booket') for d in dialogs) == 1, 'Dobbeltklik giver kun én booking')
     check(pg.is_visible(f'#history tr.q-booked[data-qid="{q1}"]') and pg.is_visible(f'{row} .q-booked-tag') and pg.is_visible(f'{row} [data-reopen="{q1}"]')
           and not pg.is_visible(f'{row} [data-book="{q1}"]'), 'Booket tilbud vises diskret grønt med Genåbn i stedet for Booket')
     O = overview()
     check(O[INST(1)]['customer_status'] == 'Booket' and O[INST(3)]['customer_status'] == 'Booket' and O[INST(2)]['customer_status'] == 'Kunden har fravalgt',
-          'Overblikket: tilvalgte Booket, fravalgte forbliver Fravalgt')
+          'Overblikket: tilvalgte Booket, fravalgte bliver Fravalgt ved bookingen')
     st, x = call('POST', '/api/quote-action', {'id': q1, 'action': 'book', 'confirm': True, 'ack_overlap': True}, REN)
     check(st == 409 and x.get('already'), 'Ny booking af samme tilbud afvises (409) – ingen dobbeltbooking')
 
