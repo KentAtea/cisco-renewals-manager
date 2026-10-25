@@ -487,6 +487,8 @@ def link_for_row(row,links):
  if bm:
   mem=baskets_mod.members_for(row,bm,row_period(row))
   res['baskets']=[{'id':m['id'],'number':m['number'],'name':m['name']} for m in mem]
+  # v1.37.0 (#74, PR 2): foreløbigt fravalgt i gentegningskladden (nyeste sammenholdning) – afledt, ingen status skrevet
+  res['basket_pending']=[f"{m['number']} ({m['pending']})" for m in mem if m.get('pending')]
   if mem and res['treatment'] in ('not_started','closed'):res['treatment']='in_basket'
  return res
 
@@ -519,6 +521,7 @@ def _quote_link_for_row(row,links):
 COLUMN_EXPR={'customer':'customer','product':'product','serial':'serial','instance':'instance','service':'service','selection':'selection','source_table':'source_table','expiry':'ISODATE(expiry)','d_item_end':'ISODATE(d_item_end)','n_item_end':'ISODATE(n_item_end)','owner':'OWNERMAP(owner)','kam':'kam','status':'status','customer_status':'customer_status','treatment':'TREATMENT(instance,serial,expiry)','comment':'comment','offer':'offer'}
 TREATMENT_LABELS={'not_started':'Ikke startet','in_quote':'I tilbud','sent':'Sendt til kunde','approved':'Godkendt','closed':'Afsluttet','in_basket':'I gentegningskladde',
  'declined_pending':'Foreløbigt fravalgt i tilbud'}   # v1.37.0 (#74)
+BASKET_PENDING_LABEL='Foreløbigt fravalgt i gentegningskladde'   # v1.37.0 (#74, PR 2): afledt fra sammenholdning – kategorien er fortsat I gang
 def _per(value):
  """v1.23.0: en dato som 'YYYY-MM-DD' (periode), ellers ''."""
  x=iso_date(value)[:10]

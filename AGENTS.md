@@ -550,6 +550,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Samlet brugeradministration og matrix-dropdown (#99, v1.36.1) | `python tests/user_admin_test.py` · med server (tom database): `python tests/user_admin_ui_test.py` |
 | Toplinje, Min profil og Ugens postmand (#102, v1.36.1) | `python tests/postman_rotation_test.py` · med server (tom database): `python tests/postman_ui_test.py` |
 | Kostpriser i kundetilbud (#89, v1.36.1) | med server (tom database): `python tests/cost_price_test.py` |
+| Sammenhold med CCWR-eksport (#74 del 2, v1.37.0) | `python tests/basket_compare_test.py` · med server (tom database): `python tests/basket_compare_ui_test.py` |
 | Foreløbigt fravalg i tilbud (#74 del 1, v1.37.0) | `python tests/pending_decline_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` · `python tests/cancel_booking_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
@@ -651,6 +652,12 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `quote_line_sync.action='declined_booking'` (`DECLINE_ACTION`). Action `'declined'` (fravalg fra gem før v1.37.0)
   skrives ikke længere, men bevares og læses (genvalg via `_active_decline`/`_still_ours`, mærket "Fravalgt ved gem (før
   v1.37.0)" via `renewal.legacy_declines`). Ingen migration. Navision-kolonne Q følger fortsat tilbuddets `excluded`.
+- **Sammenhold med CCWR-eksport (#74 del 2, v1.37.0):** defineres i `basket_compare.py` (tabellerne `basket_compares` og
+  `basket_compare_lines`, kun tilføjelse). Forhåndsvisning gemmer intet; bekræftelsen genberegner planen inde i skrivelåsen
+  (kontrolnøgle → 409) og gemmer alt eller intet med aktivitetslog. Match kun på instans, ellers serie + produkt – aldrig
+  kundenavn. "Fravælg" skriver aldrig en status: den nyeste sammenholdning giver kun markeringen `pending` i
+  `baskets.active_map` ("Foreløbigt fravalgt i gentegningskladde", fortsat I gang). Tilføjelser følger `baskets`' regler
+  for anker og frist. Rører ikke `quote_sync`, booking eller bookinglås.
 - **QS-import (#66):** defineres i `qs.py` (tabellerne `qs_imports`, `qs_lines`, `qs_field_log`, `qs_stage`). QS-filen
   lægges i PMC-feltet og genkendes på faner og overskrifter (`qs.detect`). Den rører aldrig PMC-snapshottet, status,
   kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme

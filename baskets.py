@@ -110,8 +110,13 @@ def active_map(c):
     cols = {r[1] for r in c.execute('PRAGMA table_info(basket_lines)')}
     q = ("SELECT l.id,l.basket_id,b.number,b.name,l.ident,l.period,l.added_at," + ("l.deadline" if 'deadline' in cols else "''") +
          " FROM basket_lines l JOIN baskets b ON b.id=l.basket_id WHERE l.removed_at='' AND b.state='open'")
+    import basket_compare
+    marks = basket_compare.latest_marks(c)   # v1.37.0 (#74, PR 2): nyeste sammenholdning med CCWR-eksport pr. kladde
     for mid, bid, number, name, ident, period, added, dl in c.execute(q):
         m = {'member': mid, 'id': bid, 'number': number, 'name': name, 'period': period, 'added_at': added, 'ident': ident}
+        mk = marks.get(mid)
+        if mk and mk['decision'] == 'decline':
+            m['pending'] = mk['reason']   # foreløbigt fravalgt i kladden – ingen status skrevet; linjen er fortsat I gang
         m['deadline'] = line_deadline({'deadline': dl, 'added_at': added})
         if deadlines.expired(m['deadline'], day):
             out['expired'].add(mid)   # #64: udløbet behandlingsfrist – tilknytningen giver ikke længere I gang
@@ -749,6 +754,9 @@ def detail(db, bid):
                 rows[m['ident']] = _row_for_ident(c, m['ident'])
         offers = renewal._offers(c, [r.get('pmc_id') for r in rows.values() if r])
         bmap = getattr(links, 'baskets', None)
+        import basket_compare
+        marks = basket_compare.latest_marks(c, b['id'])
+        compares = basket_compare.runs(c, b['id'])
         out_lines, counts = [], {'none': 0, 'in_progress': 0, 'booked': 0, 'declined': 0, 'history': 0, 'missing': 0, 'uncertain': 0, 'expired': 0}
         import deadlines
         day = deadlines.today()
@@ -782,6 +790,13 @@ def detail(db, bid):
                     if not cur:   # utilstrækkelige oplysninger: vis usikkerheden
                         item.update(period_uncertain=True, note=UNCERTAIN_NOTE + (f' ({ref})' if ref else ' (ingen kendt)'))
                         counts['uncertain'] += 1
+                    mk = marks.get(m['id'])
+                    if mk and cat not in (statuses.BOOKED_CAT, statuses.DECLINED):   # v1.37.0 (#74, PR 2): nyeste sammenholdning
+                        import basket_compare
+                        item['compare'] = {'grp': mk['grp'], 'decision': mk['decision'], 'reason': mk['reason'], 'run_no': mk['run_no'],
+                                           'label': (f"{basket_compare.PENDING_LABEL} ({mk['reason']})" if mk['decision'] == 'decline' else
+                                                     basket_compare.KEEP_LABEL if mk['decision'] == 'keep' else
+                                                     basket_compare.GROUP_LABELS['date'] if mk['grp'] == 'date' else '')}
                     others = [o for o in (renewal_members(r, bmap) or []) if o['id'] != b['id']]
                     item['other_baskets'] = [o['number'] for o in others]
                     if (r.get('customer_status') or '') in statuses.BOOKED:   # #63: bookinglås (reference/årsag)
@@ -797,7 +812,7 @@ def detail(db, bid):
         cur_dl = min(opn) if opn else ''
         dinfo = {'current': cur_dl, 'proposal': deadlines.proposal(cur_dl, day) if cur_dl else '', 'today': day, 'open_lines': len(opn),
                  'can_extend': b['state'] == 'open' and bool(opn), 'months': deadlines.MONTHS, 'extended': ext}
-        return {'basket': b, 'lines': out_lines, 'removed': removed, 'counts': counts, 'deadline': dinfo}
+        return {'basket': b, 'lines': out_lines, 'removed': removed, 'counts': counts, 'deadline': dinfo, 'compares': compares}
 
 
 def renewal_members(r, bmap):
