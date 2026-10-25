@@ -80,7 +80,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # v1.38.0 – samlet pakke (25-10-2026)
 **Gentegningskladde 2/3: tilbud fra kladden** (#75). Bygger oven på v1.37.1 (#127). Ejeren afprøver pakken på Windows med
-en **kopi** af de rigtige data, før den udleveres til teamet.
+en **kopi af programmappen og testdatabasen**, før den udleveres til teamet. Programmet kører fortsat kun som testmiljø.
 
 | Indhold | Issue / PR |
 |---|---|
@@ -89,7 +89,7 @@ en **kopi** af de rigtige data, før den udleveres til teamet.
 | **Tilbud oprettet direkte fra CCW-R** vises på kladden, når koblingen er entydig og sikker. Usikre koblinger springes over – tilbud og kladde ændres ikke | #75 / #126 |
 
 **Før afprøvning – vigtigt**
-- **Brug en kopi af databasen.** Opdateringen ændrer ingen eksisterende status, tilbud, kladder, brugere eller indstillinger.
+- **Brug en kopi af testdatabasen.** Opdateringen ændrer ingen eksisterende status, tilbud, kladder, brugere eller indstillinger.
 - **Sammenhold igen:** en sammenholdning lavet i v1.37.1 har ikke Cisco-filens linjer gemt. Vil du oprette et tilbud fra en
   kladde, beder programmet dig sammenholde med CCW-R-filen igen. Den gamle sammenholdning og dens historik bevares.
 
@@ -105,7 +105,7 @@ en **kopi** af de rigtige data, før den udleveres til teamet.
 slettes. `renewals.db` røres ikke af opdateringen.
 
 **Afprøvet:** den fælles testkørsel, de målrettede #75-tests og en opgradering fra v1.37.1-pakken med opdigtede data på
-Linux – se #127. Ikke afprøvet: Windows, fysisk Mac, rigtige data og rigtige Cisco-filer – det sker i ejerens afprøvning.
+Linux – se #127. Ikke afprøvet: Windows, fysisk Mac og ejerens egne testdata – det sker i ejerens afprøvning.
 
 ## v1.38.0 – Kobling af tilbud uden gentegningskladde (#75, PR C, #126)
 **Krav 8 i #75.** Et tilbud, der er oprettet direkte fra en CCW-R-fil uden gentegningskladde, vises nu på den kladde, som
