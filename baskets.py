@@ -740,6 +740,79 @@ def _history_result(c, ident, period):
     return {'status': '', 'source': 'Ukendt – ikke registreret', 'known': False}
 
 
+SKIP_LIMIT = 20
+
+
+def matched_quotes(c, links, current):
+    """#75 PR C (ejerens beslutning 23-10-2026, punkt 4): Renewal-tilbud OPRETTET UDEN gentegningskladde (direkte fra en
+    CCW-R-eksport), hvis linjer sikkert er de samme som kladdens linjer. Kun en AFLEDT visning på kladden – intet gemmes, og
+    tilbuddet, linjerne og deres status ændres ikke. Reglen er den samme som overalt ellers (pmc.matches_for_row):
+    * match kun på instansnummer, ellers serienummer – aldrig kundenavn;
+    * kun kladdelinjer i deres NUVÆRENDE fornyelse (current = [(tilknytning, overbliks-række)]);
+    * kun tilbuddets nyeste version, ikke papirkurven, kun Renewal (ikke EA) og kun hovedlinjer (ikke NEW eller minor);
+    * kun tilbud uden kladde (quotes.basket_id tom) – tilbud fra en kladde vises som hidtil på den kladde, de er oprettet fra;
+    * tilbuddets egen fornyelsesperiode skal være den nuværende (pmc.link_is_old) – ellers springes linjen over;
+    * usikkert = springes over: nummeret findes på flere hovedlinjer i overblikket, eller peger ikke entydigt på kladdens linje.
+    Returnerer {'quotes': [...], 'skipped': [...], 'skipped_total': n}."""
+    import pmc
+    out = {'quotes': [], 'skipped': [], 'skipped_total': 0}
+    if not current:
+        return out
+    cols = {r[1] for r in c.execute('PRAGMA table_info(quotes)')}
+    bound = {r[0] for r in c.execute('SELECT id FROM quotes WHERE basket_id IS NOT NULL')} if 'basket_id' in cols else set()
+    found, seen_pairs, seen_skips = {}, set(), set()
+
+    def skip(e, label, reason):
+        key = (e['id'], label, reason)
+        if key in seen_skips:
+            return
+        seen_skips.add(key)
+        out['skipped_total'] += 1
+        if len(out['skipped']) < SKIP_LIMIT:
+            out['skipped'].append({'draft': e.get('draft') or '', 'version': e.get('version'), 'line': label, 'reason': reason})
+
+    for m, r in current:
+        per = pmc.row_period(r)
+        keys = [(k, v) for k, v in (('I', pmc.history._norm(r.get('instance'))), ('S', pmc.history._norm(r.get('serial')))) if v]
+        label = r.get('instance') or r.get('serial') or m.get('product') or ''
+        for k in keys:
+            for e in links.get(k, []):
+                if (e.get('kind') or 'renewal') != 'renewal' or not e.get('latest', True) or e.get('minor') or e['id'] in bound:
+                    continue
+                if e.get('unsafe'):
+                    skip(e, label, 'Nummeret findes på flere linjer i overblikket')
+                    continue
+                if e.get('ident') != r['ident']:
+                    # Nummeret hører til en anden overbliks-linje (eller kan ikke fastslås): ingen sikker kobling til kladdens linje.
+                    if e.get('ident'):
+                        continue
+                    skip(e, label, 'Kan ikke afgøres sikkert')
+                    continue
+                # Samme fornyelse skal kunne bekræftes: begge perioder kendes, og tilbuddets periode ligger ikke
+                # mere end 30 dage før eller efter kladdelinjens. Ellers springes koblingen over.
+                if not e.get('period') or not per:
+                    skip(e, label, 'Perioden kan ikke afgøres')
+                    continue
+                if pmc.link_is_old(e, per):
+                    skip(e, label, 'Tilbuddet hører til en tidligere fornyelse')
+                    continue
+                if pmc.periods.is_new(per, e['period']):
+                    skip(e, label, 'Tilbuddet hører til en senere fornyelse')
+                    continue
+                if (e['id'], m['id']) in seen_pairs:
+                    continue   # samme tilbud og tilknytning via både instans og serie – tælles én gang
+                seen_pairs.add((e['id'], m['id']))
+                q = found.setdefault(e['id'], {'id': e['id'], 'draft': e.get('draft') or '', 'version': e.get('version'), 'name': e.get('name') or '',
+                                               'status': e.get('status') or 'Kladde', 'owner': e.get('owner') or '', 'booked': bool(e.get('booked')),
+                                               'archived': bool(e.get('archived')), 'lines': 0, 'excluded': 0})
+                q['lines'] += 1
+                if e.get('excluded'):
+                    q['excluded'] += 1
+    out['quotes'] = sorted(found.values(), key=lambda q: (q['draft'], q['id']))
+    out['basket_lines'] = len(current)
+    return out
+
+
 def detail(db, bid):
     import statuses
     links, renewal = _classifier(db)
@@ -758,6 +831,7 @@ def detail(db, bid):
         marks = basket_compare.latest_marks(c, b['id'])
         compares = basket_compare.runs(c, b['id'])
         out_lines, counts = [], {'none': 0, 'in_progress': 0, 'booked': 0, 'declined': 0, 'history': 0, 'missing': 0, 'uncertain': 0, 'expired': 0}
+        current_pairs = []   # #75 PR C: kladdens linjer i deres nuværende fornyelse (til tilbud uden kladde)
         import deadlines
         day = deadlines.today()
         for m in active:
@@ -779,6 +853,7 @@ def detail(db, bid):
                     counts['history'] += 1
                 else:
                     cat, derived, offer, treatment = renewal.classify_row(r, offers, links)
+                    current_pairs.append((m, r))
                     item.update(state='current', customer_status=r.get('customer_status') or '', status_cat=statuses.LABELS[cat], status_cat_key=cat,
                                 derived_status=derived, nav=r.get('nav') or '')
                     counts[cat] += 1
@@ -826,8 +901,10 @@ def detail(db, bid):
                 x['latest'] = latest[x['draft']] == x['id']
         newest_run = compares[0] if compares else None
         can_quote = bool(newest_run) and c.execute('SELECT 1 FROM basket_compare_file_lines WHERE compare_id=? LIMIT 1', (newest_run['id'],)).fetchone() is not None
+        mq = matched_quotes(c, links, current_pairs)   # #75 PR C: tilbud uden kladde med de samme linjer (afledt, intet gemmes)
         return {'basket': b, 'lines': out_lines, 'removed': removed, 'counts': counts, 'deadline': dinfo, 'compares': compares, 'quotes': qs,
-                'quote_ready': can_quote}
+                'quote_ready': can_quote, 'matched_quotes': mq['quotes'], 'matched_skipped': mq['skipped'],
+                'matched_skipped_total': mq['skipped_total'], 'matched_basket_lines': mq.get('basket_lines', 0)}
 
 
 def renewal_members(r, bmap):

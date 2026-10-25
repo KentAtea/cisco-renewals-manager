@@ -80,6 +80,20 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # v1.38.0 – under udvikling (VERSION er ikke ændret)
 
+## v1.38.0 – Kobling af tilbud uden gentegningskladde (#75, PR C)
+**Krav 8 i #75.** Et tilbud, der er oprettet direkte fra en CCW-R-fil uden gentegningskladde, vises nu på den kladde, som
+har de samme linjer – men kun når koblingen er helt sikker.
+- På kladden står et nyt afsnit "Tilbud uden gentegningskladde med de samme linjer": Navision-kladdenummer, version, kunde,
+  status, hvor mange af kladdens linjer tilbuddet har (og hvor mange der er fravalgt i tilbuddet), og en knap til at åbne det.
+- Koblingen sker kun på instansnummer, ellers serienummer, i samme fornyelse – **aldrig på kundenavn**. Kun nyeste version, ikke slettede,
+  kun Renewal-tilbud (ikke EA) og kun hovedlinjer.
+- Usikre koblinger springes over og vises som "usikre koblinger er sprunget over" med årsag (fx nummeret findes på flere linjer,
+  tilbuddet hører til en tidligere eller senere fornyelse, eller **perioden ikke kan afgøres** fordi tilbuddets eller kladdelinjens periode mangler).
+- **Intet ændres:** visningen er kun en aflæsning. Tilbuddet, kladden, statusser og booking er uændrede, og intet gemmes. Booking af et tilbud uden kladde gør ikke kladdens foreløbige fravalg endelige.
+- Ikke med (mulig opfølgning): visning af kladden på selve tilbudsskærmen.
+
+Tests: `tests/basket_match_test.py` · med server: `tests/basket_match_ui_test.py` (begge nye).
+
 ## v1.38.0 – Opret tilbud fra gentegningskladde (#75, PR B)
 **Ejerens beslutninger 23–25-10-2026 (#75).**
 - På en åben gentegningskladde: **Opret tilbud fra gentegningskladde…**. Tilbuddet åbner i den almindelige tilbudsskærm med
@@ -98,7 +112,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
   valgte årsag (fx "Anden partner") – med de samme værn som tilbuddets egne fravalg. De kommer ikke i Navision-udtrækket.
   "Annullér booking…" kan fortryde dem.
 - Når alle kladdens fornyelseslinjer er Booket eller Fravalgt, foreslår programmet at afslutte kladden. Du vælger selv.
-- Tilbud oprettet direkte fra en CCW-R-fil virker som hidtil. (Sikker kobling af sådanne tilbud til en kladde kommer i en senere del af #75.)
+- Tilbud oprettet direkte fra en CCW-R-fil virker som hidtil. (Sikker visning af sådanne tilbud på kladden er bygget i del C, se nedenfor.)
 
 Tests: `tests/basket_quote_test.py` · med server: `tests/basket_quote_ui_test.py` (begge nye).
 
