@@ -223,6 +223,46 @@ check(cancellable(qi) == 1 and pl['new_only'], 'Booket NEW-tilbud, hvor NEW sene
 quote_sync.cancel(db, qi, {'confirm': True, 'key': pl['key'], 'lines': [], 'new': True, 'reason': 'Fejlbooket'}, 'Bo')
 check(not quote(qi)['booked_at'] and nsync('KL-7509') == 0, 'Annulleret – ingen Booket-linje i overblikket undervejs')
 
+print('12) Flere bookede versioner på samme kladdenummer (gennemgang af PR #123, AFL-123-4):')
+def new_version(draft, ver, lines, status='Kladde'):
+    with sqlite3.connect(db) as c:   # som /api/save ved ny version: intet booked_at på den nye version
+        c.execute("INSERT INTO quotes(kind,name,draft,version,created,lines,owner,status,dg,fx,currency,language) "
+                  "VALUES('renewal','TESTKUNDE NYDÆK A/S',?,?,?,?,'Bo',?,'20','6.9','DKK','da')",
+                  (draft, ver, datetime.datetime.now().isoformat(timespec='seconds'), json.dumps(lines), status))
+        qid = c.execute('SELECT last_insert_rowid()').fetchone()[0]
+    quote_sync.sync_saved(db, qid, 'Bo')
+    return qid
+qj1 = save('KL-7510', [newl(11)], status='Afventer svar')
+quote_sync.book(db, qj1, 'Bo', confirm=True)
+qj2 = new_version('KL-7510', 2, [newl(12)])
+pl_before = quote_sync.cancel(db, qj2, {}, 'Bo')['plan']
+quote_sync.book(db, qj2, 'Bo', confirm=True)
+check(quote(qj1)['booked_at'] and quote(qj2)['booked_at'], 'Begge versioner er booket')
+pl = quote_sync.cancel(db, qj2, {}, 'Bo')['plan']
+check(pl['new_only'] and pl['new_lines'] == ['775911', '775912'] and [b['version'] for b in pl['new_bookings']] == [1, 2],
+      f"Planen viser begge versioners NEW-bookinger ({pl['new_lines']}, {pl.get('new_bookings')})")
+check(pl['key'] != pl_before['key'], 'En ny booking af en anden version giver en ny kontrolnøgle')
+try:
+    quote_sync.cancel(db, qj2, {'confirm': True, 'key': pl_before['key'], 'lines': [], 'new': True, 'reason': 'Fejlbooket'}, 'Bo')
+    check(False, 'Forældet plan skulle afvises')
+except quote_sync.Conflict:
+    check(quote(qj1)['booked_at'] and quote(qj2)['booked_at'], 'Forældet plan (før version 2 blev booket) afvises – intet ændret')
+r = quote_sync.cancel(db, qj2, {'confirm': True, 'key': pl['key'], 'lines': [], 'new': True, 'reason': 'Fejlbooket'}, 'Bo')
+check(r['new_cancelled'] == 2 and not quote(qj1)['booked_at'] and not quote(qj2)['booked_at'] and quote(qj1)['status'] == 'Afventer svar',
+      f"Begge NEW-bookinger annulleret, og kvitteringen viser 2 ({r['new_cancelled']})")
+# Ældre NEW-booking + nyere fornyelsesbooking: NEW vises og annulleres ikke tavst
+qk1 = save('KL-7511', [newl(13)])
+quote_sync.book(db, qk1, 'Bo', confirm=True)
+qk2 = new_version('KL-7511', 2, [line(11)])
+quote_sync.book(db, qk2, 'Bo', confirm=True)
+check(st(11) == 'Booket', 'Version 2 har booket fornyelseslinje 11')
+pl = quote_sync.cancel(db, qk2, {}, 'Bo')['plan']
+check(not pl['new_only'] and [x['line'] for x in pl['lines']] == [INST(11)] and pl['new_lines'] == ['775913'],
+      f"Planen viser fornyelseslinjen OG den ældre NEW-booking ({pl['new_lines']})")
+r = quote_sync.cancel(db, qk2, {'confirm': True, 'key': pl['key'], 'action': 'reset', 'reason': 'Fejlbooket'}, 'Bo')
+check(r['new_cancelled'] == 1 and 'ny dækning er også annulleret' in r['message'] and not quote(qk1)['booked_at'] and not quote(qk2)['booked_at'],
+      f"Kvitteringen nævner den annullerede NEW-booking ({r['message'][:140]})")
+
 print()
 print('ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

@@ -666,30 +666,40 @@ def _cancel_candidates(c, q):
     return items + d_items, skipped + d_skipped
 
 
-def _active_booking(c, q):
-    """#75 PR A (gennemgang af PR #123): den aktive booking på kladdenummeret – uafhængigt af hvilken version der vises, og af
-    tilbuddets nuværende (redigerbare) linjer. -> (booket version-id, bookinghændelsens id, NEW-linjer fra bookingen) eller
-    None. Bookinghændelsen (quote_events, kun tilføjelse) er bookingens stabile revision; NEW-grundlaget er det, der blev
-    booket (gemt i hændelsen), ikke det, tilbuddet indeholder nu."""
-    row = c.execute("SELECT id FROM quotes WHERE COALESCE(kind,'renewal')=? AND draft=? AND COALESCE(booked_at,'')<>'' AND COALESCE(deleted,0)=0 "
-                    'ORDER BY id DESC LIMIT 1', (q.get('kind') or 'renewal', q.get('draft') or '')).fetchone()
-    if not row:
-        return None
-    ev = c.execute("SELECT id,details FROM quote_events WHERE quote_id=? AND action='booked' ORDER BY id DESC LIMIT 1", (row[0],)).fetchone()
-    if not ev:
-        return (row[0], 0, [])
-    try:
-        new = list(json.loads(ev[1] or '{}').get('new_lines') or [])
-    except ValueError:
+def _active_bookings(c, q):
+    """#75 PR A (gennemgang af PR #123): ALLE aktive bookinger på kladdenummeret (hver booket version) – uafhængigt af hvilken
+    version der vises, og af tilbuddets nuværende (redigerbare) linjer. -> [(version-id, version, bookinghændelsens id,
+    NEW-linjer fra bookingen)] sorteret efter version. Bookinghændelsen (quote_events, kun tilføjelse) er hver bookings stabile
+    revision; NEW-grundlaget er det, der blev booket (gemt i hændelsen), ikke det, tilbuddet indeholder nu. "Annullér
+    booking…" ophæver alle disse på én gang, når ingen fornyelsesbookinger er tilbage – derfor vises og kontrolleres de alle."""
+    out = []
+    for vid, ver in c.execute("SELECT id,version FROM quotes WHERE COALESCE(kind,'renewal')=? AND draft=? AND COALESCE(booked_at,'')<>'' "
+                              'AND COALESCE(deleted,0)=0 ORDER BY version, id', (q.get('kind') or 'renewal', q.get('draft') or '')).fetchall():
+        ev = c.execute("SELECT id,details FROM quote_events WHERE quote_id=? AND action='booked' ORDER BY id DESC LIMIT 1", (vid,)).fetchone()
         new = []
-    return (row[0], ev[0], new)
+        if ev:
+            try:
+                new = list(json.loads(ev[1] or '{}').get('new_lines') or [])
+            except ValueError:
+                new = []
+        out.append((vid, ver, ev[0] if ev else 0, new))
+    return out
 
 
 def _new_in_booking(c, q):
-    """#75 PR A: NEW-linjer (ny dækning) i den aktive booking – de har ingen bookinglås i Fornyelsesoverblikket, så bookingen
-    af dem annulleres på selve tilbuddet. [] når kladdenummeret ikke er booket (eller bookingen ikke havde NEW)."""
-    b = _active_booking(c, q)
-    return b[2] if b else []
+    """#75 PR A: NEW-linjer (ny dækning) i kladdenummerets aktive bookinger (alle bookede versioner, uden dubletter) – de har
+    ingen bookinglås i Fornyelsesoverblikket, så bookingen af dem annulleres på selve tilbuddet."""
+    return _new_union(_active_bookings(c, q))
+
+
+def _new_union(bookings):
+    seen, out = set(), []
+    for b in bookings:
+        for x in b[3]:
+            if x not in seen:
+                seen.add(x)
+                out.append(x)
+    return out
 
 
 def _cancel_decline_candidates(c, q):
@@ -726,8 +736,8 @@ def _cancel_decline_candidates(c, q):
 
 def _cancel_key(q, items, booking=None):
     import hashlib
-    # Gennemgang af PR #123: bookingens stabile revision (version + bookinghændelsens id + NEW-grundlaget) – ikke et
-    # sekundtidsstempel. En ny booking, en ny version eller en ændret NEW-booking giver en ny nøgle.
+    # Gennemgang af PR #123: ALLE aktive bookingers stabile revision (version + bookinghændelsens id + NEW-grundlaget) – ikke
+    # et sekundtidsstempel. En ny booking, en ny version eller en ændret NEW-booking giver en ny nøgle.
     raw = json.dumps([q['kind'], q['draft'], list(booking or ()), [[i['ident'], i['what'], i['recs'], i['status'], str(i['row'].get('end_iso') or '')[:10]] for i in items]],
                      ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
@@ -800,8 +810,8 @@ def cancel(db, quote_id, data, actor=''):
         # Gennemgang af PR #78 (ad1a139): kontrolnøglen dækker HELE den viste bookingrevision (alle kandidater med deres
         # bookingposter) – også når kun et udsnit annulleres. Så kan en annullering kun ske mod netop den revision, brugeren
         # så; er bookingen ændret imens (fx annulleret og genbooket af en anden), afvises den med en ny plan.
-        booking = _active_booking(c, q)
-        key = _cancel_key(q, items, booking)
+        bookings = _active_bookings(c, q)
+        key = _cancel_key(q, items, bookings)
         refs = _version_refs(c, [rid for i in items for rid in i['recs']])
         for i in items:
             i['booked_in'] = sorted({refs[rid][1] for rid in i['recs'] if rid in refs and refs[rid][1]})
@@ -814,9 +824,12 @@ def cancel(db, quote_id, data, actor=''):
                 'booked_at': q.get('booked_at') or '', 'ref': _ref(q)}
         # #75 PR A: ny dækning (NEW) i bookingen. Har bookingen ingen aktive fornyelsesbookinger, annulleres den på selve
         # tilbuddet ("new": true) – NEW-linjerne har ingen status eller lås i Fornyelsesoverblikket.
-        new_lines = booking[2] if booking else []
+        # Gennemgang af PR #123: planen viser ALLE aktive NEW-bookinger på kladdenummeret (alle bookede versioner) – også når
+        # der er fornyelsesbookinger, for så ophæves NEW-bookingerne sammen med den sidste fornyelsesbooking.
+        new_lines = _new_union(bookings)
         new_only = bool(new_lines) and not any(i['what'] == 'booked' for i in items)
-        plan.update(new_lines=new_lines, new_only=new_only)
+        plan.update(new_lines=new_lines, new_only=new_only,
+                    new_bookings=[{'version': b[1], 'lines': b[3]} for b in bookings if b[3]])
         want_new = bool(data.get('new')) and new_only
         want = data.get('lines') if 'lines' in data else None
         missing = set()
@@ -929,6 +942,7 @@ def cancel(db, quote_id, data, actor=''):
         done_items = b_items + d_items
         event(c, q, 'booking_cancelled', actor, {'cancelled': len(b_items), 'declined': declined, 'reset': reset, 'undeclined': undeclined,
                                                  'new_lines': len(new_lines) if (all_ and (b_items or want_new)) else 0,
+                                                 'new_versions': [b[1] for b in bookings if b[3]] if (all_ and (b_items or want_new)) else [],
                                                  'reason': reason, 'all': all_,
                                                  'versions': sorted({v for i in done_items for v in i['booked_in']}),
                                                  'lines': [{'line': i['line'], 'booked_in': i['booked_in'],
@@ -941,6 +955,8 @@ def cancel(db, quote_id, data, actor=''):
         if b_items:
             parts.append(f'Bookingen er annulleret for {len(b_items)} {"linje" if len(b_items) == 1 else "linjer"}'
                          f' ({declined} fravalgt, {reset} tilbage til ikke behandlet).' + ('' if all_ else f' {left} linjer er stadig booket.'))
+        if new_lines and all_ and b_items:
+            parts.append(f'Bookingen af {len(new_lines)} {"linje" if len(new_lines) == 1 else "linjer"} med ny dækning er også annulleret.')
         if want_new and all_:
             parts.append(f'Bookingen af tilbuddet er annulleret ({len(new_lines)} {"linje" if len(new_lines) == 1 else "linjer"} med ny dækning – '
                          'de har ingen status i Fornyelsesoverblikket). Tilbuddet kan bookes igen.')
@@ -950,7 +966,7 @@ def cancel(db, quote_id, data, actor=''):
         if kept:
             parts.append(f'{kept} {"linje" if kept == 1 else "linjer"} beholder Fravalgt.')
         return {'ok': True, 'cancelled': len(b_items), 'declined': declined, 'reset': reset, 'undeclined': undeclined, 'kept': kept,
-                'new_cancelled': len(new_lines) if (want_new and all_) else 0,
+                'new_cancelled': len(new_lines) if (all_ and (b_items or want_new)) else 0,
                 'all': all_, 'remaining': left, 'reason': reason, 'message': ' '.join(parts)}
     finally:
         _finish(db, c, ok)

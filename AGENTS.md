@@ -660,7 +660,7 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   – og et sådant tilbud er aldrig "alle fravalgt" (kun når ingen linje er tilvalgt). NEW kobles aldrig, skrives aldrig som
   Booket og får ingen bookinglås; NEW indgår i Navision-udtrækket. En booking uden aktive fornyelsesbookinger annulleres på
   selve tilbuddet med "Annullér booking…" (`new: true`). Den aktive booking findes på kladdenummeret på tværs af versioner
-  (`quote_sync._active_booking`); NEW-grundlaget er det bookede (gemt i bookinghændelsen), og kontrolnøglen bruger
+  (`quote_sync._active_bookings` – alle bookede versioner vises, kontrolleres og annulleres samlet); NEW-grundlaget er det bookede (gemt i bookinghændelsen), og kontrolnøglen bruger
   bookinghændelsens id – ikke et tidsstempel eller tilbuddets nuværende linjer.
 - **Sammenhold med CCWR-eksport (#74 del 2, v1.37.0):** defineres i `basket_compare.py` (tabellerne `basket_compares` og
   `basket_compare_lines`, kun tilføjelse). Forhåndsvisning gemmer intet; bekræftelsen genberegner planen inde i skrivelåsen
