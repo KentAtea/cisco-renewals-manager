@@ -168,6 +168,26 @@ rollenavne; denne beslutning kræver ingen nye sessioner til dem.
   Den indeholder AFL-id, fuld rolle/session og platform, repository, hovedissue/PR, direkte overleveringslink,
   konkret handling, eventuel fuld head-SHA og forventet resultat/næste ansvarlig. Instruér modtageren om at læse
   aktuel AGENTS.md og de relevante beslutninger og kvittere før arbejde. Kopiér ikke hele gammel chathistorik.
+- **Opsætning i selve kopifeltet (ejerens præcisering 25-10-2026):** behold AFL-linjen som første linje efter
+  AFL-reglerne, og sæt umiddelbart derefter `Chatnavn:`, `Platform:`, `Arbejdsflade:`, `Model:`,
+  `Ræsonnement:`, `Hastighed:` og `Adgang/tilstand:` på hver sin korte linje. Chatnavnet skal stå selvstændigt,
+  så det let kan kopieres ved omdøbning. Alle felter følger med kopiknappen; de må ikke kun stå uden for blokken.
+  Angiv også: "Brug eksisterende session; findes den ikke, opret en ny med dette navn."
+- Arbejdsflade og model er forskellige valg: angiv konkret ChatGPT Chat, ChatGPT Work, Codex eller Claude Code
+  (web/desktop/terminal, hvis kendt). Vælg en arbejdsflade med de nødvendige forbindelser; modelvalg giver ikke
+  GitHub-adgang. Ren sparring kan ske i Chat, mens en GitHub-handling kræver en faktisk fungerende forbindelse.
+- Anbefal én konkret, passende model og de relevante indstillinger til opgaven frem for at lade ejeren gætte.
+  Kontrollér aktuelle officielle muligheder og kendt kontotilgængelighed. Hvis ejerens valgmuligheder er ukendte,
+  markér modellen "anbefalet, hvis tilgængelig" og oplys et verificeret alternativ eller bed kun om modelmenuen,
+  hvis valget er nødvendigt for at komme videre. Opfind ikke modeller, menupunkter, adgang eller besparelser.
+- Brug almindelig hastighed og passende ræsonnement som udgangspunkt. Begrund højere forbrug, ekstra agenter eller
+  særlige tilstande, når opgaven kræver det. Anbefal ikke automatisk dyreste model, maksimal tænkning eller udvidede
+  tilladelser. Review er læsning og dokumentation uden ændringer i udviklerens gren; implementering bruger den
+  godkendte arbejdsgren. Planlægningstilstand må ikke fremstilles som tilladelse til implementering.
+- En kopieret prompt ændrer ikke i sig selv model, arbejdsflade eller appindstillinger. Ejeren vælger dem i
+  brugerfladen, medmindre en konkret understøttet ændring faktisk udføres og verificeres. Modtageren oplyser
+  manglende nødvendig adgang; den påstår ikke at kunne skifte en indstilling, den ikke kan kontrollere.
+
 - Registrering af en overlevering opretter eller aktiverer ikke en chat. Hvis det er ukendt, om sessionen findes,
   sig det. Bevar reglen om kun at aktivere ved konkret handling; ingen ekstra orienteringskæder.
 - Ved aftalt udskiftning af en session: gem status, godkendelser, links og næste handling i GitHub. Afklar
