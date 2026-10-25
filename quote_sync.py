@@ -600,7 +600,7 @@ def book(db, quote_id, actor='', confirm=False, ack_overlap=False):
         out = _public(plan)
         out.update(booked_now=booked, declined_now=declined, booked_at=stamp, booked_by=actor, new_booked=len(plan['new_coverage']))
         event(c, q, 'booked', actor, {'booked_now': booked, 'declined_now': declined, 'decline_skipped': plan['decline_skipped'][:200],
-                                      'new_coverage': len(plan['new_coverage']),
+                                      'new_coverage': len(plan['new_coverage']), 'new_lines': plan['new_coverage'][:2000],
                                       'already': len(plan['already']), 'blocked': plan['blocked'][:200],
                                       'overlaps': plan['overlaps'][:200], 'ack_overlap': bool(ack_overlap), 'previous_status': q.get('status') or ''})
         ok = True
@@ -666,12 +666,30 @@ def _cancel_candidates(c, q):
     return items + d_items, skipped + d_skipped
 
 
+def _active_booking(c, q):
+    """#75 PR A (gennemgang af PR #123): den aktive booking på kladdenummeret – uafhængigt af hvilken version der vises, og af
+    tilbuddets nuværende (redigerbare) linjer. -> (booket version-id, bookinghændelsens id, NEW-linjer fra bookingen) eller
+    None. Bookinghændelsen (quote_events, kun tilføjelse) er bookingens stabile revision; NEW-grundlaget er det, der blev
+    booket (gemt i hændelsen), ikke det, tilbuddet indeholder nu."""
+    row = c.execute("SELECT id FROM quotes WHERE COALESCE(kind,'renewal')=? AND draft=? AND COALESCE(booked_at,'')<>'' AND COALESCE(deleted,0)=0 "
+                    'ORDER BY id DESC LIMIT 1', (q.get('kind') or 'renewal', q.get('draft') or '')).fetchone()
+    if not row:
+        return None
+    ev = c.execute("SELECT id,details FROM quote_events WHERE quote_id=? AND action='booked' ORDER BY id DESC LIMIT 1", (row[0],)).fetchone()
+    if not ev:
+        return (row[0], 0, [])
+    try:
+        new = list(json.loads(ev[1] or '{}').get('new_lines') or [])
+    except ValueError:
+        new = []
+    return (row[0], ev[0], new)
+
+
 def _new_in_booking(c, q):
-    """#75 PR A: tilvalgte NEW-linjer (ny dækning) i den bookede version af tilbuddet – de har ingen bookinglås i
-    Fornyelsesoverblikket, så bookingen af dem annulleres på selve tilbuddet. [] når tilbuddet ikke er booket."""
-    if not is_booked(q):
-        return []
-    return [_label(i) for i in _lines(q) if not i['excluded'] and _is_new(i)]
+    """#75 PR A: NEW-linjer (ny dækning) i den aktive booking – de har ingen bookinglås i Fornyelsesoverblikket, så bookingen
+    af dem annulleres på selve tilbuddet. [] når kladdenummeret ikke er booket (eller bookingen ikke havde NEW)."""
+    b = _active_booking(c, q)
+    return b[2] if b else []
 
 
 def _cancel_decline_candidates(c, q):
@@ -706,9 +724,11 @@ def _cancel_decline_candidates(c, q):
     return items, skipped
 
 
-def _cancel_key(q, items):
+def _cancel_key(q, items, booking=None):
     import hashlib
-    raw = json.dumps([q['kind'], q['draft'], q.get('booked_at') or '', [[i['ident'], i['what'], i['recs'], i['status'], str(i['row'].get('end_iso') or '')[:10]] for i in items]],
+    # Gennemgang af PR #123: bookingens stabile revision (version + bookinghændelsens id + NEW-grundlaget) – ikke et
+    # sekundtidsstempel. En ny booking, en ny version eller en ændret NEW-booking giver en ny nøgle.
+    raw = json.dumps([q['kind'], q['draft'], list(booking or ()), [[i['ident'], i['what'], i['recs'], i['status'], str(i['row'].get('end_iso') or '')[:10]] for i in items]],
                      ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
@@ -780,7 +800,8 @@ def cancel(db, quote_id, data, actor=''):
         # Gennemgang af PR #78 (ad1a139): kontrolnøglen dækker HELE den viste bookingrevision (alle kandidater med deres
         # bookingposter) – også når kun et udsnit annulleres. Så kan en annullering kun ske mod netop den revision, brugeren
         # så; er bookingen ændret imens (fx annulleret og genbooket af en anden), afvises den med en ny plan.
-        key = _cancel_key(q, items)
+        booking = _active_booking(c, q)
+        key = _cancel_key(q, items, booking)
         refs = _version_refs(c, [rid for i in items for rid in i['recs']])
         for i in items:
             i['booked_in'] = sorted({refs[rid][1] for rid in i['recs'] if rid in refs and refs[rid][1]})
@@ -793,7 +814,7 @@ def cancel(db, quote_id, data, actor=''):
                 'booked_at': q.get('booked_at') or '', 'ref': _ref(q)}
         # #75 PR A: ny dækning (NEW) i bookingen. Har bookingen ingen aktive fornyelsesbookinger, annulleres den på selve
         # tilbuddet ("new": true) – NEW-linjerne har ingen status eller lås i Fornyelsesoverblikket.
-        new_lines = _new_in_booking(c, q)
+        new_lines = booking[2] if booking else []
         new_only = bool(new_lines) and not any(i['what'] == 'booked' for i in items)
         plan.update(new_lines=new_lines, new_only=new_only)
         want_new = bool(data.get('new')) and new_only

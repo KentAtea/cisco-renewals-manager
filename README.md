@@ -91,6 +91,8 @@ Type NEW) eller begge.
   fravalgte fornyelseslinjer og 1 NEW-linje → tilbuddet bookes, de 3 linjer bliver "Kunden har fravalgt".
 - **Annullér booking…:** er tilbuddet booket uden fornyelseslinjer (kun NEW), vælger du "Annullér bookingen af tilbuddet".
   Tilbuddet får sin forrige status igen og kan bookes igen. Bookingens fravalg beholder Fravalgt, medmindre du vælger andet.
+  Det virker også fra en nyere version af tilbuddet, og selv om linjerne er ændret efter bookingen – annulleringen gælder
+  det, der faktisk blev booket.
 - Tilbud, hvor alle linjer er fravalgt, afsluttes fortsat som "alle fravalgt".
 
 Tests: `tests/new_booking_test.py` · med server: `tests/new_booking_ui_test.py` (begge nye).

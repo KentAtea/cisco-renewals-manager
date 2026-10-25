@@ -171,6 +171,58 @@ check(not pl['new_only'] and [x['line'] for x in pl['lines']] == [INST(10)], 'Pl
 r = quote_sync.cancel(db, qf, {'confirm': True, 'key': pl['key'], 'action': 'reset', 'reason': 'Fejlbooket'}, 'Bo')
 check(not quote(qf)['booked_at'] and st(10) == '', 'Når fornyelseslinjen annulleres, er hele tilbuddet ikke længere booket')
 
+print('10) Kontrolnøglen følger bookingens revision – ikke et tidsstempel (gennemgang af PR #123):')
+orig_now = quote_sync._now
+quote_sync._now = lambda: '2026-10-25T11:00:00'   # samme sekund for annullering og genbooking
+try:
+    qg = save('KL-7507', [newl(6)])
+    quote_sync.book(db, qg, 'Bo', confirm=True)
+    plA = quote_sync.cancel(db, qg, {}, 'Bo')['plan']
+    quote_sync.cancel(db, qg, {'confirm': True, 'key': plA['key'], 'lines': [], 'new': True, 'reason': 'Fejlbooket'}, 'Bo')
+    quote_sync.book(db, qg, 'Bo', confirm=True)
+    plB = quote_sync.cancel(db, qg, {}, 'Bo')['plan']
+    check(plB['key'] != plA['key'], 'Genbooking i samme sekund giver en ny kontrolnøgle')
+    booked = quote(qg)['booked_at']
+    try:
+        quote_sync.cancel(db, qg, {'confirm': True, 'key': plA['key'], 'lines': [], 'new': True, 'reason': 'Fejlbooket'}, 'Bo')
+        check(False, 'Gammel bekræftelse skulle afvises')
+    except quote_sync.Conflict:
+        check(quote(qg)['booked_at'] == booked and cancellable(qg) == 1, 'Gammel bekræftelse afvises (409) – den nye booking er urørt')
+finally:
+    quote_sync._now = orig_now
+# Bookingens NEW-grundlag er det, der blev booket – en senere redigering af linjerne ændrer ikke den aktive booking
+with sqlite3.connect(db) as c:
+    c.execute('UPDATE quotes SET lines=? WHERE id=?', (json.dumps([newl(7)]), qg))
+quote_sync.sync_saved(db, qg, 'Bo')
+plC = quote_sync.cancel(db, qg, {}, 'Bo')['plan']
+check(plC['new_lines'] == ['775906'] and plC['key'] == plB['key'], f"Efter Opdatér viser planen stadig den bookede NEW-linje ({plC['new_lines']})")
+
+print('11) Annullering efter ny version og efter fravalg af NEW (gennemgang af PR #123):')
+qh = save('KL-7508', [newl(8)], status='Afventer svar')
+quote_sync.book(db, qh, 'Bo', confirm=True)
+with sqlite3.connect(db) as c:   # ny version på samme kladdenummer (som /api/save: intet booked_at på den nye version)
+    c.execute("INSERT INTO quotes(kind,name,draft,version,created,lines,owner,status,dg,fx,currency,language) "
+              "VALUES('renewal','TESTKUNDE NYDÆK A/S','KL-7508',2,?,?,'Bo','Kladde','20','6.9','DKK','da')",
+              (datetime.datetime.now().isoformat(timespec='seconds'), json.dumps([newl(9)])))
+    qh2 = c.execute('SELECT last_insert_rowid()').fetchone()[0]
+quote_sync.sync_saved(db, qh2, 'Bo')
+check(cancellable(qh) == 0 and cancellable(qh2) == 1, f'Den nyeste version kan annullere bookingen ({cancellable(qh)}/{cancellable(qh2)})')
+pl = quote_sync.cancel(db, qh2, {}, 'Bo')['plan']
+check(pl['new_only'] and pl['new_lines'] == ['775908'], f"Planen viser den bookede NEW-linje fra version 1 ({pl['new_lines']})")
+r = quote_sync.cancel(db, qh2, {'confirm': True, 'key': pl['key'], 'lines': [], 'new': True, 'reason': 'Fejlbooket'}, 'Bo')
+check(not quote(qh)['booked_at'] and quote(qh)['status'] == 'Afventer svar' and quote(qh2)['status'] == 'Kladde',
+      f"Version 1's booking er annulleret og dens status rullet tilbage; version 2 er urørt ({quote(qh)['status']}/{quote(qh2)['status']})")
+check(r['new_cancelled'] == 1 and cancellable(qh2) == 0, 'Intet tilbage at annullere')
+qi = save('KL-7509', [newl(10)])
+quote_sync.book(db, qi, 'Bo', confirm=True)
+with sqlite3.connect(db) as c:
+    c.execute('UPDATE quotes SET lines=? WHERE id=?', (json.dumps([newl(10, True)]), qi))
+quote_sync.sync_saved(db, qi, 'Bo')
+pl = quote_sync.cancel(db, qi, {}, 'Bo')['plan']
+check(cancellable(qi) == 1 and pl['new_only'], 'Booket NEW-tilbud, hvor NEW senere er fravalgt, kan stadig annulleres')
+quote_sync.cancel(db, qi, {'confirm': True, 'key': pl['key'], 'lines': [], 'new': True, 'reason': 'Fejlbooket'}, 'Bo')
+check(not quote(qi)['booked_at'] and nsync('KL-7509') == 0, 'Annulleret – ingen Booket-linje i overblikket undervejs')
+
 print()
 print('ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)
