@@ -32,6 +32,30 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Tilbud fra gentegningskladde – #75 (v1.38.0)
+
+- PR A (bygget 25-10-2026): booking med NEW efter ejerens beslutning 25-10-2026 – rent NEW-tilbud kan bookes og er ikke
+  "alle fravalgt"; NEW får aldrig status/lås i overblikket; en booking uden fornyelseslinjer annulleres på tilbuddet.
+- PR B (bygget 25-10-2026): Opret tilbud fra gentegningskladde efter designnoten (#75 6396336757) og ejerens afklaring
+  25-10-2026 (#75 6399355492): ingen overgangsløsning for sammenholdninger fra før v1.38.0 – sammenhold igen.
+- PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
+  (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
+
+## Udgivelse v1.38.0 – #127 (25-10-2026)
+
+- Samlet pakke: #75 (PR #123 booking med NEW, PR #124 tilbud fra gentegningskladde, PR #126 sikker kobling af tilbud uden kladde).
+  Bygger oven på v1.37.1. Ikke med: PR #97, #100 og #106 samt #91 og #88 del 2.
+- Sammenholdninger fra før v1.38.0 kræver en ny sammenholdning, før der kan dannes tilbud (ejerens afklaring 25-10-2026 – ingen migration).
+- Klargøring godkendt (#127). Merge af release-PR'en, ejerens test og udlevering til teamet er separate trin, som kræver
+  ejerens udtrykkelige godkendelse.
+
+## Udgivelse v1.37.1 – #121 (25-10-2026)
+
+- Samlet pakke: #74 (v1.37.0, PR #101 og #119), #88 del 1 (PR #120) og #34 (PR #114). v1.37.0 blev ikke udgivet for sig selv.
+  Ikke med: PR #97, #100 og #106.
+- Klargøring godkendt (#121). Merge af release-PR'en, ejerens test og udlevering til teamet er separate trin, som kræver
+  ejerens udtrykkelige godkendelse.
+
 ## Beslutning: to målemetoder (20-10-2026, efter gennemgang af PR #10)
 
 Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger**. De må aldrig blandes.
@@ -72,6 +96,36 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Kostpriser i kundetilbud – #89 (ejerens beslutninger 24-10-2026)
+
+- Kundetilbud Excel og PDF; kun Renewal (EA aldrig); valget gemmes på tilbuddet, indtil det slås fra (erstatter
+  anbefalingen "pr. eksport"). Fra som standard, bekræftelse (Annullér = fra), markering, mens det er til.
+- Kolonner "Kostpris pr. stk. (USD)" = net_usd/antal og "Kostpris i alt (USD)" = net_usd; ingen omregning, ingen DG.
+- Ny version arver; kopi til et andet kladdenummer starter fra. Navision-journalen er uændret.
+- Log: tilbudsfeltet "medtag kostpriser" (QUOTE_LOG_FIELDS) og "med kostpriser: ja/nej" på eksporten.
+- Version: v1.36.1 (PR C, sammen med #99 og #102).
+
+## Toplinje, Min profil og Ugens postmand – #102 (ejerens beslutninger 24-10-2026)
+
+- Klokke og profilbillede i toplinjen ("TESTSIMULERING – ikke login"); Min profil: kun eget billede (serveren kontrollerer).
+  Senere (ikke bygget): nulstil adgangskode (når login kommer, #31) og notifikationer på mail.
+- Ugens postmand til højre; deltagelse på brugerprofilen (administrator); rækkefølge med træk/knapper; 8 uger før/efter;
+  +/− folder kun indstillingerne.
+- Rotation: alle ændringer gælder fra næste mandag; denne uges postmand ændres aldrig; næste uge = efter denne uges postmand
+  i den nye rækkefølge (regler 1–7 på #102). Konsekvens: også den første postmand ved en ny opsætning starter næste mandag.
+- Version: v1.36.1 (PR B oven på PR A).
+
+## Samlet brugeradministration – #99 (ejerens beslutninger 24-10-2026)
+
+- Al brugeradministration under Brugere og adgang → Brugere: Opret bruger, ret profil, deaktivér/genaktivér på profilen
+  med visning af åbne ansvar (#30 – ingen automatisk omfordeling eller blokering), aktiv/inaktiv-filter. Den gamle
+  sektion "Brugere / medarbejdere" er fjernet, efter at alle funktioner (inkl. aliaser og overdragelse af subscriptions)
+  er flyttet.
+- Matrix: klik på cellen → Ingen adgang / Se / Se og rette (kun gyldige niveauer) + Følg roller. Personændring = personlig
+  undtagelse med årsag; kladde → før/efter → Gem/Annullér. "Alt" hedder Administrator og styres kun på profilen (med
+  bekræftelse). Import/eksport/sletning udvides ikke.
+- Version: v1.36.1 (PR A = #99, PR B = #102), før #74 PR 1.
+
 ## Brugere, teams, roller og adgang – #55 (ejerens beslutninger 23-10-2026)
 
 - **Version:** #55 = **v1.36.0** (to PR'er: A model og server, B brugerflade; udgives samlet). #74 → v1.37.0, #75 → v1.38.0.
@@ -88,6 +142,36 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
   fjerner aldrig det første team. "Flyt medlemskab" foreslår rolleskiftet med før/efter – intet skifter tavst.
 - **Tilbagevej:** efter hver gemning skrives den effektive adgang også i de gamle kolonner. Efter en nedgradering gælder
   rettighederne fra seneste gemning; nye teams uden moduler og rollestrukturen kendes ikke af ældre versioner.
+
+## Foreløbigt fravalg – #74/#59/#75 (ejerens beslutninger 24-10-2026)
+
+- Fravalg i en gentegningskladde eller et **ubooket** tilbud er **foreløbigt**. Gem og sammenholdning skriver ikke Fravalgt.
+  Erstatter v1.28.0-reglen "fravalg ved gem" og #74's ældre formulering "Fravælg ændrer straks overblikket".
+- Foreløbigt fravalgt linje tæller som **I gang** (afledt, ingen status) med markeringen "Foreløbigt fravalgt i tilbud KL-… vN".
+  EA-tilbud er undtaget; en udløbet frist (#64) fjerner det foreløbige I gang.
+- Det **endelige** fravalg ("Kunden har fravalgt") skrives ved booking eller "alle fravalgt" – med de samme værn som før
+  (Navision-fravalg, Booket/låst, tilvalgt i andet tilbud, allerede Fravalgt, rettighed) og eget handlingsnavn
+  (`declined_booking`). Genåbn bevarer det.
+- **A:** en manuel tilbudsstatus (Afvist, Fravalgt, Udløbet) gør ikke fravalgene endelige.
+- **2/B:** "Annullér booking…" kan fortryde bookingens fravalg pr. linje (standard "Behold Fravalgt", kun når status stadig
+  er handlingens egen) – også efter "alle fravalgt".
+- **3 (#75):** en foreløbigt fravalgt kladdelinje, der ikke er med i Ciscos eksport, gøres endeligt fravalgt ved booking af
+  tilbuddet fra kladden; bookes der intet tilbud, forbliver den foreløbig (bygges i #75/v1.38.0).
+- Ingen migration: fravalg skrevet ved gem før v1.37.0 bevares og mærkes "Fravalgt ved gem (før v1.37.0)"; genvalg bruger
+  den hidtidige sikre tilbagerulning.
+- Versionsplacering: v1.37.0 – PR 1 foreløbigt fravalg i tilbud (start godkendt 24-10-2026), PR 2 sammenholdning efter PR 1.
+- **PR 2 – Sammenhold med CCWR-eksport (bygget 25-10-2026, i PR):** `basket_compare.py` (tabellerne `basket_compares` og
+  `basket_compare_lines`, kun tilføjelse). Fire grupper, valg pr. linje, foreløbigt fravalg uden status, flere runder (den
+  nyeste gælder), alt eller intet. Rører ikke tilbud, booking, bookinglås eller "Annullér booking".
+  **Ejerens beslutning 25-10-2026 (#74):** "Ændret dato" = CCWR-linjens startdato ligger mere end 1 dag fra dagen efter
+  Ciscos nuværende slutdato (±1 dag = Stemmer). Eksempel: Cisco slutter 31-12 → start 31-12, 01-01 og 02-01 = Stemmer;
+  30-12 og 03-01 = Ændret dato. Kun en markering – Ciscos data ændres ikke.
+  Efter review (AFL-119-2): NEW (ny dækning) holdes adskilt fra fornyelsesmatch og dubletnøgler; kontrolnøglen omfatter
+  kladdens seneste sammenholdning (en ny runde gør andre forhåndsvisninger forældede → 409); dialogen bruger en generation
+  pr. dialog og filvalg, så sene svar ikke kan overtage en ny dialog eller gemme på en anden kladde.
+- **Åbent (spørgsmål til ejeren, ikke bygget):** et tilbud med kun ny dækning (NEW) tilvalgt og fornyelseslinjer fravalgt
+  kan hverken bookes eller afsluttes som "alle fravalgt" (NEW tæller som tilvalgt). Fravalgene forbliver foreløbige, indtil
+  status sættes i Fornyelsesoverblikket.
 
 ## Gentegningskladde – #73 (ejerens beslutninger 23-10-2026)
 
@@ -135,7 +219,8 @@ Alle 10 funktioner er gemt i `ROADMAP.md`. Første fase (retning): 1, 2, 3, 6, 9
 
 ## Beslutninger i v1.28.0 – #50 (22-10-2026)
 
-- Gemt Renewal-tilbud: tilvalgte linjer er I gang (afledt – ingen status skrives); fravalgte får "Kunden har fravalgt".
+- Gemt Renewal-tilbud: tilvalgte linjer er I gang (afledt – ingen status skrives); ~~fravalgte får "Kunden har fravalgt"~~
+  (**erstattet 24-10-2026, #74/v1.37.0:** fravalget er foreløbigt og bliver Fravalgt ved booking – se "Foreløbigt fravalg").
 - Booket: én serverhandling bag knappen i oversigten og knappen i tilbuddet. Kun sikkert koblede, tilvalgte linjer bliver
   Booket for den aktuelle periode. Overlap med andre tilbud kræver aktiv bekræftelse. Tilbuddet får status Godkendt.
 - Genåbn: alle med redigeringsadgang til Renewal tilbud. Linjerne beholder Booket; ændring sker i Fornyelsesoverblikket.

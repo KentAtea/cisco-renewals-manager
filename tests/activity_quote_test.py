@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
 import openpyxl, xlsxwriter
 import app, activity, ccwr_lines, pmc, renewal, users, quote_sync
+import legacy_decline   # v1.37.0 (#74): fravalg som før v1.37.0 (bevarede gamle fravalg)
 
 os.makedirs('tdb', exist_ok=True)
 db = os.path.abspath('tdb/activity_quote.db')
@@ -107,9 +108,11 @@ check(len(ev(action='line_dismiss', entity_key=key(3))) == 2 and n_ev() == n_e +
 print('3) Fravalg fra tilbud – aktøren er den, der gemmer (ikke tilbuddets ansvarlige):')
 as_('Anna'); n3 = n_ev()
 qa, s = save('KL-AQ1', [line(4, True), line(7, True), line(5)], 'Carl')
+check(s['declined_now'] == 0 and s['pending'] == 2 and n_ev() == n3, 'v1.37.0: gem med fravalgte linjer skriver ingen hændelser (fravalget er foreløbigt)')
+s['declined_now'] = legacy_decline.apply(db, qa, 'Anna')   # fravalg som før v1.37.0 – til genvalgstesten i 4)
 e = [x for x in ev(action='line_status') if x[0] > 0 and x[3] in (key(4), key(7))]
 check(s['declined_now'] == 2 and len(e) == 2 and all(x[6] == 'Kunden har fravalgt' and x[7] == 'Anna' and x[9] == 'KL-AQ1 v1' and x[10] == 'Fravalgt i tilbuddet' for x in e),
-      'Fravalg (PMC-linje og linje uden for PMC): én hændelse pr. linje med tilbuddets reference og begrundelse, aktør Anna')
+      'Fravalg fra før v1.37.0 (PMC-linje og linje uden for PMC): én hændelse pr. linje med tilbuddets reference og begrundelse, aktør Anna')
 check(n_ev() == n3 + 2, 'Gem af tilbuddet skriver kun linjernes hændelser her (tilbuddet selv logges af /api/save)')
 n4 = n_ev(); save('KL-AQ1', [line(4, True), line(7, True), line(5)], 'Carl', qid=qa)
 check(n_ev() == n4, 'Gentaget gem: ingen nye hændelser')
@@ -127,6 +130,7 @@ check(e7[5] == 'Kunden har fravalgt' and e7[6] == '' and e7[10] == 'Valgt til ig
 
 print('5) Booking og genåbning:')
 qb, _ = save('KL-AQ2', [line(8), line(5)], 'Carl')
+save('KL-AQ1', [line(4), line(7), line(5), line(6, True)], 'Carl', qid=qa)   # v1.37.0: linje 6 foreløbigt fravalgt
 as_('Bo'); n6 = n_ev()
 try:
     quote_sync.book(db, qa, 'Bo', confirm=True); check(False, 'Overlap kræver bekræftelse')
@@ -135,12 +139,15 @@ except quote_sync.Conflict:
 quote_sync.book(db, qa, 'Bo', confirm=True, ack_overlap=True)
 el = [x for x in ev() if x[0] > 0][n6:]
 lines = [x for x in el if x[2] == 'line']; qev = [x for x in el if x[2] == 'quote']
-check(len(lines) == 3 and all(x[6] == 'Booket' and x[10] == 'Tilbud booket' and x[9] == 'KL-AQ1 v1' and x[7] == 'Bo' for x in lines),
+bl = [x for x in lines if x[6] == 'Booket']; dl6 = [x for x in lines if x[6] == 'Kunden har fravalgt']
+check(len(lines) == 4 and len(bl) == 3 and all(x[10] == 'Tilbud booket' and x[9] == 'KL-AQ1 v1' and x[7] == 'Bo' for x in bl),
       f'Booking: én hændelse pr. booket linje med reference og aktør Bo ({len(lines)})')
+check(len(dl6) == 1 and dl6[0][3] == key(6) and dl6[0][10] == 'Fravalgt i tilbuddet' and dl6[0][9] == 'KL-AQ1 v1' and dl6[0][7] == 'Bo',
+      'v1.37.0: bookingens endelige fravalg logges i samme handling – én hændelse med reference, begrundelse og aktør Bo')
 check(len(qev) == 1 and qev[0][1] == 'quote_booked' and qev[0][3] == 'renewal:KL-AQ1' and qev[0][7] == 'Bo', 'Tilbuddet: én hændelse "Tilbud booket"')
 with sqlite3.connect(db) as c:
     det = json.loads(c.execute("SELECT details FROM activity_log WHERE action='quote_booked'").fetchone()[0])
-check(det.get('previous_status') == 'Kladde' and det.get('booked_now') == 3, 'Hændelsen viser tidligere tilbudsstatus (booking sætter Godkendt) og antal')
+check(det.get('previous_status') == 'Kladde' and det.get('booked_now') == 3 and det.get('declined_now') == 1, 'Hændelsen viser tidligere tilbudsstatus (booking sætter Godkendt) og antal')
 n7 = n_ev()
 try:
     quote_sync.book(db, qa, 'Bo', confirm=True, ack_overlap=True)

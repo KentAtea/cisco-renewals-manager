@@ -219,6 +219,31 @@ def _unlinked(r, links):
     return True
 
 
+def legacy_declines(c, rows):
+    """v1.37.0 (#74): ident -> 'KL-… vN' for linjer, hvis Fravalgt stadig er et fravalg skrevet ved GEM før v1.37.0 (aktiv
+    quote_line_sync-post med action 'declined', samme status og samme fornyelse). Kun til markeringen "Fravalgt ved gem
+    (før v1.37.0)" – intet ændres."""
+    out = {}
+    by = {r['ident']: r for r in rows if r.get('ident')}
+    ids = sorted(by)
+    for k in range(0, len(ids), 900):
+        part = ids[k:k + 900]
+        try:
+            res = c.execute(f"SELECT s.ident,s.new_status,s.period,q.draft,q.version FROM quote_line_sync s LEFT JOIN quotes q ON q.id=s.quote_id "
+                            f"WHERE s.action='declined' AND s.undone_at='' AND s.ident IN ({','.join('?' * len(part))}) ORDER BY s.id DESC", part).fetchall()
+        except sqlite3.OperationalError:
+            return out
+        for ident, new_status, per, draft, version in res:
+            r = by[ident]
+            if ident in out or (r.get('customer_status') or '').strip() != new_status:
+                continue
+            end = str(r.get('end_iso') or '')[:10]
+            if per and end and (pmc.periods.is_new(per, end) or pmc.periods.is_new(end, per)):
+                continue
+            out[ident] = f'{draft} v{version}' if draft is not None else ''
+    return out
+
+
 def classify_row(r, offers, links):
     """(kategori, afledt status, tilbudsnr., tilbudsbehandling) for én linje i overblikket – samme regel overalt."""
     offer = offers.get(r.get('pmc_id'), '') if r.get('pmc_id') is not None else ''
@@ -988,9 +1013,14 @@ def search(db, args):
         offers = _offers(c3, [r.get('pmc_id') for r in rows])
         import locks   # #63: bookinglås på de viste linjer (reference eller årsag)
         lk = locks.locks_for(c3, [r for r in rows if (r.get('customer_status') or '') in BOOKED])
+        legacy = legacy_declines(c3, [r for r in rows if (r.get('customer_status') or '') in statuses.DECLINED_SET])
+        import quote_sync   # #88 del 1: "Booket til <dato> – afventer Cisco" (kun aktiv tilbudsbooking med dokumenteret dækning)
+        cov = quote_sync.coverage_map(c3, rows, lk)
     for r in rows:
         if r.get('ident') in lk:
             r['lock'] = {k: lk[r['ident']][k] for k in ('kind', 'label', 'ref', 'reason', 'by', 'at') if k in lk[r['ident']]}
+        if r.get('ident') in cov:
+            r['booked_cov'] = cov[r['ident']]
     for r in rows:
         r['category_label'] = CAT_LABEL.get(r['category'], r['category'])
         r.pop('stext', None)
@@ -998,6 +1028,12 @@ def search(db, args):
         r.update(status_cat=statuses.LABELS[cat], status_cat_key=cat, derived_status=derived, quote_no=offer,
                  treatment=pmc.TREATMENT_LABELS.get(treatment, ''), nav_label=r.get('nav') or '')
         lf = pmc.link_for_row(r, links)   # v1.28.0 (#50): tilbud i programmet – kan åbnes fra linjen; ⚠ ved flere tilbud
+        if treatment == 'declined_pending' and lf.get('pending'):   # v1.37.0 (#74): "Foreløbigt fravalgt i tilbud KL-… vN"
+            r['treatment'] = pmc.TREATMENT_LABELS['declined_pending'] + ' ' + ', '.join(lf['pending'])
+        if treatment == 'in_basket' and lf.get('basket_pending'):   # v1.37.0 (#74, PR 2): "Foreløbigt fravalgt i gentegningskladde GK-… (årsag)"
+            r['treatment'] = pmc.BASKET_PENDING_LABEL + ' ' + ', '.join(lf['basket_pending'])
+        if r.get('ident') in legacy:   # v1.37.0 (#74): fravalg skrevet ved gem før v1.37.0 – kun en markering
+            r['legacy_decline'] = legacy[r['ident']]
         r['quotes'] = [{k: q.get(k) for k in ('id', 'draft', 'version', 'status', 'kind', 'booked', 'excluded', 'archived')} for q in lf['quote_links']]
         r['quote_conflict'] = lf['quote_conflict']
         r['baskets'] = lf.get('baskets') or []   # v1.31.0 (#59): fornyelseskurve (nuværende periode); ⚠ ved flere
@@ -1299,7 +1335,8 @@ EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern'
                ('Servicetilstand (E)', 'nav'), ('Tilbudsnr. (PMC)', 'quote_no'), ('Afledt status', 'derived_status'), ('Tilbudsbehandling', 'treatment'),
                ('EA', 'ea'), ('Cisco viser fornyet', 'signal'),
                ('Kunden har fravalgt dyre enheder', 'dear_label'), ('Reason for ineligibility (Cisco)', 'inelig'),
-               ('Tilbud i programmet', 'quote_refs'), ('Gentegningskladde', 'basket_refs')]   # v1.28.0 (#50), v1.31.0 (#59)
+               ('Tilbud i programmet', 'quote_refs'), ('Gentegningskladde', 'basket_refs'),   # v1.28.0 (#50), v1.31.0 (#59)
+               ('Booket dækning til', 'booked_cov_end')]   # v1.37.1 (#88 del 1): kun en aktiv tilbudsbooking, der afventer Cisco
 
 
 def export_xlsx(db, args):
@@ -1309,6 +1346,8 @@ def export_xlsx(db, args):
         clause, params, _ = _list_clause(c, args)   # samme søgeregel som listen
         rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY end_iso=\'\', end_iso, customer LIMIT 200000', params)]
         offers = _offers(c, [r.get('pmc_id') for r in rows])
+        import quote_sync   # #88 del 1: samme regel som visningen; kun den bookede dato, der afventer Cisco
+        cov = {k: v['end'] for k, v in quote_sync.coverage_map(c, rows).items() if v.get('state') == 'pending'}
     links = pmc.quote_links(db)
     out = io.BytesIO()
     wb = A.workbook(out)
@@ -1324,9 +1363,14 @@ def export_xlsx(db, args):
         cat, derived, offer, treatment = classify_row(r, offers, links)   # v1.27.0 (#42): samme regel som overalt
         r.update(status_cat=statuses.LABELS[cat], derived_status=derived, quote_no=offer, treatment=pmc.TREATMENT_LABELS.get(treatment, ''))
         lf = pmc.link_for_row(r, links)
+        if treatment == 'declined_pending' and lf.get('pending'):   # v1.37.0 (#74)
+            r['treatment'] += ' ' + ', '.join(lf['pending'])
+        if treatment == 'in_basket' and lf.get('basket_pending'):   # v1.37.0 (#74, PR 2)
+            r['treatment'] = pmc.BASKET_PENDING_LABEL + ' ' + ', '.join(lf['basket_pending'])
         r['quote_refs'] = ', '.join(f"{q['draft']} v{q['version']}" + (' (fravalgt)' if q.get('excluded') else ' (booket)' if q.get('booked') else '')
                                     for q in lf['quote_links'])
         r['basket_refs'] = ', '.join(b['number'] for b in lf.get('baskets') or [])
+        r['booked_cov_end'] = quote_sync._dk(cov.get(r.get('ident'), ''))
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)
             if k in ('value', 'value_est_amt') and v is not None:
@@ -1335,7 +1379,7 @@ def export_xlsx(db, args):
                 ws.write_string(i, j, str(v))
     ws.freeze_panes(1, 0)
     ws.autofilter(0, 0, max(1, len(rows)), len(EXPORT_COLS) - 1)
-    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30, 30]):
+    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30, 30, 16]):
         ws.set_column(j, j, w)
     wb.close()
     return out.getvalue()

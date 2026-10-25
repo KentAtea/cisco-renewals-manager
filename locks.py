@@ -120,7 +120,7 @@ def lock_for(c, r):
         ref = f"{rec[8]} v{v[0]}" if v else rec[8]
         return {'kind': 'quote', 'status': st, 'draft': rec[8], 'quote_kind': rec[7], 'quote_id': rec[9], 'ref': ref,
                 'at': rec[10], 'by': rec[11] or '', 'period': rec[4] or str(r.get('end_iso') or '')[:10],
-                'label': f'Booket i {ref}'}
+                'label': f'Booket i {ref}', 'rec_id': rec[0]}   # #88: bookingposten (dækningen står på den)
     reason, by, at, src = _manual_source(c, r)
     known = reason != UNKNOWN_REASON
     label = 'Manuelt markeret Booket' + (' (PMC-arket)' if src == 'pmc-ark' else '') + (f' – årsag: {reason}' if known else f' – {UNKNOWN_REASON[0].lower()}{UNKNOWN_REASON[1:]}')

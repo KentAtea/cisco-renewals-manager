@@ -614,6 +614,16 @@ def _snap_user(c, eid, roles=None, model=False):
             'teams': e['teams'], 'roles': e['roles'], 'exceptions': e['exceptions'], 'perms': e['perms'], 'explain': e['explain']}
 
 
+def register_new(c, eid, actor=''):
+    """v1.36.1 (#99): en NY medarbejder (Opret bruger) hører straks til den nye model – uden teams, roller og undtagelser,
+    altså ingen adgang, præcis som de gamle regler giver for en bruger uden team. Kun når den nye model er i brug og
+    afstemningen ikke har fejlet; ellers følger brugeren de gamle regler som alle andre (migrate tager den ved opstart)."""
+    if not _has_table(c, 'access_users') or _get(c, MODEL_KEY) != '2' or reconcile_failed(c):
+        return False
+    c.execute('INSERT OR IGNORE INTO access_users(employee_id,migrated_at,source) VALUES(?,?,?)', (int(eid), _now(), 'oprettet'))
+    return True
+
+
 # --------------------------------------------------------------------------------------------------- profil (alle kald)
 def profile(c, name):
     """{'id','name','teams','is_admin','team','perms','custom_perms', 'all_teams'} for en aktiv medarbejder med dette
