@@ -552,6 +552,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Kostpriser i kundetilbud (#89, v1.36.1) | med server (tom database): `python tests/cost_price_test.py` |
 | Sammenhold med CCWR-eksport (#74 del 2, v1.37.0) | `python tests/basket_compare_test.py` · med server (tom database): `python tests/basket_compare_ui_test.py` |
 | Foreløbigt fravalg i tilbud (#74 del 1, v1.37.0) | `python tests/pending_decline_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` · `python tests/cancel_booking_ui_test.py` |
+| Bookede dækning "Booket til … – afventer Cisco" (#88 del 1, v1.37.1) | `python tests/booked_cov_test.py` · med server (tom database): `python tests/booked_cov_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
@@ -658,6 +659,13 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   kundenavn. "Fravælg" skriver aldrig en status: den nyeste sammenholdning giver kun markeringen `pending` i
   `baskets.active_map` ("Foreløbigt fravalgt i gentegningskladde", fortsat I gang). Tilføjelser følger `baskets`' regler
   for anker og frist. Rører ikke `quote_sync`, booking eller bookinglås.
+- **Bookede dækning (#88 del 1, ejerens beslutning 24-10-2026):** defineres i `quote_sync.py` (`coverage`, `coverage_map`,
+  `_rec_cov`, `coverage_seen`). Tilbudslinjens start/slut fastfryses på bookingposten ved booking (`quote_line_sync.cov_start/
+  cov_end`, kun entydige datoer – `quote_sync.cov_date`). Visningen "Booket til <dato> – afventer Cisco" kræver en aktiv
+  tilbudsbooking (`locks.lock_for` kind `quote`) og en start 1–30 dage efter Ciscos slutdato ved bookingen; manuel Booket
+  viser ingen dato. Ældre bookinger aflæses kun af den bookede version, hvis tilbuddet ikke er gemt efter bookingen.
+  Ciscos dato ændres aldrig. Ny Cisco-periode med anden dato giver "Afvigelse …" indtil "Set" (kun hændelsen
+  `booked_coverage_seen`). Forudbooking (#88 del 2) er ikke bygget.
 - **QS-import (#66):** defineres i `qs.py` (tabellerne `qs_imports`, `qs_lines`, `qs_field_log`, `qs_stage`). QS-filen
   lægges i PMC-feltet og genkendes på faner og overskrifter (`qs.detect`). Den rører aldrig PMC-snapshottet, status,
   kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme

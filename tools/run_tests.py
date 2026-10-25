@@ -63,6 +63,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('user_admin_test', [], ()),   # #99 (v1.36.1, AFL-103-2): ny bruger uden adgang efter genstart; åbne ansvar med æ/ø/å
     ('pending_decline_test', [], ()),   # #74 del 1 (v1.37.0): foreløbigt fravalg i tilbud
     ('basket_compare_test', [], ()),   # #74 PR 2 (v1.37.0): sammenhold gentegningskladde med CCWR-eksport
+    ('booked_cov_test', [], ()),   # #88 del 1 (v1.37.1): "Booket til <dato> – afventer Cisco"
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs
@@ -84,6 +85,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('access_ui_test', [], (S, F, B)),             # #55 (v1.36.0 del B): siden Brugere og adgang – egen tom database
     ('user_admin_ui_test', [], (S, F, B)),         # #99 (v1.36.1): samlet brugeradministration og matrix-dropdown – egen tom database
     ('postman_ui_test', [], (S, F, B)),            # #102 (v1.36.1): toplinje, Min profil, Ugens postmand – egen tom database
+    ('booked_cov_ui_test', [], (S, F, B)),         # #88 del 1 (v1.37.1): bookede dækning, Find enhed, afvigelse og "Set" – egen tom database
     ('cost_price_test', [], (S, F, B)),            # #89 (v1.36.1): "Medtag kostpriser" i kundetilbud Excel/PDF – egen tom database
     ('basket_compare_ui_test', [], (S, F, B)),     # #74 PR 2 (v1.37.0): sammenhold med CCWR-eksport – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra

@@ -1367,7 +1367,7 @@ class Handler(BaseHTTPRequestHandler):
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
- FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
+ FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
             '/api/koncern/move':'koncern',
@@ -1767,6 +1767,12 @@ class Handler(BaseHTTPRequestHandler):
     # tomme og forældede udgavenumre (409), så gamle linje-ID'er aldrig kan ramme andre linjer
     try:self.respond(200,renewal.update(DB,data))
     except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True})
+    return
+   if p=='/api/renewal/coverage-seen':   # #88 del 1: afvigelse mellem bookede dækning og Ciscos nye dato er set – redigeringsret (FUNC_POST), kun log
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>10000:raise ValueError('Ugyldig forespørgsel')
+    try:self.respond(200,quote_sync.coverage_seen(DB,json.loads(self.rfile.read(length))))
+    except quote_sync.Conflict as e:self.respond(409,{'error':str(e),'stale':True})   # AFL-120-2: forældet visning – intet logget
     return
    if p=='/api/renewal/release-booked':   # #63: "Ophæv manuel Booket" – redigeringsret (FUNC_POST), årsag, log i samme transaktion
     length=int(self.headers.get('Content-Length','0'))
