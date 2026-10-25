@@ -225,7 +225,8 @@ check('Ingen linjer er booket' in r['message'] and 'Fravalgt' in r['message'], f
 check(st(9) == st(10) == 'Kunden har fravalgt' and not lock(9) and not lock(10), 'Linjerne forbliver Fravalgt – ingen bookinglås')
 check(q1("SELECT COUNT(*) FROM quote_line_sync WHERE action='booked'")[0] == nb and nlog(action='quote_all_declined') == 1, 'Ingen bookingposter; én hændelse i aktivitetsloggen')
 r = book(QH)
-check(r.get('unchanged') and nlog() == n3 + 1, 'Gentaget handling: intet ændret og ingen ny hændelse')
+# v1.37.0 (#74): handlingen skriver nu også de to linjers endelige fravalg (2 linjehændelser + 1 tilbudshændelse)
+check(r.get('unchanged') and nlog() == n3 + 3, 'Gentaget handling: intet ændret og ingen ny hændelse')
 
 print('11) Fejl i loggen ruller alt tilbage:')
 real = activity.log

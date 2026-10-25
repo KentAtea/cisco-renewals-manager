@@ -78,7 +78,127 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.36.1 – Toplinje, Min profil og Ugens postmand fra brugerprofilerne (#102, PR B) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
+# v1.37.0 – Sammenhold med CCWR-eksport (#74, del 2) (25-10-2026, under gennemgang – versionsplacering godkendt: v1.37.0; VERSION er ikke ændret)
+**Ejerens beslutninger 23-10-2026 og 24-10-2026 (#74).** På en åben gentegningskladde: **Sammenhold med CCWR-eksport…**
+
+- Læg Ciscos **CCWR-tilbudseksport** ind (samme fil, som Renewal-tilbud oprettes fra). Du ser en **forhåndsvisning** –
+  intet gemmes, før du trykker **Gem sammenholdningen**.
+- Linjerne matches på **instansnummer**, ellers **serienummer + produkt** – aldrig på kundenavn. Minor-linjer følger
+  hovedlinjen og springes over.
+- **Fire grupper:**
+  - **Stemmer** – linjen er både i kladden og i filen.
+  - **I gentegningskladden, men ikke i filen** – hver linje skal have et valg (intet er valgt på forhånd). Knappen
+    "Sæt markerede til…" sætter samme valg på flere linjer.
+    - **Fravælg (foreløbigt)** med årsag fra den faste liste. Der skrives **ingen status**: linjen er fortsat **I gang**
+      og vises som "Foreløbigt fravalgt i gentegningskladde GK-… (årsag)". Det endelige fravalg kommer ved booking af
+      tilbuddet fra kladden (#75, v1.38.0).
+    - **Fjern fra gentegningskladden** (årsag "Ikke med i Cisco-eksporten"). Kun tilknytningen fjernes.
+    - **Behold** – linjen markeres "Mangler i Cisco-eksporten".
+    - En **Booket (låst)** linje kan ikke ændres og kræver intet valg.
+  - **I filen, men ikke i gentegningskladden** – flueben sat på forhånd. Ligger linjen i en anden åben kladde, vælger du
+    **Flyt hertil** eller **Læg også her** (fristen følger linjen som ved flytning). Bookede linjer er gråtonede; en linje,
+    programmet ikke kender, viser "Ukendt i programmet – hent ny Cisco-import"; ny dækning (NEW) kan ikke vælges.
+  - **Ændret dato** – linjen er i begge, men CCWR-perioden starter ikke dagen efter Ciscos nuværende slutdato (fx
+    tilpasset en fælles udløbsdato). Kun en markering – intet ændres.
+- Alt gemmes **samlet** med aktivitetslog. Fejler noget, gemmes intet. Er kladden eller Ciscos data ændret siden
+  forhåndsvisningen, vises den nye forhåndsvisning, og du bekræfter igen.
+- **Flere runder:** kladden kan sammenholdes igen. Den **nyeste** sammenholdning gælder for markeringerne; tidligere
+  runder ses under "Sammenholdninger med CCWR-eksport" på kladden og i historikken.
+- Ciscos data ændres ikke. Sammenholdninger kan hverken ændres eller slettes.
+- Kræver ret til at rette i Fornyelsesoverblikket.
+
+Tests: `tests/basket_compare_test.py` · med server (tom database): `tests/basket_compare_ui_test.py` (begge nye, i suiten `ci`).
+
+# v1.37.0 – Foreløbigt fravalg i tilbud (#74, del 1) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.37.0; VERSION er ikke ændret)
+**Ejerens beslutninger 24-10-2026 (#74/#59/#75).** Erstatter v1.28.0-reglen "fravalgte linjer får 'Kunden har fravalgt'
+ved gem" for nye gemninger.
+
+**Når et Renewal-tilbud gemmes**
+- En fravalgt linje får **ingen status**. Den er **foreløbigt fravalgt** og tæller som **I gang** med markeringen
+  "Foreløbigt fravalgt i tilbud KL-… vN" (kolonnen Tilbudsbehandling, også i Excel-eksporten).
+- Det gælder kun Renewal-tilbud, tilbuddets nyeste version i linjens nuværende fornyelse, et tilbud, der ikke er booket,
+  med status Kladde/Sendt til kunden/Afventer svar/Godkendt, og kun indtil tilbuddets frist (#64) er udløbet.
+- **EA-tilbud** giver ikke foreløbigt fravalg. Er linjen tilvalgt i et andet tilbud under behandling, vinder det.
+- Sættes tilbuddets status manuelt til **Afvist, Fravalgt eller Udløbet**, forsvinder det foreløbige I gang. Fravalget
+  bliver **ikke** endeligt (beslutning A), og der skrives intet.
+- Beskeden efter gem viser, hvor mange linjer der er foreløbigt fravalgt.
+
+**Booking og "alle fravalgt" er den endelige handling**
+- Ved booking får tilbuddets fravalgte, sikkert koblede linjer status **"Kunden har fravalgt"** i samme handling som
+  Booket. Bookingvinduet viser linjerne først.
+- Samme værn som før ved gem: Navision-fravalg (Servicetilstand), Booket/låst, tilvalgt i et andet tilbud for samme
+  fornyelse, allerede Fravalgt (intet skrives) og manglende ret. Usikre koblinger fravælges ikke.
+- **"Alle fravalgt"** skriver nu også "Kunden har fravalgt" på linjerne. Tilbuddet får status Fravalgt. Der er ingen
+  bookinglås og ingen bookingomsætning.
+- **Genåbn** bevarer både Booket og de endelige fravalg. Et genvalg ruller dem ikke tilbage.
+
+**Annullér booking…** (beslutning 2 og B)
+- Viser også de linjer, bookingen (eller "alle fravalgt") fravalgte. Valget gøres pr. linje: **Behold Fravalgt**
+  (standard) eller **Tilbage til ikke behandlet**.
+- Det er kun muligt, når linjens status stadig er handlingens egen. Er status ændret siden (også til samme tekst),
+  bevares den, og linjen vises som sprunget over.
+- Knappen findes også på et tilbud, der er afsluttet som "alle fravalgt". Fortrydes alle fravalg, får tilbuddet sin
+  forrige status igen.
+
+**Eksisterende data – ingen migration, intet nulstilles**
+- Fravalg, der blev skrevet ved gem før v1.37.0, bevares som de er og vises med mærket **"Fravalgt ved gem (før
+  v1.37.0)"**. Vælges sådan en linje aktivt til igen, gælder den hidtidige sikre tilbagerulning uændret.
+- Opdateringen ændrer ingen status. Navision-udtrækkets kolonne Q er uændret.
+
+**Tal, der ændrer sig:** Min uge, forsiden, prognosen og konkurrencen tæller en foreløbigt fravalgt linje som åben
+(I gang) indtil booking – ikke som Fravalgt. Antal Fravalgt kan derfor være lavere, indtil tilbuddene bookes.
+
+Tests: `tests/pending_decline_test.py` (ny) · tilpasset: `quote_booking_test`, `activity_quote_test`,
+`booking_lock_test`, `new_coverage_test` og brugerfladetestene for booking og annullering.
+
+# v1.36.1 – samlet pakke (24-10-2026)
+**Rettelser og ønsker efter ejerens test af v1.36.0 (#115).** Bygger oven på v1.36.0-pakken. Ejeren afprøver pakken på
+Windows med en **kopi** af de rigtige data, før den udleveres til teamet.
+
+| Indhold | Issue / PR |
+|---|---|
+| **Samlet brugeradministration:** Opret bruger, ret profil, deaktivér/genaktivér med visning af åbne ansvar, matrixcelle med Ingen adgang / Se / Se og rette / Følg roller, Administrator kun på profilen | #99 / #103 |
+| **Toplinje og Min profil:** klokke og profilbillede i toplinjen, eget billede på Min profil; **Ugens postmand** til højre på Min side med deltagelse på brugerprofilen og rotation, der gælder fra næste mandag | #102 / #105 |
+| **Kostpriser i kundetilbud (kun Renewal):** valgfri kolonner med kostpris pr. stk. og i alt (USD) i Excel og PDF, med bekræftelse | #89 / #104 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af databasen.** Opdateringen ændrer ingen eksisterende brugere, roller, teams, undtagelser, billeder
+  eller tilbud. Den gamle sektion "Brugere / medarbejdere" er væk – alt ligger under Indstillinger → Brugere og adgang → Brugere.
+- **Ugens postmand:** den nuværende rækkefølge bevares. Alle ændringer (tilføj, fjern, deaktivér, omrokér) gælder fra
+  **næste mandag** – denne uges postmand ændres aldrig. Også den første postmand i en helt ny opsætning starter næste mandag.
+  Stod en deaktiveret kollega i rækkefølgen fra v1.36.0, beholder ugen den postmand, v1.36.0 viste; fra næste mandag
+  springes deaktiverede over (engangsoverførsel ved første start, logget i aktivitetsloggen).
+- **Kostpriser:** feltet er slået fra på alle eksisterende tilbud. Det skal slås til og bekræftes pr. tilbud.
+- **En ny bruger** får ingen adgang, før en administrator giver den på profilen eller i Adgang.
+
+**Hvad ejeren især bør afprøve** (kort vejledning på #115)
+- Brugere og adgang → Brugere: opret, ret, deaktivér og genaktivér en testbruger; åbne ansvar; matrixcellens dropdown.
+- Toplinjen: klokken og profilbilledet; Min profil med eget billede; Ugens postmand og ændring af rækkefølgen.
+- Et Renewal-tilbud med og uden kostpriser i Excel og PDF.
+
+**Data og migration:** én ny kolonne `quotes.include_cost` (standard: fra) og nye nøgler i `postman_settings`
+(`pin_week`, `pin_id`, `rev`, `migrated_1361`). Ingen nye tabeller, intet slettes. `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel og opdaterings-, pakke- og opgraderingskontroller fra v1.36.0 på Linux med
+opdigtede data – se #115. Ikke afprøvet: Windows, fysisk Mac og rigtige data – det sker i ejerens afprøvning.
+
+## v1.36.1 – Valgfri kostpriser i kundetilbud (#89, PR #104)
+**Ejerens beslutninger 24-10-2026 (#89).**
+- Under Tilbud og eksport findes fluebenet **"Medtag kostpriser"** (kun Renewal-tilbud). Det er **fra som standard**.
+- Sættes det, spørger programmet: "Kostpriser bliver synlige i tilbuddet. Vil du fortsætte?" **Annullér = fra.**
+- Mens valget er slået til, står der **"⚠ Kostpriser kommer med i Excel og PDF"** ved eksportknapperne.
+- Valget **gemmes på tilbuddet** (med Gem/Opdater), indtil det slås fra. En **ny version arver** valget. En **kopi** til et
+  andet kladdenummer **starter fra**.
+- Med valget får **kundetilbuddet i Excel og PDF** to kolonner efter salgspriserne: **"Kostpris pr. stk. (USD)"** (net_usd
+  / antal) og **"Kostpris i alt (USD)"** (net_usd). Ingen omregning, ingen DG-kolonne. Salgspriser, kurs, DG og totaler er
+  uændrede. Uden valget findes kostpriserne slet ikke i filerne (heller ikke i skjulte kolonner eller faner).
+- Navision-journalen er uændret. **EA-tilbud** kan aldrig få kostpriser – serveren afviser det.
+- Aktivitetsloggen viser ændringen af "medtag kostpriser" på tilbuddet, og eksporten får "med kostpriser: ja/nej".
+- **Data:** ny kolonne `quotes.include_cost` (standard 0). Eksisterende tilbud er uændrede (fra).
+
+Tests: `tests/cost_price_test.py` (ny).
+
+## v1.36.1 – Toplinje, Min profil og Ugens postmand fra brugerprofilerne (#102, PR #105)
 **Ejerens ønsker og beslutninger 24-10-2026 (#102).** Bygger på PR A (#99).
 
 **Toplinje**
@@ -111,7 +231,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 Tests: `tests/postman_rotation_test.py` (ny) · `tests/postman_ui_test.py` (omskrevet, nu i `ci`).
 
-# v1.36.1 – Samlet brugeradministration (#99, PR A) (24-10-2026, under gennemgang – versionsplacering godkendt: v1.36.1; VERSION er ikke ændret)
+## v1.36.1 – Samlet brugeradministration (#99, PR #103)
 **Ejerens feedback efter test af v1.36.0 og beslutninger 24-10-2026 (#99).** Al brugeradministration ligger nu ét sted:
 Indstillinger → Brugere og adgang → **Brugere**. Den gamle sektion "Brugere / medarbejdere" nederst er fjernet, når alle
 dens funktioner var flyttet.
@@ -645,8 +765,9 @@ Installeres som almindelig opdatering fra v1.27.0. Ingen data slettes.
 **Når et Renewal-tilbud gemmes**
 - **Tilvalgte linjer** er **I gang** i Fornyelsesoverblikket (som i #42). Der skrives ingen status – programmet sætter
   aldrig "Tilbud sendt" på en kladde.
-- **Fravalgte linjer** får status **"Kunden har fravalgt"** (kategorien Fravalgt) med det samme – uden at vente på
-  Navision-udtræk og ny PMC-import. Fravalgte linjer kommer stadig med i Navision-udtrækket med "Fravalgt" i kolonne Q.
+- ~~**Fravalgte linjer** får status **"Kunden har fravalgt"** (kategorien Fravalgt) med det samme~~ – **erstattet i
+  v1.37.0 (#74):** et fravalg i et ubooket tilbud er foreløbigt og bliver først Fravalgt ved booking (se v1.37.0).
+  Fravalgte linjer kommer stadig med i Navision-udtrækket med "Fravalgt" i kolonne Q.
 - **Tilbudsreferencen** vises på linjerne i Fornyelsesoverblikket (også de fravalgte) og åbner tilbuddet med et klik.
   ⚠ vises, når linjen er med i flere tilbud.
 - **Ansvarlig (ejerens beslutning 22-10-2026):** tilbuddets ansvarlige (ikke den, der gemmer) bruges **kun som sidste
@@ -660,7 +781,7 @@ Installeres som almindelig opdatering fra v1.27.0. Ingen data slettes.
   bookes (fx ikke fundet, flere linjer med samme nummer, fravalgt i Navision, Fravalgt-status, forlænget hos Cisco).
 - Findes linjerne også i et andet tilbud, skal medarbejderen aktivt bekræfte overlappet. Det andet tilbud ændres ikke.
 - Kun sikkert koblede, **tilvalgte** linjer får status **Booket** for den aktuelle fornyelsesperiode. Fravalgte linjer
-  forbliver Fravalgt. Booket er en status – ikke dokumenteret bookingomsætning (ingen bookingdato eller -beløb opfindes).
+  forbliver Fravalgt (**v1.37.0:** fravalgte linjer *bliver* Fravalgt ved bookingen). Booket er en status – ikke dokumenteret bookingomsætning (ingen bookingdato eller -beløb opfindes).
 - Tilbuddet får status **Godkendt** og registreres som booket (hvem og hvornår). Godkendt = kunden har sagt ja; Booket
   er registreringen oven på. Der er ingen ny konkurrerende status.
 - Kun tilbuddets nyeste version kan bookes. Et booket tilbud kan ikke bookes igen (dobbeltklik er sikkert).
@@ -676,7 +797,8 @@ Installeres som almindelig opdatering fra v1.27.0. Ingen data slettes.
   tælles kun én gang.
 
 **Genvalg, flere tilbud og perioder**
-- Vælges en fravalgt linje til igen og gemmes, rulles netop tilbuddets eget fravalg tilbage: en linje i PMC-arket følger
+- Vælges en fravalgt linje til igen og gemmes, rulles netop tilbuddets eget fravalg tilbage (**v1.37.0:** gælder kun
+  fravalg, der blev skrevet ved gem før v1.37.0 – bookingens fravalg fortrydes kun med "Annullér booking…"): en linje i PMC-arket følger
   igen det **aktuelle** PMC-ark (samme regel som "Følg PMC-arket igen"; kommentar og anden forrang bevares), andre linjer
   får deres status fra før fravalget. Der rulles kun tilbage, når statusloggen positivt viser, at linjens status stadig er
   tilbuddets egen ændring. Har nogen ændret status siden (også hvis teksten bagefter er den samme), har Cisco forlænget
@@ -696,7 +818,7 @@ Installeres som almindelig opdatering fra v1.27.0. Ingen data slettes.
 
 **Rettigheder:** Booket kræver redigeringsadgang til både Renewal tilbud og Fornyelsesoverblik. Genåbn kræver
 redigeringsadgang til Renewal tilbud. Uden adgang til Fornyelsesoverblikket gemmes tilbuddet, men fravalg overføres
-ikke (det vises). EA-team-tilbud er uændrede.
+ikke (det vises; **v1.37.0:** gem overfører aldrig fravalg). EA-team-tilbud er uændrede.
 
 **Data:** nye tabeller `quote_periods`, `quote_line_sync` og `quote_events` (tilbudshistorik – kan kun tilføjes til) og
 nye kolonner på tilbud (booket/genåbnet af og hvornår). Overblikket bygges én gang om efter opdateringen.

@@ -72,6 +72,15 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Kostpriser i kundetilbud – #89 (ejerens beslutninger 24-10-2026)
+
+- Kundetilbud Excel og PDF; kun Renewal (EA aldrig); valget gemmes på tilbuddet, indtil det slås fra (erstatter
+  anbefalingen "pr. eksport"). Fra som standard, bekræftelse (Annullér = fra), markering, mens det er til.
+- Kolonner "Kostpris pr. stk. (USD)" = net_usd/antal og "Kostpris i alt (USD)" = net_usd; ingen omregning, ingen DG.
+- Ny version arver; kopi til et andet kladdenummer starter fra. Navision-journalen er uændret.
+- Log: tilbudsfeltet "medtag kostpriser" (QUOTE_LOG_FIELDS) og "med kostpriser: ja/nej" på eksporten.
+- Version: v1.36.1 (PR C, sammen med #99 og #102).
+
 ## Toplinje, Min profil og Ugens postmand – #102 (ejerens beslutninger 24-10-2026)
 
 - Klokke og profilbillede i toplinjen ("TESTSIMULERING – ikke login"); Min profil: kun eget billede (serveren kontrollerer).
@@ -109,6 +118,36 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
   fjerner aldrig det første team. "Flyt medlemskab" foreslår rolleskiftet med før/efter – intet skifter tavst.
 - **Tilbagevej:** efter hver gemning skrives den effektive adgang også i de gamle kolonner. Efter en nedgradering gælder
   rettighederne fra seneste gemning; nye teams uden moduler og rollestrukturen kendes ikke af ældre versioner.
+
+## Foreløbigt fravalg – #74/#59/#75 (ejerens beslutninger 24-10-2026)
+
+- Fravalg i en gentegningskladde eller et **ubooket** tilbud er **foreløbigt**. Gem og sammenholdning skriver ikke Fravalgt.
+  Erstatter v1.28.0-reglen "fravalg ved gem" og #74's ældre formulering "Fravælg ændrer straks overblikket".
+- Foreløbigt fravalgt linje tæller som **I gang** (afledt, ingen status) med markeringen "Foreløbigt fravalgt i tilbud KL-… vN".
+  EA-tilbud er undtaget; en udløbet frist (#64) fjerner det foreløbige I gang.
+- Det **endelige** fravalg ("Kunden har fravalgt") skrives ved booking eller "alle fravalgt" – med de samme værn som før
+  (Navision-fravalg, Booket/låst, tilvalgt i andet tilbud, allerede Fravalgt, rettighed) og eget handlingsnavn
+  (`declined_booking`). Genåbn bevarer det.
+- **A:** en manuel tilbudsstatus (Afvist, Fravalgt, Udløbet) gør ikke fravalgene endelige.
+- **2/B:** "Annullér booking…" kan fortryde bookingens fravalg pr. linje (standard "Behold Fravalgt", kun når status stadig
+  er handlingens egen) – også efter "alle fravalgt".
+- **3 (#75):** en foreløbigt fravalgt kladdelinje, der ikke er med i Ciscos eksport, gøres endeligt fravalgt ved booking af
+  tilbuddet fra kladden; bookes der intet tilbud, forbliver den foreløbig (bygges i #75/v1.38.0).
+- Ingen migration: fravalg skrevet ved gem før v1.37.0 bevares og mærkes "Fravalgt ved gem (før v1.37.0)"; genvalg bruger
+  den hidtidige sikre tilbagerulning.
+- Versionsplacering: v1.37.0 – PR 1 foreløbigt fravalg i tilbud (start godkendt 24-10-2026), PR 2 sammenholdning efter PR 1.
+- **PR 2 – Sammenhold med CCWR-eksport (bygget 25-10-2026, i PR):** `basket_compare.py` (tabellerne `basket_compares` og
+  `basket_compare_lines`, kun tilføjelse). Fire grupper, valg pr. linje, foreløbigt fravalg uden status, flere runder (den
+  nyeste gælder), alt eller intet. Rører ikke tilbud, booking, bookinglås eller "Annullér booking".
+  **Ejerens beslutning 25-10-2026 (#74):** "Ændret dato" = CCWR-linjens startdato ligger mere end 1 dag fra dagen efter
+  Ciscos nuværende slutdato (±1 dag = Stemmer). Eksempel: Cisco slutter 31-12 → start 31-12, 01-01 og 02-01 = Stemmer;
+  30-12 og 03-01 = Ændret dato. Kun en markering – Ciscos data ændres ikke.
+  Efter review (AFL-119-2): NEW (ny dækning) holdes adskilt fra fornyelsesmatch og dubletnøgler; kontrolnøglen omfatter
+  kladdens seneste sammenholdning (en ny runde gør andre forhåndsvisninger forældede → 409); dialogen bruger en generation
+  pr. dialog og filvalg, så sene svar ikke kan overtage en ny dialog eller gemme på en anden kladde.
+- **Åbent (spørgsmål til ejeren, ikke bygget):** et tilbud med kun ny dækning (NEW) tilvalgt og fornyelseslinjer fravalgt
+  kan hverken bookes eller afsluttes som "alle fravalgt" (NEW tæller som tilvalgt). Fravalgene forbliver foreløbige, indtil
+  status sættes i Fornyelsesoverblikket.
 
 ## Gentegningskladde – #73 (ejerens beslutninger 23-10-2026)
 
@@ -150,7 +189,8 @@ Alle 10 funktioner er gemt i `ROADMAP.md`. Første fase (retning): 1, 2, 3, 6, 9
 
 ## Beslutninger i v1.28.0 – #50 (22-10-2026)
 
-- Gemt Renewal-tilbud: tilvalgte linjer er I gang (afledt – ingen status skrives); fravalgte får "Kunden har fravalgt".
+- Gemt Renewal-tilbud: tilvalgte linjer er I gang (afledt – ingen status skrives); ~~fravalgte får "Kunden har fravalgt"~~
+  (**erstattet 24-10-2026, #74/v1.37.0:** fravalget er foreløbigt og bliver Fravalgt ved booking – se "Foreløbigt fravalg").
 - Booket: én serverhandling bag knappen i oversigten og knappen i tilbuddet. Kun sikkert koblede, tilvalgte linjer bliver
   Booket for den aktuelle periode. Overlap med andre tilbud kræver aktiv bekræftelse. Tilbuddet får status Godkendt.
 - Genåbn: alle med redigeringsadgang til Renewal tilbud. Linjerne beholder Booket; ændring sker i Fornyelsesoverblikket.

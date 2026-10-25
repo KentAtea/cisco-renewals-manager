@@ -46,6 +46,7 @@ CATALOG = {
     'quote_all_declined': 'Tilbud afsluttet – alle linjer fravalgt (intet booket)',
     'quote_booking_cancelled': 'Booking annulleret',
     'manual_booked_released': 'Manuel Booket ophævet',
+    'booked_coverage_seen': 'Afvigelse i bookede dækning set',   # v1.37.1 (#88 del 1): kun en markering – intet andet ændres
     'import_ccwr': 'Cisco-data (CCW-R) importeret',
     'import_pmc': 'PMC-ark importeret',
     'import_qs': 'QS-fil importeret',   # #66
@@ -81,6 +82,10 @@ CATALOG = {
     'basket_reopened': 'Gentegningskladde genåbnet',
     'deadline_extended': 'Behandlingsfrist forlænget',
     'deadline_carried': 'Behandlingsfrist overført ved flytning',
+    # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
+    'basket_compared': 'Gentegningskladde sammenholdt med CCWR-eksport',
+    'basket_line_pending_decline': 'Linje foreløbigt fravalgt i gentegningskladde',
+    'basket_line_kept_missing': 'Linje beholdt – mangler i Cisco-eksporten',
 }
 SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', 'system': 'System'}
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.

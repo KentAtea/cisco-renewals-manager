@@ -549,6 +549,10 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` · `python tests/access_ui_test.py` (siden Brugere og adgang) |
 | Samlet brugeradministration og matrix-dropdown (#99, v1.36.1) | `python tests/user_admin_test.py` · med server (tom database): `python tests/user_admin_ui_test.py` |
 | Toplinje, Min profil og Ugens postmand (#102, v1.36.1) | `python tests/postman_rotation_test.py` · med server (tom database): `python tests/postman_ui_test.py` |
+| Kostpriser i kundetilbud (#89, v1.36.1) | med server (tom database): `python tests/cost_price_test.py` |
+| Sammenhold med CCWR-eksport (#74 del 2, v1.37.0) | `python tests/basket_compare_test.py` · med server (tom database): `python tests/basket_compare_ui_test.py` |
+| Foreløbigt fravalg i tilbud (#74 del 1, v1.37.0) | `python tests/pending_decline_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` · `python tests/cancel_booking_ui_test.py` |
+| Bookede dækning "Booket til … – afventer Cisco" (#88 del 1, v1.37.1) | `python tests/booked_cov_test.py` · med server (tom database): `python tests/booked_cov_ui_test.py` |
 | Adressen åbner sin egen side ved direkte åbning/genindlæsning (#34, v1.37.1) | med server (tom database): `python tests/homepanel_address_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
@@ -602,7 +606,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   brugerprofilen); `postman.plan` følger regel 1–7: ændringer gælder fra næste mandag, denne uges postmand fastholdes
   (`pin_week`/`pin_id`), næste uge = personen efter denne uges i den nye rækkefølge. Alle ændringer går gennem
   `/api/postman/preview` og `/api/postman/save` (kun administrator, `rev` → 409, log `postman_changed` i samme transaktion);
-  deaktivering via `postman.active_change`. Et eget billede ændres kun via `/api/me/photo` (serveren bruger profilens ID).
+  deaktivering via `postman.active_change`. Rotation fra før v1.36.1 overføres én gang ved opstart (`postman.migrate_from_old`,
+  #115): denne uges postmand som i den gamle version, derefter kun aktive. Et eget billede ændres kun via `/api/me/photo` (serveren bruger profilens ID).
 - **EA-test (v1.26.0):** EA-kunder, muligheder, opgaver og EA-aftaler ligger i egne `eaa_`-tabeller (`ea_accounts.py`) med
   datasæt `real`/`demo`. EA-import (`ea_import.py`) skriver aldrig i fælles Cisco-/Renewal-tabeller og afvikler aldrig
   formler eller makroer. Uafklarede EA-beregningsregler bygges ikke, før EA-teamet har svaret.
@@ -638,6 +643,30 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   En tilbudsbooking frigives kun med "Annullér booking…" (#77, `quote_sync.cancel`: årsag, valg pr. linje Fravælg/Tilbage til
   ikke behandlet, bookingposten markeres annulleret – intet slettes, kun nuværende fornyelse). Skift mellem Booket-statusser bevarer tilbudsbookingens oprindelse
   (`locks._booked_since`). Manuel årsag kun fra den aktuelle registrering i linjens nuværende periode (`locks._manual_source`).
+  **v1.37.0 (#74):** "Annullér booking…" omfatter også bookingens (og "alle fravalgt"s) endelige fravalg – pr. linje,
+  standard "Behold Fravalgt", kun når status stadig er handlingens egen (`quote_sync._cancel_decline_candidates`, `_still_ours`).
+- **Foreløbigt fravalg i tilbud (#74, ejerens beslutninger 24-10-2026):** erstatter v1.28.0-reglen (#50) "fravalgte linjer
+  får 'Kunden har fravalgt' ved gem". Gem (`quote_sync.sync_saved`) skriver aldrig status på fravalgte linjer. Et fravalg i
+  et ubooket Renewal-tilbud giver den afledte behandling `declined_pending` (I gang, "Foreløbigt fravalgt i tilbud KL-… vN")
+  i `pmc._quote_link_for_row` – kun nyeste version, nuværende fornyelse, ikke EA, ikke booket, kun behandlingsstatus
+  (`deadlines.HANDLING`) og kun før fristen. En manuel tilbudsstatus gør ikke fravalg endelige. Det endelige fravalg skrives
+  kun af `book` (også "alle fravalgt") i samme transaktion, med værnene i `quote_sync._plan_declines`, og registreres som
+  `quote_line_sync.action='declined_booking'` (`DECLINE_ACTION`). Action `'declined'` (fravalg fra gem før v1.37.0)
+  skrives ikke længere, men bevares og læses (genvalg via `_active_decline`/`_still_ours`, mærket "Fravalgt ved gem (før
+  v1.37.0)" via `renewal.legacy_declines`). Ingen migration. Navision-kolonne Q følger fortsat tilbuddets `excluded`.
+- **Sammenhold med CCWR-eksport (#74 del 2, v1.37.0):** defineres i `basket_compare.py` (tabellerne `basket_compares` og
+  `basket_compare_lines`, kun tilføjelse). Forhåndsvisning gemmer intet; bekræftelsen genberegner planen inde i skrivelåsen
+  (kontrolnøgle → 409) og gemmer alt eller intet med aktivitetslog. Match kun på instans, ellers serie + produkt – aldrig
+  kundenavn. "Fravælg" skriver aldrig en status: den nyeste sammenholdning giver kun markeringen `pending` i
+  `baskets.active_map` ("Foreløbigt fravalgt i gentegningskladde", fortsat I gang). Tilføjelser følger `baskets`' regler
+  for anker og frist. Rører ikke `quote_sync`, booking eller bookinglås.
+- **Bookede dækning (#88 del 1, ejerens beslutning 24-10-2026):** defineres i `quote_sync.py` (`coverage`, `coverage_map`,
+  `_rec_cov`, `coverage_seen`). Tilbudslinjens start/slut fastfryses på bookingposten ved booking (`quote_line_sync.cov_start/
+  cov_end`, kun entydige datoer – `quote_sync.cov_date`). Visningen "Booket til <dato> – afventer Cisco" kræver en aktiv
+  tilbudsbooking (`locks.lock_for` kind `quote`) og en start 1–30 dage efter Ciscos slutdato ved bookingen; manuel Booket
+  viser ingen dato. Ældre bookinger aflæses kun af den bookede version, hvis tilbuddet ikke er gemt efter bookingen.
+  Ciscos dato ændres aldrig. Ny Cisco-periode med anden dato giver "Afvigelse …" indtil "Set" (kun hændelsen
+  `booked_coverage_seen`). Forudbooking (#88 del 2) er ikke bygget.
 - **QS-import (#66):** defineres i `qs.py` (tabellerne `qs_imports`, `qs_lines`, `qs_field_log`, `qs_stage`). QS-filen
   lægges i PMC-feltet og genkendes på faner og overskrifter (`qs.detect`). Den rører aldrig PMC-snapshottet, status,
   kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme
