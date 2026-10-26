@@ -203,5 +203,135 @@ try:
 except ImportError:
     print('  (playwright mangler – brugerfladen kontrolleres ikke)')
 
+print('9) Direkte import af CCW-R-filen (AFL-I89-7) – samme vej som træk-og-slip på tilbudssiden:')
+import base64, xlsxwriter
+def ccwr(head_x='Prorated List Price', vals=(498.31, 498.31, 498.31, 744.07), text=False, cust='TESTKUNDE DIREKTE A/S', gu=True):
+    """Syntetisk CCW-R-tilbudsfil som ejerens: overskrift på række 27, Prorated List Price i X, Extended Net Price i Z og –
+    som i rigtige eksporter – End Customer GU Name i AC (review AFL-136-2: den kolonne fik filen læst som EA-fil)."""
+    b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet()
+    ws.write_string(1, 1, 'Quote Number'); ws.write_string(1, 2, 'Q-SYN-89D')
+    head = {0: 'Product Number', 1: 'Product Description', 3: 'PAK/Serial Number', 4: 'Instance Number', 5: 'Major/Minor', 9: 'Service Level',
+            16: 'Start Date', 17: 'End Date', 18: 'Quantity', 25: 'Extended Net Price', 30: 'End Customer Name'}
+    if gu: head[28] = 'End Customer GU Name'   # kolonne AC
+    if head_x is not None: head[23] = head_x   # kolonne X
+    for c, t in head.items(): ws.write_string(26, c, t)
+    for i, v in enumerate(vals):
+        r = 27 + i
+        ws.write_string(r, 0, 'C9300-48P'); ws.write_string(r, 1, 'Switch (opdigtet)'); ws.write_string(r, 3, 'FOCD%04d' % i); ws.write_string(r, 4, '88%04d' % i)
+        ws.write_string(r, 5, 'Major'); ws.write_string(r, 9, 'C4P'); ws.write_string(r, 16, '01-Nov-2026'); ws.write_string(r, 17, '31-Oct-2027')
+        ws.write_number(r, 18, 1); ws.write_number(r, 25, 215.78 if i == 3 else 144.51); ws.write_string(r, 30, cust)
+        if gu: ws.write_string(r, 28, 'TESTKONCERN GU')
+        if head_x is not None: (ws.write_string if text else ws.write_number)(r, 23, v)
+    wb.close(); return b.getvalue()
+def imp(data):
+    r = urllib.request.Request(B + '/api/import', data=data, headers={'X-CRM-Token': tok, 'Origin': B, 'X-End-Customer': ''}, method='POST')
+    try:
+        x = op.open(r); return x.status, json.loads(x.read())
+    except urllib.error.HTTPError as e:
+        return e.code, J(e.read())
+for label, data, want in (('tal i kolonne X, med GU-kolonne', ccwr(), ['498.31', '498.31', '498.31', '744.07']),
+                          ('tal i kolonne X, uden GU-kolonne', ccwr(gu=False), ['498.31', '498.31', '498.31', '744.07']),
+                          ('tekst med komma og USD', ccwr(vals=('498,31', 'USD 498.31', '$498.31', '744,07'), text=True), ['498.31', '498.31', '498.31', '744.07']),
+                          ('overskrift med usynligt tegn, linjeskift og (USD)', ccwr(head_x='Prorated\u00a0List\nPrice (USD)'), ['498.31', '498.31', '498.31', '744.07'])):
+    st, x = imp(data)
+    got = [v.get('list_usd') for v in x.get('lines', [])]
+    check(st == 200 and got == want and x.get('list_price', {}).get('column') == 'X' and x['list_price'].get('with_price') == 4
+          and all(v.get('fmt') != 'ea' for v in x['lines']),
+          f'/api/import ({label}): listepris på alle 4 linjer ({got}, {x.get("list_price")})')
+st, x = imp(ccwr(head_x=None))
+check(st == 200 and x.get('list_price', {}).get('column') == '' and x['list_price'].get('with_price') == 0 and x.get('version'),
+      'Fil uden kolonnen: importsvaret siger, at kolonnen mangler (ikke stille)')
+st, x = imp(ccwr())
+lines = [dict(v, excluded=False, tier='Basic') for v in x['lines']]; lines[0]['discount'] = '60'
+st, _, b = req('/api/save', quote(draft='KL-8920', lines=lines, show_list=True, show_list_ack=True)); qd = J(b).get('id')
+st, _, b = req(f'/api/quotes/{qd}'); q = J(b)
+check(st == 200 and [v.get('list_usd') for v in q['lines']] == ['498.31', '498.31', '498.31', '744.07'] and q['lines'][0]['sales_currency'] == '199.32',
+      'Gem og genindlæs: listeprisen er gemt på alle linjer; rabat 60 % giver 199,32')
+raw, text, wb, sh = no_cost(qd, 'Excel efter direkte import')
+rows = [[c.value for c in r] for r in sh.iter_rows(min_row=12, max_row=15)]
+check([r[9] for r in rows] == [498.31, 498.31, 498.31, 744.07] and rows[0][10] == 60, f'Excel: listepris på alle 4 linjer og rabat 60 % ({[r[9:11] for r in rows]})')
+h, v = pdf_cols(qd)
+check(h == ['Prorated List Price (USD)', 'Rabat %'] and [str(a) for a, _ in v] == ['498.31', '498.31', '498.31', '744.07'], f'PDF-kolonner (samme funktion som make_pdf) efter direkte import ({v})')
+t = pdf_text(qd)
+if t: check('498,31' in t and '744,07' in t and '60,00 %' in t and '144,51' not in t and '215,78' not in t, 'PDF efter direkte import: listepris og rabat – ingen kostpris')
+def ea_file():
+    """Syntetisk Cisco CX EA-fil (IB Assessment): EA-oplysninger øverst og EA-overskrifterne (med GU) – skal stadig læses som EA."""
+    b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet()
+    for r, (k, val) in enumerate((('CX EA Proposal Number', '7001'), ('IB Assessment Number', '9001'), ('IB Assessment Name', 'Opdigtet IB'),
+                                  ('IB Assessment Currency', 'USD')), 2):
+        ws.write_string(r, 1, k); ws.write_string(r, 2, val)
+    head = ['Product Number', 'Product Description', 'PAK/Serial Number', 'Instance Number', 'Major/Minor', 'Service Level', 'Start Date', 'End Date',
+            'Quantity', 'Extended Net Price', 'End Customer GU Name', 'End Customer Name', 'Prorated List Price']
+    for c, t in enumerate(head): ws.write_string(10, c, t)
+    for i in range(2):
+        for c, val in enumerate(['C9300-48P', 'Switch (opdigtet)', 'FOCE%04d' % i, '66%04d' % i, 'Major', 'C4P', '01-Nov-2026', '31-Oct-2027', '1', '100', 'TESTKONCERN EA', 'TESTSELSKAB EA A/S', '400']):
+            ws.write_string(11 + i, c, val)
+    wb.close(); return b.getvalue()
+def prev(data):
+    r = urllib.request.Request(B + '/api/preview-import', data=data, headers={'X-CRM-Token': tok, 'Origin': B}, method='POST')
+    try:
+        x = op.open(r); return x.status, json.loads(x.read())
+    except urllib.error.HTTPError as e:
+        return e.code, J(e.read())
+st, pv = prev(ccwr())
+check(st == 200 and pv.get('format') != 'ea' and pv.get('quote_number') == 'Q-SYN-89D' and pv.get('customer_raw') == 'TESTKUNDE DIREKTE A/S',
+      f"Forhåndsvisning af CCW-R-fil med GU-kolonne er CCW-R (tilbudsnr. og slutkunde fra filen) ({st}, {pv.get('format')}, {pv.get('quote_number')})")
+st, x = imp(ea_file())
+check(st == 200 and len(x.get('lines', [])) == 2 and all(v.get('fmt') == 'ea' for v in x['lines']) and not x.get('list_price'),
+      f'En rigtig EA-fil (IB Assessment) læses stadig som EA – uændret ({st}, {[v.get("fmt") for v in x.get("lines", [])]})')
+try:
+    from playwright.sync_api import sync_playwright
+    import tempfile
+    with sync_playwright() as p:
+        br = p.chromium.launch(); pg = br.new_page(viewport={'width': 1600, 'height': 1000}); errs = []
+        pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: d.accept())
+        def drop(data, name='ccwr_tilbud.xlsx'):
+            """Træk-og-slip: en rigtig drop-hændelse med filen på slippefeltet (#dropzone)."""
+            pg.evaluate("""([b64,name])=>{const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+              const f=new File([u],name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});const dt=new DataTransfer();dt.items.add(f);
+              document.getElementById('dropzone').dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}))}""", [base64.b64encode(data).decode(), name])
+            pg.wait_for_timeout(1500)
+        def create(draft):
+            pg.fill('#draft', draft)
+            owner = pg.evaluate("[...document.querySelectorAll('#owner option')].map(o=>o.value).find(v=>v)")
+            if owner: pg.select_option('#owner', owner)
+            # Review AFL-136-4: kursen sættes ALTID til 6,9 via den normale manuelle kursdialog (med begrundelse) – uanset om
+            # dagskursen (ECB) allerede er hentet. Ellers afhænger prisen af dagens kurs (GitHub har internet, lokalt ikke).
+            pg.click('#unlock'); pg.fill('#fx', '6.9'); pg.fill('#fxdate', '2026-10-26'); pg.fill('#fxReason', 'Testkurs (opdigtet)'); pg.click('#relock')
+            pg.wait_for_function("document.getElementById('fx').value==='6.9' && document.getElementById('fxManualBox').hidden")
+            pg.click('#createQuote')
+            pg.wait_for_function("document.querySelectorAll('#lines tr').length>0 && /importeret/.test(document.getElementById('importMessage').textContent)", timeout=15000)
+            pg.wait_for_timeout(500)
+        pg.goto(B + '/'); pg.wait_for_load_state('networkidle'); pg.wait_for_timeout(500)   # dagskursen er hentet (eller fejlet), før kursen sættes
+        pg.evaluate("setAppView('quotes','#createPanel')"); pg.wait_for_timeout(500)
+        drop(ccwr()); create('KL-8921')
+        pg.click('#toggleRows') if pg.is_enabled('#toggleRows') else None; pg.wait_for_timeout(500)
+        tbl = pg.inner_text('#lines'); msg = pg.inner_text('#importMessage')
+        check(tbl.count('498,31') >= 3 and '744,07' in tbl and pg.locator('[data-disc]').count() == 4,
+              f'Træk-og-slip: Listepris USD vises og rabatfeltet findes på alle 4 linjer ({pg.locator("[data-disc]").count()} rabatfelter)')
+        check('⚠' not in msg and '4 servicelinjer importeret' in msg, f'Importbeskeden har ingen advarsel ({msg[:120]})')
+        fx_now = pg.input_value('#fx')
+        check(fx_now == '6.9', f'Kursen er den manuelle 6,9 før prisberegningen (faktisk {fx_now!r})')
+        pg.fill('[data-disc="0"]', '60'); pg.dispatch_event('[data-disc="0"]', 'change')
+        # Den konkrete linjes salgspris (sidste celle i rækken med rabatfelt 0): 498,31 × (1 − 60 %) × 6,9 = 1.375,34 DKK
+        want = '{:,.2f}'.format(float(app.money(app.D('498.31') * app.D('0.4') * app.D('6.9')))).replace(',', 'X').replace('.', ',').replace('X', '.')
+        cell = "document.querySelector('#lines tr:has([data-disc=\"0\"]) td:last-child')"
+        try:
+            pg.wait_for_function(f"(()=>{{const c={cell};const d=document.querySelector('[data-disc=\"0\"]');return c&&d&&d.value==='60.00'&&c.textContent.trim()==={json.dumps(want)}}})()", timeout=10000)
+        except Exception:
+            pass
+        got = pg.evaluate(f"(()=>{{const c={cell};return c?c.textContent.trim():null}})()")
+        fx_used, disc_used = pg.input_value('#fx'), pg.input_value('[data-disc="0"]')
+        check(got == want, f'Rabat 60 % efter træk-og-slip: linjens salgspris = 498,31 × 0,4 × 6,9 = {want} DKK (faktisk: {got!r}, kurs {fx_used!r}, rabat {disc_used!r})')
+        drop(ccwr(head_x=None, cust='TESTKUNDE UDEN LISTE A/S'), 'uden_liste.xlsx'); create('KL-8922')
+        msg = pg.inner_text('#importMessage')
+        check('ingen kolonne "Prorated List Price"' in msg, f'Fil uden kolonnen: tydelig besked i stedet for stille "–" ({msg[:160]})')
+        old = pg.evaluate("listImportNote({lines:[{product:'X'}],end_customer:''},false)")
+        check('ældre version' in old and 'Ctrl+F5' in old, f'Ny side mod en ældre server (svar uden version): beskeden siger, at programmet skal genstartes ({old[:90]})')
+        check(not errs, f'Ingen JS-fejl ({errs[:2]})')
+        br.close()
+except ImportError:
+    print('  (playwright mangler – træk-og-slip i browseren kontrolleres ikke)')
+
 print('RESULTAT:', 'ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

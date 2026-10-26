@@ -80,7 +80,8 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # v1.39.2 – Navision-journal: datoer og salgsbeløb ved antal over 1 (#137, fejlrettelse, 26-10-2026)
 **v1.39.2 = v1.39.1 + rettelsen af Navision-journalen (#137, PR #138).** Versionsplaceringen er godkendt af ejeren
-26-10-2026. Ingen andre ændringer end journalen.
+26-10-2026. Pakken indeholder desuden alt, der er lagt sammen i `main` siden v1.39.1 – herunder **listeprisrettelsen
+ved direkte CCW-R-import (#89, PR #136)**, se afsnittet om v1.39.1 nedenfor. Ingen andre ændringer.
 
 **Fejlen (høj prioritet):** Ved import af Navision-journalen manglede Fra- og Tildato, og salgsbeløbet svarede kun til
 én enhed, når en linje havde antal over 1.
@@ -161,6 +162,14 @@ erstattet af **"Vis listepris og rabat"**.
   (ejerens beslutning 26-10-2026). "Anvend rabat" sætter rabatten på
   de valgte linjer, der har en listepris.
 - **Rabatten** skal være 0–99,99 % med højst to decimaler. Fx 99,995 afvises og bliver aldrig til 100 % og en salgspris på 0.
+- **Direkte import (rettelse efter ejerens test, AFL-I89-7 – PR #136, kommer først med i v1.39.2):** listeprisen læses også, når CCW-R-filen har tallet som tekst
+  (fx "498,31", "1,498.31", "USD 498.31") eller overskriften har usynlige tegn, linjeskift eller "(USD)". Kan kolonnen ikke
+  findes eller læses, siger importbeskeden det, og den siger det også, hvis programmet, der kører, er ældre end siden.
+  Tidligere blev Listepris USD og Rabat % stille vist som "–".
+- **Hovedårsagen (review AFL-136-2):** en almindelig CCW-R-tilbudsfil med kolonnen "End Customer GU Name" blev læst som en
+  Cisco EA-fil, og så kom listeprisen ikke med. Nu er en fil kun en EA-fil, når den har EA-filens egne oplysninger øverst
+  (IB Assessment / CX EA Proposal). **Ændring:** en CCW-R-tilbudsfil med GU-kolonne forhåndsvises nu som CCW-R (kunde fra
+  End Customer Name; flere slutkunder kræver valg af slutkunde) og kan bruges i "Sammenhold med CCWR-eksport".
 - **Listeprisen** læses fra CCW-R-tilbudsfilens kolonne **"Prorated List Price"** (fundet på overskriften). Den regnes som
   **linjens samlede listepris for perioden, inkl. antal** (ligesom Extended Net Price). Det er kontrolleret lokalt på en
   rigtig fil med antal over 1 (26-10-2026). Linjer uden listepris har tomme felter og følger DG. Tilbud oprettet før denne version har ingen listepris – importér filen igen.
