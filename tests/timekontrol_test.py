@@ -1,4 +1,5 @@
-"""Timekontrol-workflowet (#139, review af PR #140): højst én kommentar pr. mærkeperiode, også over flere sider.
+"""Timekontrol-workflowet (#139, review af PR #140): højst én kommentar pr. mærkeperiode, også over flere sider,
+og et fejlet GitHub-opslag giver en fejlet kørsel uden kommentar på sagen (aldrig "ingen kommentar"/"allerede kommenteret").
 
 Kører scriptet fra .github/workflows/timekontrol.yml mod et falsk `gh`, der svarer som GitHubs REST-API med sider
 (per_page/page/since) og gemmer kommentarer i stedet for at skrive. Intet sendes til GitHub, og workflowet aktiveres ikke.
@@ -38,6 +39,10 @@ if body is not None:
         f.write(json.dumps({'issue': parts[4], 'body': body}) + '\n')
     sys.exit(0)
 page, per = int(q.get('page', 1)), int(q.get('per_page', 30))
+fail = os.environ.get('TK_FAIL', '')   # fx "comments:2" = kommentarer, side 2 fejler (HTTP 503)
+if fail and fail.split(':')[0] == parts[-1] and int(fail.split(':')[1]) == page:
+    sys.stderr.write('gh: HTTP 503 simulated %s failure\n' % parts[-1])
+    sys.exit(1)
 if parts[-1] == 'issues':
     items = [{'number': int(n)} for n, iss in st.items() if q['labels'] in iss['labels']]
 elif parts[-1] == 'events':
@@ -80,14 +85,25 @@ def ev(days, name='i-gang', event='labeled'):
     return {'event': event, 'created_at': t(days), 'label': {'name': name}}
 
 
-def run(tmp, script, state):
+def run_raw(tmp, script, state, fail=''):
+    """Kør scriptet; returnér (exitkode, kommentarer). Timeout fanger et script, der hænger."""
     sp, pp = tmp / 'state.json', tmp / 'posts.jsonl'
     sp.write_text(json.dumps(state)); pp.touch()
-    env = dict(os.environ, PATH=f'{tmp}{os.pathsep}' + os.environ['PATH'], TK_STATE=str(sp), TK_POSTS=str(pp), REPO='test/repo')
-    r = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True)
-    if r.returncode != 0:
-        raise AssertionError(f'scriptet fejlede (exit {r.returncode}): {r.stderr.strip()[:500]}')
-    return [json.loads(l) for l in pp.read_text().splitlines()]
+    env = dict(os.environ, PATH=f'{tmp}{os.pathsep}' + os.environ['PATH'], TK_STATE=str(sp), TK_POSTS=str(pp),
+               REPO='test/repo', TK_FAIL=fail)
+    try:
+        r = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=60)
+        code = r.returncode
+    except subprocess.TimeoutExpired:
+        code = 'timeout'
+    return code, [json.loads(l) for l in pp.read_text().splitlines()]
+
+
+def run(tmp, script, state):
+    code, posts = run_raw(tmp, script, state)
+    if code != 0:
+        raise AssertionError(f'scriptet fejlede (exit {code})')
+    return posts
 
 
 def main():
@@ -130,6 +146,24 @@ def main():
         ok = total == 1 and first[0]['body'].startswith('<!-- timekontrol -->') and 'Til PA & Stabschef: #1' in first[0]['body']
         fails += not ok
         print(f"{'OK  ' if ok else 'FEJL'} To kørsler i træk (markør på side 2): forventet 1 i alt, fik {total}")
+
+        # API-fejl (review af PR #140): kørslen skal fejle (exit ≠ 0) og må ikke skrive på den berørte sag.
+        stale = {'labels': ['i-gang'], 'events': [ev(5)], 'comments': []}
+        errors = [
+            ('Kommentarer fejler (side 1)', {'1': dict(stale)}, 'comments:1', '1'),
+            ('Kommentarer fejler på side 2 (100 uden markør på side 1)',
+             {'1': dict(stale, comments=[com(4.5) for _ in range(100)])}, 'comments:2', '1'),
+            ('Hændelser fejler på side 2 (100 hændelser på side 1)',
+             {'1': dict(stale, events=[ev(5)] + [ev(4, 'andet') for _ in range(99)])}, 'events:2', '1'),
+            ('Listen over sager fejler', {'1': dict(stale)}, 'issues:1', None),
+        ]
+        for name, state, fail, issue in errors:
+            (tmp / 'posts.jsonl').unlink(missing_ok=True)
+            code, posts = run_raw(tmp, script, state, fail)
+            on_issue = [p for p in posts if issue is None or p['issue'] == issue]
+            ok = code not in (0, 'timeout') and not on_issue
+            fails += not ok
+            print(f"{'OK  ' if ok else 'FEJL'} {name}: forventet exit ≠ 0 og 0 kommentarer, fik exit {code} og {len(on_issue)}")
     print('Alle bestået.' if not fails else f'FEJL: {fails} tilfælde fejlede.')
     return 1 if fails else 0
 

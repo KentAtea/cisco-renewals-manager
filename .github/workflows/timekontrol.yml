@@ -2,6 +2,7 @@
 #
 # En gang om dagen: finder åbne issues og PR'er, der har haft mærket i-gang eller til-review i over 2 dage, og skriver
 # en kommentar til PA'en på hver af dem. Der skrives kun én kommentar pr. gang mærket er sat (ingen daglige gentagelser).
+# Fejler et opslag hos GitHub, stopper kørslen med fejl (rød), så en mislykket kontrol aldrig ser grøn ud.
 #
 # SLÅET FRA: den daglige kørsel sker først, når ejeren har sat repository variable TIMEKONTROL_AKTIV til ja
 # (Settings → Secrets and variables → Actions → Variables). Ejeren kan altid starte den manuelt under Actions.
@@ -37,30 +38,40 @@ jobs:
           MARK='<!-- timekontrol -->'
           limit=$(date -u -d '2 days ago' +%s)
 
-          # Hvornår blev mærket senest sat på sagen? Alle sider hentes én ad gangen, indtil en side er tom.
-          label_since() {
-            local n=$1 label=$2 p=1 found='' res
-            while :; do
-              # Svar: "<antal hændelser på siden> <seneste tidspunkt for mærket på siden eller ->"
-              res=$(gh api "repos/$REPO/issues/$n/events?per_page=100&page=$p" \
-                --jq "\"\(length) \([.[] | select(.event==\"labeled\" and .label.name==\"$label\") | .created_at] | last // \"-\")\"")
-              [ "${res%% *}" = "0" ] && break
-              [ "${res#* }" != "-" ] && found=${res#* }
-              p=$((p+1))
-            done
-            printf '%s' "$found"
+          # En fejl i et opslag stopper HELE kørslen med exitkode 2 (rød kørsel) – den må aldrig tolkes som
+          # "ingen kommentar" eller "allerede kommenteret". Hjælpefunktionerne kaldes derfor direkte (ikke i $(...)),
+          # så exit rammer selve scriptet.
+          fail() { echo "::error::Timekontrol stoppet: $1" >&2; exit 2; }
+
+          # Ét sideopslag. Sætter RES til "<antal på siden> <værdi>". Fejl eller uventet svar stopper kørslen.
+          page_lookup() {
+            RES=$(gh api "$1" --jq "$2") || fail "GitHub-opslag fejlede: $1"
+            [[ "$RES" =~ ^[0-9]+\ [^\ ]+$ ]] || fail "uventet svar fra GitHub: $1"
           }
 
-          # Findes der en timekontrol-kommentar, oprettet efter at mærket blev sat? Sider hentes én ad gangen;
-          # der stoppes ved første fund eller en tom side.
-          already_commented() {
-            local n=$1 since=$2 p=1 res
+          # Hvornår blev mærket senest sat på sagen? Sætter SINCE (tom = aldrig). Alle sider hentes én ad gangen,
+          # indtil en side er tom.
+          label_since() {
+            local n=$1 label=$2 p=1
+            SINCE=''
             while :; do
-              # Svar: "<antal kommentarer på siden> <antal timekontrol-kommentarer i mærkeperioden>"
-              res=$(gh api "repos/$REPO/issues/$n/comments?since=$since&per_page=100&page=$p" \
-                --jq "\"\(length) \([.[] | select(.created_at >= \"$since\" and (.body | contains(\"$MARK\")))] | length)\"")
-              [ "${res%% *}" = "0" ] && return 1
-              [ "${res#* }" != "0" ] && return 0
+              page_lookup "repos/$REPO/issues/$n/events?per_page=100&page=$p" \
+                "\"\(length) \([.[] | select(.event==\"labeled\" and .label.name==\"$label\") | .created_at] | last // \"-\")\""
+              [ "${RES%% *}" = "0" ] && break
+              [ "${RES#* }" != "-" ] && SINCE=${RES#* }
+              p=$((p+1))
+            done
+          }
+
+          # Findes der en timekontrol-kommentar, oprettet efter at mærket blev sat? Svar: 0 = ja, 1 = nej.
+          # Sider hentes én ad gangen; der stoppes ved første fund eller en tom side. Fejl stopper kørslen (exit 2).
+          already_commented() {
+            local n=$1 since=$2 p=1
+            while :; do
+              page_lookup "repos/$REPO/issues/$n/comments?since=$since&per_page=100&page=$p" \
+                "\"\(length) \([.[] | select(.created_at >= \"$since\" and (.body | contains(\"$MARK\")))] | length)\""
+              [ "${RES%% *}" = "0" ] && return 1
+              [ "${RES#* }" != "0" ] && return 0
               p=$((p+1))
             done
           }
@@ -68,10 +79,12 @@ jobs:
           for label in i-gang til-review; do
             page=1
             while :; do
-              nums=$(gh api "repos/$REPO/issues?state=open&labels=$label&per_page=100&page=$page" --jq '.[].number')
+              nums=$(gh api "repos/$REPO/issues?state=open&labels=$label&per_page=100&page=$page" --jq '.[].number') \
+                || fail "GitHub-opslag fejlede: listen over sager med $label, side $page"
               [ -z "$nums" ] && break
               for n in $nums; do
-                since=$(label_since "$n" "$label")
+                label_since "$n" "$label"
+                since=$SINCE
                 [ -z "$since" ] && continue
                 [ "$(date -u -d "$since" +%s)" -gt "$limit" ] && continue
                 already_commented "$n" "$since" && continue
