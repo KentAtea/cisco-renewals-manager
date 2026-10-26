@@ -142,6 +142,18 @@ with sqlite3.connect('renewals.db') as c: c.execute('UPDATE quotes SET show_list
 check('Prorated' not in no_cost(qe, 'EA')[0] and pdf_cols(qe)[0] == [], 'Et EA-tilbud viser aldrig listepris/rabat eller kostpris (heller ikke med felterne sat)')
 st, _, b = req('/api/save', quote(draft='KL-8914', lines=[dict(L[1], discount='10')]))
 check(st == 400 and 'listepris' in J(b).get('error', ''), 'Rabat på en linje uden listepris afvises – intet gemt')
+def nquotes():
+    with sqlite3.connect('renewals.db') as c: return c.execute('SELECT COUNT(*) FROM quotes').fetchone()[0]
+def lines_of(qid):
+    with sqlite3.connect('renewals.db') as c: return c.execute('SELECT lines, show_list FROM quotes WHERE id=?', (qid,)).fetchone()
+n0 = nquotes()
+st, _, b = req('/api/save', quote(draft='KL-8915', lines=[dict(L[0], discount='99.995')]))
+check(st == 400 and 'Rabat' in J(b).get('error', '') and nquotes() == n0, f'Nyt tilbud med rabat 99,995 afvises (400) – intet oprettet ({st})')
+before = lines_of(qa)
+st, _, b = req('/api/save', quote(save_mode='update', quote_id=qa, show_list=True, lines=[dict(L[0], discount='99.999'), L[1]]))
+check(st == 400 and lines_of(qa) == before and nquotes() == n0, f'Opdatering med rabat 99,999 afvises – tilbuddet er uændret ({st})')
+st, _, b = req('/api/save', quote(draft='KL-8916', lines=[dict(L[0], discount='99.99')]))
+check(st == 200 and app.customer_visible_lines({'lines': lines_of(J(b).get('id'))[0]})[0]['sales_currency'] == '0.05', 'Rabat 99,99 virker fortsat (salgspris 0,05)')
 
 print('6) Log uden tilbudsindhold:')
 ev = log(None, 'renewal:KL-8911')

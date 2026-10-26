@@ -24,7 +24,8 @@ def quote_file(with_list=True, list_col=27):
             16: 'Start Date', 17: 'End Date', 18: 'Quantity', 25: 'Extended Net Price', 30: 'End Customer Name', 35: 'Line Type'}
     if with_list: head[list_col] = 'Prorated List Price'
     for col, t in head.items(): ws.write(26, col, t)
-    rows = [('FOCP0001', '889001', '1', '144.51', '498.31'), ('FOCP0002', '889002', '2', '200', 'ikke et tal'), ('FOCP0003', '889003', '1', '50', '')]
+    rows = [('FOCP0001', '889001', '1', '144.51', '498.31'), ('FOCP0002', '889002', '2', '200', 'ikke et tal'), ('FOCP0003', '889003', '1', '50', ''),
+            ('FOCP0004', '889004', '3', '433.53', '1494.93')]   # antal 3: Prorated List Price som linjetotal (3 × 498,31)
     for i, (ser, inst, qty, net, lp) in enumerate(rows):
         r = 27 + i
         ws.write(r, 0, 'C9300-48P'); ws.write(r, 1, 'Switch (opdigtet)'); ws.write(r, 3, ser); ws.write(r, 4, inst); ws.write(r, 5, 'Major')
@@ -33,8 +34,8 @@ def quote_file(with_list=True, list_col=27):
         if with_list and lp: ws.write(r, list_col, lp)
     wb.close(); return b.getvalue()
 L = app.parse_xlsx(quote_file())
-check([x['list_usd'] for x in L] == ['498.31', '', ''], f'list_usd fra overskriften; ugyldig/tom = ingen listepris ({[x["list_usd"] for x in L]})')
-check([x['list_usd'] for x in app.parse_xlsx(quote_file(list_col=40))] == ['498.31', '', ''], 'Kolonnen findes, uanset placering')
+check([x['list_usd'] for x in L] == ['498.31', '', '', '1494.93'] and L[3]['qty'] == '3', f'list_usd fra overskriften; ugyldig/tom = ingen listepris ({[x["list_usd"] for x in L]})')
+check([x['list_usd'] for x in app.parse_xlsx(quote_file(list_col=40))] == ['498.31', '', '', '1494.93'], 'Kolonnen findes, uanset placering')
 check(all(x['list_usd'] == '' for x in app.parse_xlsx(quote_file(with_list=False))), 'Uden kolonnen: ingen listepris')
 
 print('2) Beregning: rabat pr. linje og uændret DG uden rabat:')
@@ -59,6 +60,23 @@ for bad, txt in ((dict(base[0], discount='100'), 'mellem 0 og 99,99'), (dict(bas
     except ValueError as e: ok = txt in str(e)
     check(ok, f'Afvises: rabat {bad["discount"]!r} {"uden listepris" if not bad["list_usd"] else ""}')
 check('discount' not in app.calculate([dict(base[0], discount='')], '20', '6.5')[0], 'Tom rabat = DG-beregning')
+
+print('2b) Rabatten valideres på den værdi, der gemmes (review AFL-135-2):')
+for d, want in (('99.99', ('99.99', '0.05')), ('60.000', ('60.00', '199.32')), ('0', ('0.00', '498.31'))):
+    x = app.calculate([dict(base[0], discount=d)], '20', '6.5', 'USD')[0]
+    check((x['discount'], x['sales_currency']) == want, f'Rabat {d!r} godkendes ({x["discount"]}, {x["sales_currency"]})')
+for d in ('99.994', '99.995', '99.999', '100.00', '1e3', 'NaN', 'Infinity'):
+    try: app.calculate([dict(base[0], discount=d)], '20', '6.5'); ok = False
+    except ValueError as e: ok = 'Rabat' in str(e)
+    check(ok, f'Rabat {d!r} afvises (aldrig afrundet til 100 % og salgspris 0)')
+
+print('2c) Antal > 1: Prorated List Price er linjens samlede listepris (antagelse – se TODO/PR):')
+q3 = {'product': 'C9300-48P', 'serial': 'FOCP0004', 'instance': '889004', 'qty': '3', 'service': 'C4P', 'major_minor': 'Major',
+      'net_usd': '433.53', 'list_usd': '1494.93', 'discount': '60'}
+x = app.calculate([q3], '20', '6.5', 'USD')[0]
+check(x['sales_usd'] == '597.97' and x['list_currency'] == '1494.93' and x['dg_calc'] == '27.50',
+      f"1494,93 × (1 − 60 %) = 597,97 for hele linjen – listeprisen ganges ikke med antal; DG som ved antal 1 ({x['sales_usd']}, {x['dg_calc']} %)")
+check(app.money(D(x['sales_usd']) / 3) == D('199.32'), 'Enhedspris i kundetilbuddet = linjetotal / antal (199,32)')
 
 print('3) Kundefiler: aldrig kostpris, DG, Ciscos rabat eller rabatbeløb:')
 lines = [dict(x, excluded=False) for x in app.calculate([dict(base[0], discount='60'), base[1]], '20', '6.5', 'DKK')]

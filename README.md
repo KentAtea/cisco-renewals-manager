@@ -92,7 +92,10 @@ erstattet af **"Vis listepris og rabat"**.
   Prorated List Price × (1 − rabat). Eksempel: 498,31 med 60 % rabat = 199,32. Den interne DG regnes ud fra kostpris og
   salgspris og vises kun i programmet. Uden rabat beregnes linjen som hidtil ud fra DG. "Anvend rabat" sætter rabatten på
   de valgte linjer, der har en listepris.
-- **Listeprisen** læses fra CCW-R-tilbudsfilens kolonne **"Prorated List Price"** (fundet på overskriften). Linjer uden
+- **Rabatten** skal være 0–99,99 % med højst to decimaler. Fx 99,995 afvises og bliver aldrig til 100 % og en salgspris på 0.
+- **Listeprisen** læses fra CCW-R-tilbudsfilens kolonne **"Prorated List Price"** (fundet på overskriften). Den regnes som
+  **linjens samlede listepris for perioden, inkl. antal** (ligesom Extended Net Price). Det er en antagelse, som skal
+  kontrolleres på en rigtig fil med antal over 1 (se TODO.md). Linjer uden
   listepris har tomme felter og følger DG. Tilbud oprettet før denne version har ingen listepris – importér filen igen.
 - **Sikker overgang:** feltet fra "Medtag kostpriser" (`quotes.include_cost`) læses og skrives aldrig mere. Tilbud, der havde
   det slået til, viser intet ekstra efter opdateringen. Værdien bevares som historik. "Vis listepris og rabat" er et nyt felt

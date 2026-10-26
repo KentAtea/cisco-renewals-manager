@@ -589,6 +589,10 @@ def parse_xlsx(data):
   lt_col=next((k for k,t in header.items() if str(t).strip().lower()=='line type'),None)
   # #89 (ejerens korrektion 26-10-2026): Ciscos "Prorated List Price" pr. linje (USD) – findes på overskriften, ikke på placering.
   # Mangler kolonnen eller værdien, får linjen ingen listepris (og dermed ingen listepris/rabat i kundetilbuddet).
+  # ENHED (antagelse, ikke bekræftet af Cisco – review AFL-135-2): linjens samlede listepris for perioden inkl. antal, ligesom
+  # Extended Net Price (kolonne Z). Salgsprisen er derfor list_usd × (1 − rabat) for hele linjen – aldrig × antal. Ciscos
+  # CCW-R-vejledning viser feltet ved siden af "unit list price" og "extended net price", men definerer det ikke. Skal
+  # kontrolleres på en rigtig fil med antal > 1 (se TODO.md, #89).
   lp_col=next((k for k,t in header.items() if str(t).strip().lower()=='prorated list price'),None)
   result=[]
   for row,v in rows:
@@ -686,9 +690,13 @@ def calculate(lines,dg,fx,currency='DKK',currency_rate=None):
   if disc:
    try:d=D(disc)
    except decimal.InvalidOperation:raise ValueError('Rabat skal være et tal mellem 0 og 99,99 %')
-   if not d.is_finite() or not D('0')<=d<D('100'):raise ValueError('Rabat skal være mellem 0 og 99,99 %')
+   # Fast regel (review AFL-135-2): højst to decimaler, og intervallet kontrolleres på den værdi, der gemmes – så fx 99,995
+   # aldrig bliver til 100,00 % og en salgspris på 0.
+   if not d.is_finite() or d!=d.quantize(CENT):raise ValueError('Rabat skal være et tal med højst to decimaler (0–99,99 %)')
+   d=d.quantize(CENT)
+   if not D('0')<=d<=D('99.99'):raise ValueError('Rabat skal være mellem 0 og 99,99 %')
    if not has_list:raise ValueError('Rabat kræver en listepris (Prorated List Price) på linjen: '+str(item.get('product') or '')+' '+str(item.get('serial') or ''))
-   d=d.quantize(CENT);x['discount']=str(d)
+   x['discount']=str(d)
    usd=lst*(D('1')-d/D('100'))
   else:
    x.pop('discount',None)
