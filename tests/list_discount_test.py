@@ -295,10 +295,14 @@ try:
             pg.fill('#draft', draft)
             owner = pg.evaluate("[...document.querySelectorAll('#owner option')].map(o=>o.value).find(v=>v)")
             if owner: pg.select_option('#owner', owner)
-            if not pg.input_value('#fx'):
-                pg.click('#unlock'); pg.fill('#fx', '6.9'); pg.fill('#fxdate', '2026-10-26'); pg.fill('#fxReason', 'Testkurs (opdigtet)'); pg.click('#relock'); pg.wait_for_timeout(300)
-            pg.click('#createQuote'); pg.wait_for_timeout(2500)
-        pg.goto(B + '/'); pg.wait_for_timeout(1200)
+            # Review AFL-136-4: kursen sættes ALTID til 6,9 via den normale manuelle kursdialog (med begrundelse) – uanset om
+            # dagskursen (ECB) allerede er hentet. Ellers afhænger prisen af dagens kurs (GitHub har internet, lokalt ikke).
+            pg.click('#unlock'); pg.fill('#fx', '6.9'); pg.fill('#fxdate', '2026-10-26'); pg.fill('#fxReason', 'Testkurs (opdigtet)'); pg.click('#relock')
+            pg.wait_for_function("document.getElementById('fx').value==='6.9' && document.getElementById('fxManualBox').hidden")
+            pg.click('#createQuote')
+            pg.wait_for_function("document.querySelectorAll('#lines tr').length>0 && /importeret/.test(document.getElementById('importMessage').textContent)", timeout=15000)
+            pg.wait_for_timeout(500)
+        pg.goto(B + '/'); pg.wait_for_load_state('networkidle'); pg.wait_for_timeout(500)   # dagskursen er hentet (eller fejlet), før kursen sættes
         pg.evaluate("setAppView('quotes','#createPanel')"); pg.wait_for_timeout(500)
         drop(ccwr()); create('KL-8921')
         pg.click('#toggleRows') if pg.is_enabled('#toggleRows') else None; pg.wait_for_timeout(500)
@@ -306,8 +310,18 @@ try:
         check(tbl.count('498,31') >= 3 and '744,07' in tbl and pg.locator('[data-disc]').count() == 4,
               f'Træk-og-slip: Listepris USD vises og rabatfeltet findes på alle 4 linjer ({pg.locator("[data-disc]").count()} rabatfelter)')
         check('⚠' not in msg and '4 servicelinjer importeret' in msg, f'Importbeskeden har ingen advarsel ({msg[:120]})')
-        pg.fill('[data-disc="0"]', '60'); pg.dispatch_event('[data-disc="0"]', 'change'); pg.wait_for_timeout(800)
-        check('1.375' in pg.inner_text('#lines') or '1375' in pg.inner_text('#lines'), 'Rabat 60 % efter træk-og-slip giver salgsprisen 199,32 USD × 6,9 = 1.375,31 DKK')
+        fx_now = pg.input_value('#fx')
+        check(fx_now == '6.9', f'Kursen er den manuelle 6,9 før prisberegningen (faktisk {fx_now!r})')
+        pg.fill('[data-disc="0"]', '60'); pg.dispatch_event('[data-disc="0"]', 'change')
+        # Den konkrete linjes salgspris (sidste celle i rækken med rabatfelt 0): 498,31 × (1 − 60 %) × 6,9 = 1.375,34 DKK
+        want = '{:,.2f}'.format(float(app.money(app.D('498.31') * app.D('0.4') * app.D('6.9')))).replace(',', 'X').replace('.', ',').replace('X', '.')
+        cell = "document.querySelector('#lines tr:has([data-disc=\"0\"]) td:last-child')"
+        try:
+            pg.wait_for_function(f"(()=>{{const c={cell};const d=document.querySelector('[data-disc=\"0\"]');return c&&d&&d.value==='60.00'&&c.textContent.trim()==={json.dumps(want)}}})()", timeout=10000)
+        except Exception:
+            pass
+        got = pg.evaluate(f"(()=>{{const c={cell};return c?c.textContent.trim():null}})()")
+        check(got == want, f'Rabat 60 % efter træk-og-slip: linjens salgspris = 498,31 × 0,4 × 6,9 = {want} DKK (faktisk: {got!r}, kurs {pg.input_value("#fx")!r}, rabat {pg.input_value("[data-disc=\"0\"]")!r})')
         drop(ccwr(head_x=None, cust='TESTKUNDE UDEN LISTE A/S'), 'uden_liste.xlsx'); create('KL-8922')
         msg = pg.inner_text('#importMessage')
         check('ingen kolonne "Prorated List Price"' in msg, f'Fil uden kolonnen: tydelig besked i stedet for stille "–" ({msg[:160]})')
