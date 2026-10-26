@@ -20,6 +20,29 @@ pc (Windows, og fra v1.29.0 også Mac) på `http://127.0.0.1:8765` og gemmer all
   ældre opgaveliste, indtil de åbne punkter er flyttet til Issues. Uafklarede punkter må ikke bygges, før de er afklaret.
 - **Versionsplan:** `ROADMAP.md`.
 
+## Rollefiler, skills og underagenter (#139)
+
+- `agents/faelles.md` og `agents/roller/` beskriver rollerne fra agentopsætningen (#139, fase 1): PA & Stabschef,
+  Projektleder, Udviklingschef, Chef for fejlretning & support, Designer og Reviewer.
+- `.claude/agents/` er underagenter til Claude Code (udvikler, tester, ui-designer, dokumentation).
+  `.claude/skills/` er faste fremgangsmåder (pr-beskrivelse, test-og-kontrol, atea-design, afl-overlevering,
+  fejlrapport, versionsnote).
+- Filerne samler og henviser til reglerne i denne fil. Ingen regel i denne fil er ændret eller fjernet af dem.
+
+## Review-regler (Codex code review) – review guidelines
+
+Codex læser denne fil ved automatisk review. Rollebeskrivelsen står i `agents/roller/reviewer.md`.
+
+- Gennemgå PR'en mod issuets acceptkriterier og denne fil.
+- Rapportér kun konkrete fund med prioritet:
+  - **P1** – fejl eller datatab,
+  - **P2** – risiko eller manglende test,
+  - **P3** – forbedring.
+- Ingen stilpræferencer.
+- Kontrollér særligt: datatab, overskrivning af status og kommentar, kundedata i testfiler, manglende tests.
+- Udviklingschefen retter P1 og P2 og svarer på hvert fund. P3 må afvises med begrundelse.
+- Et review giver aldrig tilladelse til merge eller release (se "Efter review").
+
 ## Arbejdsgang (skal følges hver gang)
 
 1. **Hent seneste `main` før en ny opgave.**

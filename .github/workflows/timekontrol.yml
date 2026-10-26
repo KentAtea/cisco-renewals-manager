@@ -1,0 +1,62 @@
+# Timekontrol uden AI (#139, grundlagsdokumentet afsnit 5.5).
+#
+# En gang om dagen: finder åbne issues og PR'er, der har haft mærket i-gang eller til-review i over 2 dage, og skriver
+# en kommentar til PA'en på hver af dem. Der skrives kun én kommentar pr. gang mærket er sat (ingen daglige gentagelser).
+#
+# SLÅET FRA: den daglige kørsel sker først, når ejeren har sat repository variable TIMEKONTROL_AKTIV til ja
+# (Settings → Secrets and variables → Actions → Variables). Ejeren kan altid starte den manuelt under Actions.
+# - Ingen AI, ingen hemmeligheder ud over GitHubs egen midlertidige nøgle, ingen ændringer i koden. Maks. 5 minutter.
+name: Timekontrol
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: timekontrol
+  cancel-in-progress: false
+
+jobs:
+  kontrol:
+    name: Opgaver uden fremdrift i over 2 dage
+    if: github.event_name == 'workflow_dispatch' || vars.TIMEKONTROL_AKTIV == 'ja'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Find og kommentér
+        run: |
+          set -euo pipefail
+          MARK='<!-- timekontrol -->'
+          limit=$(date -u -d '2 days ago' +%s)
+          for label in i-gang til-review; do
+            page=1
+            while :; do
+              nums=$(gh api "repos/$REPO/issues?state=open&labels=$label&per_page=100&page=$page" --jq '.[].number')
+              [ -z "$nums" ] && break
+              for n in $nums; do
+                # Hvornår blev mærket senest sat?
+                since=$(gh api --paginate "repos/$REPO/issues/$n/events?per_page=100" \
+                  --jq ".[] | select(.event==\"labeled\" and .label.name==\"$label\") | .created_at" | tail -n 1)
+                [ -z "$since" ] && continue
+                [ "$(date -u -d "$since" +%s)" -gt "$limit" ] && continue
+                # Findes der allerede en timekontrol-kommentar efter, at mærket blev sat?
+                done_before=$(gh api "repos/$REPO/issues/$n/comments?since=$since&per_page=100" \
+                  --jq "[.[] | select(.body | contains(\"$MARK\"))] | length")
+                [ "$done_before" != "0" ] && continue
+                body="$MARK
+          Til PA & Stabschef: #$n har haft mærket \`$label\` siden ${since%%T*} (over 2 dage). Kontrollér status og næste handling.
+          (Automatisk timekontrol – ingen AI.)"
+                gh api "repos/$REPO/issues/$n/comments" -f body="$body" --silent
+                echo "Kommentar skrevet på #$n ($label siden $since)"
+              done
+              page=$((page+1))
+            done
+          done
