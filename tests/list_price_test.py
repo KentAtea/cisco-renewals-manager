@@ -37,6 +37,14 @@ L = app.parse_xlsx(quote_file())
 check([x['list_usd'] for x in L] == ['498.31', '', '', '1494.93'] and L[3]['qty'] == '3', f'list_usd fra overskriften; ugyldig/tom = ingen listepris ({[x["list_usd"] for x in L]})')
 check([x['list_usd'] for x in app.parse_xlsx(quote_file(list_col=40))] == ['498.31', '', '', '1494.93'], 'Kolonnen findes, uanset placering')
 check(all(x['list_usd'] == '' for x in app.parse_xlsx(quote_file(with_list=False))), 'Uden kolonnen: ingen listepris')
+print('1b) Talformater og overskrifter fra rigtige CCW-R-eksporter (AFL-I89-7):')
+for v, want in (('498.31', '498.31'), (498.31, '498.31'), ('744.0700000000001', '744.07'), ('498,31', '498.31'), ('1,498.31', '1498.31'),
+                ('1.498,31', '1498.31'), ('USD 498.31', '498.31'), ('498.31 USD', '498.31'), ('$498.31', '498.31'), ('\u00a0498.31 ', '498.31'),
+                ('1,498', '1498'), ('abc', ''), ('-5', ''), ('1,2,3', ''), ('', ''), (None, '')):
+    check(app.list_price(v) == want, f'list_price({v!r}) = {want!r} ({app.list_price(v)!r})')
+for h, ok in (('Prorated List Price', True), ('Prorated\u00a0List Price', True), ('Prorated List\nPrice', True), (' prorated  list price ', True),
+              ('Prorated List Price (USD)', True), ('Prorated\u200bList Price', True), ('Prorated List Price Per Unit', False), ('Unit List Price', False)):
+    check((app.list_price_column({'X': h})[0] == 'X') == ok, f'Overskrift {h!r} {"genkendes" if ok else "afvises"}')
 
 print('2) Beregning: rabat pr. linje og uændret DG uden rabat:')
 base = [{'product': 'C9300-48P', 'serial': 'FOCP0001', 'instance': '889001', 'qty': '1', 'service': 'C4P', 'major_minor': 'Major',
@@ -70,7 +78,7 @@ for d in ('99.994', '99.995', '99.999', '100.00', '1e3', 'NaN', 'Infinity'):
     except ValueError as e: ok = 'Rabat' in str(e)
     check(ok, f'Rabat {d!r} afvises (aldrig afrundet til 100 % og salgspris 0)')
 
-print('2c) Antal > 1: Prorated List Price er linjens samlede listepris (antagelse – se TODO/PR):')
+print('2c) Antal > 1: Prorated List Price er linjens samlede listepris (bekræftet 26-10-2026 på en rigtig fil):')
 q3 = {'product': 'C9300-48P', 'serial': 'FOCP0004', 'instance': '889004', 'qty': '3', 'service': 'C4P', 'major_minor': 'Major',
       'net_usd': '433.53', 'list_usd': '1494.93', 'discount': '60'}
 x = app.calculate([q3], '20', '6.5', 'USD')[0]

@@ -557,11 +557,42 @@ def preview_ea(rows,lines):
          'price_protection':min([x['price_protection'] for x in lines if x.get('price_protection')] or ['']),'price_protection_by_customer':{},
          'notes':['Cisco CX EA-fil (IB Assessment). Kunde aflæses fra End Customer GU Name – alle selskaber i koncernen kommer med.']}
 
+class QuoteLines(list):
+ """Tilbudslinjer fra CCW-R-filen med oplysning om listeprisen (list_info) til importsvaret. Opfører sig som en liste."""
+ list_info=None
+
 def list_price(value):
- """#89: Prorated List Price som tekst i USD – tom, hvis feltet mangler eller ikke er et gyldigt, ikke-negativt tal."""
- try:v=D(str(value).strip())
+ """#89: Prorated List Price i USD som tekst – tom, hvis feltet mangler eller ikke kan læses entydigt som et ikke-negativt tal.
+ AFL-I89-7: rigtige CCW-R-eksporter kan have tallet som tekst, fx "1,498.31", "498,31", "USD 498.31" eller "$498.31".
+ Regel: valutategn/-koder og mellemrum fjernes. Er både punktum og komma med, er det sidste tegn decimaltegnet. Er kun komma
+ med, er det et decimaltegn ved 1–2 cifre efter kommaet og tusindtalsskilletegn ved præcis 3 (CCW-R-priser er i USD)."""
+ raw=str(value if value is not None else '').strip()
+ if not raw:return ''
+ t=re.sub(r'(?i)usd|us\$|\$|\s','',raw.replace('\xa0','').replace('\u202f',''))
+ if '.' in t and ',' in t:
+  t=t.replace(',','') if t.rfind('.')>t.rfind(',') else t.replace('.','').replace(',','.')
+ elif ',' in t:
+  head,_,tail=t.rpartition(',')
+  if t.count(',')==1 and 1<=len(tail)<=2:t=head+'.'+tail
+  elif re.fullmatch(r'\d{1,3}(,\d{3})+',t):t=t.replace(',','')
+  else:return ''
+ if not re.fullmatch(r'\d+(\.\d+)?',t):return ''
+ try:v=D(t)
  except decimal.InvalidOperation:return ''
- return str(v) if v.is_finite() and v>=0 and str(value).strip() else ''
+ if not v.is_finite() or v<0:return ''
+ return str(v.quantize(D('0.000001')).normalize()) if v.as_tuple().exponent<-6 else str(v)
+
+def _norm_head(t):
+ """Overskrift sammenlignet uden forskel på store/små bogstaver, mellemrum, linjeskift og usynlige tegn."""
+ return re.sub(r'[\s\u200b\u200c\u200d\ufeff]+',' ',str(t or '')).strip().lower()
+
+def list_price_column(header):
+ """#89 (AFL-I89-7): kolonnen med Ciscos "Prorated List Price" – fundet på overskriften, også med usynlige tegn,
+ linjeskift eller en enhed bagefter (fx "(USD)"). Returnerer (kolonnebogstav, overskrift) eller (None, '')."""
+ for k,t in header.items():
+  n=_norm_head(t)
+  if n=='prorated list price' or re.fullmatch(r'prorated list price\s*[\(\[]\s*usd\s*[\)\]]',n):return k,str(t)
+ return None,''
 
 def parse_xlsx(data):
  ea_lines=parse_ea(_sheet_rows(data))
@@ -593,7 +624,7 @@ def parse_xlsx(data):
   # Extended Net Price (kolonne Z). Salgsprisen er derfor list_usd × (1 − rabat) for hele linjen – aldrig × antal. Ciscos
   # CCW-R-vejledning viser feltet ved siden af "unit list price" og "extended net price", men definerer det ikke. Skal
   # kontrolleres på en rigtig fil med antal > 1 (se TODO.md, #89).
-  lp_col=next((k for k,t in header.items() if str(t).strip().lower()=='prorated list price'),None)
+  lp_col,lp_head=list_price_column(header)
   result=[]
   for row,v in rows:
    if row<=27 or not v.get('A') or not v.get('Z'):continue
@@ -602,6 +633,11 @@ def parse_xlsx(data):
    if qty<=0:continue
    result.append({'row':row,'product':v.get('A',''),'description':v.get('B',''),'last_support':excel_date(v.get('C','')),'address':' '.join(part.strip() for part in (v.get('AF',''),v.get('AG','')) if part.strip()),'city':v.get('AH',''),'serial':v.get('D',''),'instance':v.get('E',''),'major_minor':v.get('F',''),'parent_instance':v.get('G',''),'service':v.get('J',''),'start':v.get('Q',''),'end':v.get('R',''),'qty':str(qty),'net_usd':str(net),'end_customer':str(v.get('AE','')).strip(),'price_protection':ccwr_date(v.get(pp_col,'')) if pp_col else '','line_type':str(v.get(lt_col,'') if lt_col else '').strip().upper(),'list_usd':list_price(v.get(lp_col,'') if lp_col else '')})
   if not result:raise ValueError('Ingen servicelinjer fundet')
+  result=QuoteLines(result)
+  # AFL-I89-7: hvad importen fandt om listeprisen – vises i tilbudsskærmen, så en manglende eller ulæselig kolonne ikke er stille
+  result.list_info={'column':lp_col or '','header':lp_head[:80],'lines':len(result),'with_price':sum(1 for x in result if x['list_usd']),
+                    'unreadable':sum(1 for row,v in rows if row>27 and lp_col and str(v.get(lp_col,'')).strip() and v.get('A') and v.get('Z')
+                                     and not list_price(v.get(lp_col,'')))}
   return result
 
 def compare_file(raw):
@@ -1903,7 +1939,7 @@ class Handler(BaseHTTPRequestHandler):
     length=int(self.headers.get('Content-Length','0'))
     if length>15_000_000:raise ValueError('Filen er for stor (maks. 15 MB)')
     from urllib.parse import unquote
-    lines=parse_xlsx(self.rfile.read(length))
+    lines=lines_all=parse_xlsx(self.rfile.read(length))
     # v1.11.7: only the chosen legal end customer's lines may enter the quote.
     chosen=unquote(self.headers.get('X-End-Customer','')).strip()
     found=sorted({x['end_customer'] for x in lines if x['end_customer']})
@@ -1911,7 +1947,9 @@ class Handler(BaseHTTPRequestHandler):
      if chosen not in found:raise ValueError('Den valgte slutkunde findes ikke i filen. Vælg filen igen.')
      lines=[x for x in lines if x['end_customer']==chosen]
     elif len(found)>1:raise ValueError('Filen indeholder flere slutkunder. Vælg slutkunde, før tilbuddet oprettes.')
-    self.respond(200,{'lines':lines,'end_customer':chosen or (found[0] if found else '')});return
+    info=getattr(lines_all,'list_info',None) or {}
+    if info:info=dict(info,lines=len(lines),with_price=sum(1 for x in lines if x.get('list_usd')))
+    self.respond(200,{'lines':lines,'end_customer':chosen or (found[0] if found else ''),'list_price':info,'version':VERSION});return
    if p=='/api/settings/proxy':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<2000:raise ValueError('Ugyldig proxyindstilling')

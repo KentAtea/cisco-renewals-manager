@@ -93,6 +93,10 @@ erstattet af **"Vis listepris og rabat"**.
   salgspris og vises kun i programmet. Uden rabat beregnes linjen som hidtil ud fra DG. "Anvend rabat" sætter rabatten på
   de valgte linjer, der har en listepris.
 - **Rabatten** skal være 0–99,99 % med højst to decimaler. Fx 99,995 afvises og bliver aldrig til 100 % og en salgspris på 0.
+- **Direkte import (rettelse efter ejerens test, AFL-I89-7):** listeprisen læses også, når CCW-R-filen har tallet som tekst
+  (fx "498,31", "1,498.31", "USD 498.31") eller overskriften har usynlige tegn, linjeskift eller "(USD)". Kan kolonnen ikke
+  findes eller læses, siger importbeskeden det, og den siger det også, hvis programmet, der kører, er ældre end siden.
+  Tidligere blev Listepris USD og Rabat % stille vist som "–".
 - **Listeprisen** læses fra CCW-R-tilbudsfilens kolonne **"Prorated List Price"** (fundet på overskriften). Den regnes som
   **linjens samlede listepris for perioden, inkl. antal** (ligesom Extended Net Price). Det er en antagelse, som skal
   kontrolleres på en rigtig fil med antal over 1 (se TODO.md). Linjer uden

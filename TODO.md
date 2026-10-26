@@ -113,6 +113,10 @@ Erstatter afsnittet "Kostpriser i kundetilbud" herunder.
   beregningen skal rettes. Opdigtet eksempel: antal 3, Prorated List Price 1.494,93, Extended Net Price 433,53 → Ciscos
   rabat 71 % som ved antal 1 (498,31 / 144,51); kunderabat 60 % → salgspris 597,97 for linjen (199,32 pr. stk.).
 - Rabat: 0–99,99 % med højst to decimaler; intervallet kontrolleres på den gemte værdi (review AFL-135-2).
+- Fejl ved ejerens test 26-10-2026 (AFL-I89-7): direkte træk-og-slip af en rigtig CCW-R-fil gav "–" på alle linjer. Rettet ved
+  at læse Prorated List Price robust (tal som tekst med komma/valuta; overskrift med usynlige tegn/linjeskift/"(USD)") og ved at
+  vise en tydelig besked, når kolonnen mangler eller ikke kan læses, eller når den kørende server er ældre end siden.
+  Den præcise årsag i ejerens fil er ikke set (filen lægges ikke på GitHub) – ejeren kontrollerer på sin fil.
 - Overgang: `quotes.include_cost` læses og skrives aldrig; nyt felt `quotes.show_list` (standard fra). Ingen sletning.
 
 ## Kostpriser i kundetilbud – #89 (ejerens beslutninger 24-10-2026) – ERSTATTET 26-10-2026
