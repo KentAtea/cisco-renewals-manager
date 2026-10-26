@@ -31,7 +31,7 @@ import baskets   # v1.31.0 (#59): fornyelseskurve
 import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.38.0'
+VERSION='1.39.2'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -597,10 +597,8 @@ def parse_xlsx(data):
   lt_col=next((k for k,t in header.items() if str(t).strip().lower()=='line type'),None)
   # #89 (ejerens korrektion 26-10-2026): Ciscos "Prorated List Price" pr. linje (USD) – findes på overskriften, ikke på placering.
   # Mangler kolonnen eller værdien, får linjen ingen listepris (og dermed ingen listepris/rabat i kundetilbuddet).
-  # ENHED (antagelse, ikke bekræftet af Cisco – review AFL-135-2): linjens samlede listepris for perioden inkl. antal, ligesom
-  # Extended Net Price (kolonne Z). Salgsprisen er derfor list_usd × (1 − rabat) for hele linjen – aldrig × antal. Ciscos
-  # CCW-R-vejledning viser feltet ved siden af "unit list price" og "extended net price", men definerer det ikke. Skal
-  # kontrolleres på en rigtig fil med antal > 1 (se TODO.md, #89).
+  # ENHED (bekræftet 26-10-2026 på en rigtig fil med antal > 1, PR #135): linjens samlede listepris for perioden inkl. antal,
+  # ligesom Extended Net Price (kolonne Z). Salgsprisen er derfor list_usd × (1 − rabat) for hele linjen – aldrig × antal.
   lp_col=next((k for k,t in header.items() if str(t).strip().lower()=='prorated list price'),None)
   result=[]
   for row,v in rows:

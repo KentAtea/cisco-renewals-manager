@@ -41,6 +41,21 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
   (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
 
+## Udgivelse v1.39.1 – #131 (26-10-2026)
+
+- Erstatter testkandidaten v1.39.0, som blev sat i bero, fordi "Medtag kostpriser" kunne vise kostpris på kundetilbuddet.
+- v1.39.1 = v1.39.0 (nedenfor) + #89-rettelsen "Vis listepris og rabat" (PR #135, lagt sammen 26-10-2026).
+- Klargøring af v1.39.1 til ejerens egen afprøvning godkendt 26-10-2026. Merge af #132, udlevering til teamet,
+  kundeadgang og kundepilot kræver fortsat ejerens udtrykkelige godkendelse.
+
+## Udgivelse v1.39.0 – #131 (25-10-2026) – erstattet af v1.39.1
+
+- Samlet testpakke: #95 fase B (PR #97 model, afgrænsning og kunde-API; PR #100 fanen Kundeportal og "Vis som kunde").
+  Bygger oven på v1.38.0. Ikke med: PR #106 (#54, v1.40.0), #117 og #118.
+- Intern demo: ingen kundelogin, ingen åbning mod internettet, ikke godkendt Atea-design (logo er pladsholder).
+- Klargøring godkendt (#131). Merge af release-PR'en, ejerens test, udlevering, kundeadgang og kundepilot er separate
+  trin, som kræver ejerens udtrykkelige godkendelse.
+
 ## Udgivelse v1.38.0 – #127 (25-10-2026)
 
 - Samlet pakke: #75 (PR #123 booking med NEW, PR #124 tilbud fra gentegningskladde, PR #126 sikker kobling af tilbud uden kladde).
@@ -98,7 +113,9 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 
 ## Navision-journal – #137 (fejl meldt 26-10-2026, høj prioritet)
 
-- Udviklingsstart og høj prioritet godkendt af ejeren 26-10-2026 (#137). Version, merge og udgivelse er ikke godkendt.
+- Udviklingsstart og høj prioritet godkendt af ejeren 26-10-2026 (#137). **Versionsplacering v1.39.2 godkendt af ejeren
+  26-10-2026** (v1.39.2 = v1.39.1 + #137; PR #138 bygger på release-grenen for #132). Merge og udgivelse er ikke godkendt.
+- Afprøvning i Navisions testmiljø: `NAVISION_TEST_137.md` (antal 1 og 2, datoer, salgsbeløb og kostprisens betydning).
 - Fra- og Tildato eksporteres som Excel-datotal (`app.journal_date`, samme entydige formater som `ccwr_date`). Tom eller
   tvetydig dato stopper eksporten med en liste over linjerne – datoen gættes ikke.
 - Kolonne L "Salgspris i kundens valuta" = linjens samlede salgspris (`sales_dkk`, som kundetilbuddets linjetotal).
@@ -113,14 +130,16 @@ Erstatter afsnittet "Kostpriser i kundetilbud" herunder.
 - Fluebenet "Vis listepris og rabat" (kun Renewal, gemt på tilbuddet, bekræftelse, ny version arver, kopi starter fra)
   viser pr. linje Prorated List Price og Rabat % i kundens Excel og PDF. Intet rabatbeløb.
 - Kunderabat pr. linje: salgspris = Prorated List Price × (1 − rabat %). Intern DG/DB genberegnes ud fra kostpris og
-  salgspris. Linjer uden rabat beregnes som hidtil ud fra DG (udviklerens løsning – til ejerens vurdering i PR'en).
-- Listeprisen læses fra CCW-R-tilbudsfilens kolonne "Prorated List Price". **Enhed – antagelse, ikke bekræftet:** linjens
-  samlede listepris for perioden inkl. antal (som Extended Net Price). Ciscos CCW-R-vejledninger nævner feltet ved siden af
+  salgspris. **Tom kunderabat bruger den eksisterende DG-beregning – også på nye linjer med listepris (ejerens beslutning
+  26-10-2026, PR #135-kommentar 6413505617).**
+- Listeprisen læses fra CCW-R-tilbudsfilens kolonne "Prorated List Price". **Enhed – bekræftet 26-10-2026:** linjens
+  samlede listepris for perioden inkl. antal (som Extended Net Price). Kontrolleret lokalt på en rigtig CCW-R-tilbudsfil med
+  antal over 1 (PR #135-kommentar 6413487181; filen og priserne er ikke lagt på GitHub). Intern kostpris kommer fortsat
+  direkte fra Extended Net Price – aldrig genskabt fra Ciscos afrundede rabat. Ciscos CCW-R-vejledninger nævner feltet ved siden af
   "unit list price" og "extended net price", men definerer det ikke.
-  **Kontrol (ejeren, på en rigtig CCW-R-tilbudsfil – intet lægges på GitHub):** find en linje med antal over 1 og en linje
+  **Kontrolmetode (brugt 26-10-2026; intet lægges på GitHub):** find en linje med antal over 1 og en linje
   med samme produkt og serviceniveau med antal 1. Er Extended Net Price ÷ Prorated List Price (Ciscos rabat) ens på de to
-  linjer, er antagelsen rigtig. Er den ca. antal gange større på linjen med antal over 1, er feltet pr. stk., og
-  beregningen skal rettes. Opdigtet eksempel: antal 3, Prorated List Price 1.494,93, Extended Net Price 433,53 → Ciscos
+  linjer, er feltet en linjetotal (resultatet 26-10-2026). Havde den været ca. antal gange større, ville feltet være pr. stk. Opdigtet eksempel: antal 3, Prorated List Price 1.494,93, Extended Net Price 433,53 → Ciscos
   rabat 71 % som ved antal 1 (498,31 / 144,51); kunderabat 60 % → salgspris 597,97 for linjen (199,32 pr. stk.).
 - Rabat: 0–99,99 % med højst to decimaler; intervallet kontrolleres på den gemte værdi (review AFL-135-2).
 - Overgang: `quotes.include_cost` læses og skrives aldrig; nyt felt `quotes.show_list` (standard fra). Ingen sletning.
