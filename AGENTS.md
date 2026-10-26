@@ -598,6 +598,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Én fornyelse ad gangen (v1.23.0/v1.23.1) | `python tests/period_test.py` · med server: `python tests/period_ui_test.py` |
 | Statuskategorier (v1.24.0) | `python tests/status_category_test.py` · med server: `python tests/status_category_ui_test.py` |
 | Navision-udtræk (v1.24.1/v1.24.2) | `python tests/journal_optout_test.py` · med server: `python tests/journal_error_ui_test.py` |
+| Navision-journal: Fra-/Tildato som Excel-datoer, salgsbeløb = linjetotal ved antal > 1 (#137) | `python tests/journal_137_test.py` |
 | Teams og rettigheder (v1.25.0) | `python tests/users_test.py` · `python tests/home_subs_access_test.py` · med server (tom database): `python tests/access_test.py` · `python tests/teams_ui_test.py` · `python tests/home_access_test.py` |
 | Fornyelsesoverblik og ens kategorisering (v1.27.0) | `python tests/renewal_v127_test.py` · med server (efter `http_test.py`): `python tests/renewal_v127_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |

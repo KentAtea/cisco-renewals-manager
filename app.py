@@ -313,6 +313,14 @@ def journal_unit_price(total,qty):
   unit=(total/qty).quantize(D(1).scaleb(-places),rounding=decimal.ROUND_HALF_EVEN)
   if money(unit*qty)==total:return unit
  raise ValueError('Journalens enhedspris kan ikke afstemmes med linjens salgspris')
+
+def journal_date(value):
+ """#137: Fra-/Tildato til Navision-journalen som et rigtigt Excel-datotal (dage siden 30-12-1899).
+ Navision-importen læser ikke tekstdatoer som '23-Nov-2026', så alle entydige CCW-R-formater (Excel-tal, ÅÅÅÅ-MM-DD,
+ DD-Mon-ÅÅÅÅ, Mon DD, ÅÅÅÅ) omregnes med ccwr_date. Tom eller tvetydig dato (fx 03/04/2027) giver None – datoen gættes ikke."""
+ iso=ccwr_date(value)
+ if not iso:return None
+ return (datetime.date.fromisoformat(iso)-datetime.date(1899,12,30)).days
 NS={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 
 def init():
@@ -895,6 +903,19 @@ def make_xlsx(quote,kind):
    raise ValueError(f"Navision-varenummer mangler for {len(missing)} linje{'r' if len(missing)>1 else ''}. Servicekoden skal have en verificeret "
                     "mapping til Navision, før der kan eksporteres (gælder også fravalgte linjer):\n"+'\n'.join(missing[:50])+
                     (f"\n… og {len(missing)-50} linjer mere" if len(missing)>50 else ''))
+  # #137: Fra- og Tildato skal kunne læses af Navision. En tom eller tvetydig dato gættes ikke – eksporten stoppes, og
+  # alle berørte linjer nævnes (samme mønster som manglende varenummer).
+  bad=[]
+  for i,x in enumerate(lines,1):
+   wrong=[(f"{lbl} '{str(x.get(k)).strip()}'" if str(x.get(k) or '').strip() else f"{lbl} tom")
+          for k,lbl in (('start','Fradato'),('end','Tildato')) if journal_date(x.get(k)) is None]
+   if wrong:
+    bad.append(f"Linje {i}: {x.get('product') or '(uden varenr.)'}, serienr. {x.get('serial') or '–'}, instans {x.get('instance') or '–'}"
+               f"{' (fravalgt)' if x.get('excluded') is True else ''} – {', '.join(wrong)}")
+  if bad:
+   raise ValueError(f"Fra-/Tildato kan ikke læses entydigt for {len(bad)} linje{'r' if len(bad)>1 else ''}. Navision kræver begge datoer. "
+                    "Kontrollér datoerne i CCW-R-filen (fx 23-Nov-2026 eller ÅÅÅÅ-MM-DD), før der eksporteres:\n"+'\n'.join(bad[:50])+
+                    (f"\n… og {len(bad)-50} linjer mere" if len(bad)>50 else ''))
  currency=quote['currency'] or 'DKK'
  lang=quote['language'] if 'language' in quote.keys() and quote['language']=='en' else 'da'
  if customer:lines=[x for x in lines if str(x.get('major_minor','')).lower()!='minor']
@@ -908,8 +929,13 @@ def make_xlsx(quote,kind):
   parent=''
   for x in lines:
    if str(x.get('major_minor','')).lower()=='major':parent=x.get('instance','')
-   qty=D(x['qty']);cost=D(x['net_usd'])/qty;sell=journal_unit_price(x['sales_dkk'],qty)
-   data.append(['',x['product'],str(x['serial']),str(x['instance']),float(qty),journal_service_code(x),'',float(x['start']) if str(x.get('start','')).replace('.','',1).isdigit() else x.get('start',''),float(x['end']) if str(x.get('end','')).replace('.','',1).isdigit() else x.get('end',''),float(cost.quantize(D('.01'),rounding=decimal.ROUND_HALF_EVEN)),'',float(sell),'','','',parent if str(x.get('major_minor','')).lower()=='minor' else '','Fravalgt' if x.get('excluded') is True else '','',''])
+   # #137 (fejl meldt 26-10-2026): Navision bruger "Salgspris i kundens valuta" (kolonne L) som linjens beløb for perioden
+   # og ganger IKKE med Antal (observeret import: antal 2 gav totalbeløb = én enheds pris). Kolonne L er derfor linjens
+   # samlede salgspris i DKK – samme beløb som kundetilbuddets linjetotal (sales_dkk, afrundet til øre). Antal 1 er uændret.
+   # Kostprisen (kolonne J) er bevidst UÆNDRET (pris pr. enhed = Extended Net Price / antal): Navisions betydning af feltet
+   # er ikke bekræftet og må ikke ændres ud fra et gæt (#137). Skal kontrolleres ved en testimport med antal 2.
+   qty=D(x['qty']);cost=D(x['net_usd'])/qty;sell=money(x['sales_dkk'])
+   data.append(['',x['product'],str(x['serial']),str(x['instance']),float(qty),journal_service_code(x),'',journal_date(x.get('start')),journal_date(x.get('end')),float(cost.quantize(D('.01'),rounding=decimal.ROUND_HALF_EVEN)),'',float(sell),'','','',parent if str(x.get('major_minor','')).lower()=='minor' else '','Fravalgt' if x.get('excluded') is True else '','',''])
   widths=[22]*19;sheetname='Journal'
  def col_name(n):
   s=''

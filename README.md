@@ -78,6 +78,23 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+## Kommende version – Navision-journal: datoer og salgsbeløb ved antal over 1 (#137, fejlrettelse)
+*Ikke udgivet endnu. VERSION er uændret; versionsnummeret fastlægges af ejeren.*
+
+**Fejl meldt 26-10-2026 (høj prioritet):** Ved import af Navision-journalen manglede Fra- og Tildato, og salgsbeløbet
+svarede kun til én enhed, når en linje havde antal over 1.
+- **Fra- og Tildato** eksporteres nu altid som rigtige Excel-datoer – også når CCW-R-filen har datoen som tekst
+  (fx 23-Nov-2026). Tidligere blev tekstdatoer skrevet som tekst, som Navision ikke læser.
+- En tom eller tvetydig dato (fx 03/04/2027 – dag og måned kan ikke skelnes) **gættes ikke**. Eksporten stoppes med en
+  besked, der nævner alle berørte linjer (samme måde som ved manglende Navision-varenummer).
+- **Salgspris i kundens valuta (kolonne L)** er nu linjens samlede salgspris – det samme beløb som linjetotalen i
+  kundetilbuddet. Eksempel: antal 2 × 23.978,42 DKK = 47.956,84 DKK. Antal 1 er uændret. Ingen øreforskelle.
+- **Kostprisen (kolonne J) er bevidst uændret** (pris pr. enhed). Navisions betydning af feltet er ikke bekræftet og
+  ændres ikke ud fra et gæt. **Kontrol hos ejeren:** importér en journal med en linje med antal 2 i Navisions testmiljø,
+  og se, om kostprisen i Navision bliver pr. enhed eller for hele linjen.
+- Kundetilbud (Excel/PDF) er uændret. Journalen er fortsat intern og skal kontrolleres manuelt før import.
+- Test: `python tests/journal_137_test.py`.
+
 ## Kommende version – Listepris og rabat i stedet for kostpris (#89, rettelse)
 *Ikke udgivet endnu. VERSION er uændret; versionsnummeret fastlægges ved næste pakke.*
 

@@ -96,6 +96,16 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Navision-journal – #137 (fejl meldt 26-10-2026, høj prioritet)
+
+- Udviklingsstart og høj prioritet godkendt af ejeren 26-10-2026 (#137). Version, merge og udgivelse er ikke godkendt.
+- Fra- og Tildato eksporteres som Excel-datotal (`app.journal_date`, samme entydige formater som `ccwr_date`). Tom eller
+  tvetydig dato stopper eksporten med en liste over linjerne – datoen gættes ikke.
+- Kolonne L "Salgspris i kundens valuta" = linjens samlede salgspris (`sales_dkk`, som kundetilbuddets linjetotal).
+  Grundlag: ejerens observerede import i #137 (Navision ganger ikke med Antal). Navisions masterskabelon er ikke set.
+- **Uafklaret:** kolonne J "Kostpris i Leverandør Valuta" er uændret pr. enhed. Ejeren kontrollerer med en testimport
+  med antal 2, om Navision forventer pr. enhed eller linjebeløb. Ændres først efter den kontrol.
+
 ## Listepris og rabat i kundetilbud – #89 (ejerens korrektion 26-10-2026)
 
 Erstatter afsnittet "Kostpriser i kundetilbud" herunder.
