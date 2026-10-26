@@ -321,7 +321,8 @@ try:
         except Exception:
             pass
         got = pg.evaluate(f"(()=>{{const c={cell};return c?c.textContent.trim():null}})()")
-        check(got == want, f'Rabat 60 % efter træk-og-slip: linjens salgspris = 498,31 × 0,4 × 6,9 = {want} DKK (faktisk: {got!r}, kurs {pg.input_value("#fx")!r}, rabat {pg.input_value("[data-disc=\"0\"]")!r})')
+        fx_used, disc_used = pg.input_value('#fx'), pg.input_value('[data-disc="0"]')
+        check(got == want, f'Rabat 60 % efter træk-og-slip: linjens salgspris = 498,31 × 0,4 × 6,9 = {want} DKK (faktisk: {got!r}, kurs {fx_used!r}, rabat {disc_used!r})')
         drop(ccwr(head_x=None, cust='TESTKUNDE UDEN LISTE A/S'), 'uden_liste.xlsx'); create('KL-8922')
         msg = pg.inner_text('#importMessage')
         check('ingen kolonne "Prorated List Price"' in msg, f'Fil uden kolonnen: tydelig besked i stedet for stille "–" ({msg[:160]})')
