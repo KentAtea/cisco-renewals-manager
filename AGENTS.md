@@ -782,7 +782,11 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   aldrig i en kundeleverance (Excel, PDF, forhåndsvisning – heller ikke skjulte kolonner, faner, formler eller metadata).
   Kundetilbuddets ekstra kolonner findes kun i `app.list_columns` (Prorated List Price og Rabat %, kun med `quotes.show_list`
   på et Renewal-tilbud). Det gamle felt `quotes.include_cost` læses og skrives aldrig. Kunderabat pr. linje (`discount`):
-  salgspris = `list_usd` × (1 − rabat); uden rabat gælder DG (`calculate`). Navision-journalen er intern.
+  salgspris = `list_usd` × (1 − rabat); uden rabat gælder DG (`calculate`). Navision-journalen er intern. Listeprisen læses
+  kun med `app.list_price`/`app.list_price_column` (robust over for tekst-tal og usynlige tegn); `/api/import` returnerer
+  `list_price` (kolonne, antal med pris, ulæselige) og `version`, så siden kan sige det, når listeprisen mangler.
+  Formatvalg i `parse_xlsx`: EA-fil kun ved EA-oplysninger øverst (`_is_ea_file`); ellers CCW-R, når række 27 passer
+  (`_is_ccwr_quote`) – også med "End Customer GU Name". `list_price` returnerer altid et decimaltal uden eksponent.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

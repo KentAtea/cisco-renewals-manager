@@ -37,6 +37,44 @@ L = app.parse_xlsx(quote_file())
 check([x['list_usd'] for x in L] == ['498.31', '', '', '1494.93'] and L[3]['qty'] == '3', f'list_usd fra overskriften; ugyldig/tom = ingen listepris ({[x["list_usd"] for x in L]})')
 check([x['list_usd'] for x in app.parse_xlsx(quote_file(list_col=40))] == ['498.31', '', '', '1494.93'], 'Kolonnen findes, uanset placering')
 check(all(x['list_usd'] == '' for x in app.parse_xlsx(quote_file(with_list=False))), 'Uden kolonnen: ingen listepris')
+print('1b) Talformater og overskrifter fra rigtige CCW-R-eksporter (AFL-I89-7):')
+for v, want in (('498.31', '498.31'), (498.31, '498.31'), ('744.0700000000001', '744.07'), ('498,31', '498.31'), ('1,498.31', '1498.31'),
+                ('1.498,31', '1498.31'), ('USD 498.31', '498.31'), ('498.31 USD', '498.31'), ('$498.31', '498.31'), ('\u00a0498.31 ', '498.31'),
+                ('1,498', '1498'), ('abc', ''), ('-5', ''), ('1,2,3', ''), ('', ''), (None, ''),
+                ('1 498,31', '1498.31'), ('US$ 498.31', '498.31'), ('1,498,000.5', '1498000.5'),
+                ('1000.0000001', '1000'), ('100.00000001', '100'), ('1000.00', '1000'), (1000.0, '1000'), (1e16, '10000000000000000'),
+                ('1,49.83', ''), ('1.49,83', ''), ('1USD2', ''), ('1E+3', ''), ('5e2', ''), ('498.31USD9', '')):
+    check(app.list_price(v) == want, f'list_price({v!r}) = {want!r} ({app.list_price(v)!r})')
+for v in ('498.31', '1000.0000001', '100.00000001', 1000.0, '1,498.31', '498,31', '744.0700000000001', 0.5):
+    once = app.list_price(v)
+    check(app.list_price(once) == once and 'E' not in once.upper(), f'Idempotent og uden eksponent: {v!r} → {once!r} → {app.list_price(once)!r}')
+for h, ok in (('Prorated List Price', True), ('Prorated\u00a0List Price', True), ('Prorated List\nPrice', True), (' prorated  list price ', True),
+              ('Prorated List Price (USD)', True), ('Prorated\u200bList Price', True), ('Prorated List Price Per Unit', False), ('Unit List Price', False)):
+    check((app.list_price_column({'X': h})[0] == 'X') == ok, f'Overskrift {h!r} {"genkendes" if ok else "afvises"}')
+
+print('1c) Formatvalg: CCW-R-tilbudsfil med "End Customer GU Name" er IKKE en EA-fil (review AFL-136-2, P1):')
+def minimal(gu=True, meta=False):
+    """Reviewerens minimumsfil: række 27 A/S/X/Z/AC/AE; række 28 med værdier."""
+    b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet()
+    if meta: ws.write_string(3, 1, 'IB Assessment Number'); ws.write_string(3, 2, '9001')
+    for c, t in ((0, 'Product Number'), (18, 'Quantity'), (23, 'Prorated List Price'), (25, 'Extended Net Price'), (30, 'End Customer Name')) + (((28, 'End Customer GU Name'),) if gu else ()):
+        ws.write_string(26, c, t)
+    ws.write_string(27, 0, 'TEST-PRODUCT'); ws.write_number(27, 18, 1); ws.write_number(27, 23, 500); ws.write_number(27, 25, 150); ws.write_string(27, 30, 'TEST CUSTOMER')
+    if gu: ws.write_string(27, 28, 'TEST GROUP')
+    wb.close(); return b.getvalue()
+m = app.parse_xlsx(minimal())
+check(len(m) == 1 and m[0].get('fmt') != 'ea' and m[0]['list_usd'] == '500' and getattr(m, 'list_info', {}).get('column') == 'X' and m[0]['end_customer'] == 'TEST CUSTOMER',
+      f"Minimumsfil med GU-kolonne: CCW-R, list_usd 500, list_info, slutkunde fra End Customer Name ({m[0].get('fmt')}, {m[0].get('list_usd')!r}, {getattr(m, 'list_info', None)})")
+cl, _ = app.compare_file(minimal())
+check(cl[0]['list_usd'] == '500', '"Sammenhold med CCWR-eksport" afviser ikke længere filen som EA-fil')
+check(app.parse_xlsx(minimal(meta=True))[0].get('fmt') == 'ea', 'En fil med EA-oplysninger (IB Assessment) øverst læses stadig som EA')
+for v in ('1000.0000001', '100.00000001'):
+    ln = dict(app.parse_xlsx(quote_file())[0], list_usd=app.list_price(v), discount='60')
+    x = app.calculate([ln], '20', '6.5', 'USD')[0]
+    check(x['list_usd'] == app.list_price(v) and x['discount'] == '60.00' and x['sales_usd'] == str(app.money(app.D(app.list_price(v)) * app.D('0.4'))),
+          f'Import → beregning med rabat: listepris {v!r} bevares ({x["list_usd"]}, salgspris {x["sales_usd"]})')
+    again = app.calculate([dict(x)], '20', '6.5', 'USD')[0]
+    check(again['list_usd'] == x['list_usd'] and again['sales_usd'] == x['sales_usd'], 'Gem → genindlæs → ny beregning giver samme listepris og salgspris')
 
 print('2) Beregning: rabat pr. linje og uændret DG uden rabat:')
 base = [{'product': 'C9300-48P', 'serial': 'FOCP0001', 'instance': '889001', 'qty': '1', 'service': 'C4P', 'major_minor': 'Major',
@@ -70,7 +108,7 @@ for d in ('99.994', '99.995', '99.999', '100.00', '1e3', 'NaN', 'Infinity'):
     except ValueError as e: ok = 'Rabat' in str(e)
     check(ok, f'Rabat {d!r} afvises (aldrig afrundet til 100 % og salgspris 0)')
 
-print('2c) Antal > 1: Prorated List Price er linjens samlede listepris (antagelse – se TODO/PR):')
+print('2c) Antal > 1: Prorated List Price er linjens samlede listepris (bekræftet 26-10-2026 på en rigtig fil):')
 q3 = {'product': 'C9300-48P', 'serial': 'FOCP0004', 'instance': '889004', 'qty': '3', 'service': 'C4P', 'major_minor': 'Major',
       'net_usd': '433.53', 'list_usd': '1494.93', 'discount': '60'}
 x = app.calculate([q3], '20', '6.5', 'USD')[0]
