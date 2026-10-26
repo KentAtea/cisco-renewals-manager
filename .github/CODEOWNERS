@@ -1,0 +1,4 @@
+# Ejeren (Kent) ejer alt i repoet (#139, grundlagsdokumentet afsnit 5.2) og bliver automatisk bedt om review.
+# Krav om godkendelse fra code owners er IKKE slået til: GitHub lader ikke en PR's forfatter godkende sin egen PR,
+# og PR'er fra agenter på Kents konto har Kent som forfatter. Se PR #140 – kræver Kents beslutning før det slås til.
+* @KentAtea

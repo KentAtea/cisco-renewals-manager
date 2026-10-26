@@ -1,0 +1,96 @@
+# Claude GitHub Action – Udviklingschef (#139, grundlagsdokumentet afsnit 5.3).
+#
+# SLÅET FRA: workflowet kører først, når ejeren
+#   1) har installeret Claude GitHub-appen på repoet,
+#   2) har lagt nøglen ind som repository secret CLAUDE_CODE_OAUTH_TOKEN (lavet med `claude setup-token`), og
+#   3) har sat repository variable CLAUDE_WORKFLOW_AKTIV til ja (Settings → Secrets and variables → Actions → Variables).
+# Mangler punkt 3, springes jobbet over. Mangler nøglen, stopper kørslen med en tydelig besked.
+#
+# - Kører på ejerens Claude-abonnement (OAuth-nøgle), ikke API (ejerens beslutning 26-10-2026).
+# - Starter kun, når mærket godkendt sættes af ejerens konto, eller når ejerens konto skriver @claude i en kommentar.
+#   PA'en arbejder gennem ejerens konto, så kun KentAtea er tilladt. Alle andre stoppes.
+# - Issues med mærket fejl bruger rollen Chef for fejlretning & support (afsnit 5.1); ellers Udviklingschef.
+# - Tidsgrænse 60 minutter pr. kørsel. Merger aldrig.
+name: Udviklingschef (Claude)
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  id-token: write
+
+concurrency:
+  group: claude-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  byg:
+    name: Byg godkendt issue
+    if: >-
+      vars.CLAUDE_WORKFLOW_AKTIV == 'ja' &&
+      github.event_name == 'issues' &&
+      github.event.label.name == 'godkendt' &&
+      github.event.sender.login == 'KentAtea' &&
+      github.event.issue.pull_request == null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Kontrollér, at nøglen er lagt ind
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Nøglen CLAUDE_CODE_OAUTH_TOKEN mangler. Ejeren skal lægge den ind under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+      - name: Hent koden
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Claude
+        uses: anthropics/claude-code-action@925afb53776cf1a2b738c6bdbed37b4d4000ef13 # v1.0.262
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Issue: #${{ github.event.issue.number }} i ${{ github.repository }}.
+            Du er ${{ contains(github.event.issue.labels.*.name, 'fejl') && 'chef for fejlretning & support' || 'udviklingschef' }}.
+            Læs agents/roller/${{ contains(github.event.issue.labels.*.name, 'fejl') && 'fejlretning-support' || 'udviklingschef' }}.md, agents/faelles.md og AGENTS.md.
+            Byg issuet, kør tests og opret en PR. Merge aldrig.
+
+  svar:
+    name: Svar på @claude
+    if: >-
+      vars.CLAUDE_WORKFLOW_AKTIV == 'ja' &&
+      github.event_name == 'issue_comment' &&
+      contains(github.event.comment.body, '@claude') &&
+      github.event.comment.user.login == 'KentAtea'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Kontrollér, at nøglen er lagt ind
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Nøglen CLAUDE_CODE_OAUTH_TOKEN mangler. Ejeren skal lægge den ind under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+      - name: Hent koden
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Uden prompt svarer Claude på selve kommentaren (@claude). Rollen og reglerne læses fra CLAUDE.md/AGENTS.md.
+      - name: Claude
+        uses: anthropics/claude-code-action@925afb53776cf1a2b738c6bdbed37b4d4000ef13 # v1.0.262
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

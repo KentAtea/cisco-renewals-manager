@@ -20,6 +20,29 @@ pc (Windows, og fra v1.29.0 også Mac) på `http://127.0.0.1:8765` og gemmer all
   ældre opgaveliste, indtil de åbne punkter er flyttet til Issues. Uafklarede punkter må ikke bygges, før de er afklaret.
 - **Versionsplan:** `ROADMAP.md`.
 
+## Rollefiler, skills og underagenter (#139)
+
+- `agents/faelles.md` og `agents/roller/` beskriver rollerne fra agentopsætningen (#139, fase 1): PA & Stabschef,
+  Projektleder, Udviklingschef, Chef for fejlretning & support, Designer og Reviewer.
+- `.claude/agents/` er underagenter til Claude Code (udvikler, tester, ui-designer, dokumentation).
+  `.claude/skills/` er faste fremgangsmåder (pr-beskrivelse, test-og-kontrol, atea-design, afl-overlevering,
+  fejlrapport, versionsnote).
+- Filerne samler og henviser til reglerne i denne fil. Ingen regel i denne fil er ændret eller fjernet af dem.
+
+## Review-regler (Codex code review) – review guidelines
+
+Codex læser denne fil ved automatisk review. Rollebeskrivelsen står i `agents/roller/reviewer.md`.
+
+- Gennemgå PR'en mod issuets acceptkriterier og denne fil.
+- Rapportér kun konkrete fund med prioritet:
+  - **P1** – fejl eller datatab,
+  - **P2** – risiko eller manglende test,
+  - **P3** – forbedring.
+- Ingen stilpræferencer.
+- Kontrollér særligt: datatab, overskrivning af status og kommentar, kundedata i testfiler, manglende tests.
+- Udviklingschefen retter P1 og P2 og svarer på hvert fund. P3 må afvises med begrundelse.
+- Et review giver aldrig tilladelse til merge eller release (se "Efter review").
+
 ## Arbejdsgang (skal følges hver gang)
 
 1. **Hent seneste `main` før en ny opgave.**
@@ -629,6 +652,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
 | Forsidens hastighed (#84, v1.35.3) | `python tests/home_speed_test.py` (stor: `python tests/home_speed_test.py 300000`) · med server: `python tests/home_speed_ui_test.py` |
+| Timekontrol-workflowet: højst én kommentar pr. mærkeperiode, alle sider, API-fejl giver fejlet kørsel (#139, review af PR #140) | `python tests/timekontrol_test.py` (kræver bash og jq; falsk `gh`, intet sendes til GitHub; ikke i suiten `ci`, fordi jq ikke findes på alle pc'er) |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
 Kendte begrænsninger: Uden internet fejler hentning af ECB-valutakurs (HTTP 503 i `ui_test`) – det er forventet.
