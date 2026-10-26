@@ -78,7 +78,10 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.39.0 – samlet pakke (25-10-2026)
+# v1.39.1 – samlet pakke (26-10-2026)
+**Erstatter testkandidaten v1.39.0**, som ikke blev udleveret: den indeholdt "Medtag kostpriser", som kunne vise Ateas
+kostpris på kundetilbuddet (#89). v1.39.1 = v1.39.0 + rettelsen **"Vis listepris og rabat"** (#89, PR #135).
+
 Dette er en **intern demo af en kundeportal** (#95). Pakken bygger oven på v1.38.0 (#131). Ejeren afprøver pakken på
 Windows med en **kopi af programmappen og testdatabasen**, før den eventuelt udleveres til teamet. Programmet kører
 fortsat kun som testmiljø.
@@ -92,12 +95,15 @@ Atea-design, og logoet er en pladsholder. Ingen kunde har adgang.
 | **"Vis som kunde":** viser, hvad en kundebruger ville se. Kun læsning, og et gult bånd viser, at det er en forhåndsvisning. Visningen indeholder antal enheder, "udløber inden for 30/60/90/180 dage", søgning og filtre, enhedsopslag, EA-aftaler og den fælles kontakt | #95 / #100 |
 | **Kundeportalbrugere og adgang:** opret opdigtede kundebrugere, og giv dem adgang til **udvalgte Cisco-kundekonti (selskaber)**, ét ad gangen. Adgang gives aldrig automatisk via team eller koncern (GU), og nye konti kommer ikke med af sig selv. Adgang ændres med "Vis ændringen" → årsag → "Gem adgang". Tilbagekald kræver årsag, og intet slettes | #95 / #97, #100 |
 | **Afgrænsning på serveren:** serveren udleverer kun de tildelte konti og ikke andre selskaber. Interne felter som status, kommentarer, tilbud, priser og medarbejdere udleveres heller ikke. En konto, som hos Cisco ligger under en anden eller flere GU'er, giver ingen adgang ("I bero") | #95 / #97 |
+| **Kundetilbud: "Vis listepris og rabat" i stedet for "Medtag kostpriser"** – kostpris, DG og rabatbeløb kommer aldrig på kundetilbuddet. Med valget viser Excel og PDF pr. linje Prorated List Price og Rabat %. Kunderabat kan sættes pr. linje (salgspris = listepris × (1 − rabat)); tom rabat = DG som hidtil | #89 / #135 |
 | **Enheder og EA ud fra dokumenterede kilder:** enheder kommer kun fra Ciscos data (CCW-R, hovedlinjer for service og licenser) med "sidst set hos Cisco". EA-aftaler vises kun for rigtige aftaler, der hører til en tildelt konto via subscription-ID. Ingen bookingoplysninger | #95 / #97 |
 
 **Før afprøvning – vigtigt**
 - **Brug en kopi af testdatabasen.** Opdateringen ændrer ingen eksisterende status, tilbud, kladder, brugere, rettigheder
   eller indstillinger.
 - **Ingen får den nye ret af sig selv** (undtagen administrator). Retten "Kundeportal" gives under **Brugere og adgang**.
+- **"Medtag kostpriser" er væk.** Tilbud, der havde det slået til, viser intet ekstra efter opdateringen. "Vis listepris og
+  rabat" skal vælges og bekræftes på ny pr. tilbud. Tilbud oprettet før v1.39.1 har ingen listepris – importér CCW-R-filen igen.
 - **Brug kun opdigtede kundebrugere** (fx `kunde@example.com`). Kontakten på kundens forside er en fælles teamadresse,
   aldrig en navngiven medarbejder.
 
@@ -106,13 +112,43 @@ Atea-design, og logoet er en pladsholder. Ingen kunde har adgang.
 - **Vis som kunde:** kun den tildelte konto vises. Ingen andre selskaber og ingen interne felter.
 - Fjern adgangen, og vis igen: kontoen er væk. Tilbagekald brugeren med en årsag.
 - En profil uden retten "Kundeportal" ser ikke fanen.
+- **Tilbud:** importér en CCW-R-tilbudsfil, sæt rabat på en linje, slå "Vis listepris og rabat" til, gem, og hent Excel og
+  PDF. Kontrollér, at listepris, rabat og salgspris passer, og at kostpris og DG ikke står nogen steder. Slå valget fra igen.
 
-**Data og migration:** to nye tabeller, `portal_users` og `portal_grants`. De oprettes ved opstart, og intet slettes. Der er
-ingen ændringer i import, eksport, status eller eksisterende rettigheder. `renewals.db` røres ikke af opdateringen.
+**Data og migration:** to nye tabeller, `portal_users` og `portal_grants`, og en ny kolonne `quotes.show_list` (standard fra).
+De oprettes ved opstart, og intet slettes. `quotes.include_cost` bevares som historik, men bruges ikke. Kundetilbuddets
+Excel/PDF er ændret (#89); ingen ændringer i import af andre filer, status eller eksisterende rettigheder. `renewals.db` røres ikke af opdateringen.
 
 **Afprøvet:** den fælles testkørsel, de målrettede kundeportal-, adgangs- og navigationstests og en opgradering fra
-v1.38.0-pakken med opdigtede data på Linux. Detaljer står på #131. Ikke afprøvet: Windows, fysisk Mac, skærmlæser og
+v1.38.0- og v1.39.0-pakken med opdigtede data på Linux. Detaljer står på #131. Ikke afprøvet: Windows, fysisk Mac, skærmlæser og
 ejerens egne testdata. Det sker i ejerens afprøvning.
+
+## v1.39.1 – Listepris og rabat i stedet for kostpris (#89, PR #135)
+
+**Ejerens korrektion 26-10-2026:** Ateas kostpris må aldrig stå på et kundetilbud. "Medtag kostpriser" (v1.36.1) er
+erstattet af **"Vis listepris og rabat"**.
+- Under Tilbud og eksport hedder fluebenet nu **"Vis listepris og rabat"** (kun Renewal-tilbud). Det er **fra som standard**.
+  Sættes det, spørger programmet: "Listepris og rabat bliver synlige i tilbuddet. Vil du fortsætte?" **Annullér = fra.**
+  Mens valget er til, står der **"⚠ Listepris og rabat kommer med i Excel og PDF"**.
+- Med valget får kundetilbuddet i Excel og PDF pr. linje **Prorated List Price** og **Rabat %** før salgsprisen. **Aldrig**
+  kostpris, Ciscos rabat, DB, DG eller rabatbeløb – heller ikke i skjulte kolonner, faner eller PDF'ens metadata.
+- **Kunderabat pr. linje:** tilbudsskærmen har kolonnerne "Listepris USD" og "Rabat %". Udfyldes rabatten, er salgsprisen
+  Prorated List Price × (1 − rabat). Eksempel: 498,31 med 60 % rabat = 199,32. Den interne DG regnes ud fra kostpris og
+  salgspris og vises kun i programmet. Uden rabat beregnes linjen som hidtil ud fra DG – også nye linjer med listepris
+  (ejerens beslutning 26-10-2026). "Anvend rabat" sætter rabatten på
+  de valgte linjer, der har en listepris.
+- **Rabatten** skal være 0–99,99 % med højst to decimaler. Fx 99,995 afvises og bliver aldrig til 100 % og en salgspris på 0.
+- **Listeprisen** læses fra CCW-R-tilbudsfilens kolonne **"Prorated List Price"** (fundet på overskriften). Den regnes som
+  **linjens samlede listepris for perioden, inkl. antal** (ligesom Extended Net Price). Det er kontrolleret lokalt på en
+  rigtig fil med antal over 1 (26-10-2026). Linjer uden listepris har tomme felter og følger DG. Tilbud oprettet før denne version har ingen listepris – importér filen igen.
+- **Sikker overgang:** feltet fra "Medtag kostpriser" (`quotes.include_cost`) læses og skrives aldrig mere. Tilbud, der havde
+  det slået til, viser intet ekstra efter opdateringen. Værdien bevares som historik. "Vis listepris og rabat" er et nyt felt
+  (`quotes.show_list`, standard fra), der kræver et nyt, aktivt valg.
+- Ny version arver valget, en kopi til et andet kladdenummer starter fra, EA-tilbud afvises på serveren. Navision-journalen
+  (intern) er uændret og har fortsat kostprisen.
+- Aktivitetsloggen viser "vis listepris og rabat" på tilbuddet, og eksporten får "med listepris og rabat: ja/nej".
+
+Tests: `tests/list_price_test.py` (ny, uden server) og `tests/list_discount_test.py` (erstatter `tests/cost_price_test.py`).
 
 ## v1.39.0 – Kundeportal: fanen i kundekartoteket og "Vis som kunde" (#95, fase B2, #100)
 - Fanen **Kundeportal** i kundekartoteket findes kun på en Cisco-koncern (GU) og kun med retten "Kundeportal".
