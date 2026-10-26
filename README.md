@@ -97,6 +97,10 @@ erstattet af **"Vis listepris og rabat"**.
   (fx "498,31", "1,498.31", "USD 498.31") eller overskriften har usynlige tegn, linjeskift eller "(USD)". Kan kolonnen ikke
   findes eller læses, siger importbeskeden det, og den siger det også, hvis programmet, der kører, er ældre end siden.
   Tidligere blev Listepris USD og Rabat % stille vist som "–".
+- **Hovedårsagen (review AFL-136-2):** en almindelig CCW-R-tilbudsfil med kolonnen "End Customer GU Name" blev læst som en
+  Cisco EA-fil, og så kom listeprisen ikke med. Nu er en fil kun en EA-fil, når den har EA-filens egne oplysninger øverst
+  (IB Assessment / CX EA Proposal). **Ændring:** en CCW-R-tilbudsfil med GU-kolonne forhåndsvises nu som CCW-R (kunde fra
+  End Customer Name; flere slutkunder kræver valg af slutkunde) og kan bruges i "Sammenhold med CCWR-eksport".
 - **Listeprisen** læses fra CCW-R-tilbudsfilens kolonne **"Prorated List Price"** (fundet på overskriften). Den regnes som
   **linjens samlede listepris for perioden, inkl. antal** (ligesom Extended Net Price). Det er en antagelse, som skal
   kontrolleres på en rigtig fil med antal over 1 (se TODO.md). Linjer uden

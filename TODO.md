@@ -117,6 +117,11 @@ Erstatter afsnittet "Kostpriser i kundetilbud" herunder.
   at læse Prorated List Price robust (tal som tekst med komma/valuta; overskrift med usynlige tegn/linjeskift/"(USD)") og ved at
   vise en tydelig besked, når kolonnen mangler eller ikke kan læses, eller når den kørende server er ældre end siden.
   Den præcise årsag i ejerens fil er ikke set (filen lægges ikke på GitHub) – ejeren kontrollerer på sin fil.
+- Review AFL-136-2 fandt hovedårsagen: CCW-R-tilbudsfiler med "End Customer GU Name" blev læst af EA-parseren (uden
+  listepris). Rettet: EA-fil kun ved IB Assessment/CX EA Proposal-oplysninger øverst (`app._is_ea_file`); ellers CCW-R, når
+  række 27 har Product Number i A og Extended Net Price i Z. Listeprisen skrives altid uden eksponent (idempotent), og
+  ugyldige grupperinger ("1,49.83", "1USD2") afvises. Åbent til ejeren: brugte EA-teamet CCW-R-tilbudsfiler med GU-kolonne
+  som EA-tilbud? De læses nu som CCW-R.
 - Overgang: `quotes.include_cost` læses og skrives aldrig; nyt felt `quotes.show_list` (standard fra). Ingen sletning.
 
 ## Kostpriser i kundetilbud – #89 (ejerens beslutninger 24-10-2026) – ERSTATTET 26-10-2026

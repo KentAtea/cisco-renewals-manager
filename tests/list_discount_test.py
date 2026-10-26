@@ -205,12 +205,14 @@ except ImportError:
 
 print('9) Direkte import af CCW-R-filen (AFL-I89-7) – samme vej som træk-og-slip på tilbudssiden:')
 import base64, xlsxwriter
-def ccwr(head_x='Prorated List Price', vals=(498.31, 498.31, 498.31, 744.07), text=False, cust='TESTKUNDE DIREKTE A/S'):
-    """Syntetisk CCW-R-tilbudsfil: overskrift på række 27, Prorated List Price i kolonne X (som i ejerens fil)."""
+def ccwr(head_x='Prorated List Price', vals=(498.31, 498.31, 498.31, 744.07), text=False, cust='TESTKUNDE DIREKTE A/S', gu=True):
+    """Syntetisk CCW-R-tilbudsfil som ejerens: overskrift på række 27, Prorated List Price i X, Extended Net Price i Z og –
+    som i rigtige eksporter – End Customer GU Name i AC (review AFL-136-2: den kolonne fik filen læst som EA-fil)."""
     b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet()
     ws.write_string(1, 1, 'Quote Number'); ws.write_string(1, 2, 'Q-SYN-89D')
     head = {0: 'Product Number', 1: 'Product Description', 3: 'PAK/Serial Number', 4: 'Instance Number', 5: 'Major/Minor', 9: 'Service Level',
             16: 'Start Date', 17: 'End Date', 18: 'Quantity', 25: 'Extended Net Price', 30: 'End Customer Name'}
+    if gu: head[28] = 'End Customer GU Name'   # kolonne AC
     if head_x is not None: head[23] = head_x   # kolonne X
     for c, t in head.items(): ws.write_string(26, c, t)
     for i, v in enumerate(vals):
@@ -218,6 +220,7 @@ def ccwr(head_x='Prorated List Price', vals=(498.31, 498.31, 498.31, 744.07), te
         ws.write_string(r, 0, 'C9300-48P'); ws.write_string(r, 1, 'Switch (opdigtet)'); ws.write_string(r, 3, 'FOCD%04d' % i); ws.write_string(r, 4, '88%04d' % i)
         ws.write_string(r, 5, 'Major'); ws.write_string(r, 9, 'C4P'); ws.write_string(r, 16, '01-Nov-2026'); ws.write_string(r, 17, '31-Oct-2027')
         ws.write_number(r, 18, 1); ws.write_number(r, 25, 215.78 if i == 3 else 144.51); ws.write_string(r, 30, cust)
+        if gu: ws.write_string(r, 28, 'TESTKONCERN GU')
         if head_x is not None: (ws.write_string if text else ws.write_number)(r, 23, v)
     wb.close(); return b.getvalue()
 def imp(data):
@@ -226,12 +229,14 @@ def imp(data):
         x = op.open(r); return x.status, json.loads(x.read())
     except urllib.error.HTTPError as e:
         return e.code, J(e.read())
-for label, data, want in (('tal i kolonne X', ccwr(), ['498.31', '498.31', '498.31', '744.07']),
+for label, data, want in (('tal i kolonne X, med GU-kolonne', ccwr(), ['498.31', '498.31', '498.31', '744.07']),
+                          ('tal i kolonne X, uden GU-kolonne', ccwr(gu=False), ['498.31', '498.31', '498.31', '744.07']),
                           ('tekst med komma og USD', ccwr(vals=('498,31', 'USD 498.31', '$498.31', '744,07'), text=True), ['498.31', '498.31', '498.31', '744.07']),
                           ('overskrift med usynligt tegn, linjeskift og (USD)', ccwr(head_x='Prorated\u00a0List\nPrice (USD)'), ['498.31', '498.31', '498.31', '744.07'])):
     st, x = imp(data)
     got = [v.get('list_usd') for v in x.get('lines', [])]
-    check(st == 200 and got == want and x.get('list_price', {}).get('column') == 'X' and x['list_price'].get('with_price') == 4,
+    check(st == 200 and got == want and x.get('list_price', {}).get('column') == 'X' and x['list_price'].get('with_price') == 4
+          and all(v.get('fmt') != 'ea' for v in x['lines']),
           f'/api/import ({label}): listepris på alle 4 linjer ({got}, {x.get("list_price")})')
 st, x = imp(ccwr(head_x=None))
 check(st == 200 and x.get('list_price', {}).get('column') == '' and x['list_price'].get('with_price') == 0 and x.get('version'),
@@ -245,6 +250,35 @@ check(st == 200 and [v.get('list_usd') for v in q['lines']] == ['498.31', '498.3
 raw, text, wb, sh = no_cost(qd, 'Excel efter direkte import')
 rows = [[c.value for c in r] for r in sh.iter_rows(min_row=12, max_row=15)]
 check([r[9] for r in rows] == [498.31, 498.31, 498.31, 744.07] and rows[0][10] == 60, f'Excel: listepris på alle 4 linjer og rabat 60 % ({[r[9:11] for r in rows]})')
+h, v = pdf_cols(qd)
+check(h == ['Prorated List Price (USD)', 'Rabat %'] and [str(a) for a, _ in v] == ['498.31', '498.31', '498.31', '744.07'], f'PDF-kolonner (samme funktion som make_pdf) efter direkte import ({v})')
+t = pdf_text(qd)
+if t: check('498,31' in t and '744,07' in t and '60,00 %' in t and '144,51' not in t and '215,78' not in t, 'PDF efter direkte import: listepris og rabat – ingen kostpris')
+def ea_file():
+    """Syntetisk Cisco CX EA-fil (IB Assessment): EA-oplysninger øverst og EA-overskrifterne (med GU) – skal stadig læses som EA."""
+    b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet()
+    for r, (k, val) in enumerate((('CX EA Proposal Number', '7001'), ('IB Assessment Number', '9001'), ('IB Assessment Name', 'Opdigtet IB'),
+                                  ('IB Assessment Currency', 'USD')), 2):
+        ws.write_string(r, 1, k); ws.write_string(r, 2, val)
+    head = ['Product Number', 'Product Description', 'PAK/Serial Number', 'Instance Number', 'Major/Minor', 'Service Level', 'Start Date', 'End Date',
+            'Quantity', 'Extended Net Price', 'End Customer GU Name', 'End Customer Name', 'Prorated List Price']
+    for c, t in enumerate(head): ws.write_string(10, c, t)
+    for i in range(2):
+        for c, val in enumerate(['C9300-48P', 'Switch (opdigtet)', 'FOCE%04d' % i, '66%04d' % i, 'Major', 'C4P', '01-Nov-2026', '31-Oct-2027', '1', '100', 'TESTKONCERN EA', 'TESTSELSKAB EA A/S', '400']):
+            ws.write_string(11 + i, c, val)
+    wb.close(); return b.getvalue()
+def prev(data):
+    r = urllib.request.Request(B + '/api/preview-import', data=data, headers={'X-CRM-Token': tok, 'Origin': B}, method='POST')
+    try:
+        x = op.open(r); return x.status, json.loads(x.read())
+    except urllib.error.HTTPError as e:
+        return e.code, J(e.read())
+st, pv = prev(ccwr())
+check(st == 200 and pv.get('format') != 'ea' and pv.get('quote_number') == 'Q-SYN-89D' and pv.get('customer_raw') == 'TESTKUNDE DIREKTE A/S',
+      f"Forhåndsvisning af CCW-R-fil med GU-kolonne er CCW-R (tilbudsnr. og slutkunde fra filen) ({st}, {pv.get('format')}, {pv.get('quote_number')})")
+st, x = imp(ea_file())
+check(st == 200 and len(x.get('lines', [])) == 2 and all(v.get('fmt') == 'ea' for v in x['lines']) and not x.get('list_price'),
+      f'En rigtig EA-fil (IB Assessment) læses stadig som EA – uændret ({st}, {[v.get("fmt") for v in x.get("lines", [])]})')
 try:
     from playwright.sync_api import sync_playwright
     import tempfile

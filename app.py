@@ -563,24 +563,29 @@ class QuoteLines(list):
 
 def list_price(value):
  """#89: Prorated List Price i USD som tekst – tom, hvis feltet mangler eller ikke kan læses entydigt som et ikke-negativt tal.
- AFL-I89-7: rigtige CCW-R-eksporter kan have tallet som tekst, fx "1,498.31", "498,31", "USD 498.31" eller "$498.31".
- Regel: valutategn/-koder og mellemrum fjernes. Er både punktum og komma med, er det sidste tegn decimaltegnet. Er kun komma
- med, er det et decimaltegn ved 1–2 cifre efter kommaet og tusindtalsskilletegn ved præcis 3 (CCW-R-priser er i USD)."""
- raw=str(value if value is not None else '').strip()
+ AFL-I89-7/AFL-136-2: rigtige CCW-R-eksporter kan have tallet som tekst. Tilladt (valuta "USD", "US$" eller "$" kun før
+ eller efter tallet): 498.31 · 1,498.31 · 1.498,31 · 1 498,31 · 498,31 (1–2 decimaler efter komma) · 1,498 (tusindtal).
+ Alt andet (fx "1,49.83", "1USD2", eksponent) afvises. Svaret er altid et almindeligt decimaltal uden eksponent, som
+ funktionen selv kan læse igen (idempotent)."""
+ if value is None or isinstance(value,bool):return ''
+ if isinstance(value,(int,float)):
+  if value!=value or value in (float('inf'),float('-inf')) or value<0:return ''
+  value=format(D(repr(float(value))) if isinstance(value,float) else D(value),'f')
+ raw=str(value).replace('\xa0',' ').replace('\u202f',' ').strip()
  if not raw:return ''
- t=re.sub(r'(?i)usd|us\$|\$|\s','',raw.replace('\xa0','').replace('\u202f',''))
- if '.' in t and ',' in t:
-  t=t.replace(',','') if t.rfind('.')>t.rfind(',') else t.replace('.','').replace(',','.')
- elif ',' in t:
-  head,_,tail=t.rpartition(',')
-  if t.count(',')==1 and 1<=len(tail)<=2:t=head+'.'+tail
-  elif re.fullmatch(r'\d{1,3}(,\d{3})+',t):t=t.replace(',','')
-  else:return ''
- if not re.fullmatch(r'\d+(\.\d+)?',t):return ''
- try:v=D(t)
- except decimal.InvalidOperation:return ''
- if not v.is_finite() or v<0:return ''
- return str(v.quantize(D('0.000001')).normalize()) if v.as_tuple().exponent<-6 else str(v)
+ m=re.fullmatch(r'(?i)(?:(?:usd|us\$|\$)\s*)?([0-9][0-9., ]*[0-9]|[0-9])(?:\s*usd)?',raw)
+ if not m:return ''
+ t=m.group(1)
+ if re.fullmatch(r'\d+(\.\d+)?',t):pass
+ elif re.fullmatch(r'\d{1,3}(,\d{3})+(\.\d+)?',t):t=t.replace(',','')
+ elif re.fullmatch(r'\d{1,3}(\.\d{3})+(,\d+)?',t):t=t.replace('.','').replace(',','.')
+ elif re.fullmatch(r'\d{1,3}( \d{3})+([.,]\d+)?',t):t=t.replace(' ','').replace(',','.')
+ elif re.fullmatch(r'\d+,\d{1,2}',t):t=t.replace(',','.')
+ else:return ''
+ v=D(t)
+ if v.as_tuple().exponent<-6:v=v.quantize(D('0.000001'))
+ out=format(v.normalize(),'f')
+ return out.rstrip('0').rstrip('.') if '.' in out else out
 
 def _norm_head(t):
  """Overskrift sammenlignet uden forskel på store/små bogstaver, mellemrum, linjeskift og usynlige tegn."""
@@ -594,9 +599,28 @@ def list_price_column(header):
   if n=='prorated list price' or re.fullmatch(r'prorated list price\s*[\(\[]\s*usd\s*[\)\]]',n):return k,str(t)
  return None,''
 
+def _is_ea_file(rows):
+ """AFL-136-2 (P1): en Cisco CX EA-fil (IB Assessment) kendes på sine egne oplysninger øverst i filen – de samme felter,
+ som preview_ea læser (B/C eller E/F). Kolonnen "End Customer GU Name" alene gør ikke en fil til en EA-fil: almindelige
+ CCW-R-tilbudseksporter har den også."""
+ for r,v in rows[:40]:
+  for k in (v.get('B',''),v.get('E','')):
+   t=str(k).strip().casefold()
+   if t.startswith('ib assessment') or t.startswith('cx ea proposal'):return True
+ return False
+
+def _is_ccwr_quote(rows):
+ """CCW-R-tilbudseksportens faste overskriftsrække: række 27 med Product Number i A og Extended Net Price i Z."""
+ h=next((v for r,v in rows if r==27),{})
+ return h.get('A')=='Product Number' and h.get('Z')=='Extended Net Price'
+
 def parse_xlsx(data):
- ea_lines=parse_ea(_sheet_rows(data))
- if ea_lines is not None:return ea_lines
+ # AFL-136-2 (P1): formatvalg. EA-fil = EA-oplysninger øverst; ellers CCW-R-tilbudsfil, hvis række 27 passer (også med
+ # GU-kolonnen – før blev den læst som EA og mistede bl.a. Prorated List Price); ellers EA-overskrifterne som hidtil.
+ rows=_sheet_rows(data)
+ if _is_ea_file(rows) or not _is_ccwr_quote(rows):
+  ea_lines=parse_ea(rows)
+  if ea_lines is not None:return ea_lines
  with zipfile.ZipFile(io.BytesIO(data)) as z:
   strings=[]
   if 'xl/sharedStrings.xml' in z.namelist():
