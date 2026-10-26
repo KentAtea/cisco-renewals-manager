@@ -78,8 +78,76 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-## Kommende version – Listepris og rabat i stedet for kostpris (#89, rettelse)
-*Ikke udgivet endnu. VERSION er uændret; versionsnummeret fastlægges ved næste pakke.*
+# v1.39.2 – Navision-journal: datoer og salgsbeløb ved antal over 1 (#137, fejlrettelse, 26-10-2026)
+**v1.39.2 = v1.39.1 + rettelsen af Navision-journalen (#137, PR #138).** Versionsplaceringen er godkendt af ejeren
+26-10-2026. Pakken indeholder desuden alt, der er lagt sammen i `main` siden v1.39.1 – herunder **listeprisrettelsen
+ved direkte CCW-R-import (#89, PR #136)**, se afsnittet om v1.39.1 nedenfor. Ingen andre ændringer.
+
+**Fejlen (høj prioritet):** Ved import af Navision-journalen manglede Fra- og Tildato, og salgsbeløbet svarede kun til
+én enhed, når en linje havde antal over 1.
+- **Fra- og Tildato** eksporteres nu altid som rigtige Excel-datoer – også når CCW-R-filen har datoen som tekst
+  (fx 23-Nov-2026). Tidligere blev tekstdatoer skrevet som tekst, som Navision ikke læser.
+- En tom eller tvetydig dato (fx 03/04/2027 – dag og måned kan ikke skelnes) **gættes ikke**. Eksporten stoppes med en
+  besked, der nævner alle berørte linjer (samme måde som ved manglende Navision-varenummer). Det gælder også fravalgte linjer.
+- **Salgspris i kundens valuta (kolonne L)** er nu linjens samlede salgspris – det samme beløb som linjetotalen i
+  kundetilbuddet. Eksempel: antal 2 × 23.978,42 DKK = 47.956,84 DKK. Antal 1 er uændret. Ingen øreforskelle.
+- **Kostprisen (kolonne J) er bevidst uændret** (pris pr. enhed). Navisions betydning af feltet er ikke bekræftet og
+  ændres ikke ud fra et gæt.
+- Kundetilbud (Excel/PDF), database, import og rettigheder er uændrede. Journalen er fortsat intern og skal
+  kontrolleres manuelt før import.
+
+**Afprøvning i Navision (ejeren – kun i Navisions testmiljø, med en kopi af testdatabasen):** se
+[NAVISION_TEST_137.md](NAVISION_TEST_137.md). Indtil afprøvningen er bestået, må journalen ikke importeres ukontrolleret.
+
+**Afprøvet:** den fælles testkørsel og `python tests/journal_137_test.py` med opdigtede data på Linux. Ikke afprøvet:
+faktisk import i Navision, Windows og rigtige data.
+
+# v1.39.1 – samlet pakke (26-10-2026)
+**Erstatter testkandidaten v1.39.0**, som ikke blev udleveret: den indeholdt "Medtag kostpriser", som kunne vise Ateas
+kostpris på kundetilbuddet (#89). v1.39.1 = v1.39.0 + rettelsen **"Vis listepris og rabat"** (#89, PR #135).
+
+Dette er en **intern demo af en kundeportal** (#95). Pakken bygger oven på v1.38.0 (#131). Ejeren afprøver pakken på
+Windows med en **kopi af programmappen og testdatabasen**, før den eventuelt udleveres til teamet. Programmet kører
+fortsat kun som testmiljø.
+
+**Hvad det ikke er:** Kunden kan ikke logge ind. Løsningen er ikke åben mod internettet. Udseendet er ikke et godkendt
+Atea-design, og logoet er en pladsholder. Ingen kunde har adgang.
+
+| Indhold | Issue / PR |
+|---|---|
+| **Kundeportal i kundekartoteket:** en ny fane **"Kundeportal"** på en Cisco-koncern (GU). Den vises kun for profiler med den nye ret **"Kundeportal"**. Der er ingen nye menupunkter | #95 / #100 |
+| **"Vis som kunde":** viser, hvad en kundebruger ville se. Kun læsning, og et gult bånd viser, at det er en forhåndsvisning. Visningen indeholder antal enheder, "udløber inden for 30/60/90/180 dage", søgning og filtre, enhedsopslag, EA-aftaler og den fælles kontakt | #95 / #100 |
+| **Kundeportalbrugere og adgang:** opret opdigtede kundebrugere, og giv dem adgang til **udvalgte Cisco-kundekonti (selskaber)**, ét ad gangen. Adgang gives aldrig automatisk via team eller koncern (GU), og nye konti kommer ikke med af sig selv. Adgang ændres med "Vis ændringen" → årsag → "Gem adgang". Tilbagekald kræver årsag, og intet slettes | #95 / #97, #100 |
+| **Afgrænsning på serveren:** serveren udleverer kun de tildelte konti og ikke andre selskaber. Interne felter som status, kommentarer, tilbud, priser og medarbejdere udleveres heller ikke. En konto, som hos Cisco ligger under en anden eller flere GU'er, giver ingen adgang ("I bero") | #95 / #97 |
+| **Kundetilbud: "Vis listepris og rabat" i stedet for "Medtag kostpriser"** – kostpris, DG og rabatbeløb kommer aldrig på kundetilbuddet. Med valget viser Excel og PDF pr. linje Prorated List Price og Rabat %. Kunderabat kan sættes pr. linje (salgspris = listepris × (1 − rabat)); tom rabat = DG som hidtil | #89 / #135 |
+| **Enheder og EA ud fra dokumenterede kilder:** enheder kommer kun fra Ciscos data (CCW-R, hovedlinjer for service og licenser) med "sidst set hos Cisco". EA-aftaler vises kun for rigtige aftaler, der hører til en tildelt konto via subscription-ID. Ingen bookingoplysninger | #95 / #97 |
+
+**Før afprøvning – vigtigt**
+- **Brug en kopi af testdatabasen.** Opdateringen ændrer ingen eksisterende status, tilbud, kladder, brugere, rettigheder
+  eller indstillinger.
+- **Ingen får den nye ret af sig selv** (undtagen administrator). Retten "Kundeportal" gives under **Brugere og adgang**.
+- **"Medtag kostpriser" er væk.** Tilbud, der havde det slået til, viser intet ekstra efter opdateringen. "Vis listepris og
+  rabat" skal vælges og bekræftes på ny pr. tilbud. Tilbud oprettet før v1.39.1 har ingen listepris – importér CCW-R-filen igen.
+- **Brug kun opdigtede kundebrugere** (fx `kunde@example.com`). Kontakten på kundens forside er en fælles teamadresse,
+  aldrig en navngiven medarbejder.
+
+**Hvad ejeren især bør afprøve** (kort vejledning på #131)
+- Kundekartoteket → en Cisco-koncern → **Kundeportal** → opret en opdigtet kundebruger → giv adgang til én konto.
+- **Vis som kunde:** kun den tildelte konto vises. Ingen andre selskaber og ingen interne felter.
+- Fjern adgangen, og vis igen: kontoen er væk. Tilbagekald brugeren med en årsag.
+- En profil uden retten "Kundeportal" ser ikke fanen.
+- **Tilbud:** importér en CCW-R-tilbudsfil, sæt rabat på en linje, slå "Vis listepris og rabat" til, gem, og hent Excel og
+  PDF. Kontrollér, at listepris, rabat og salgspris passer, og at kostpris og DG ikke står nogen steder. Slå valget fra igen.
+
+**Data og migration:** to nye tabeller, `portal_users` og `portal_grants`, og en ny kolonne `quotes.show_list` (standard fra).
+De oprettes ved opstart, og intet slettes. `quotes.include_cost` bevares som historik, men bruges ikke. Kundetilbuddets
+Excel/PDF er ændret (#89); ingen ændringer i import af andre filer, status eller eksisterende rettigheder. `renewals.db` røres ikke af opdateringen.
+
+**Afprøvet:** den fælles testkørsel, de målrettede kundeportal-, adgangs- og navigationstests og en opgradering fra
+v1.38.0- og v1.39.0-pakken med opdigtede data på Linux. Detaljer står på #131. Ikke afprøvet: Windows, fysisk Mac, skærmlæser og
+ejerens egne testdata. Det sker i ejerens afprøvning.
+
+## v1.39.1 – Listepris og rabat i stedet for kostpris (#89, PR #135)
 
 **Ejerens korrektion 26-10-2026:** Ateas kostpris må aldrig stå på et kundetilbud. "Medtag kostpriser" (v1.36.1) er
 erstattet af **"Vis listepris og rabat"**.
@@ -90,10 +158,11 @@ erstattet af **"Vis listepris og rabat"**.
   kostpris, Ciscos rabat, DB, DG eller rabatbeløb – heller ikke i skjulte kolonner, faner eller PDF'ens metadata.
 - **Kunderabat pr. linje:** tilbudsskærmen har kolonnerne "Listepris USD" og "Rabat %". Udfyldes rabatten, er salgsprisen
   Prorated List Price × (1 − rabat). Eksempel: 498,31 med 60 % rabat = 199,32. Den interne DG regnes ud fra kostpris og
-  salgspris og vises kun i programmet. Uden rabat beregnes linjen som hidtil ud fra DG. "Anvend rabat" sætter rabatten på
+  salgspris og vises kun i programmet. Uden rabat beregnes linjen som hidtil ud fra DG – også nye linjer med listepris
+  (ejerens beslutning 26-10-2026). "Anvend rabat" sætter rabatten på
   de valgte linjer, der har en listepris.
 - **Rabatten** skal være 0–99,99 % med højst to decimaler. Fx 99,995 afvises og bliver aldrig til 100 % og en salgspris på 0.
-- **Direkte import (rettelse efter ejerens test, AFL-I89-7):** listeprisen læses også, når CCW-R-filen har tallet som tekst
+- **Direkte import (rettelse efter ejerens test, AFL-I89-7 – PR #136, kommer først med i v1.39.2):** listeprisen læses også, når CCW-R-filen har tallet som tekst
   (fx "498,31", "1,498.31", "USD 498.31") eller overskriften har usynlige tegn, linjeskift eller "(USD)". Kan kolonnen ikke
   findes eller læses, siger importbeskeden det, og den siger det også, hvis programmet, der kører, er ældre end siden.
   Tidligere blev Listepris USD og Rabat % stille vist som "–".
@@ -102,9 +171,8 @@ erstattet af **"Vis listepris og rabat"**.
   (IB Assessment / CX EA Proposal). **Ændring:** en CCW-R-tilbudsfil med GU-kolonne forhåndsvises nu som CCW-R (kunde fra
   End Customer Name; flere slutkunder kræver valg af slutkunde) og kan bruges i "Sammenhold med CCWR-eksport".
 - **Listeprisen** læses fra CCW-R-tilbudsfilens kolonne **"Prorated List Price"** (fundet på overskriften). Den regnes som
-  **linjens samlede listepris for perioden, inkl. antal** (ligesom Extended Net Price). Det er en antagelse, som skal
-  kontrolleres på en rigtig fil med antal over 1 (se TODO.md). Linjer uden
-  listepris har tomme felter og følger DG. Tilbud oprettet før denne version har ingen listepris – importér filen igen.
+  **linjens samlede listepris for perioden, inkl. antal** (ligesom Extended Net Price). Det er kontrolleret lokalt på en
+  rigtig fil med antal over 1 (26-10-2026). Linjer uden listepris har tomme felter og følger DG. Tilbud oprettet før denne version har ingen listepris – importér filen igen.
 - **Sikker overgang:** feltet fra "Medtag kostpriser" (`quotes.include_cost`) læses og skrives aldrig mere. Tilbud, der havde
   det slået til, viser intet ekstra efter opdateringen. Værdien bevares som historik. "Vis listepris og rabat" er et nyt felt
   (`quotes.show_list`, standard fra), der kræver et nyt, aktivt valg.
@@ -113,6 +181,38 @@ erstattet af **"Vis listepris og rabat"**.
 - Aktivitetsloggen viser "vis listepris og rabat" på tilbuddet, og eksporten får "med listepris og rabat: ja/nej".
 
 Tests: `tests/list_price_test.py` (ny, uden server) og `tests/list_discount_test.py` (erstatter `tests/cost_price_test.py`).
+
+## v1.39.0 – Kundeportal: fanen i kundekartoteket og "Vis som kunde" (#95, fase B2, #100)
+- Fanen **Kundeportal** i kundekartoteket findes kun på en Cisco-koncern (GU) og kun med retten "Kundeportal".
+  - Med **se-ret** kan man se listen over kundebrugere og bruge "Vis som kunde".
+  - Med **rette-ret** kan man oprette kundebrugere, rette adgang pr. Cisco-kundekonto, tilbagekalde med årsag og sætte den
+    fælles kontakt.
+- **Ændring af adgang:** vælg konti → "Vis ændringen" (før/efter) → årsag → "Gem adgang". Har en anden ændret adgangen
+  imens, vises en besked, og intet gemmes.
+- **"Vis som kunde"** viser serverens kundesvar i en dialog med et gult forhåndsvisningsbånd. Der er ingen "Fornyelse
+  booket" og ingen interne data. En planlagt søgning stoppes, når der trykkes Nulstil eller Luk, eller når dialogen åbnes
+  igen.
+- **Tastatur:** fokus flyttes ved åbn, luk, gem og annullér. Escape lukker dialogen.
+- **Smal skærm (375 px):** tabellerne vises som kort, og der er ingen vandret rulning.
+- **Logoet er en pladsholder.** Brandet er ikke valideret.
+
+Tests: `tests/portal_ui_test.py` (ny).
+
+## v1.39.0 – Kundeportal: model, afgrænsning og kunde-API (#95, fase B1, #97)
+- **Ny ret "Kundeportal"** (`users.py`). Den er særskilt og følger ikke Renewal-rollen. Administrator har den altid.
+- **Kundebrugere og tildelinger** (`portal.py`, tabellerne `portal_users` og `portal_grants`). Adgang gives pr.
+  Cisco-kundekonto og vælges aktivt.
+  - Koncernen (GU) giver aldrig adgang, og der er ingen navnekobling.
+  - Brugere og tildelinger slettes aldrig. De markeres som fjernet eller tilbagekaldt, med årsag.
+- **Kundesvaret** består kun af Ciscos service- og licenslinjer (ikke minor), rigtige EA-aftaler via subscription-ID på en
+  tildelt konto og den fælles kontakt.
+  - En Cisco-periode, der starter efter i dag, vises som **"Ikke startet"**.
+- **Ruter** `/api/portal/*` (kun POST) med rettighedskontrol pr. rute.
+  - Forældet kontrolnøgle giver 409.
+  - Ukendt eller uvedkommende ID giver samme 404-svar.
+- **Log:** loggen gemmer kun ID'er. "Vis som kunde" logges højst én gang pr. 10 minutter pr. medarbejder og kundebruger.
+
+Tests: `tests/portal_scope_test.py` · med server: `tests/portal_http_test.py` (begge nye).
 
 # v1.38.0 – samlet pakke (25-10-2026)
 **Gentegningskladde 2/3: tilbud fra kladden** (#75). Bygger oven på v1.37.1 (#127). Ejeren afprøver pakken på Windows med

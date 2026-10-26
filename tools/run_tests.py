@@ -49,7 +49,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('history_test', [], ()), ('uncovered_test', [], ()), ('fx_parse_test', [], ()),
     ('users_test', [], ()), ('home_subs_access_test', [], ()), ('override_test', [], ()),
     ('subs_window_test', [], ()), ('period_test', [], ()), ('status_category_test', [], ()),
-    ('journal_optout_test', [], ()), ('renewal_v127_test', [], ()), ('jokes_postman_test', [], ()),
+    ('journal_optout_test', [], ()), ('journal_137_test', [], ()), ('renewal_v127_test', [], ()), ('jokes_postman_test', [], ()),
     ('ea_accounts_test', [], ()), ('ea_fy27_import_test', [], ()), ('quote_booking_test', [], ()),
     ('activity_test', [], ()), ('activity_quote_test', [], ()), ('basket_test', [], ()),
     ('basket_close_test', [], ()), ('ccwr_view_test', [], ()), ('minor_rules_test', [], ()),
