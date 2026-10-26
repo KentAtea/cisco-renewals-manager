@@ -96,7 +96,19 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
-## Kostpriser i kundetilbud – #89 (ejerens beslutninger 24-10-2026)
+## Listepris og rabat i kundetilbud – #89 (ejerens korrektion 26-10-2026)
+
+Erstatter afsnittet "Kostpriser i kundetilbud" herunder.
+- Ateas kostpris, Ciscos indkøbsrabat, DB og DG vises **aldrig** i en kundeleverance. Kun interne.
+- Fluebenet "Vis listepris og rabat" (kun Renewal, gemt på tilbuddet, bekræftelse, ny version arver, kopi starter fra)
+  viser pr. linje Prorated List Price og Rabat % i kundens Excel og PDF. Intet rabatbeløb.
+- Kunderabat pr. linje: salgspris = Prorated List Price × (1 − rabat %). Intern DG/DB genberegnes ud fra kostpris og
+  salgspris. Linjer uden rabat beregnes som hidtil ud fra DG (udviklerens løsning – til ejerens vurdering i PR'en).
+- Listeprisen læses fra CCW-R-tilbudsfilens kolonne "Prorated List Price" (antaget linjetotal for perioden – skal
+  kontrolleres på en rigtig fil, kun kolonnenavne).
+- Overgang: `quotes.include_cost` læses og skrives aldrig; nyt felt `quotes.show_list` (standard fra). Ingen sletning.
+
+## Kostpriser i kundetilbud – #89 (ejerens beslutninger 24-10-2026) – ERSTATTET 26-10-2026
 
 - Kundetilbud Excel og PDF; kun Renewal (EA aldrig); valget gemmes på tilbuddet, indtil det slås fra (erstatter
   anbefalingen "pr. eksport"). Fra som standard, bekræftelse (Annullér = fra), markering, mens det er til.

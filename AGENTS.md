@@ -615,7 +615,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Brugere, teams, roller og adgang (#55, v1.36.0) | `python tests/access_model_test.py` · med server (tom database): `python tests/access_model_http_test.py` · `python tests/access_ui_test.py` (siden Brugere og adgang) |
 | Samlet brugeradministration og matrix-dropdown (#99, v1.36.1) | `python tests/user_admin_test.py` · med server (tom database): `python tests/user_admin_ui_test.py` |
 | Toplinje, Min profil og Ugens postmand (#102, v1.36.1) | `python tests/postman_rotation_test.py` · med server (tom database): `python tests/postman_ui_test.py` |
-| Kostpriser i kundetilbud (#89, v1.36.1) | med server (tom database): `python tests/cost_price_test.py` |
+| Listepris og rabat i kundetilbud – aldrig kostpris (#89, rettelse 26-10-2026; erstatter kostpristesten fra v1.36.1) | `python tests/list_price_test.py` · med server (tom database): `python tests/list_discount_test.py` |
 | Sammenhold med CCWR-eksport (#74 del 2, v1.37.0) | `python tests/basket_compare_test.py` · med server (tom database): `python tests/basket_compare_ui_test.py` |
 | Foreløbigt fravalg i tilbud (#74 del 1, v1.37.0) | `python tests/pending_decline_test.py` · med server (tom database): `python tests/quote_booking_ui_test.py` · `python tests/cancel_booking_ui_test.py` |
 | Bookede dækning "Booket til … – afventer Cisco" (#88 del 1, v1.37.1) | `python tests/booked_cov_test.py` · med server (tom database): `python tests/booked_cov_ui_test.py` |
@@ -778,6 +778,11 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   subscription-ID på en tildelt konto. Kontakten er en fælles teamadresse, aldrig en navngiven medarbejder. Interne
   medarbejdere ser kundevisningen kun via "Vis som kunde" i kundekartoteket. Kun opdigtede kundebrugere i test; loggen
   gemmer kun ID'er. Tildelinger og kundebrugere slettes aldrig (markeres fjernet/tilbagekaldt med årsag).
+- **Kundetilbud og kostpris (#89, ejerens korrektion 26-10-2026):** Ateas kostpris, Ciscos indkøbsrabat, DB og DG kommer
+  aldrig i en kundeleverance (Excel, PDF, forhåndsvisning – heller ikke skjulte kolonner, faner, formler eller metadata).
+  Kundetilbuddets ekstra kolonner findes kun i `app.list_columns` (Prorated List Price og Rabat %, kun med `quotes.show_list`
+  på et Renewal-tilbud). Det gamle felt `quotes.include_cost` læses og skrives aldrig. Kunderabat pr. linje (`discount`):
+  salgspris = `list_usd` × (1 − rabat); uden rabat gælder DG (`calculate`). Navision-journalen er intern.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

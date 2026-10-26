@@ -78,6 +78,31 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+## Kommende version – Listepris og rabat i stedet for kostpris (#89, rettelse)
+*Ikke udgivet endnu. VERSION er uændret; versionsnummeret fastlægges ved næste pakke.*
+
+**Ejerens korrektion 26-10-2026:** Ateas kostpris må aldrig stå på et kundetilbud. "Medtag kostpriser" (v1.36.1) er
+erstattet af **"Vis listepris og rabat"**.
+- Under Tilbud og eksport hedder fluebenet nu **"Vis listepris og rabat"** (kun Renewal-tilbud). Det er **fra som standard**.
+  Sættes det, spørger programmet: "Listepris og rabat bliver synlige i tilbuddet. Vil du fortsætte?" **Annullér = fra.**
+  Mens valget er til, står der **"⚠ Listepris og rabat kommer med i Excel og PDF"**.
+- Med valget får kundetilbuddet i Excel og PDF pr. linje **Prorated List Price** og **Rabat %** før salgsprisen. **Aldrig**
+  kostpris, Ciscos rabat, DB, DG eller rabatbeløb – heller ikke i skjulte kolonner, faner eller PDF'ens metadata.
+- **Kunderabat pr. linje:** tilbudsskærmen har kolonnerne "Listepris USD" og "Rabat %". Udfyldes rabatten, er salgsprisen
+  Prorated List Price × (1 − rabat). Eksempel: 498,31 med 60 % rabat = 199,32. Den interne DG regnes ud fra kostpris og
+  salgspris og vises kun i programmet. Uden rabat beregnes linjen som hidtil ud fra DG. "Anvend rabat" sætter rabatten på
+  de valgte linjer, der har en listepris.
+- **Listeprisen** læses fra CCW-R-tilbudsfilens kolonne **"Prorated List Price"** (fundet på overskriften). Linjer uden
+  listepris har tomme felter og følger DG. Tilbud oprettet før denne version har ingen listepris – importér filen igen.
+- **Sikker overgang:** feltet fra "Medtag kostpriser" (`quotes.include_cost`) læses og skrives aldrig mere. Tilbud, der havde
+  det slået til, viser intet ekstra efter opdateringen. Værdien bevares som historik. "Vis listepris og rabat" er et nyt felt
+  (`quotes.show_list`, standard fra), der kræver et nyt, aktivt valg.
+- Ny version arver valget, en kopi til et andet kladdenummer starter fra, EA-tilbud afvises på serveren. Navision-journalen
+  (intern) er uændret og har fortsat kostprisen.
+- Aktivitetsloggen viser "vis listepris og rabat" på tilbuddet, og eksporten får "med listepris og rabat: ja/nej".
+
+Tests: `tests/list_price_test.py` (ny, uden server) og `tests/list_discount_test.py` (erstatter `tests/cost_price_test.py`).
+
 # v1.38.0 – samlet pakke (25-10-2026)
 **Gentegningskladde 2/3: tilbud fra kladden** (#75). Bygger oven på v1.37.1 (#127). Ejeren afprøver pakken på Windows med
 en **kopi af programmappen og testdatabasen**, før den udleveres til teamet. Programmet kører fortsat kun som testmiljø.
