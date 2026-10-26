@@ -36,21 +36,45 @@ jobs:
           set -euo pipefail
           MARK='<!-- timekontrol -->'
           limit=$(date -u -d '2 days ago' +%s)
+
+          # Hvornår blev mærket senest sat på sagen? Alle sider hentes én ad gangen, indtil en side er tom.
+          label_since() {
+            local n=$1 label=$2 p=1 found='' res
+            while :; do
+              # Svar: "<antal hændelser på siden> <seneste tidspunkt for mærket på siden eller ->"
+              res=$(gh api "repos/$REPO/issues/$n/events?per_page=100&page=$p" \
+                --jq "\"\(length) \([.[] | select(.event==\"labeled\" and .label.name==\"$label\") | .created_at] | last // \"-\")\"")
+              [ "${res%% *}" = "0" ] && break
+              [ "${res#* }" != "-" ] && found=${res#* }
+              p=$((p+1))
+            done
+            printf '%s' "$found"
+          }
+
+          # Findes der en timekontrol-kommentar, oprettet efter at mærket blev sat? Sider hentes én ad gangen;
+          # der stoppes ved første fund eller en tom side.
+          already_commented() {
+            local n=$1 since=$2 p=1 res
+            while :; do
+              # Svar: "<antal kommentarer på siden> <antal timekontrol-kommentarer i mærkeperioden>"
+              res=$(gh api "repos/$REPO/issues/$n/comments?since=$since&per_page=100&page=$p" \
+                --jq "\"\(length) \([.[] | select(.created_at >= \"$since\" and (.body | contains(\"$MARK\")))] | length)\"")
+              [ "${res%% *}" = "0" ] && return 1
+              [ "${res#* }" != "0" ] && return 0
+              p=$((p+1))
+            done
+          }
+
           for label in i-gang til-review; do
             page=1
             while :; do
               nums=$(gh api "repos/$REPO/issues?state=open&labels=$label&per_page=100&page=$page" --jq '.[].number')
               [ -z "$nums" ] && break
               for n in $nums; do
-                # Hvornår blev mærket senest sat?
-                since=$(gh api --paginate "repos/$REPO/issues/$n/events?per_page=100" \
-                  --jq ".[] | select(.event==\"labeled\" and .label.name==\"$label\") | .created_at" | tail -n 1)
+                since=$(label_since "$n" "$label")
                 [ -z "$since" ] && continue
                 [ "$(date -u -d "$since" +%s)" -gt "$limit" ] && continue
-                # Findes der allerede en timekontrol-kommentar efter, at mærket blev sat?
-                done_before=$(gh api "repos/$REPO/issues/$n/comments?since=$since&per_page=100" \
-                  --jq "[.[] | select(.body | contains(\"$MARK\"))] | length")
-                [ "$done_before" != "0" ] && continue
+                already_commented "$n" "$since" && continue
                 body="$MARK
           Til PA & Stabschef: #$n har haft mærket \`$label\` siden ${since%%T*} (over 2 dage). Kontrollér status og næste handling.
           (Automatisk timekontrol – ingen AI.)"
