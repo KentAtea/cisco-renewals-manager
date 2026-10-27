@@ -78,7 +78,7 @@ with sync_playwright() as p:
     check(pg.is_visible('.crm-readonly') and 'Kun visning' in pg.inner_text('.crm-readonly'), 'Banneret vises fortsat, hvor profilen kun må se (EA-tilbud for Renewal-profil)')
     pg.click('a.nav-item[href="#homePanel"]'); pg.wait_for_timeout(1200)
     check(pg.input_value('#homeMe') == REN and pg.is_visible('#homeKpis'), 'Testprofilen vælges med den eksisterende skifter på Min side (ingen ny profilvælger)')
-    pg.select_option('#homeScope', 'team'); pg.wait_for_timeout(1000)
+    pg.click('#homeTabs [data-tab=team]'); pg.wait_for_timeout(1000)   # v1.39.5 (#146 Del C): fanen Teamets tal erstatter vælgeren
     check('Teamets' in pg.inner_text('#homeDate') and pg.input_value('#homeMe') == REN, '"Hele teamet" kan vælges, og profilen bevares')
 
     print('5) Teamskifter (bruger i begge teams):')

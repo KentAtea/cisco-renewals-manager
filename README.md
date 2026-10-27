@@ -78,6 +78,30 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.39.5 – Min side i nyt design B1 (#146 Del C, 27-10-2026)
+**Kun Min side er ændret.** Tal, regler, beregninger, database, import, eksport og rettigheder er uændrede, og siden henter
+de samme data som før (ingen nye datakald). Versionsplaceringen (v1.39.5 = Del C) og udviklingen er godkendt af ejeren
+27-10-2026 (Forside 1 med fire opgavekort og to chips).
+
+- **Sidehoved:** "Min uge" med hilsen, uge og dato i gråt. Testprofil (testsimulering – ikke et login) og "Opdater" står som
+  før. Toplinjen og Ugens postmand er uændrede.
+- **Faner "Mine tal · Teamets tal"** i stedet for vælgeren "Vis". Samme funktion og samme indstilling (huskes på pc'en).
+  Faneskift med piletasterne.
+- **"Dine opgaver" – fire opgavekort:** Udløbet uden booking (Kritisk), Udløber inden 30 dage (Haster), Mangler status
+  (≤ 90 dage) (Ikke startet) og Subscriptions kræver handling. Under kortene: **Kommende udløb** med chips for 31–60 og
+  61–90 dage. Hvert kort viser antal, værdi og forklaringen (før kun ved musen). Klik åbner de samme linjer som før.
+- **De tidligere syv tal er alle med:** de fire kort, de to chips og antallet ved overskriften "Tilbud der afventer kunden"
+  (klik åbner tilbuddene som før). "x kladder" står under tilbudslisten. Et tal på 0 vises dæmpet.
+- Kunder at tage fat i, tilbud, prognose, kvartalsmål, konkurrence og dagens joke har samme indhold. Konkurrence og
+  dagens joke står nu samlet nederst.
+- **Tilstande:** pladsholdere, mens siden indlæses; fejl med "Prøv igen"; samme tekster ved manglende PMC-data, tom liste
+  og ingen adgang.
+- **Smal skærm (375 px):** ingen vandret rulning af siden; kortene står to og to, og tabellerne ruller i deres egen boks
+  (før kunne kundetabellen gøre siden bredere).
+
+Tests: `tests/home_b1_ui_test.py` (ny, tom database). `tests/home_access_test.py` og `tests/teams_ui_test.py` er tilpasset
+de nye placeringer (kortene og fanen "Teamets tal").
+
 # v1.39.4 – Subscriptions i nyt design B1 "Roligt overblik" (#146 Del B, 27-10-2026)
 **Kun skærmen Subscriptions-overblik er ændret.** Regler, beregninger, status, perioder, historik, database, import,
 eksport og rettigheder er uændrede. Versionsplaceringen (v1.39.4 = Del B) er godkendt af ejeren 26-10-2026 og

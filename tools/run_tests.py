@@ -101,6 +101,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('homepanel_address_ui_test', [], (S, F, B)),  # #34 (v1.37.1): adressen åbner sin egen side ved direkte åbning/genindlæsning – egen tom database
     ('renewal_b1_ui_test', [], (S, F, B)),         # #146 Del A (v1.39.3): Fornyelsesoverblik B1 i brugerfladen – egen tom database
     ('subs_b1_ui_test', [], (S, F, B)),            # #146 Del B (v1.39.4): Subscriptions B1 i brugerfladen – egen tom database
+    ('home_b1_ui_test', [], (S, F, B)),            # #146 Del C (v1.39.5): Min side i B1-stil – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
