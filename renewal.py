@@ -295,7 +295,10 @@ def work_lines(db, today=None):
         for ident, end in c.execute("SELECT ident,end_iso FROM renewal_rows WHERE minor=0 AND src='cisco' AND COALESCE(ident,'')<>''"):
             cur.setdefault(ident, []).append(end or '')
         # Review AFL-156-2: historikposter med kun en rettet dato er også samme fornyelse (periods.collapse).
-        for h in periods.collapse(periods.history_lines(c, 'line', lo, hi, BOOKED, LOST), cur):
+        # Review AFL-156-4: hele historikken samles først (kæder kan række ud over ±12 mdr.), derefter afgrænses til vinduet.
+        for h in periods.collapse(periods.history_lines(c, 'line', periods.ALL_FROM, periods.ALL_TO, BOOKED, LOST), cur):
+            if not lo <= h['date'].isoformat() <= hi:
+                continue
             m = h['meta']
             if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
                 continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke

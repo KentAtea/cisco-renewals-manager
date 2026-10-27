@@ -85,13 +85,10 @@ def sql(rs, col='end_iso'):
 
 
 def _history(c, kind, rs, booked, lost, current=None):
-    """Tidligere perioder i vinduet – én pr. fornyelse (periods.collapse). Der hentes en margen på NEW_PERIOD_DAYS på hver
-    side, så en rettet dato lige uden for vinduet samles med sin fornyelse, før vinduet afgør, om den er med."""
-    pad = datetime.timedelta(days=periods.NEW_PERIOD_DAYS)
-    lo = (datetime.date.fromisoformat(max(rs[0][0], '0001-02-01')) - pad).isoformat()
-    hi = (datetime.date.fromisoformat(min(rs[-1][1], '9999-11-30')) + pad).isoformat()
+    """Tidligere perioder i vinduet – én pr. fornyelse (periods.collapse). Hele historikken samles først (en kæde af
+    datorettelser kan række ud over vinduet), og derefter afgør vinduet, om fornyelsens (rettede) dato er med."""
     seen, out = set(), []
-    for h in periods.history_lines(c, kind, lo, hi, booked, lost):
+    for h in periods.history_lines(c, kind, periods.ALL_FROM, periods.ALL_TO, booked, lost):
         k = (h['key'], h['date'])
         if k not in seen:
             seen.add(k)

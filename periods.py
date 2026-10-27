@@ -13,6 +13,7 @@ import json
 import sqlite3
 
 NEW_PERIOD_DAYS = 30  # små rettelser af datoen hos Cisco er ikke en ny periode
+ALL_FROM, ALL_TO = '0000-01-01', '9999-12-31'   # hele historikken (period er altid 'YYYY-MM-DD')
 
 
 def _d(v):
@@ -35,17 +36,17 @@ def same(a, b):
 
 
 def collapse(entries, current=None):
-    """v1.39.6 (#153, review AFL-156-2): tidligere perioder (fra history_lines) som én post pr. fornyelse.
-    * Er en post samme fornyelse som en nuværende periode (current: {key: [datoer]}), gælder den nuværende – posten udgår.
-    * Poster for samme nøgle, hvis datoer kun er rettet (højst NEW_PERIOD_DAYS fra hinanden, i kæde), er samme fornyelse;
-      den med den seneste dato (den rettede) bruges. Reelt forskellige fornyelser (fx hvert år) bevares hver for sig.
-    Kun aflæsning – historikken ændres aldrig."""
+    """v1.39.6 (#153, review AFL-156-2/-4): tidligere perioder (fra history_lines) som én post pr. fornyelse.
+    1. Poster for samme nøgle, hvis datoer kun er rettet (højst NEW_PERIOD_DAYS fra hinanden, i kæde), er samme fornyelse.
+       Kæden bygges af ALLE poster, før den nuværende periode inddrages, så en post, der binder kæden, aldrig mangler.
+    2. Er en post i kæden samme fornyelse som en nuværende periode (current: {key: [datoer]}), gælder den nuværende – hele
+       kæden udgår. Ellers bruges kædens post med den seneste dato (den rettede).
+    Reelt forskellige fornyelser (fx hvert år) bevares hver for sig. Kun aflæsning – historikken ændres aldrig."""
     current = current or {}
-    keep = [h for h in entries if not any(same(h['date'].isoformat(), e) for e in current.get(h['key'], ()))]
     by = {}
-    for h in keep:
+    for h in entries:
         by.setdefault(h['key'], []).append(h)
-    out = []
+    groups = []
     for lst in by.values():
         lst.sort(key=lambda h: h['date'])
         group = [lst[0]]
@@ -53,9 +54,14 @@ def collapse(entries, current=None):
             if same(group[-1]['date'].isoformat(), h['date'].isoformat()):
                 group.append(h)
             else:
-                out.append(group[-1])
+                groups.append(group)
                 group = [h]
-        out.append(group[-1])
+        groups.append(group)
+    out = []
+    for group in groups:
+        cur = current.get(group[0]['key'], ())
+        if not any(same(h['date'].isoformat(), e) for h in group for e in cur):
+            out.append(group[-1])
     return out
 
 

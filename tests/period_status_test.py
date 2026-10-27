@@ -328,6 +328,34 @@ for q in (cur_q, next_q):
     check(ov2[q]['lines'] == exp['basis'] and ov2[q]['booked'] == exp['booked'] and ov2[q]['declined'] == exp['declined'],
           f'{q}: Min side = periodeopslaget efter rettelserne ({ov2[q]["lines"]}/{ov2[q]["booked"]}/{ov2[q]["declined"]})')
 
+print('15) Review AFL-156-4: kæden af datorettelser samles, før den sammenlignes med den nuværende periode:')
+subscriptions.save(db, 'cisco', {'source': 'Cisco CCW-R', 'items': [it_('SubCHAIN01', '2028-01-03')], 'lines': None})
+sheet(it_('SubCHAIN01', '2027-01-03', status='Booket'))
+sheet(it_('SubCHAIN01', '2027-01-28', status='Booket'))
+subscriptions.save(db, 'cisco', {'source': 'Cisco CCW-R', 'items': [it_('SubCHAIN01', '2027-02-20')], 'lines': None})
+with sqlite3.connect(db) as c:
+    hc = [r[0] for r in c.execute("SELECT period FROM period_history WHERE kind='sub' AND key='SubCHAIN01' ORDER BY period")]
+    curp = c.execute("SELECT status FROM sub_rows WHERE sub_id='SubCHAIN01'").fetchone()[0]
+check(hc == ['2027-01-03', '2027-01-28'] and curp == '', f'Importforløbet: historik {hc}, nuværende 20-02-2027 åben')
+c2, c3, cb = item('sub', 'SubCHAIN01', quarters=Q1), item('sub', 'SubCHAIN01', quarters='FY27-Q3'), item('sub', 'SubCHAIN01', quarters=Q1 + ',FY27-Q3')
+check(c2 == [] and len(c3) == 1 and c3[0]['current'] and len(cb) == 1,
+      f'Én fornyelse: FY27-Q2 ingen ({len(c2)}), FY27-Q3 den nuværende ({len(c3)}), begge kvartaler én ({len(cb)})')
+wc = [x for x in subscriptions.work_lines(db) if x['sub_id'] == 'SubCHAIN01']
+check(len(wc) == 1 and wc[0]['date'].isoformat() == '2027-02-20', f'Min uge/Min side: kun den nuværende ({[(x["date"].isoformat(), x["state"]) for x in wc]})')
+with sqlite3.connect(db) as c:   # samme forløb for en linje: historik 06-02 og 03-03-2027, nuværende 01-04-2027 (linje 6)
+    for per in ('2027-02-06', '2027-03-03'):
+        periods.archive(c, 'line', ID6, per, 'Booket', '', 'program', '', None, 'service', 'TESTKUNDE PERIODE A/S', {'rule': 'active', 'instance': INST(6)})
+l6 = item('line', ID6, quarters='FY27-Q3')
+check(len(l6) == 1 and l6[0]['current'], f'Linjer: kæden udgår, kun den nuværende fornyelse ({[(x["period"], x["current"]) for x in l6]})')
+check(len([x for x in renewal.work_lines(db) if x.get('instance') == INST(6)]) == 1, 'Linjer i Min uge/Min side: kun én')
+with sqlite3.connect(db) as c:   # lang kæde uden nuværende periode: fire rettelser med 28 dages mellemrum
+    for per in ('2026-09-03', '2026-10-01', '2026-10-29', '2026-11-26'):
+        periods.archive(c, 'sub', 'SubLONG001', per, 'Booket', '', 'program', '', None, 'subscription', 'TESTKUNDE PERIODE A/S', {})
+months = [('2026-09-01', '2026-09-30'), ('2026-10-01', '2026-10-31'), ('2026-11-01', '2026-11-30'), ('2026-12-01', '2026-12-31')]
+found = [len(item('sub', 'SubLONG001', efrom=a, eto=b)) for a, b in months]
+check(found == [0, 0, 1, 0], f'Lang kæde ud over vinduets kant: tæller én gang, i måneden med den seneste dato ({found})')
+check(len(item('sub', 'SubYEAR001', efrom='2025-01-01', eto='2026-12-31')) == 2, 'Reelt forskellige årsfornyelser bevares fortsat')
+
 print()
 if fails:
     print(f'FEJL: {len(fails)}'); [print('  - ' + f) for f in fails]; sys.exit(1)

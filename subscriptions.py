@@ -387,7 +387,10 @@ def work_lines(db,today=None):
  # historikposter med kun en rettet dato er samme fornyelse (periods.collapse).
  cur=current_periods(db)
  with sqlite3.connect(db) as c:
-  for h in periods.collapse(periods.history_lines(c,'sub',recon.add_months(today,-12).isoformat(),recon.add_months(today,12).isoformat(),{'Booket'},{'Fravalgt'}),cur):
+  lo,hi=recon.add_months(today,-12).isoformat(),recon.add_months(today,12).isoformat()
+  # Review AFL-156-4: hele historikken samles først (kæder kan række ud over ±12 mdr.), derefter afgrænses til vinduet.
+  for h in periods.collapse(periods.history_lines(c,'sub',periods.ALL_FROM,periods.ALL_TO,{'Booket'},{'Fravalgt'}),cur):
+   if not lo<=h['date'].isoformat()<=hi:continue
    out.append({'customer':h['customer'],'owner':h['owner'],'date':h['date'],'state':h['state'],'status':h['status'],'cat':{'booked':'booked','lost':'declined'}[h['state']],'value':0.0,'kind':'subscription',
                'sub_id':h['key'],'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':h['meta'].get('product',''),'period':'tidligere'})
  return out
