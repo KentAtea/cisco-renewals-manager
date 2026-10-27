@@ -72,6 +72,43 @@ def ranges(args):
     return out
 
 
+def quarter_options(today=None, before=4, after=4):
+    """PR B (designspec #153, ejerens tillæg): kvartalerne, der kan vælges – de 4 forrige, det nuværende og de 4 næste.
+    [{'key': 'FY27-Q1', 'label': 'FY27 Q1 (aug–okt)', 'current': True, 'from': ..., 'to': ...}, ...]"""
+    import home
+    cur = home._quarter(today or datetime.date.today())
+    out = []
+    for k in range(-before, after + 1):
+        q = home._shift(cur, k)
+        lo, hi = home._quarter_bounds(q)
+        out.append({'key': q, 'label': home._quarter_label(q), 'current': k == 0, 'from': lo.isoformat(), 'to': hi.isoformat()})
+    return out
+
+
+def labels(rs):
+    """Vinduet i klar tekst: hele Cisco-kvartaler som 'FY27 Q2 (nov–jan)', ellers 'dd-mm-åååå–dd-mm-åååå'."""
+    import home
+    out = []
+    for lo, hi in rs or ():
+        open_ended = lo == '0000-01-01' or hi == '9999-12-31'
+        d, end, qs = (None, None, None) if open_ended else (datetime.date.fromisoformat(lo), datetime.date.fromisoformat(hi), [])
+        while not open_ended and d <= end:
+            q = home._quarter(d)
+            qlo, qhi = home._quarter_bounds(q)
+            if qlo != d or qhi > end:
+                qs = None
+                break
+            qs.append(home._quarter_label(q))
+            d = qhi + datetime.timedelta(days=1)
+        if qs:
+            out.extend(qs)
+        elif open_ended:   # kun Fra eller kun Til
+            out.append(' '.join(x for x in ('fra ' + _dk(lo) if lo != '0000-01-01' else '', 'til ' + _dk(hi) if hi != '9999-12-31' else '') if x))
+        else:
+            out.append(_dk(lo) + '–' + _dk(hi))
+    return out
+
+
 def inside(rs, d):
     d = str(d or '')[:10]
     return bool(d) and any(lo <= d <= hi for lo, hi in rs)
@@ -105,7 +142,7 @@ def _dk(iso):
     return f'{iso[8:10]}-{iso[5:7]}-{iso[:4]}' if len(iso) == 10 else ''
 
 
-def line_items(db, rs, owner_ok=None):
+def line_items(db, rs, owner_ok=None, types=None):
     """Fornyelser af service- og licenslinjer med udløb i vinduet: nuværende perioder + tidligere perioder (historik)."""
     import renewal, pmc, quote_sync, locks
     renewal.rebuild(db)
@@ -116,7 +153,8 @@ def line_items(db, rs, owner_ok=None):
         rows = [dict(r) for r in c.execute(
             'SELECT rid,ident,customer,gu_name,customer_id,owner,end_iso,rule,customer_status,nav,pmc_id,instance,serial,product,'
             f'description,category,value,minor FROM renewal_rows WHERE {LINE_SQL} AND end_iso BETWEEN ? AND ?', (lo_all, hi_all))]
-        rows = [r for r in rows if inside(rs, r['end_iso']) and (owner_ok is None or owner_ok(r['owner']))]
+        rows = [r for r in rows if inside(rs, r['end_iso']) and (owner_ok is None or owner_ok(r['owner']))
+                and (not types or r['category'] in types)]
         offers, links = renewal._offers(c, [r['pmc_id'] for r in rows]), pmc.quote_links(db)
         booked_rows = [r for r in rows if (r['customer_status'] or '').strip() in statuses.BOOKED]
         cov = quote_sync.coverage_map(c, booked_rows, locks.locks_for(c, booked_rows)) if booked_rows else {}
@@ -136,7 +174,7 @@ def line_items(db, rs, owner_ok=None):
             m = h['meta']
             if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
                 continue   # samme afgrænsning som Min uge og overblikket
-            if owner_ok is not None and not owner_ok(h['owner']):
+            if (owner_ok is not None and not owner_ok(h['owner'])) or (types and h['category'] not in types):
                 continue
             per = h['date'].isoformat()   # samme fornyelse som linjens nuværende periode er allerede udeladt (collapse)
             newer = sorted(e for e in cur.get(h['key'], ()) if periods.is_new(per, e))
@@ -198,15 +236,18 @@ def _unique(items):
     return out
 
 
-def window(db, rs, kind, owner_ok=None, show_declined=False, only=None):
+def window(db, rs, kind, owner_ok=None, show_declined=False, only=None, types=None):
     """Periodestatus for vinduet rs. kind: 'line' (Fornyelsesoverblik) eller 'sub' (Subscriptions).
     Returnerer målingerne (statuses.measure over HELE grundlaget – også Fravalgt) og de tidligere perioders resultater
-    (skrivebeskyttet, med ny dækningsslutdato). show_declined styrer kun, om fravalgte tidligere perioder vises."""
-    items = line_items(db, rs, owner_ok) if kind == 'line' else sub_items(db, rs, owner_ok, only)
+    (skrivebeskyttet, med ny dækningsslutdato). show_declined styrer kun, om fravalgte tidligere perioder vises.
+    types (PR B): kun linjer af disse typer ('service'/'license') – filterpanelets "Type"; None = alle."""
+    items = line_items(db, rs, owner_ok, types) if kind == 'line' else sub_items(db, rs, owner_ok, only)
     stats = statuses.measure(x['cat'] for x in items)
     prev = [x for x in items if not x['current'] and (show_declined or x['cat'] != statuses.DECLINED)]
     prev.sort(key=lambda x: (x['period'], x['customer'], str(x['key'])))
     return {'ranges': [{'from': lo, 'to': hi} for lo, hi in rs], 'stats': stats,
+            'labels': labels(rs), 'previous_declined_hidden': 0 if show_declined else sum(
+                1 for x in items if not x['current'] and x['cat'] == statuses.DECLINED),
             'current': sum(x['current'] for x in items), 'previous_total': len(prev),
             'previous': [_fmt(x) for x in prev[:MAX_PREVIOUS]],
             'pending_cov': sum(1 for x in items if x['current'] and x['new_end'])}

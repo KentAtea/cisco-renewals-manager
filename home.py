@@ -223,7 +223,10 @@ def overview(db, args, allow=None):
         open_v = sum(x['value'] for x in sel if x['state'] == 'open')
         target = targets.get(q)
         m = statuses.measure(_cat(x) for x in sel)   # v1.39.6 (#153): samme formel som Fornyelsesoverblik og Subscriptions
-        quarters.append({'missing': m['missing'], 'done_percent': m['done_percent'], 'quarter': q, 'label': _quarter_label(q), 'start': start.isoformat(), 'end': end.isoformat(),
+        # v1.39.6 (PR B, designspec #153 afsnit 5): Min sides periodekort – linjer og aftaler hver for sig (lægges aldrig sammen)
+        m_lines = statuses.measure(_cat(x) for x in sel if x['kind'] != 'subscription')
+        m_subs = statuses.measure(_cat(x) for x in sel if x['kind'] == 'subscription')
+        quarters.append({'measure_lines': m_lines, 'measure_subs': m_subs, 'missing': m['missing'], 'done_percent': m['done_percent'], 'quarter': q, 'label': _quarter_label(q), 'start': start.isoformat(), 'end': end.isoformat(),
                          'booked_value': round(booked), 'open_value': round(open_v),
                          'lost_value': round(sum(x['value'] for x in sel if x['state'] == 'lost')),
                          'booked': sum(x['state'] == 'booked' for x in sel), 'open': sum(x['state'] == 'open' for x in sel),

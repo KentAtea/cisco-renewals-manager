@@ -67,8 +67,14 @@ with sync_playwright() as pw:
     rows = lambda: pg.inner_text('#subRows')
     # v1.39.4 (#146 Del B): fire nøgletalskort (Aftaler i visningen · Ikke behandlet · I gang · Booket). De øvrige tal
     # (Fravalgt, opsagt, udløbet, kræver handling) kontrolleres i samme søgeresultat via API'et (samme argumenter som siden).
+    # v1.39.6 (#153, PR B): de fire periodekort (Booket %, Færdigbehandlet %, Fravalgt, Mangler booking) erstatter de tidligere
+    # kort. Grundlaget (alle aftaler i visningen undtagen opsagte; udløbet over 30 dage = Fravalgt) står over kortene.
     def cards():
-        return {k: int(pg.inner_text(f'#subStats [data-card="{k}"] .crm-card-n').replace('.', '')) for k in ('total', 'unhandled', 'in_progress', 'booked')}
+        basis = int(re.search(r'Grundlag: (\d+)', pg.inner_text('#subBasis').replace('.', '')).group(1))
+        if not basis: return {'total': 0, 'unhandled': 0, 'in_progress': 0, 'booked': 0}
+        bk = int(re.match(r'(\d+) af', pg.inner_text('#subStats [data-card="p_booked"] .crm-card-h')).group(1))
+        nh, ig = map(int, re.findall(r'(\d+) (?:ikke behandlet|i gang)', pg.inner_text('#subStats [data-card="p_missing"] .crm-card-h')))
+        return {'total': basis, 'unhandled': nh, 'in_progress': ig, 'booked': bk}
     def api_stats(q):
         st = get('/api/subscriptions?' + urllib.parse.urlencode({'q': q, 'window': 'counts', 'show_declined': '1', 'show_inactive': '1' if q else ''}))
         return dict(st['stats'], focus=st['focus_total'])
@@ -93,7 +99,8 @@ with sync_playwright() as pw:
         check(sid in rows() and 'Ingen aftaler' not in rows(), f'Søg "{q}" finder {sid}')
         check(pg.locator('#subRows .sub-win-tag').count() == 1 and tag in pg.inner_text('#subRows .sub-win-tag'), f'Mærket "{tag}" vises')
         check({k: c[k] for k in exp} == exp, f'Tal for "{q}": {c}')
-        check(cards() == {'total': want['total'], 'unhandled': want.get('unhandled', 0), 'in_progress': 0, 'booked': 0} and listed() == want['total'], f'Kortene følger søgningen ({cards()})')
+        # v1.39.6: en opsagt aftale (INDIA) står i listen, men indgår ikke i grundlaget (samme regel som Min side)
+        check(cards() == {'total': want['total'] - want.get('cancelled', 0), 'unhandled': want.get('unhandled', 0), 'in_progress': 0, 'booked': 0} and listed() == want['total'], f'Kortene følger søgningen ({cards()})')
         check('søgningen gælder alle tidsvinduer' in pg.inner_text('#subCount') and 'søgningen finder også aftaler uden for vinduet' in scope(),
               'Tælleren og afgrænsningsteksten nævner alle tidsvinduer')
     os.makedirs('shots', exist_ok=True); pg.locator('#subRows tr').first.scroll_into_view_if_needed(); pg.screenshot(path=f'shots/subs_search_82_{ORDER}.png')
@@ -101,14 +108,16 @@ with sync_playwright() as pw:
     print('Bred søgning ("TESTKUNDE"):')
     search('TESTKUNDE')
     check(api_stats('TESTKUNDE') == {'total': 9, 'booked': 1, 'in_progress': 1, 'declined': 1, 'unhandled': 4, 'cancelled': 1, 'expired': 1, 'focus': 1, 'view_total': 9}, f'Tal: {api_stats("TESTKUNDE")}')
-    check(cards() == {'total': 9, 'booked': 1, 'in_progress': 1, 'unhandled': 4}, f'Kort: {cards()} (Aftaler i visningen indeholder også Fravalgt, opsagt og udløbet)')
+    check(cards() == {'total': 8, 'booked': 1, 'in_progress': 1, 'unhandled': 4}, f'Kort: {cards()} (grundlaget indeholder også Fravalgt og udløbet – ikke opsagt)')
     check((win('counts'), win('fyrr'), win('later'), win('history'), win('nodate'), win('pyrr_done'), win('all')) == (3, 3, 3, 1, 1, 1, 9),
           'Tidsvinduer: I tidsvinduet 3 · Næste 12 mdr. 3 · Senere 3 · Historik 1 · Uden dato 1 · Udløbet booket/fravalgt 1 · Alle 9')
-    check(listed() == 9 and 'SubH0000001' in rows(), 'Tabellen: 9 rækker = kortet – Fravalgt (H) er med')
-    check(pg.locator('#subRows .sub-win-tag').count() == 6, f'6 rækker uden for tidsvinduet har mærke – også Fravalgt H ({pg.locator("#subRows .sub-win-tag").count()})')
-    pg.click('#subMore summary'); pg.check('#subHideDeclined'); pg.wait_for_timeout(900)
-    check(listed() == 8 and cards()['total'] == 8 and 'SubH0000001' not in rows(), 'Med "Skjul fravalgte": 8 i kortet og 8 rækker uden H')
-    pg.uncheck('#subHideDeclined'); pg.wait_for_timeout(700)
+    # v1.39.6 (#153): "Vis fravalgte" er fra som standard – fravalgte skjules kun i listen, aldrig i tallene
+    check(listed() == 8 and 'SubH0000001' not in rows() and '1 fravalgte skjult' in pg.inner_text('#subShowing'), 'Tabellen: 8 rækker – Fravalgt (H) er skjult og nævnt')
+    check(pg.locator('#subRows .sub-win-tag').count() == 5, f'5 rækker uden for tidsvinduet har mærke ({pg.locator("#subRows .sub-win-tag").count()})')
+    pg.check('#subShowDeclined'); pg.wait_for_timeout(900)
+    check(listed() == 9 and cards()['total'] == 8 and 'SubH0000001' in rows() and pg.locator('#subRows .sub-win-tag').count() == 6,
+          'Med "Vis fravalgte": 9 rækker inkl. H (med mærke); kortene er uændrede')
+    pg.uncheck('#subShowDeclined'); pg.wait_for_timeout(700)
     pg.select_option('#subStatus', 'focus'); pg.wait_for_timeout(900)
     check('SubG0000001' in rows() and listed() == 1, 'Kræver handling under søgning viser kun G (historisk ACTIVE, ikke booket)')
     pg.select_option('#subStatus', 'declined'); pg.wait_for_timeout(900)

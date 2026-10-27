@@ -92,24 +92,28 @@ with sync_playwright() as p:
     check(pg.get_attribute('#subTabs [aria-selected=true]', 'data-tab') == 'team' and pg.evaluate('document.activeElement.dataset.tab') == 'team' and rows() == 3,
           f'Piletast skifter til "Teamets aftaler", og fokus følger med ({rows()} aftaler)')
     pg.keyboard.press('End'); settle(1200)
-    alln = api(ADMIN, window='all', show_declined='1')['total']
+    alln = api(ADMIN, window='all')['total']   # v1.39.6 (#153): "Vis fravalgte" er fra som standard
     check(pg.get_attribute('#subTabs [aria-selected=true]', 'data-tab') == 'all' and listed() == alln and pg.is_disabled('#subWindow') and pg.input_value('#subWindow') == 'all',
           f'"Alle aftaler": alle datoer ({listed()} = {alln}), datovalget er låst')
     pg.keyboard.press('Home'); settle(1000); pg.click('#subTabs [data-tab=team]'); settle(1000)
     check(pg.get_attribute('#subTabs [aria-selected=true]', 'data-tab') == 'team', 'Tilbage på "Teamets aftaler"')
 
-    print('2) Nøgletalskort = liste:')
+    # v1.39.6 (#153, PR B): de fire periodekort (samme tal som Fornyelsesoverblik og Min side) erstatter "Aftaler i visningen ·
+    # Ikke behandlet · I gang · Booket". Grundlaget står over kortene; klik på et kort viser de aftaler i listen.
+    print('2) Periodekort og liste:')
+    basis = lambda: int(re.search(r'Grundlag: (\d+)', pg.inner_text('#subBasis')).group(1))
     cs = pg.eval_on_selector_all('#subStats [data-card]', 'x=>x.map(e=>[e.dataset.card,e.querySelector(".crm-card-t").textContent,e.getAttribute("aria-pressed")])')
-    check([c[1] for c in cs] == ['Aftaler i visningen', 'Ikke behandlet', 'I gang', 'Booket'] and cs[0][2] == 'true', f'Fire kort som knapper; "Aftaler i visningen" er valgt ({cs})')
-    check(card('total') == listed() == 3, f'Aftaler i visningen = listen ({card("total")}/{listed()})')
-    for k in ('unhandled', 'in_progress', 'booked'):
-        n = card(k); pg.click(f'#subStats [data-card={k}]'); settle()
-        check(pg.get_attribute(f'#subStats [data-card={k}]', 'aria-pressed') == 'true' and 'Vises nu' in pg.inner_text(f'#subStats [data-card={k}]')
-              and listed() == n == 1 and pg.input_value('#subStatus') == k, f'Kortet "{k}" sætter statusfilteret, og listen har {n} aftale')
+    check([c[1] for c in cs] == ['Booket', 'Færdigbehandlet', 'Fravalgt', 'Mangler booking'] and all(c[2] == 'false' for c in cs), f'Fire periodekort som knapper ({cs})')
+    check(basis() == listed() == 3 and pg.inner_text('#subStats [data-card=p_booked] .crm-card-n') == '33,3 %', f'Grundlaget = listen ({basis()}/{listed()})')
+    for k, n in (('p_booked', 1), ('p_missing', 2)):
         pg.click(f'#subStats [data-card={k}]'); settle()
-    check(pg.input_value('#subStatus') == '' and listed() == 3, 'Klik igen fjerner statusfilteret')
+        check(pg.get_attribute(f'#subStats [data-card={k}]', 'aria-pressed') == 'true' and 'Vises nu' in pg.inner_text(f'#subStats [data-card={k}]') and listed() == n,
+              f'Kortet "{k}" viser {n} aftale(r) i listen')
+        pg.click(f'#subStats [data-card={k}]'); settle()
+    check(listed() == 3, 'Klik igen fjerner filteret')
     pg.fill('#subSearch', 'TESTKUNDE'); settle(1200)
-    check(card('total') == listed() == 9 and 'SubH0000001' in pg.inner_text('#subRows'), f'Søgning: kort og liste følger samme resultat, også Fravalgt ({card("total")}/{listed()})')
+    check(basis() == 8 and listed() == 8 and 'SubH0000001' not in pg.inner_text('#subRows') and '1 fravalgte skjult' in pg.inner_text('#subShowing'),
+          f'Søgning: grundlaget følger søgningen (opsagt indgår ikke); fravalgte er skjult i listen ({basis()}/{listed()})')
     pg.select_option('#subStatus', 'declined'); settle()
     check(listed() == 1 and 'SubH0000001' in pg.inner_text('#subRows') and 'Status: Fravalgt' in pg.inner_text('#subScope'), 'Fravalgt kan vælges i statusfilteret')
     pg.select_option('#subStatus', ''); pg.fill('#subSearch', ''); settle(1200)

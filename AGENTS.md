@@ -627,6 +627,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Fornyelsesoverblik B1: faner, opgavekort, filterpanel, handlingsbjælke og kolonnevalg (#146 Del A, v1.39.3) | `python tests/renewal_b1_test.py` · med server (tom database): `python tests/renewal_b1_ui_test.py` |
 | Subscriptions B1: faner, nøgletal = liste, filterrække, kilde, detaljepanel og handlingsbjælke (#146 Del B, v1.39.4) | `python tests/subs_b1_test.py` · med server (tom database): `python tests/subs_b1_ui_test.py` |
 | Periodestatus og fælles optælling: vindue efter Cisco-kvartal/datointerval, tidligere perioder, Booket % og Færdigbehandlet %, "Vis fravalgte" kun visning, 100/50/50, Subscriptions pr. aftale, Min side = samme tal (#153 PR A, v1.39.6) | `python tests/period_status_test.py` |
+| Periodestatus i brugerfladen: kvartalsvalg i panel og chips (samme valg), periodekort, tidligere periode skrivebeskyttet, "Vis fravalgte" fra, Min side "Status i kvartalet", 375 px (#153 PR B, v1.39.6) | med server (tom database): `python tests/period_status_ui_test.py` |
 | Min side B1: opgavekort og chips = de tidligere KPI'er, faner Mine/Teamets tal, klik, tilstande og 375 px (#146 Del C, v1.39.5) | med server (tom database): `python tests/home_b1_ui_test.py` · regression: `python tests/home_access_test.py` · `python tests/home_speed_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
@@ -853,6 +854,12 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   service-/licenslinjer tælles ikke igen. Ingen klassifikation af fravalgsårsager (TODO 41), ingen foreløbig næste periode
   (#88 del 2) og ingen beløb/bookingomsætning. Intet skrives ved aflæsning; bookinglåse, annullering, import og historik er
   uændrede.
+  **Brugerfladen (PR B, designspec og ejerens tillæg 27-10-2026 på #153):** perioden vælges i "Udløb"/"Fornyelsesdato"
+  (Cisco-kvartal eller Datointerval) og med kvartalschips ved kortene – samme valg, mindst ét kvartal. De fire periodekort
+  (`CRM_UI.periodCards`) viser kun serverens tal (`period.stats`, ellers `kpi`/`measure` for visningen) og følger ikke
+  statusfilter, "Vis fravalgte" eller opgavekort. Tidligere perioder vises skrivebeskyttet øverst på første side. "Vis
+  fravalgte" er fra som standard (`declined=hide` / `show_declined`), kun i listen. Min sides "Status i kvartalet" bruger
+  `quarters[0].measure_lines`/`measure_subs` fra `/api/home` (ingen nye datakald). Antal ved kvartalerne = periodens grundlag.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.
