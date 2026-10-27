@@ -31,7 +31,7 @@ import baskets   # v1.31.0 (#59): fornyelseskurve
 import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.39.3'
+VERSION='1.39.4'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -1365,12 +1365,14 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/subscriptions':
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   args['me']=self.profile_name() or ''   # v1.39.4 (#146 Del B): "Mine aftaler" – profilen sættes af serveren, ikke browseren
    try:self.respond(200,subscriptions.search(DB,scoped_args(args)))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
   elif p in ('/api/ccwr/values','/api/subscriptions/values'):
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   if p=='/api/subscriptions/values':args['me']=self.profile_name() or ''   # v1.39.4: samme afgrænsning som listen
    try:args=scoped_args(args);self.respond(200,ccwr_lines.column_values(DB,args) if p=='/api/ccwr/values' else subscriptions.column_values(DB,args))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
