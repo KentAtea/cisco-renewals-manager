@@ -71,6 +71,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('list_price_test', [], ()),   # #89 (rettet 26-10-2026): listepris, rabat pr. linje og ingen kostpris i kundefiler
     ('renewal_b1_test', [], ()),   # #146 Del A (v1.39.3): Fornyelsesoverblik B1 – faner, opgavekort, filterpanel (serverdelen)
     ('subs_b1_test', [], ()),   # #146 Del B (v1.39.4): Subscriptions B1 – Mine aftaler, kilde, nøgletal = liste (serverdelen)
+    ('period_status_test', [], ()),   # #153 (v1.39.6, PR A): periodestatus og fælles optælling (Booket % / Færdigbehandlet %)
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs

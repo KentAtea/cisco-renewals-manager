@@ -3,6 +3,7 @@ import activity
 import colfilter
 import json
 import periods
+import statuses
 import csv
 import sqlite3,zipfile,io,xml.etree.ElementTree as ET,re,datetime,posixpath
 N={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main','r':'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
@@ -344,30 +345,39 @@ def lifecycle(x):
  if st=='expired' or cs=='EXPIRED':return 'expired'
  return None
 
+def period_cat(x):
+ """v1.39.6 (#153): (kategori, årsag) for én subscriptions nuværende fornyelse – den regel, Min uge har brugt siden v1.24.0,
+ nu ét sted til Min side, Subscriptions' målinger og periodeopslaget. Opsagt (Cancelled) -> (None, '') = indgår ikke i
+ grundlaget. Booket forbliver Booket – også efter 30-dages-fristen. Udløbet over 30 dage uden booking = Fravalgt med årsag."""
+ st=(x.get('status') or '').strip().casefold();lc=lifecycle(x)
+ if lc=='cancelled':return None,''
+ if st=='booket':return 'booked',''
+ if st=='fravalgt':return 'declined',''
+ if lc=='expired' and grace_left(x) is None:return 'declined',EXPIRED_REASON
+ return ('in_progress' if st=='i gang' else 'none'),''
+
 def work_lines(db,today=None):
  """v1.22.0: subscriptions i tidsvinduet til Min uge (prognose, kvartaler, konkurrence) – tælles som antal (intet beløb,
  fordi månedsprisen er i forskellige valutaer). Opsagte (Cancelled) tæller aldrig; udløbne (Expired) tæller som tabt."""
  out=[]
  for x in search(db,{'window':'counts','show_inactive':'1','show_declined':'1'},_raw=True)+search(db,{'window':'pyrr_done','show_inactive':'1','show_declined':'1'},_raw=True):
-  st=(x.get('status') or '').strip().casefold();lc=lifecycle(x)
-  if lc=='cancelled':continue   # opsagte tæller aldrig
+  cat,reason=period_cat(x)
+  if cat is None:continue   # opsagte tæller aldrig
   try:d=datetime.date.fromisoformat(x['renewal_iso'])
   except (ValueError,TypeError):continue
-  # En booket subscription forbliver booket – også efter 30-dages-fristen. Fristen gælder kun det, der ikke er booket.
-  if st=='booket':state='booked'
-  elif st=='fravalgt' or (lc=='expired' and grace_left(x) is None):state='lost'   # fravalgt / mere end 30 dage efter udløb
-  else:state='open'
-  # v1.24.0: kategori (ejerens beslutning): Booket / Fravalgt (også udløbet over 30 dage) / I gang / ellers Ikke behandlet
-  cat={'booked':'booked','lost':'declined'}.get(state) or ('in_progress' if st=='i gang' else 'none')
-  reason=EXPIRED_REASON if (state=='lost' and st!='fravalgt') else ''
+  state={'booked':'booked','declined':'lost'}.get(cat,'open')
   out.append({'customer':x.get('customer') or '(ukendt kunde)','owner':x.get('agent') or '','date':d,'state':state,'status':x.get('status') or '','cat':cat,'reason':reason,
               'value':0.0,'kind':'subscription','sub_id':x.get('sub_id'),'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':x.get('offer') or ''})
  # v1.23.0: en tidligere periode, der blev booket (eller fravalgt), tæller fortsat på sin egen dato – også når Cisco har
  # forlænget subscriptionen, og den nuværende periode er åben igen.
+ # v1.39.6 (#153): men aldrig to gange – er aftalens nuværende periode samme fornyelse, gælder den nuværende.
  import recon
  today=today or datetime.date.today()
+ cur={}
+ for x in out:cur.setdefault(x['sub_id'],[]).append(x['date'].isoformat())
  with sqlite3.connect(db) as c:
   for h in periods.history_lines(c,'sub',recon.add_months(today,-12).isoformat(),recon.add_months(today,12).isoformat(),{'Booket'},{'Fravalgt'}):
+   if any(periods.same(h['date'].isoformat(),d) for d in cur.get(h['key'],())):continue
    out.append({'customer':h['customer'],'owner':h['owner'],'date':h['date'],'state':h['state'],'status':h['status'],'cat':{'booked':'booked','lost':'declined'}[h['state']],'value':0.0,'kind':'subscription',
                'sub_id':h['key'],'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':h['meta'].get('product',''),'period':'tidligere'})
  return out
@@ -404,6 +414,9 @@ def search(db,args,_skip=None,_raw=False):
  owner=args.get('agent','')
  from_date=args.get('from','')
  to_date=args.get('to','')
+ # v1.39.6 (#153): ét eller flere Cisco-kvartaler (efter Renewal Date, ellers End Date) – samme vindue som periodens målinger
+ import period_status
+ qranges=period_status.ranges({'quarters':args.get('quarters')}) if str(args.get('quarters','')).strip() else None
  card=args.get('card','')
  show_declined=args.get('show_declined','')=='1'
  show_inactive=args.get('show_inactive','')=='1'
@@ -465,6 +478,7 @@ def search(db,args,_skip=None,_raw=False):
   d=x['renewal_iso']
   if from_date and (not d or d<from_date):continue
   if to_date and (not d or d>to_date):continue
+  if qranges is not None and not period_status.inside(qranges,d):continue
   x['grace_left']=grace_left(x)
   # v1.24.0 (ejerens beslutning): udløbet over 30 dage uden booking står under Fravalgt – årsagen skal fremgå tydeligt
   x['cat_reason']=EXPIRED_REASON if (lifecycle(x)=='expired' and x['grace_left'] is None and (x.get('status') or '').strip().casefold() not in ('booket','fravalgt')) else ''
@@ -487,6 +501,9 @@ def search(db,args,_skip=None,_raw=False):
  # v1.39.4 (#146 Del B): "Aftaler i visningen" = præcis de aftaler, listen viser uden statusfilter (alle kategorier, også
  # Fravalgt – undtagen når fravalgte bevidst er skjult). Kort og liste bruger altid samme søgeresultat.
  stats['view_total']=stats['total']-(0 if show_declined else stats['declined'])
+ # v1.39.6 (#153): fælles målinger (statuses.measure) – én pr. aftale; opsagte indgår ikke, udløbet over 30 dage uden booking
+ # er Fravalgt (period_cat). "Vis fravalgte" ændrer ikke grundlaget.
+ measure=statuses.measure(cat for cat in (period_cat(x)[0] for x in base) if cat is not None)
  focus_due=[x for x in base if due(x)]
  focus_expired=sum(x['renewal_iso']<today for x in focus_due)
  if card=='focus':filtered=focus_due
@@ -511,7 +528,15 @@ def search(db,args,_skip=None,_raw=False):
  # v1.23.0: tidligere perioders status og notice (historik) for de viste subscriptions
  with sqlite3.connect(db) as c:prev=periods.lookup(c,'sub',[x['sub_id'] for x in page])
  page=[dict(x,prev=prev.get(x['sub_id'],[])) for x in page]
- return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all,'scope':'me' if mine is not None else '','me':mine or '','source':source}
+ period=None
+ if not q and (qranges or (str(args.get('period',''))=='1' and (from_date or to_date))):   # v1.39.6 (#153): periodestatus for vinduet (nuværende + tidligere perioder)
+  rs=qranges or period_status.ranges({'efrom':from_date,'eto':to_date})
+  ok=None
+  if mine is not None:ok=lambda a:bool(mine) and a==mine
+  elif owner=='__unassigned__':ok=lambda a:not (a or '').strip()
+  elif owner:ok=lambda a:a==owner
+  period=period_status.window(db,rs,'sub',ok,show_declined=show_declined) if rs else None
+ return {'period':period,'measure':measure,'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all,'scope':'me' if mine is not None else '','me':mine or '','source':source}
 
 
 def sheet(db,args):

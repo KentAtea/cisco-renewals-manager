@@ -95,3 +95,24 @@ def sub_category(status):
     behandlet. Cancelled/Expired følger de gældende regler i subscriptions.py (v1.22.0/v1.23.0) og vurderes ikke her."""
     st = str(status or '').strip().casefold()
     return {'booket': BOOKED_CAT, 'fravalgt': DECLINED, 'i gang': IN_PROGRESS, '': NONE}.get(st)
+
+
+# v1.39.6 (#153, ejerens beslutning 27-10-2026): de fælles målinger for en periode – ÉN formel for Fornyelsesoverblik,
+# Subscriptions og Min side. Grundlaget er alle gyldige fornyelser i perioden, også Fravalgt. Fravalgt bliver i nævneren,
+# tæller ikke som Booket og ikke som "mangler booking". "Vis fravalgte" er kun en visning og ændrer ikke grundlaget.
+# Ingen klassifikation af fravalgsårsager (TODO 41): alle Fravalgt-statusser tæller som Fravalgt.
+MISSING_CATS = (NONE, IN_PROGRESS)   # "mangler booking" = Ikke behandlet + I gang
+
+
+def measure(cats):
+    """cats: én kategori pr. fornyelse (allerede uden dubletter). Returnerer antal pr. kategori, grundlag, mangler booking,
+    Booket % (Booket / grundlag) og Færdigbehandlet % ((Booket + Fravalgt) / grundlag), afrundet til én decimal.
+    Eksempel: 100 fornyelser, 50 Booket og 50 Fravalgt -> 50,0 % Booket, 100,0 % færdigbehandlet, 0 mangler booking."""
+    n = dict.fromkeys(ORDER, 0)
+    for cat in cats:
+        n[cat if cat in n else IN_PROGRESS] += 1   # samme regel som classify: en ukendt kategori tæller som I gang
+    basis = sum(n.values())
+    pct = lambda x: round(100 * x / basis, 1) if basis else 0
+    return {'basis': basis, 'booked': n[BOOKED_CAT], 'declined': n[DECLINED], 'in_progress': n[IN_PROGRESS], 'none': n[NONE],
+            'missing': n[NONE] + n[IN_PROGRESS], 'booked_percent': pct(n[BOOKED_CAT]),
+            'done_percent': pct(n[BOOKED_CAT] + n[DECLINED])}

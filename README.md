@@ -78,6 +78,23 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.39.6 (under udvikling) – Periodestatus og fælles optælling, del 1: beregningen (#153, PR A)
+**Kun beregningen bag tallene – skærmene er uændrede, indtil del 2 (PR B, brugerfladen) kommer.** VERSION ændres først med
+del 2. Krav, version og udvikling er godkendt af ejeren 27-10-2026 (#153).
+
+- **Status følger fornyelsen i perioden:** vælger man et datointerval eller ét/flere Cisco-kvartaler, tælles den fornyelse,
+  der udløber dér – ikke den dato, bookingen blev lavet. Eksempel: udløb 03-01-2027, booket til 03-01-2028. Kvartalet med
+  03-01-2027 viser Booket og den nye dækningsdato 03-01-2028 for sig. Kvartalet med 03-01-2028 vurderer den næste fornyelse.
+- **Tidligere perioder tæller med i deres eget kvartal,** også efter Ciscos forlængelse (fra periodehistorikken – kun
+  læsning). Samme fornyelse tælles aldrig to gange, og to fornyelser blandes ikke sammen.
+- **Fælles tal:** Booket % = Booket / alle fornyelser i perioden. Færdigbehandlet % = (Booket + Fravalgt) / samme grundlag.
+  Fravalgt tæller ikke som "mangler booking". 100 fornyelser, 50 Booket og 50 Fravalgt = 50 % Booket, 100 % færdigbehandlet
+  og 0 mangler booking – i Fornyelsesoverblikket, Subscriptions og på Min side.
+- **"Vis fravalgte"** skjuler kun fravalgte linjer i listen. Tallene ændres ikke.
+- Subscriptions tælles pr. aftale. Intet gemmes eller ændres; bookinglåse, annullering, import og historik er som før.
+
+Tests: `tests/period_status_test.py` (ny).
+
 # v1.39.5 – Min side i nyt design B1 (#146 Del C, 27-10-2026)
 **Kun Min side er ændret.** Tal, regler, beregninger, database, import, eksport og rettigheder er uændrede, og siden henter
 de samme data som før (ingen nye datakald). Versionsplaceringen (v1.39.5 = Del C) og udviklingen er godkendt af ejeren

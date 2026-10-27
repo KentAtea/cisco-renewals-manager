@@ -28,6 +28,12 @@ def is_new(old, new):
     return bool(a and b and (b - a).days > NEW_PERIOD_DAYS)
 
 
+def same(a, b):
+    """v1.39.6 (#153): True, hvis to periodedatoer er samme fornyelse (ingen af dem ligger mere end NEW_PERIOD_DAYS efter den
+    anden). Bruges, så en tidligere periode i historikken og linjens nuværende periode aldrig tælles to gange."""
+    return bool(_d(a) and _d(b)) and not is_new(a, b) and not is_new(b, a)
+
+
 def setup(c):
     c.execute('CREATE TABLE IF NOT EXISTS period_history (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, period TEXT NOT NULL, '
               'status TEXT NOT NULL DEFAULT "", comment TEXT NOT NULL DEFAULT "", source TEXT NOT NULL DEFAULT "", owner TEXT NOT NULL DEFAULT "", '

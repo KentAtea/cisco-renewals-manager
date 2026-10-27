@@ -222,7 +222,8 @@ def overview(db, args, allow=None):
         booked = sum(x['value'] for x in sel if x['state'] == 'booked')
         open_v = sum(x['value'] for x in sel if x['state'] == 'open')
         target = targets.get(q)
-        quarters.append({'quarter': q, 'label': _quarter_label(q), 'start': start.isoformat(), 'end': end.isoformat(),
+        m = statuses.measure(_cat(x) for x in sel)   # v1.39.6 (#153): samme formel som Fornyelsesoverblik og Subscriptions
+        quarters.append({'missing': m['missing'], 'done_percent': m['done_percent'], 'quarter': q, 'label': _quarter_label(q), 'start': start.isoformat(), 'end': end.isoformat(),
                          'booked_value': round(booked), 'open_value': round(open_v),
                          'lost_value': round(sum(x['value'] for x in sel if x['state'] == 'lost')),
                          'booked': sum(x['state'] == 'booked' for x in sel), 'open': sum(x['state'] == 'open' for x in sel),
@@ -231,7 +232,7 @@ def overview(db, args, allow=None):
                          'declined': sum(x['state'] == 'lost' for x in sel),
                          'lines': len(sel), 'target': target,
                          'progress': round(100 * booked / target, 1) if target else None,
-                         'booked_percent': round(100 * sum(x['state'] == 'booked' for x in sel) / len(sel), 1) if sel else 0,
+                         'booked_percent': m['booked_percent'],
                          'lic_lines': sum(x['kind'] == 'license' for x in sel),
                          'lic_booked': sum(x['kind'] == 'license' and x['state'] == 'booked' for x in sel),
                          'lic_open': sum(x['kind'] == 'license' and x['state'] == 'open' for x in sel),
