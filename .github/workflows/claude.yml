@@ -1,10 +1,9 @@
 # Claude GitHub Action – Udviklingschef (#139, grundlagsdokumentet afsnit 5.3).
 #
-# SLÅET FRA: workflowet kører først, når ejeren
-#   1) har installeret Claude GitHub-appen på repoet,
-#   2) har lagt nøglen ind som repository secret CLAUDE_CODE_OAUTH_TOKEN (lavet med `claude setup-token`), og
-#   3) har sat repository variable CLAUDE_WORKFLOW_AKTIV til ja (Settings → Secrets and variables → Actions → Variables).
-# Mangler punkt 3, springes jobbet over. Mangler nøglen, stopper kørslen med en tydelig besked.
+# AKTIVT (#142): ejeren har lagt nøglen ind som repository secret CLAUDE_CODE_OAUTH_TOKEN og godkendt aktiveringen
+# 26-10-2026. Den midlertidige spærring med CLAUDE_WORKFLOW_AKTIV er fjernet. Sikkerhedsgrænserne herunder gælder uændret.
+# Forudsætning: Claude GitHub-appen er installeret på repoet. Mangler nøglen, stopper kørslen med en tydelig besked,
+# før koden hentes.
 #
 # - Kører på ejerens Claude-abonnement (OAuth-nøgle), ikke API (ejerens beslutning 26-10-2026).
 # - Starter kun, når mærket godkendt sættes af ejerens konto, eller når ejerens konto skriver @claude i en kommentar.
@@ -33,7 +32,6 @@ jobs:
   byg:
     name: Byg godkendt issue
     if: >-
-      vars.CLAUDE_WORKFLOW_AKTIV == 'ja' &&
       github.event_name == 'issues' &&
       github.event.label.name == 'godkendt' &&
       github.event.sender.login == 'KentAtea' &&
@@ -68,7 +66,6 @@ jobs:
   svar:
     name: Svar på @claude
     if: >-
-      vars.CLAUDE_WORKFLOW_AKTIV == 'ja' &&
       github.event_name == 'issue_comment' &&
       contains(github.event.comment.body, '@claude') &&
       github.event.comment.user.login == 'KentAtea'
