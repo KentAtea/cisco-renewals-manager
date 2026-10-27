@@ -68,7 +68,8 @@ with sync_playwright() as p:
         d.accept() if policy['answer'] else d.dismiss()
     pg.on('dialog', on_dialog)
     def use(profile):
-        pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(profile)})"); pg.reload(); pg.wait_for_timeout(1500)
+        # v1.39.3 (#146): kolonnen Tilbudsnr. (med kladdenumrene) vælges – standardkolonnerne viser den ikke
+        pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(profile)});localStorage.setItem('crm.cols.renewal',JSON.stringify(['sel','customer','product','end','status','value','quote']))"); pg.reload(); pg.wait_for_timeout(1500)
     def to_overview():
         pg.click('a.nav-item[href="#renewalPanel"]'); pg.wait_for_timeout(800)
         pg.fill('#rnQ', 'TESTKUNDE PHI'); pg.wait_for_timeout(1200)
