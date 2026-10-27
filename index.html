@@ -1516,7 +1516,8 @@ function subRender(d){const U=window.CRM_UI,ed=subCanEdit(),st=d.stats||{},all=s
  const fc=subFilterCount();subEl('subFiltersToggle').textContent='Filtre'+(fc?' ('+fc+')':'');
  // Tabel
  // v1.39.6 (#153, PR B): tidligere perioders resultat (skrivebeskyttet) øverst på første side; fravalgte skjules kun i listen
- const prevRows=d.period&&!subCard&&subOffset===0?(d.period.previous||[]):[],pv=d.period&&!subCard?(d.period.previous_total||0):0;
+ // Review AFL-157-2: serveren har allerede afgrænset de tidligere perioder til det valgte kort/statusfilter
+ const prevRows=d.period&&subOffset===0?(d.period.previous||[]):[],pv=d.period?(d.period.previous_total||0):0;
  const hid=(d.declined_hidden||0)+((d.period&&d.period.previous_declined_hidden)||0);
  subEl('subRows').innerHTML=d.rows.length||prevRows.length?prevRows.map(subPrevRowHtml).join('')+d.rows.map(x=>subRowHtml(x,d,ed)).join(''):
   (subTab==='me'&&!subHasMe()&&!subEl('subSearch').value.trim()?U.stateRow('empty',13,{text:'Ingen profil valgt – vælg din profil øverst for at se dine aftaler.'}):

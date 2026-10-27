@@ -1215,13 +1215,10 @@ def period_window(db, args):
         return None
     owner_ok, types = _period_filters(args)
     cats = set(_cats(args))
-    out = period_status.window(db, rs, 'line', owner_ok, show_declined=str(args.get('declined', '')) != 'hide' or statuses.DECLINED in cats,
-                               types=types)
-    # PR B: de skrivebeskyttede rækker fra tidligere perioder følger listens statusfilter (målingerne gør ikke)
-    if cats:
-        out['previous'] = [x for x in out['previous'] if x['cat'] in cats]
-        out['previous_total'] = len(out['previous'])
-    return out
+    # PR B: de skrivebeskyttede rækker fra tidligere perioder følger listens statusfilter (målingerne gør ikke). Review
+    # AFL-157-2: filteret anvendes i period_status.window før visningsgrænsen, så intet match og intet antal går tabt.
+    return period_status.window(db, rs, 'line', owner_ok, show_declined=str(args.get('declined', '')) != 'hide' or statuses.DECLINED in cats,
+                                types=types, cats=cats or None)
 
 
 def view_counts(c, mine=None):

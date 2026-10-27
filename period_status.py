@@ -236,18 +236,22 @@ def _unique(items):
     return out
 
 
-def window(db, rs, kind, owner_ok=None, show_declined=False, only=None, types=None):
+def window(db, rs, kind, owner_ok=None, show_declined=False, only=None, types=None, cats=None):
     """Periodestatus for vinduet rs. kind: 'line' (Fornyelsesoverblik) eller 'sub' (Subscriptions).
     Returnerer målingerne (statuses.measure over HELE grundlaget – også Fravalgt) og de tidligere perioders resultater
     (skrivebeskyttet, med ny dækningsslutdato). show_declined styrer kun, om fravalgte tidligere perioder vises.
-    types (PR B): kun linjer af disse typer ('service'/'license') – filterpanelets "Type"; None = alle."""
+    types (PR B): kun linjer af disse typer ('service'/'license') – filterpanelets "Type"; None = alle.
+    cats (review AFL-157-2): listens statusfilter/kort – kun tidligere perioder i disse kategorier vises (None = alle).
+    Filteret gælder FØR visningsgrænsen MAX_PREVIOUS, og previous_total er antallet før afkortning. Målingerne følger
+    aldrig cats."""
     items = line_items(db, rs, owner_ok, types) if kind == 'line' else sub_items(db, rs, owner_ok, only)
     stats = statuses.measure(x['cat'] for x in items)
-    prev = [x for x in items if not x['current'] and (show_declined or x['cat'] != statuses.DECLINED)]
+    want = (lambda c: True) if cats is None else (lambda c: c in cats)
+    prev = [x for x in items if not x['current'] and want(x['cat']) and (show_declined or x['cat'] != statuses.DECLINED)]
     prev.sort(key=lambda x: (x['period'], x['customer'], str(x['key'])))
     return {'ranges': [{'from': lo, 'to': hi} for lo, hi in rs], 'stats': stats,
             'labels': labels(rs), 'previous_declined_hidden': 0 if show_declined else sum(
-                1 for x in items if not x['current'] and x['cat'] == statuses.DECLINED),
+                1 for x in items if not x['current'] and x['cat'] == statuses.DECLINED and want(x['cat'])),
             'current': sum(x['current'] for x in items), 'previous_total': len(prev),
             'previous': [_fmt(x) for x in prev[:MAX_PREVIOUS]],
             'pending_cov': sum(1 for x in items if x['current'] and x['new_end'])}

@@ -356,6 +356,43 @@ found = [len(item('sub', 'SubLONG001', efrom=a, eto=b)) for a, b in months]
 check(found == [0, 0, 1, 0], f'Lang kæde ud over vinduets kant: tæller én gang, i måneden med den seneste dato ({found})')
 check(len(item('sub', 'SubYEAR001', efrom='2025-01-01', eto='2026-12-31')) == 2, 'Reelt forskellige årsfornyelser bevares fortsat')
 
+print('16) Review AFL-157-2: statusfilter før visningsgrænsen og de ældste valgbare kvartaler:')
+QX = 'FY31-Q2'   # nov 2030 – jan 2031: ingen andre data
+with sqlite3.connect(db) as c:
+    for n in range(500):   # 500 tidligere fravalg …
+        per = (d('2030-11-01') + D(n % 80)).isoformat()
+        periods.archive(c, 'sub', 'SubMAX%05d' % n, per, 'Fravalgt', '', 'program', '', None, 'subscription', 'TESTKUNDE PERIODE A/S', {})
+        periods.archive(c, 'line', 'I:MAX%05d' % n, per, 'Kunden har fravalgt', '', 'program', '', None, 'service', 'TESTKUNDE PERIODE A/S', {'rule': 'active'})
+    # … efterfulgt af én tidligere booking (sidst i sorteringen)
+    periods.archive(c, 'sub', 'SubMAXBOOK', '2031-01-30', 'Booket', '', 'program', '', None, 'subscription', 'TESTKUNDE PERIODE A/S', {})
+    periods.archive(c, 'line', 'I:MAXBOOK', '2031-01-30', 'Booket', '', 'program', '', None, 'service', 'TESTKUNDE PERIODE A/S', {'rule': 'active'})
+wx = period_status.window(db, period_status.ranges({'quarters': QX}), 'sub', show_declined=True, cats=('booked',))
+check(wx['stats']['basis'] == 501 and wx['previous_total'] == 1 and [x['key'] for x in wx['previous']] == ['SubMAXBOOK'],
+      f'Kategorifilteret gælder før grænsen på {period_status.MAX_PREVIOUS}: bookingen efter 500 fravalg vises ({wx["previous_total"]})')
+for card in ('p_booked', 'booked'):
+    px = subscriptions.search(db, {'window': 'all', 'quarters': QX, 'card': card, 'show_inactive': '1'})['period']
+    check(px['previous_total'] == 1 and px['previous'][0]['key'] == 'SubMAXBOOK' and px['stats']['booked'] == 1 and px['stats']['declined'] == 500,
+          f'Subscriptions, kort "{card}": kun den tidligere booking følger med, målingerne er uændrede ({px["previous_total"]})')
+pd = subscriptions.search(db, {'window': 'all', 'quarters': QX, 'show_inactive': '1'})['period']
+check(pd['previous_total'] == 1 and pd['previous_declined_hidden'] == 500, f'Uden kort: fravalgte skjult i listen (500), bookingen vises ({pd["previous_total"]})')
+pc = subscriptions.search(db, {'window': 'all', 'quarters': QX, 'card': 'p_declined', 'show_inactive': '1'})['period']
+check(pc['previous_total'] == 500 and len(pc['previous']) == period_status.MAX_PREVIOUS and all(x['cat'] == 'declined' for x in pc['previous']),
+      'Kortet Fravalgt: kun fravalg, antal 500 før afkortning')
+lx = renewal.period_window(db, {'quarters': QX, 'cat': 'booked'})
+check(lx['previous_total'] == 1 and lx['previous'][0]['key'] == 'I:MAXBOOK' and lx['stats']['basis'] == 501,
+      f'Fornyelsesoverblik, statusfilter Booket: den tidligere booking efter 500 fravalg vises ({lx["previous_total"]})')
+oldest = period_status.quarter_options()[0]
+first = d(oldest['from'])
+check((T - first).days > 365, f'Det ældste valgbare kvartal ({oldest["key"]}) starter mere end 12 måneder tilbage')
+with sqlite3.connect(db) as c:
+    periods.archive(c, 'sub', 'SubOLDQ001', first.isoformat(), 'Booket', '', 'program', '', None, 'subscription', 'TESTKUNDE PERIODE A/S', {})
+    periods.archive(c, 'line', 'I:OLDQ001', first.isoformat(), 'Booket', '', 'program', '', None, 'service', 'TESTKUNDE PERIODE A/S', {'rule': 'active'})
+check([x['cat'] for x in item('sub', 'SubOLDQ001', quarters=oldest['key'])] == ['booked'] and [x['cat'] for x in item('line', 'I:OLDQ001', quarters=oldest['key'])] == ['booked'],
+      'En tidligere periode i det ældste valgbare kvartal (> 12 mdr. siden) tæller med – hele historikken læses')
+sq = subscriptions.search(db, {'window': 'all', 'quarters': oldest['key'], 'qcounts': '1', 'show_inactive': '1'})
+check(sq['period']['stats']['booked'] >= 1 and sq['quarter_options'][0]['n'] >= 1 and renewal.facets(db, {'view': 'counts'})['quarters'][0]['n'] >= 1,
+      'Kortene og antallet ved det ældste kvartal medtager den (Subscriptions og Fornyelsesoverblik)')
+
 print()
 if fails:
     print(f'FEJL: {len(fails)}'); [print('  - ' + f) for f in fails]; sys.exit(1)

@@ -358,6 +358,8 @@ def period_cat(x):
 
 # v1.39.6 (#153, PR B): klik på et periodekort viser aftalerne i kortets kategorier (samme regel som tallet: period_cat)
 PERIOD_CARDS={'p_booked':('booked',),'p_done':('booked','declined'),'p_declined':('declined',),'p_missing':('none','in_progress')}
+# Review AFL-157-2: statusfilterets øvrige valg som kategorier for tidligere perioder (Opsagt/Udløbet/Kræver handling: ingen)
+CARD_CATS={'booked':('booked',),'declined':('declined',),'in_progress':('in_progress',),'unhandled':('none',),'cancelled':(),'expired':(),'focus':()}
 
 def current_periods(db):
  """v1.39.6 (#153, review AFL-156-2): {subscription-ID: [nuværende periode]} for ALLE aftaler – også opsagte og udløbne.
@@ -553,7 +555,9 @@ def search(db,args,_skip=None,_raw=False):
  only_set=only if isinstance(only,set) else None
  if not q and (qranges or (str(args.get('period',''))=='1' and (from_date or to_date))):   # v1.39.6 (#153): periodestatus for vinduet (nuværende + tidligere perioder)
   rs=qranges or period_status.ranges({'efrom':from_date,'eto':to_date})
-  period=period_status.window(db,rs,'sub',ok,show_declined=show_declined,only=only_set) if rs else None   # review AFL-156-2: samme kundeafgrænsning
+  # Review AFL-157-2: tidligere perioder følger det valgte kort/statusfilter (som listen) – målingerne gør ikke
+  pcats=PERIOD_CARDS.get(card) or CARD_CATS.get(card)
+  period=period_status.window(db,rs,'sub',ok,show_declined=show_declined or card in ('declined','p_declined','p_done'),only=only_set,cats=pcats) if rs else None   # review AFL-156-2: samme kundeafgrænsning
  # v1.39.6 (PR B): antal ved hvert Cisco-kvartal = periodens grundlag (samme tal som kortene) – ét opslag for alle ni kvartaler.
  # Kun når siden beder om det (qcounts=1), så andre kald (fx Min side) ikke betaler for opslaget.
  opts=period_status.quarter_options()
