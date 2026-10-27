@@ -79,7 +79,6 @@ with sync_playwright() as p:
     pg.wait_for_function("document.querySelectorAll('#subRows tr[data-sid]').length>0", timeout=30000); pg.wait_for_timeout(800)
     rows = lambda: pg.locator('#subRows tr[data-sid]').count()
     listed = lambda: int(pg.inner_text('#subCount').split(' ')[0])
-    card = lambda k: int(pg.inner_text(f'#subStats [data-card="{k}"] .crm-card-n'))
     def settle(t=900): pg.wait_for_timeout(t)
 
     print('1) Faner:')
@@ -148,7 +147,8 @@ with sync_playwright() as p:
     pg.check('#subRows [data-sel="SubB0000001"]'); pg.select_option('#subBulkAction', 'status:I gang'); pg.click('#subBulkApply'); settle(1500)
     check(sub('SubB0000001')['status'] == 'I gang' and '1 aftale opdateret' in pg.inner_text('#subMsg') and pg.is_hidden('#subBulk'),
           'Anvend: status sat via den eksisterende handling (efter bekræftelse); resultatet vises')
-    check(card('in_progress') == 2, 'Kortet "I gang" er opdateret')
+    # v1.39.6 (#153): "I gang" står nu i underteksten på kortet "Mangler booking"
+    check('2 i gang' in pg.inner_text('#subStats [data-card=p_missing] .crm-card-h'), 'Kortet "Mangler booking" er opdateret (2 i gang)')
     pg.check('#subRows [data-sel="SubB0000001"]'); pg.select_option('#subBulkAction', 'agent:Bo'); pg.click('#subBulkApply'); settle(1500)
     check(sub('SubB0000001')['agent'] == 'Bo', 'Anvend: ansvarlig sat via den eksisterende handling')
     call('POST', '/api/subscriptions/edit', {'sub_id': 'SubB0000001', 'field': 'status', 'value': ''}, ADMIN)
