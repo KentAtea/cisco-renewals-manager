@@ -626,6 +626,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Fornyelsesoverblik og ens kategorisering (v1.27.0) | `python tests/renewal_v127_test.py` · med server (efter `http_test.py`): `python tests/renewal_v127_ui_test.py` |
 | Fornyelsesoverblik B1: faner, opgavekort, filterpanel, handlingsbjælke og kolonnevalg (#146 Del A, v1.39.3) | `python tests/renewal_b1_test.py` · med server (tom database): `python tests/renewal_b1_ui_test.py` |
 | Subscriptions B1: faner, nøgletal = liste, filterrække, kilde, detaljepanel og handlingsbjælke (#146 Del B, v1.39.4) | `python tests/subs_b1_test.py` · med server (tom database): `python tests/subs_b1_ui_test.py` |
+| Min side B1: opgavekort og chips = de tidligere KPI'er, faner Mine/Teamets tal, klik, tilstande og 375 px (#146 Del C, v1.39.5) | med server (tom database): `python tests/home_b1_ui_test.py` · regression: `python tests/home_access_test.py` · `python tests/home_speed_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
@@ -826,6 +827,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   Fanerne, kortene og filtrene er kun afgrænsninger i `subscriptions.search` (`scope=me` med profilen fra serveren,
   `source` på subscription-ID, `stats.view_total`); de ændrer ingen regel, status eller tal. Ændringer går kun gennem
   `/api/subscriptions/edit`.
+  **v1.39.5 (#146 Del C):** Min side bruger de samme byggeklodser (faner, opgavekort, chips, tilstande). Kortene, chips og
+  antallet ved "Tilbud der afventer kunden" tegnes kun af det svar, siden allerede henter (`/api/home`) – ingen nye datakald,
+  samme `data-go`-klik. Fanerne "Mine tal / Teamets tal" styrer den samme indstilling som før (`crm_home_scope`).
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

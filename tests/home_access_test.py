@@ -67,7 +67,7 @@ with sync_playwright() as p:
         pg.reload(); pg.wait_for_timeout(1200); reqs.clear()
         pg.click('a.nav-item[href="#homePanel"]'); pg.wait_for_timeout(1500)
     vis = lambda sel: pg.is_visible(sel)
-    kpi = lambda g: vis(f'#homeKpis [data-go="{g}"]')
+    kpi = lambda g: vis(f'#homePanel [data-go="{g}"]')   # v1.39.5 (#146 Del C): kort, chips og antallet ved tilbuddene
 
     print("2) EA's Min side: kort, datahentning og knapper følger fluebenene:")
     access(EA, ['ea'], {'home': 'view'})
