@@ -110,7 +110,7 @@ for order in ('cisco_foerst', 'ark_foerst'):
 
     print('3) Præcise tal og statuskort ved bred søgning ("TESTKUNDE", som i brugerfladen):')
     r = ui_search(db, 'TESTKUNDE')
-    check(r['stats'] == {'total': 9, 'booked': 1, 'declined': 1, 'in_progress': 1, 'unhandled': 4, 'cancelled': 1, 'expired': 1}, f"Statuskort: {r['stats']}")
+    check(r['stats'] == {'total': 9, 'booked': 1, 'declined': 1, 'in_progress': 1, 'unhandled': 4, 'cancelled': 1, 'expired': 1, 'view_total': 8}, f"Statuskort (v1.39.4: view_total = listen uden Fravalgt, når fravalgte er skjult): {r['stats']}")
     check(r['window_counts'] == {'fyrr': 3, 'pyrr': 0, 'pyrr_done': 1, 'later': 3, 'history': 1, 'nodate': 1, 'counts': 3, 'all': 9}, f"Tidsvinduer: {r['window_counts']}")
     check(r['total'] == 8 and 'SubH0000001' not in found(r), f"Tabellen skjuler Fravalgt uden \"Vis fravalgte\" ({r['total']} rækker; kortene tæller fortsat alle 9 – eksisterende regel)")
     r = ui_search(db, 'TESTKUNDE', show_declined='1')
