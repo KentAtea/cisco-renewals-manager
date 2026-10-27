@@ -2282,8 +2282,9 @@ function announce(msg){let el=document.getElementById('crmAnnounce');if(!el){el=
  el.textContent='';setTimeout(()=>{el.textContent=msg},30)}
 // Faner (role="tablist"): piletaster, Home/End, roving tabindex. tabs=[{key,label,count,risk}]
 function tabs(el,{items,active,onChange,controls}){
- el.setAttribute('role','tablist');
+ el.setAttribute('role','tablist');const hadFocus=el.contains(document.activeElement);   // fokus bevares, når fanerne tegnes igen
  el.innerHTML=items.map(t=>'<button type="button" role="tab" class="crm-tab" id="'+H(el.id+'-'+t.key)+'" data-tab="'+H(t.key)+'" aria-selected="'+(t.key===active)+'" tabindex="'+(t.key===active?0:-1)+'"'+(controls?' aria-controls="'+H(controls)+'"':'')+'>'+H(t.label)+(t.count==null?'':' <span class="crm-count'+(t.risk?' risk':'')+'">'+N(t.count)+'</span>')+'</button>').join('');
+ if(hadFocus){const b=el.querySelector('[aria-selected="true"]');if(b)b.focus()}
  if(!el.dataset.crmTabs){el.dataset.crmTabs='1';
   el.addEventListener('click',e=>{const b=e.target.closest('[role=tab]');if(b&&el.__onChange)el.__onChange(b.dataset.tab)});
   el.addEventListener('keydown',e=>{const all=[...el.querySelectorAll('[role=tab]')],i=all.indexOf(document.activeElement);if(i<0)return;
