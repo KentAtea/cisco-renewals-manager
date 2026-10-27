@@ -1575,8 +1575,12 @@ subEl('subBulkApply').onclick=async()=>{const v=subEl('subBulkAction').value;if(
 // Review AFL-149-2 (P2): en ændring, der ikke er bekræftet gemt (kladde), har forrang for serverens værdi, når panelet
 // tegnes igen – et sent gemmesvar eller en ny indlæsning kan derfor aldrig fjerne nyere tekst. Nøgle: subscription-ID + felt.
 let subRendering=false;   // panelet tegnes igen: den gamle tekstboks mister fokus, men det er ikke brugeren, der forlader feltet
+// Review AFL-149-4 (P2): hver lokal ændring får et ændringsnummer. Et svar rydder kun præcis den ændring, det gemte –
+// aldrig en nyere ændring med samme tekst (fx A → Gem, B → Gem, A igen: svaret på den første A rydder ikke den sidste A).
+let subRevN=0;
 const subDrafts=new Map(),subMsgs=new Map(),subDK2=(id,f)=>id+'\u0000'+f;
-const subVal=(x,f)=>{const k=subDK2(x.sub_id,f);return subDrafts.has(k)?subDrafts.get(k):(f==='agent'?canonicalAgent(x.agent):(x[f]||''))};
+const subDraft=(k,v)=>{const d={v,rev:++subRevN};subDrafts.set(k,d);return d};
+const subVal=(x,f)=>{const k=subDK2(x.sub_id,f);return subDrafts.has(k)?subDrafts.get(k).v:(f==='agent'?canonicalAgent(x.agent):(x[f]||''))};
 function subSetMsg(id,t){subMsgs.set(id,t);if(subOpen===id){const m=subEl('subDetailMsg');if(m)m.textContent=t}}
 function subDetailRender(keepFocus){const box=subEl('subDetail'),x=subOpenRow;if(!x){box.hidden=true;return}
  const U=window.CRM_UI,ed=subCanEdit(),g=x.group||'unhandled',ae=document.activeElement,f=keepFocus&&box.contains(ae)?ae.dataset.field||ae.id:'';
@@ -1615,19 +1619,19 @@ function subCloseDetail(){const sid=subOpen;subOpen='';subOpenRow=null;const box
 async function subEdit(el){const id=el.dataset.id,field=el.dataset.field,value=el.value,k=subDK2(id,field);
  const row=(subOpenRow&&subOpenRow.sub_id===id)?subOpenRow:subLast.find(r=>r.sub_id===id);
  if(field==='notice'&&row&&(row.notice||'')===value&&!subDrafts.has(k))return;   // uændret – intet at gemme
- subDrafts.set(k,value);const label={status:'Status',agent:'Ansvarlig',notice:'Kommentaren'}[field];subSetMsg(id,'Gemmer '+label.toLowerCase()+' …');
+ const cur=subDrafts.get(k),sent=cur&&cur.v===value?cur:subDraft(k,value);const label={status:'Status',agent:'Ansvarlig',notice:'Kommentaren'}[field];subSetMsg(id,'Gemmer '+label.toLowerCase()+' …');
  try{await subSave(id,field,value);
   for(const r of [subLast.find(r=>r.sub_id===id),subOpenRow&&subOpenRow.sub_id===id?subOpenRow:null])if(r)r[field]=value;
-  const newer=subDrafts.has(k)&&subDrafts.get(k)!==value;if(!newer)subDrafts.delete(k);
+  const now=subDrafts.get(k),newer=!!now&&now.rev!==sent.rev;if(now&&!newer)subDrafts.delete(k);
   const t=label+' er gemt ✓'+(newer?' – du har ændret teksten siden; den nye tekst er ikke gemt endnu.':'');subSetMsg(id,t);window.CRM_UI.announce(t);
   await subLoad(true)}
- catch(e){if(field!=='notice'&&subDrafts.get(k)===value)subDrafts.delete(k);   // et valg, der ikke blev gemt, vises igen som serverens værdi; tekst bevares
+ catch(e){if(field!=='notice'&&subDrafts.get(k)===sent)subDrafts.delete(k);   // et valg, der ikke blev gemt, vises igen som serverens værdi; tekst bevares
   const t='Kunne ikke gemme '+label.toLowerCase()+': '+e.message;subSetMsg(id,t);window.CRM_UI.announce(t);await subLoad(true)}}
 subEl('subRows').addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(!b)return;if(subOpen===b.dataset.open)subCloseDetail();else subOpenDetail(b.dataset.open)});
 subEl('subRows').addEventListener('change',e=>{const c=e.target.closest('[data-sel]');if(!c)return;c.checked?subSel.add(c.dataset.sel):subSel.delete(c.dataset.sel);subSelUI()});
 const subDet=subEl('subDetail');
 subDet.addEventListener('change',e=>{if(e.target.matches('select.sub-edit'))subEdit(e.target)});
-subDet.addEventListener('input',e=>{const t=e.target;if(!t.matches('textarea.sub-edit'))return;const k=subDK2(t.dataset.id,'notice');subDrafts.set(k,t.value);const r=subOpenRow,st=subEl('subNoteState');if(st)st.textContent=r&&(r.notice||'')!==t.value?'Ændringer i kommentaren er ikke gemt endnu.':''});
+subDet.addEventListener('input',e=>{const t=e.target;if(!t.matches('textarea.sub-edit'))return;const k=subDK2(t.dataset.id,'notice');subDraft(k,t.value);const r=subOpenRow,st=subEl('subNoteState');if(st)st.textContent=r&&(r.notice||'')!==t.value?'Ændringer i kommentaren er ikke gemt endnu.':''});
 subDet.addEventListener('focusout',e=>{if(!subRendering&&e.target.matches('textarea.sub-edit')&&!(e.relatedTarget&&e.relatedTarget.id==='subNoteSave'))subEdit(e.target)});
 subDet.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.target.closest('details[open]')){e.preventDefault();subCloseDetail()}});
 subDet.addEventListener('click',async e=>{const t=e.target;

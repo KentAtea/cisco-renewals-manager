@@ -213,6 +213,21 @@ with sync_playwright() as p:
     check(sub('SubC0000001')['notice'] == 'Tekst D' and sub('SubB0000001')['notice'] in ('', None), 'Teksten er gemt på den rigtige aftale, intet på den anden')
     pg.click('#subDetailClose'); settle(300); pg.click('#subRows [data-open="SubC0000001"]'); settle(500)
     check(pg.input_value('#subDNotice') == 'Tekst D', 'Genåbnet aftale viser den gemte tekst')
+
+    print('5e) To gemninger undervejs, og teksten rettes tilbage (review AFL-149-4):')
+    pg.fill('#subDNotice', 'Kommentar A'); pg.click('#subNoteSave'); settle(400)
+    pg.fill('#subDNotice', 'Kommentar B'); pg.click('#subNoteSave'); settle(400)
+    pg.fill('#subDNotice', 'Kommentar A'); settle(200)
+    check(len(held) == 2, f'To gemninger afventer svar ({len(held)})')
+    held.pop(0).continue_(); settle(1800)
+    check(sub('SubC0000001')['notice'] == 'Kommentar A' and note() == 'Kommentar A', 'Svar 1: serveren og feltet har A')
+    held.pop(0).continue_(); settle(1800)
+    check(sub('SubC0000001')['notice'] == 'Kommentar B', 'Svar 2: serveren har B (den anden gemning)')
+    check(note() == 'Kommentar A' and 'ikke gemt' in pg.inner_text('#subNoteState'), f'Den seneste lokale A er bevaret og markeret som ikke gemt ({note()!r})')
+    check('ikke gemt endnu' in pg.inner_text('#subDetailMsg'), f'Beskeden siger, at den nye tekst ikke er gemt ({pg.inner_text("#subDetailMsg")!r})')
+    pg.click('#subNoteSave'); settle(400); release(); settle(1800)
+    check(sub('SubC0000001')['notice'] == 'Kommentar A' and pg.inner_text('#subNoteState') == '' and 'ikke gemt' not in pg.inner_text('#subDetailMsg'),
+          'En efterfølgende gemning gemmer A, og markeringen forsvinder')
     pg.unroute('**/api/subscriptions/edit'); pg.click('#subDetailClose'); settle(300)
 
     print('6) Kolonnevalg (kun i browseren):')
