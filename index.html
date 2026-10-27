@@ -2425,7 +2425,9 @@ async function load(){if(!S.tab)S.tab=(()=>{const t=U.store.get('crm.renewal.tab
  renderTabs();renderCards();renderFix();E('rnTaskWrap').hidden=S.tab==='dash';E('rnDashWrap').hidden=S.tab!=='dash';E('rnOwner').disabled=S.tab==='me';
  // v1.21.3: kun den nyeste søgning må vise sit resultat – en ældre, langsommere søgning afbrydes og ignoreres
  const my=S.seq=(S.seq||0)+1;if(S.ctl)S.ctl.abort();const ctl=S.ctl=new AbortController();
- try{const r=await fetch('/api/renewal?'+args(),{signal:ctl.signal}),d=await r.json();if(my!==S.seq)return;if(!r.ok)throw Error(d.error||'Hentning fejlede');S.loaded=true;if(S.build&&d.build&&S.build!==d.build)S.sel.clear();S.build=d.build||'';S.multi=d.multi||null;renderMulti(d.multi);S.total=d.total;S.rows=d.rows;S.statuses=d.statuses||[];
+ try{const a0=args(),r=await fetch('/api/renewal?'+a0,{signal:ctl.signal}),d=await r.json();if(my!==S.seq)return;if(!r.ok)throw Error(d.error||'Hentning fejlede');S.loaded=true;if(S.build&&d.build&&S.build!==d.build)S.sel.clear();
+  const qNow=a0.get('q')||'';if(S.shownQ!==undefined&&S.shownQ!==qNow)S.sel.clear();S.shownQ=qNow;   /* ny søgning: ingen gamle markeringer */
+  S.build=d.build||'';S.multi=d.multi||null;renderMulti(d.multi);S.total=d.total;S.rows=d.rows;S.statuses=d.statuses||[];
   S.vc=d.vcounts||null;S.vcMe=d.vcounts_me||null;renderTabs();renderCards();renderFix();renderKat();renderKpis(d.dashboard);const ow=E('rnOwner'),pv=ow.value;ow.innerHTML='<option value="">Alle ansvarlige</option>'+d.owners.map(o=>'<option>'+H(o)+'</option>').join('');ow.value=pv;
   const bs=E('rnBulkStatus');if(bs.options.length<2)bs.innerHTML='<option value="">Sæt status …</option><option value="__clear">(Ryd status)</option>'+S.statuses.map(x=>'<option>'+H(x)+'</option>').join('');
   tb.innerHTML=d.rows.length?d.rows.map(r=>rowHtml(r)).join(''):(S.tab==='me'&&!hasMe()&&!E('rnQ').value.trim()?U.stateRow('empty',17,{text:'Vælg din testprofil øverst for at se de linjer, hvor du er ansvarlig.'}):U.stateRow('empty',17,{text:filterCount()||S.card||S.kat||E('rnQ').value.trim()?'Ingen linjer passer til filtrene.':'Ingen linjer i denne visning.',action:'Nulstil',actionId:'rnEmptyReset'}));tb.removeAttribute('aria-busy');renderDash(d.dashboard);showing(d);loadFacets();
@@ -2462,7 +2464,11 @@ async function save(body){const r=await fetch('/api/renewal/edit',{method:'POST'
  if(!r.ok)throw Error(d.error||'Kunne ikke gemme');return d}
 E('rnFixChips').addEventListener('click',e=>{const b=e.target.closest('[data-kat]');if(!b)return;S.kat=S.kat===b.dataset.kat?'':b.dataset.kat;S.card='';changed()});
 E('rnView').addEventListener('change',e=>{S.kat=e.target.value;S.card='';changed()});
-E('rnQ').addEventListener('input',()=>{clearTimeout(S.timer);S.timer=setTimeout(()=>{S.offset=0;load()},300)});
+// v1.39.3 (review AFL-148-2): søgning gælder alle linjer – et valgt kort/kategori slås fra, og markeringen nulstilles straks
+// (ingen skjulte valgte rækker); load() nulstiller den igen, hvis søgningen er ændret, når svaret kommer
+E('rnQ').addEventListener('input',()=>{if(S.sel.size){S.sel.clear();E('rnRows').querySelectorAll('[data-sel]').forEach(x=>x.checked=false);selUI()}
+ if(E('rnQ').value.trim()&&(S.card||S.kat)){S.card='';S.kat='';renderCards();renderFix();renderKat()}
+ clearTimeout(S.timer);S.timer=setTimeout(()=>{S.offset=0;load()},300)});
 E('rnEaShow').addEventListener('change',e=>{if(!e.target.checked)E('rnEaOnly').checked=false});E('rnEaOnly').addEventListener('change',e=>{if(e.target.checked)E('rnEaShow').checked=true});
 for(const id of ['rnOwner','rnMinor','rnFrom','rnTo','rnEaShow','rnEaOnly','rnCstat'])E(id).addEventListener('change',changed);
 E('rnFilters').addEventListener('change',e=>{if(['rnUdl','rnCat','rnType'].includes(e.target.name))changed()});

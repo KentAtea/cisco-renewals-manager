@@ -854,7 +854,10 @@ def _where(args, skip=None, exact=False, dash=False):
     view = str(args.get('view', 'counts'))
     where = [VIEWS.get(view, VIEWS['counts'])]
     params = []
-    if view == 'soon90':   # v1.39.3 (#146): opgavekortet "Udløber inden 90 dage"
+    # v1.39.3 (#146, review AFL-148-2): en søgning gælder alle linjer – også skjulte – uanset fane, opgavekort og kategori.
+    # Fanens/kortets grundafgrænsning ophæves derfor ved søgning (som før kun for standardvisningen); de øvrige filtre gælder.
+    searching = bool(str(args.get('q', '')).strip())
+    if view == 'soon90' and not searching:   # opgavekortet "Udløber inden 90 dage"
         where[0] = '(' + SOON_SQL + ')'
         params = _soon_params()
     if str(args.get('minor', '')) != 'show' and not str(args.get('q', '')).strip():
@@ -865,21 +868,18 @@ def _where(args, skip=None, exact=False, dash=False):
     if nums:  # v1.21.3: mange numre indsat fra Excel – præcist opslag i indekset
         where.append('(serial_n IN (SELECT value FROM json_each(?)) OR instance_n IN (SELECT value FROM json_each(?)))')
         params.extend([json.dumps(nums[0])] * 2)
-        if view == 'counts':
-            where[0] = '1'
+        where[0] = '1'
     elif q and exact:  # ét helt nummer: præcist opslag først (hurtigt); search() falder tilbage til delsøgning
         where.append('(serial_n=? OR instance_n=?)')
         params.extend([num_key(q)] * 2)
-        if view == 'counts':
-            where[0] = '1'
+        where[0] = '1'
     elif q:  # v1.21.3: samme felter som før, men i én forudberegnet søgetekst (kunde, koncern, produkt, beskrivelse, numre, kontrakt, kommentar, ansvarlig)
         qn = ''.join(ch for ch in q.lower() if ch not in '- ')
         where.append('(instr(stext,?)>0' + (' OR instr(stext,?)>0' if len(qn) >= 4 and qn != q.lower() else '') + ')')
         params.append(q.lower())
         if len(qn) >= 4 and qn != q.lower():
             params.append(qn)
-        if view == 'counts':  # search finds hidden lines too (EA, fravalgt, historik …)
-            where[0] = '1'
+        where[0] = '1'   # search finds hidden lines too (EA, fravalgt, historik …) – i alle visninger
     if q and not exact:  # v1.27.0 (#42): søg også på tilbudsnr. fra PMC-arket
         where[-1] = where[-1][:-1] + " OR pmc_id IN (SELECT id FROM pmc_rows WHERE instr(lower(COALESCE(offer,'')),?)>0))"
         params.append(q.lower())

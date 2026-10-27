@@ -23,7 +23,7 @@ def call(method, path, data=None, profile='', raw=None, headers=None):
     try:
         with op.open(req, timeout=300) as r: return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b'{}')
-ADMIN, REN = 'Anna', 'Bo'
+ADMIN, REN, VIEWER = 'Anna', 'Bo', 'Carl'
 T = datetime.date.today()
 INST = lambda n: str(880100 + n)
 # n: (udløb om dage, ansvarlig, Status på kunden, kunde)
@@ -45,6 +45,8 @@ print('0) Opdigtede data:')
 emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['employees']}
 call('POST', '/api/users/access', {'id': emps[ADMIN], 'teams': ['renewal'], 'is_admin': True}, ADMIN)
 call('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'reset': True}, ADMIN)
+# Carl: kun Se på Fornyelsesoverblikket (rigtig serverprofil – review AFL-148-2)
+stc, _ = call('POST', '/api/users/access', {'id': emps[VIEWER], 'teams': ['renewal'], 'is_admin': False, 'perms': {'renewal': 'view'}}, ADMIN)
 HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_ccwr_services.xlsx', read_only=True).active.iter_rows(values_only=True)
                        if r and 'Product /Offer Name' in r) if h]
 b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
@@ -170,11 +172,22 @@ with sync_playwright() as p:
     check(rr[INST(1)]['customer_status'] == 'Afventer kunden', 'Sæt status → Anvend gemmer som i dag')
     check('1 linje opdateret' in pg.inner_text('#crmAnnounce') and pg.evaluate("document.activeElement.id") == 'rnMain', 'Resultatet læses op, og fokus går tilbage til listen')
     pg.click('#rnReset'); wait_rows(6)
-    # Skrivebeskyttet (profil med kun Se): rettehandlinger skjules, kopiering bevares, og der står hvorfor (serveren afviser fortsat selv)
-    pg.evaluate("window.__perm=window.crmPerm;window.crmPerm=()=>'view'")
-    pg.check('#rnRows tr:has-text("FOCD0003") input[data-sel]'); pg.wait_for_timeout(200)
-    check(pg.is_visible('#rnReadonly') and pg.is_visible('#rnCopySerial') and pg.is_hidden('#rnBulkApply') and pg.is_hidden('#rnBasket'), 'Skrivebeskyttet: handlinger skjult, kort tekst om hvorfor')
-    pg.evaluate("window.crmPerm=window.__perm"); pg.click('#rnClearSel'); pg.wait_for_timeout(200)
+    # Skrivebeskyttet med en rigtig serverprofil (Carl: kun Se): rettehandlinger skjules, kopiering bevares, og serveren afviser ændringer
+    me_c = call('GET', '/api/me', profile=VIEWER)[1]
+    check(stc == 200 and (me_c.get('profile') or {}).get('perms', {}).get('renewal') == 'view', f"Testforudsætning: Carl har kun Se ({stc}, {(me_c.get('profile') or {}).get('perms', {}).get('renewal')})")
+    v = br.new_context(viewport={'width': 1400, 'height': 900}); v.add_init_script("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s)" % json.dumps(VIEWER))
+    vp = v.new_page(); verr = []; vp.on('pageerror', lambda e: verr.append(str(e))); vp.goto(B); vp.wait_for_timeout(1500)
+    vp.click('a.nav-item[href="#renewalPanel"]'); vp.wait_for_timeout(800)
+    if vp.get_attribute('#rnTabs [aria-selected=true]', 'data-tab') != 'team': vp.click('#rnTabs [data-tab=team]')
+    vp.wait_for_function("document.querySelectorAll('#rnRows tr[data-rid]').length>0", timeout=30000); vp.wait_for_timeout(600)
+    vp.check('#rnRows tr:has-text("FOCD0003") input[data-sel]'); vp.wait_for_timeout(200)
+    check(vp.is_visible('#rnReadonly') and vp.is_visible('#rnCopySerial') and vp.is_hidden('#rnBulkApply') and vp.is_hidden('#rnBasket') and vp.is_hidden('#rnFollowPmc'),
+          'Se-profil: rettehandlinger skjult, kopiering bevaret og kort tekst om hvorfor')
+    o = api(VIEWER, q='FOCD0003')
+    st, x = call('POST', '/api/renewal/edit', {'rids': [o['rows'][0]['rid']], 'field': 'comment', 'value': 'x', 'build': o['build']}, VIEWER)
+    check(st == 403 and api(ADMIN, q='FOCD0003')['rows'][0]['comment'] == '', f'Se-profil: serveren afviser ændringer som før ({st}) – intet gemt')
+    check(verr == [], f'Ingen JavaScript-fejl for Se-profilen ({verr[:2]})'); v.close()
+    check(pg.is_hidden('#rnReadonly'), 'Profil med Se og rette: ingen skrivebeskyttet-tekst')
 
     print('6) Skal rettes, dashboard og søgning:')
     pg.click('#rnTabs [data-tab=fix]'); pg.wait_for_timeout(1200)
@@ -192,6 +205,34 @@ with sync_playwright() as p:
     pg.fill('#rnQ', 'FOCD0003'); wait_rows(1)
     check(rows() == 1 and 'søgning i alle linjer' in showing(), 'Søgning i Min arbejdsliste finder også andres linjer – og siger det')
     pg.fill('#rnQ', ''); wait_rows(2)
+
+    print('6b) Søgning fra Skal rettes og kort, og ingen skjulte markeringer (review AFL-148-2):')
+    pg.click('#rnTabs [data-tab=fix]'); wait_rows(1)
+    pg.fill('#rnQ', 'FOCD0003')
+    try: pg.wait_for_function("document.getElementById('rnRows').textContent.includes('FOCD0003')", timeout=8000)
+    except Exception: pass
+    pg.wait_for_timeout(400)
+    check(rows() == 1 and 'FOCD0003' in pg.text_content('#rnRows') and 'søgning i alle linjer' in showing(), 'Søgning fra Skal rettes finder en almindelig linje')
+    pg.fill('#rnQ', ''); pg.click('#rnTabs [data-tab=team]'); wait_rows(6)
+    pg.click('#rnCards [data-card=soon90]'); wait_rows(2)
+    pg.fill('#rnQ', 'FOCD0003'); wait_rows(1)
+    check(rows() == 1 and pg.get_attribute('#rnCards [data-card=soon90]', 'aria-pressed') == 'false', 'Søgning fra et opgavekort finder alle linjer, og kortet slås fra')
+    pg.fill('#rnQ', 'FOCD0001\nFOCD0005'); wait_rows(2)
+    check(rows() == 2, 'Flere indsatte numre findes også efter et kort')
+    pg.fill('#rnQ', 'TESTKUNDE DELTA'); wait_rows(5)
+    pg.check('#rnRows tr:has-text("FOCD0003") input[data-sel]'); pg.wait_for_timeout(150)
+    check(pg.is_visible('#rnBulk'), 'Testforudsætning: linje A er markeret')
+    pg.fill('#rnQ', 'FOCD0001'); wait_rows(1)
+    sel = pg.evaluate("window.rnBasketSel().rids.length")
+    check(sel == 0 and pg.is_hidden('#rnBulk'), f'Markér A → søg B: ingen skjulte valgte rækker, ingen handlingsbjælke ({sel})')
+    pg.fill('#rnQ', 'TESTKUNDE DELTA'); wait_rows(5)
+    pg.fill('#rnQ', 'FOCD0005')   # ny søgning; den gamle liste står stadig, indtil svaret kommer
+    pg.check('#rnRows tr:has-text("FOCD0003") input[data-sel]')   # markering i den gamle liste lige efter søgningen
+    wait_rows(1); pg.wait_for_timeout(400)
+    check(pg.evaluate("window.rnBasketSel().rids.length") == 0 and pg.is_hidden('#rnBulk'), 'Også en markering lavet, mens søgningen hentes, nulstilles, når det nye resultat vises')
+    pg.fill('#rnQ', 'FOCD0001\nFOCD0005'); wait_rows(2); pg.click('#rnMultiAll'); pg.wait_for_timeout(200)
+    check(pg.evaluate("window.rnBasketSel().rids.length") == 2 and pg.inner_text('#rnSel').startswith('2 af'), '"Vælg alle fundne linjer" er fortsat et særskilt, aktivt valg')
+    pg.click('#rnClearSel'); pg.fill('#rnQ', ''); pg.click('#rnTabs [data-tab=me]'); wait_rows(2)
     check(errs == [], f'Ingen JavaScript-fejl ({errs[:3]})')
 
     print('7) Smal skærm (375 px):')

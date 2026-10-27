@@ -114,6 +114,22 @@ for k in ('dq_noprice', 'unassigned', 'nodate'):
     union |= {r['rid'] for r in S(view=k)['rows']}
 check({r['rid'] for r in fix['rows']} == union and fix['total'] == vc['fix'], f'Skal rettes = mangler listepris + mangler ansvarlig + mangler slutdato ({fix["total"]})')
 
+print('3b) Søgning gælder alle linjer – fra alle faner, opgavekort og kategorier (review AFL-148-2, fund 1):')
+VIEWS_UI = ['counts', 'fix', 'all', 'soon90', 'action', 'dear', 'unassigned', 'dq_noprice', 'nodate', 'missing', 'later', 'ea', 'history']
+for scope in ({}, {'scope': 'me', 'me': 'Anna'}):
+    hit = {v: S(view=v, q='FOCB0004', **scope)['total'] for v in VIEWS_UI}
+    check(set(hit.values()) == {1}, f"Ét serienummer (Bos linje) findes fra alle visninger{' i Min arbejdsliste' if scope else ''} ({hit})")
+check(all(inst(S(view=v, q='770104')) == [4] for v in VIEWS_UI), 'Ét instansnummer (præcist opslag) findes fra alle visninger')
+multi = {v: inst(S(view=v, q='FOCB0004\nFOCB0006 FOCB0009')) for v in VIEWS_UI}
+check(all(x == [4, 6, 9] for x in multi.values()), 'Flere numre fra Excel (også senere og fravalgt i Navision) findes fra alle visninger')
+check(all(S(view=v, q='TESTKUNDE BETA B1')['total'] == 10 for v in ('fix', 'soon90', 'unassigned')), 'Fritekstsøgning fra Skal rettes og kortene finder alle kundens linjer')
+check(S(view='fix', q='FOCB0004', type='license')['total'] == 0 and S(view='soon90', q='TESTKUNDE BETA B1', cat='booked')['total'] == 1,
+      'Bevidst valgte filtre i panelet gælder fortsat under søgning')
+a = {'view': 'fix', 'q': 'FOCB0004\nFOCB0006'}
+erows = list(openpyxl.load_workbook(io.BytesIO(renewal.export_xlsx(db, a)), read_only=True).active.iter_rows(values_only=True))[1:]
+check(len(erows) == 2 and sorted(renewal.numbers_for(db, a, 'instance')['values']) == ['770104', '770106'], 'Eksport og "Kopiér alle filtrerede" følger samme søgning fra Skal rettes')
+check(inst(S(view='soon90')) == [1, 2, 7, 10] and S(view='fix')['total'] == vc['fix'], 'Uden søgning gælder kortets og fanens afgrænsning uændret')
+
 print('4) Filterpanelet:')
 check(inst(S(udl='90')) == [1, 2, 3, 7, 8, 10, 11], f"Udløb: inden 90 dage ({inst(S(udl='90'))})")
 check(inst(S(view='all', udl='12m')) == [1, 2, 3, 4, 7, 8, 10, 11] and inst(S(view='all', udl='expired')) == [5] and inst(S(view='all', udl='later')) == [6],
