@@ -78,6 +78,47 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.39.4 – Subscriptions i nyt design B1 "Roligt overblik" (#146 Del B, 27-10-2026)
+**Kun skærmen Subscriptions-overblik er ændret.** Regler, beregninger, status, perioder, historik, database, import,
+eksport og rettigheder er uændrede. Versionsplaceringen (v1.39.4 = Del B) er godkendt af ejeren 26-10-2026 og
+udviklingen 27-10-2026.
+
+- **Sidehoved:** "Subscriptions" med forklaringen "Cisco-subscriptions og arket samlet på subscription-ID. Tallene tæller
+  aftaler." Den lange forklaring ligger under "? Sådan regnes tallene".
+- **Tre faner:** **Mine aftaler** (aftaler, hvor du er ansvarlig – også når du står med initialer; serveren afgør det ud
+  fra profilen), **Teamets aftaler** og **Alle aftaler** (alle datoer). Faneskift med piletasterne. Den valgte fane huskes
+  på pc'en. Som i Fornyelsesoverblikket gælder en søgning alle aftaler uanset fane.
+- **Fire nøgletalskort:** Aftaler i visningen · Ikke behandlet · I gang · Booket. Tallene tæller aftaler. "Aftaler i
+  visningen" indeholder alle statuskategorier – **også Fravalgt** – og er præcis antallet i listen. Klik på et kort sætter
+  statusfilteret, klik igen fjerner det.
+- **Én filterrække:** søgning (kunde, subscription-ID, produkt, kommentar og PO), fornyelsesdato (tidsvinduerne med antal),
+  ansvarlig, statuskategori og "Nulstil filtre". Under rækken står den aktuelle afgrænsning i klar tekst, fx
+  "Standardvindue · søgningen finder også aftaler uden for vinduet". Søgereglen fra #82 er uændret.
+- **"Flere filtre og kolonner"** (foldbar): kilde (kun Cisco, kun teamets ark, begge – afgøres kun på subscription-ID),
+  fornyelsesdato fra/til, "Vis EXPIRED / CANCELLED", "Skjul fravalgte" og kolonnevalg. De tidligere tal-kasser for
+  Fravalgt, Cancelled, Expired og "Kræver handling · 30 dage" kan vælges i statusfilteret under "Særlige visninger".
+- **Ændring i visningen:** fravalgte aftaler vises nu som standard (de indgår i "Aftaler i visningen"). Vælg "Skjul
+  fravalgte" for den gamle visning.
+- **Tabellen** viser som standard Kunde (subscription-ID i gråt under), Produkt, Fornyelsesdato (med "x dage"-mærke,
+  frist og "Ukendt dato", når datoen mangler), Ansvarlig og Status (statusmærke og tidligere periode). Subscription-ID med
+  link og historik, slutdato, automatisk fornyelse, månedlig pris, valuta, kommentar og PO vælges under Kolonner. Valget
+  huskes kun i browseren. Kolonnefiltrene i overskrifterne virker som før.
+- **Detaljepanel:** klik på kunden åbner et panel ved listen (på smal skærm over listen) med subscription-ID og link til
+  Cisco, produkt, datoer, frist, automatisk fornyelse ("Ukendt", når den ikke kendes), pris, PO, statuskategori, kilder,
+  ansvarlig, status og kommentar (rettes her med de samme handlinger som før), historik og licenslinjer. "Luk detaljer"
+  eller Escape giver fokus tilbage til rækken; filtrene bevares.
+- **Handlingsbjælken** vises kun ved markering: "n af m valgt" · Vælg handling (sæt status eller ansvarlig) · Anvend ·
+  Kopiér subscription-ID'er · Fravælg alle. Ændringerne går gennem den eksisterende handling pr. aftale (samme
+  rettighedskontrol og aktivitetslog) efter én bekræftelse. "Markér alle viste" gælder kun de viste rækker, og
+  markeringen nulstilles ved filter-, fane- og sideskift.
+- **Kun Se:** ingen markering eller redigering; en kort tekst forklarer hvorfor. **Smal skærm (375 px):** ingen vandret
+  rulning af siden; filtrene foldes sammen bag "Filtre (n)", kortene står to og to.
+- **Fælles byggeklodser:** tre nye fælles klasser (filterrække, foldbare valg og detaljepanel) til genbrug; Fornyelses-
+  overblikket er regressionstestet.
+
+Tests: `tests/subs_b1_test.py` (ny, uden server) og `tests/subs_b1_ui_test.py` (ny, tom database).
+`tests/subs_search_ui_test.py` (#82) er tilpasset de nye placeringer.
+
 # v1.39.3 – Fornyelsesoverblik i nyt design B1: faner, opgavekort og filterpanel (#146 Del A, 27-10-2026)
 **Kun skærmen Fornyelsesoverblik er ændret.** Regler, beregninger, status, tal, database, import, eksport og rettigheder
 er uændrede. Versionsplaceringen (v1.39.3 = Del A) og udviklingen er godkendt af ejeren 26-10-2026.

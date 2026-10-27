@@ -614,7 +614,7 @@ body[data-view="renewal"] main > section.panel:not(#renewalPanel){display:none!i
 .crm-detail-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.crm-detail-head h3{margin:0;font-size:18px;color:var(--color-grey-800)}.crm-detail-head button{margin:0;min-height:44px}
 .crm-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 12px;margin:12px 0;font-size:14px}.crm-dl dt{color:var(--color-grey-600)}.crm-dl dd{margin:0;color:var(--color-grey-800);overflow-wrap:anywhere}
 .crm-detail .crm-field textarea{width:100%;min-height:80px}.crm-detail-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.crm-detail-actions button{margin:0}
-.crm-listcol{min-width:0}.crm-idline{display:block;color:var(--color-grey-600);font-size:13px}
+.crm-opt[hidden],.crm-count[hidden]{display:none!important}.crm-listcol{min-width:0}.crm-idline{display:block;color:var(--color-grey-600);font-size:13px}
 .crm-table td,.crm-table th{font-size:14px}.crm-table thead th{font-size:13px;font-weight:var(--font-weight-semibold);color:var(--color-grey-600)}
 .crm-table tr.crm-row-open>td{background:var(--color-green-50)}
 @media(max-width:900px){.crm-layout{grid-template-columns:minmax(0,1fr)}.crm-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1374,7 +1374,7 @@ document.querySelectorAll('.sidebar .nav-item').forEach(a=>a.addEventListener('c
 // Keep quote navigation highlighted as the user scrolls the three sections.
 if('IntersectionObserver' in window){const quoteNav=new IntersectionObserver(entries=>{if(document.body.dataset.view!=='quotes')return;const visible=entries.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top);if(!visible.length)return;const id='#'+visible[0].target.id;document.querySelectorAll('.sidebar .nav-item').forEach(a=>a.classList.toggle('active',navActive(a,id)));},{rootMargin:'-15% 0px -65% 0px',threshold:0});['createPanel','servicePanel','managePanel'].forEach(id=>quoteNav.observe($(id)));}
 try{setQuoteKind(localStorage.getItem('crm_qkind')||'renewal')}catch(e){setQuoteKind('renewal')}
-setAppView(!collectionEnabled()&&(!location.hash||collectionTargets.includes(location.hash))?'quotes':location.hash==='#renewalPanel'?'renewal':location.hash==='#subPanel'?'subscriptions':location.hash==='#eaPanel'?'ea':location.hash==='#settingsPanel'?'settings':location.hash==='#ciscoLicensePanel'?'ciscolicenses':location.hash==='#ciscoServicePanel'?'ciscoservices':location.hash==='#ciscoSubPanel'?'ciscosubs':location.hash==='#subSheetPanel'?'subsheet':location.hash==='#basketPanel'?'baskets':location.hash&&location.hash!=='#pmcPanel'?'quotes':'pmc',location.hash||'#pmcPanel');if(location.hash==='#eaPanel')setTimeout(()=>{if(typeof window.eaLoad==='function'&&document.getElementById('eaPanel').dataset.ea2!=='1')window.eaLoad()},0);if(location.hash==='#subPanel')setTimeout(()=>subLoad(),0);setTimeout(restoreAutoSave,200);applyCollectionVisibility();
+setAppView(!collectionEnabled()&&(!location.hash||collectionTargets.includes(location.hash))?'quotes':location.hash==='#renewalPanel'?'renewal':location.hash==='#subPanel'?'subscriptions':location.hash==='#eaPanel'?'ea':location.hash==='#settingsPanel'?'settings':location.hash==='#ciscoLicensePanel'?'ciscolicenses':location.hash==='#ciscoServicePanel'?'ciscoservices':location.hash==='#ciscoSubPanel'?'ciscosubs':location.hash==='#subSheetPanel'?'subsheet':location.hash==='#basketPanel'?'baskets':location.hash&&location.hash!=='#pmcPanel'?'quotes':'pmc',location.hash||'#pmcPanel');if(location.hash==='#eaPanel')setTimeout(()=>{if(typeof window.eaLoad==='function'&&document.getElementById('eaPanel').dataset.ea2!=='1')window.eaLoad()},0);if(location.hash==='#subPanel'){const go=()=>typeof subLoad==='function'?subLoad():setTimeout(go,50);setTimeout(go,0)}setTimeout(restoreAutoSave,200);applyCollectionVisibility();
 
 async function pmcAsk(){const question=pmcEl('pmcAiQuestion').value.trim();if(!question)return;const output=pmcEl('pmcAiResult'),button=pmcEl('pmcAiAsk');output.hidden=false;output.textContent='Undersøger lokale PMC-data…';button.disabled=true;try{const args=new URLSearchParams({question,owner:pmcEl('pmcOwner').value});const r=await fetch('/api/pmc/ask?'+args);const data=await r.json();if(!r.ok)throw Error(data.error||'Forespørgslen fejlede');output.innerHTML='<div><strong>'+pmcEsc(data.answer)+'</strong></div>'+(data.rows.length?'<table><thead><tr><th>Kunde</th><th>Linjer</th><th>Opportunity*</th></tr></thead><tbody>'+data.rows.map(x=>'<tr><td>'+pmcEsc(x.customer)+'</td><td>'+Number(x.lines).toLocaleString('da-DK')+'</td><td>'+Number(x.value||0).toLocaleString('da-DK',{maximumFractionDigits:0})+'</td></tr>').join('')+'</tbody></table>':'<p>Ingen matchende linjer.</p>')+'<p class="hint">* Adjusted Opportunity fra PMC, valuta ikke verificeret. Top 10 kunder. Resultater er regelbaserede og bør kontrolleres i PMC.</p>';}catch(e){output.textContent='Fejl: '+e.message}finally{button.disabled=false}}
 pmcEl('pmcAiAsk').onclick=pmcAsk;pmcEl('pmcAiQuestion').onkeydown=e=>{if(e.key==='Enter')pmcAsk()};document.querySelectorAll('[data-ai-example]').forEach(b=>b.onclick=()=>{pmcEl('pmcAiQuestion').value=b.dataset.aiExample;pmcAsk()});
@@ -1393,7 +1393,7 @@ document.getElementById('pmcRows').addEventListener('dblclick',e=>{const c=e.tar
 // og fælles handlingsbjælke – bygget af de fælles byggeklodser (window.CRM_UI). Regler, tal og data er uændrede: alt hentes
 // fra subscriptions.search, og ændringer går gennem den eksisterende /api/subscriptions/edit (samme rettighedskontrol og log).
 let subOffset=0,subTimer=null,subLast=[];let subCard="";
-let subTab='',subOpen='',subOpenRow=null,subData=null,subSeq=0,subReady=false;const subSel=new Set();
+let subTab='',subTabUser=false,subOpen='',subOpenRow=null,subData=null,subSeq=0,subReady=false;const subSel=new Set();
 const subEl=id=>document.getElementById(id);
 const subEsc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // v1.22.0: tidsvindue som i Fornyelsesoverblikket (Renewal Date) + frist for ændring/opsigelse
@@ -1439,7 +1439,8 @@ function subInit(){if(subReady)return;subReady=true;const U=window.CRM_UI;
  window.subCF=makeColFilter({prefix:'sub',table:subEl('subTable'),cols:[null,'customer','sub_id','offer','renewal','end','auto_renew','agent','status','monthly','currency','notice','po'],dates:['renewal','end'],numeric:['monthly'],
   fetchValues:async(col,search,other)=>{const q=subArgs({col,search,cf:JSON.stringify(other)});const r=await fetch('/api/subscriptions/values?'+q),d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke hente værdier');return d},
   onApply:()=>subChanged()})}
-async function subLoad(keepSel){subInit();const seq=++subSeq;
+async function subLoad(keepSel){if(!window.CRM_UI){setTimeout(()=>subLoad(keepSel),50);return}   // de fælles byggeklodser indlæses længere nede på siden
+ subInit();const seq=++subSeq;
  if(!subTab){const t=window.CRM_UI.store.get('crm.subs.tab','');subTab=SUB_TABS.some(x=>x[0]===t)&&(t!=='me'||subHasMe())?t:(subHasMe()?'me':'team')}   // som Fornyelsesoverblikket
  if(!keepSel)subSel.clear();
  if(!subData)subEl('subRows').innerHTML=window.CRM_UI.stateRow('loading',13,{text:'Henter aftaler…'});
@@ -1533,8 +1534,10 @@ function canonicalAgent(value){const k=employeeKey(value);if(!k)return '';const 
 async function loadEmployees(){try{const r=await fetch('/api/employees');const d=await r.json();employees=d.employees||[];discoveredEmployees=d.discovered||[];const active=employees.filter(e=>e.active).map(e=>e.display_name);agents=[...new Set([...active,...agents.map(canonicalAgent)])];agentRefresh();if(typeof subLoad==='function'&&document.body.dataset.view==='subscriptions')subLoad()}catch(e){console.warn('Kunne ikke hente medarbejdere',e)}}
 loadEmployees();
 // v1.39.4 (#146 Del B): filterskift nulstiller markeringen og går til første side (ingen skjulte markerede aftaler)
+// Profilen (og dens rettigheder) indlæses asynkront: tegn listen igen, og vælg standardfanen, hvis brugeren ikke selv har valgt
+window.subOnMe=()=>{if(!subData)return;if(!subTabUser)subTab='';subLoad(true)};
 function subChanged(){subOffset=0;subSel.clear();subLoad()}
-function subSetTab(k,kb){subTab=k;window.CRM_UI.store.set('crm.subs.tab',k);subChanged();if(kb)setTimeout(()=>window.CRM_UI.focusTab(subEl('subTabs'),k),0)}
+function subSetTab(k,kb){subTab=k;subTabUser=true;window.CRM_UI.store.set('crm.subs.tab',k);subChanged();if(kb)setTimeout(()=>window.CRM_UI.focusTab(subEl('subTabs'),k),0)}
 function subResetAll(){subCard='';subWindow='counts';for(const id of ['subSearch','subAgent','subStatus','subSource','subFrom','subTo'])subEl(id).value='';subEl('subShowInactive').checked=false;subEl('subHideDeclined').checked=false;subInactiveBeforeSearch=null;if(window.subCF)subCF.reset();subChanged()}
 for(const id of ['subAgent','subFrom','subTo','subSource','subShowInactive'])subEl(id).onchange=subChanged;
 subEl('subHideDeclined').onchange=()=>{if(subEl('subHideDeclined').checked&&subCard==='declined')subCard='';subChanged()};
@@ -1951,7 +1954,7 @@ function goPmc({from='',to='',status=null,customer=''}){
  const me=homeOwner();pmcEl('pmcSearch').value='';pmcEl('pmcExpiry').value='';pmcEl('pmcEa').value='';pmcEl('pmcDateFrom').value=from;pmcEl('pmcDateTo').value=to;ensureOption(pmcEl('pmcOwner'),me);
  pmcCF.reset();if(status==='open')pmcColFilters.customer_status={out:[...BOOKED,...LOST]};if(status==='none')pmcColFilters.customer_status={in:['']};if(status)pmcColFilters.selection={out:['Fravalgt','fravalgt','FRAVALGT']};if(customer)pmcColFilters.customer={in:[customer]};pmcCF.refresh();
  pmcOffset=0;setAppView('pmc','#pmcPanel');history.replaceState(null,'','#pmcPanel');pmcLoad();window.scrollTo(0,0)}
-function goSubs(){const me=homeOwner();subCard='focus';subOffset=0;try{subWindow='counts';subTab='team';subSel.clear()}catch(e){}ensureOption(subEl('subAgent'),me);setAppView('subscriptions','#subPanel');history.replaceState(null,'','#subPanel');subLoad();window.scrollTo(0,0)}
+function goSubs(){const me=homeOwner();subCard='focus';subOffset=0;try{subWindow='counts';subTab='team';subTabUser=true;subSel.clear()}catch(e){}ensureOption(subEl('subAgent'),me);setAppView('subscriptions','#subPanel');history.replaceState(null,'','#subPanel');subLoad();window.scrollTo(0,0)}
 function goQuotes(){const me=homeOwner();setAppView('quotes','#managePanel');history.replaceState(null,'','#managePanel');const o=document.getElementById('historyOwner');if(o){ensureOption(o,me);o.dispatchEvent(new Event('input'))}}
 
 function kpis(d){const k=d.kpi,s=d.subscriptions,q=d.quotes;
@@ -2435,7 +2438,7 @@ async function run(q){const d=dlg(),b=E('findBody');if(!d.open)d.showModal();b.i
    :'<p><b>Ikke fundet nogen steder.</b></p><ul class="find-why"><li>Er de nyeste CCW-R-eksporter (Service, Licenser <i>og</i> Subscriptions) indlæst under Indstillinger? Meraki-enheder ligger typisk i Subscriptions-eksporten.</li><li>Er enheden <b>uden servicekontrakt</b>? Så findes den kun under fanen <b>Assets</b> i CCW-R (status NEVER COVERED). Søg kunden frem i CCW-R → Assets → Export og indlæs filen under Indstillinger.</li><li>Kører du den rigtige programversion? Versionsnummeret står øverst.</li><li>Kan CCW-R-eksporten være filtreret (fx på status eller slutkunde)?</li></ul>');
  }catch(e){b.innerHTML='<p class="hint">'+esc(e.message)+'</p>'}}
 async function onClick(e){const g=e.target.closest('[data-go]');if(!g||!last)return;const i=+g.dataset.i;E('findDialog').close();window.scrollTo(0,0);
- if(g.dataset.go==='ccwr'){const l=last.ccwr[i];if(l.category==='subscription'){setAppView('subscriptions','#subPanel');history.replaceState(null,'','#subPanel');subEl('subSearch').value=l.contract||'';subEl('subShowInactive').checked=true;subCard='';subTab='team';subOffset=0;subLoad();return}
+ if(g.dataset.go==='ccwr'){const l=last.ccwr[i];if(l.category==='subscription'){setAppView('subscriptions','#subPanel');history.replaceState(null,'','#subPanel');subEl('subSearch').value=l.contract||'';subEl('subShowInactive').checked=true;subCard='';subTab='team';subTabUser=true;subOffset=0;subLoad();return}
   const cat=l.category,panel=cat==='license'?'#ciscoLicensePanel':'#ciscoServicePanel';setAppView(cat==='license'?'ciscolicenses':'ciscoservices',panel);history.replaceState(null,'','#'+panel.slice(1));await ccwrLoad(cat);const id=x=>document.getElementById('ccwr_'+cat+'_'+x);if(id('q'))id('q').value=l.serial||l.instance||'';if(id('stale'))id('stale').value='all';if(id('optout'))id('optout').value='show';await ccwrLoad(cat);return}
  if(g.dataset.go==='pmc'){const l=last.pmc[i];setAppView('pmc','#pmcPanel');history.replaceState(null,'','#pmcPanel');if(window.pmcCF)pmcCF.reset();pmcEl('pmcSearch').value=l.serial||l.instance||'';const ea=pmcEl('pmcEa');if(ea)ea.value='show';pmcEl('pmcExpiry').value='';pmcEl('pmcDateFrom').value='';pmcEl('pmcDateTo').value='';pmcOffset=0;pmcLoad();return}
  if(g.dataset.go==='quote'){setAppView('quotes','#createPanel');openQuote(last.quotes[i].id)}}
@@ -2820,7 +2823,7 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
   a.title=p?`Min profil: ${p.name} (testsimulering – ikke login)`:'Ingen testprofil valgt – åbn Min profil';a.setAttribute('aria-label',a.title);
   a.onclick=()=>{try{localStorage.setItem('crm_settings_tab','profil')}catch(e){}tab='profil';const nav=$q('.sidebar a.nav-item[href="#settingsPanel"]');if(nav)nav.click();settingsTabs()}}
  window.crmAvatarRefresh=()=>{avBust=Date.now();avatar();settingsTabs()};
- function apply(){bar();avatar();menu();readonly();settingsTabs();}
+ function apply(){bar();avatar();menu();readonly();settingsTabs();if(typeof window.subOnMe==='function')window.subOnMe();}
  window.crmApplyAccess=apply;
  // ---- Indstillinger i undersider ----
  const TABS=[['profil','Min profil'],['brugere','Brugere og adgang'],['data','Data og import'],['log','Aktivitetslog'],['system','System og opdatering']];

@@ -116,8 +116,8 @@ with sync_playwright() as p:
 
     print('3) Filterrække og "Flere filtre og kolonner":')
     check(pg.is_visible('#subSearch') and pg.is_visible('#subWindow') and pg.is_visible('#subAgent') and pg.is_visible('#subStatus') and pg.is_visible('#subReset'), 'Søgning, fornyelsesdato, ansvarlig, statuskategori og Nulstil i én række')
-    check(not pg.is_visible('#subSource'), 'Sekundære valg er foldet sammen')
-    pg.click('#subMore summary'); settle(200)
+    check(not pg.is_visible('#subSource') and pg.is_hidden('#subMoreN'), 'Sekundære valg er foldet sammen; intet antal uden valg')
+    pg.evaluate("document.getElementById('subMore').open=true"); settle(200)
     pg.select_option('#subSource', 'sheet'); settle()
     check(listed() == 1 and 'SubA0000001' in pg.inner_text('#subRows') and 'Kilde: kun teamets ark' in pg.inner_text('#subScope') and pg.inner_text('#subMoreN') == '1',
           'Kilde: kun teamets ark (A); antal valg vises ved "Flere filtre"')
@@ -175,12 +175,12 @@ with sync_playwright() as p:
     print('6) Kolonnevalg (kun i browseren):')
     heads = lambda: pg.eval_on_selector_all('#subTable thead th', 'x=>x.filter(e=>getComputedStyle(e).display!=="none").map(e=>e.textContent.replace("▾","").trim())')
     check(heads() == ['', 'Kunde', 'Produkt', 'Fornyelsesdato', 'Ansvarlig', 'Status'], f'Standardkolonner ({heads()})')
-    pg.click('#subMore summary'); settle(200); pg.check('#subColsMenu input[data-col=po]'); settle(200)
+    pg.evaluate("document.getElementById('subMore').open=true"); settle(200); pg.check('#subColsMenu input[data-col=po]'); settle(200)
     check('PO' in heads() and 'po' in (pg.evaluate("localStorage.getItem('crm_cols_subs')") or ''), 'PO vises og huskes i browseren')
     pg.reload(); pg.wait_for_timeout(1200); pg.click('a.nav-item[href="#subPanel"]'); pg.wait_for_function("document.querySelectorAll('#subRows tr[data-sid]').length>0", timeout=30000); settle()
     check('PO' in heads(), 'Kolonnevalget er bevaret efter genindlæsning')
     check(pg.get_attribute('#subTabs [aria-selected=true]', 'data-tab') == 'team', 'Den valgte fane huskes i browseren')
-    pg.click('#subMore summary'); settle(200); pg.click('#subColsMenu [data-cols-reset]'); settle(200)
+    pg.evaluate("document.getElementById('subMore').open=true"); settle(200); pg.click('#subColsMenu [data-cols-reset]'); settle(200)
     check('PO' not in heads(), 'Standardkolonner kan gendannes')
     pg.screenshot(path='shots/subs_b1_desktop.png', full_page=True) if os.makedirs('shots', exist_ok=True) is None else None
 
