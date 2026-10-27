@@ -1572,12 +1572,19 @@ subEl('subBulkApply').onclick=async()=>{const v=subEl('subBulkAction').value;if(
  const msg=subNum(ok)+(ok===1?' aftale':' aftaler')+' opdateret'+(bad.length?' · '+bad.length+' kunne ikke gemmes ('+bad.slice(0,3).join('; ')+')':'');
  subEl('subMsg').textContent=msg;window.CRM_UI.announce(msg);subSel.clear();await subLoad();subEl('subListRegion').focus()};
 // Detaljepanel ved listen: åbnes fra kunden, "Luk detaljer" (eller Escape) giver fokus tilbage til rækken; filtrene bevares
+// Review AFL-149-2 (P2): en ændring, der ikke er bekræftet gemt (kladde), har forrang for serverens værdi, når panelet
+// tegnes igen – et sent gemmesvar eller en ny indlæsning kan derfor aldrig fjerne nyere tekst. Nøgle: subscription-ID + felt.
+let subRendering=false;   // panelet tegnes igen: den gamle tekstboks mister fokus, men det er ikke brugeren, der forlader feltet
+const subDrafts=new Map(),subMsgs=new Map(),subDK2=(id,f)=>id+'\u0000'+f;
+const subVal=(x,f)=>{const k=subDK2(x.sub_id,f);return subDrafts.has(k)?subDrafts.get(k):(f==='agent'?canonicalAgent(x.agent):(x[f]||''))};
+function subSetMsg(id,t){subMsgs.set(id,t);if(subOpen===id){const m=subEl('subDetailMsg');if(m)m.textContent=t}}
 function subDetailRender(keepFocus){const box=subEl('subDetail'),x=subOpenRow;if(!x){box.hidden=true;return}
- const U=window.CRM_UI,ed=subCanEdit(),g=x.group||'unhandled',f=keepFocus&&box.contains(document.activeElement)?document.activeElement.dataset.field||document.activeElement.id:'';
- const row=(t,v)=>'<dt>'+t+'</dt><dd>'+v+'</dd>',sid=subEsc(x.sub_id),ag=canonicalAgent(x.agent);
+ const U=window.CRM_UI,ed=subCanEdit(),g=x.group||'unhandled',ae=document.activeElement,f=keepFocus&&box.contains(ae)?ae.dataset.field||ae.id:'';
+ const caret=f==='notice'&&ae.tagName==='TEXTAREA'?[ae.selectionStart,ae.selectionEnd,ae.scrollTop]:null;
+ const row=(t,v)=>'<dt>'+t+'</dt><dd>'+v+'</dd>',sid=subEsc(x.sub_id),ag=subVal(x,'agent'),stv=subVal(x,'status'),note=subVal(x,'notice'),dirty=note!==(x.notice||'');
  const src=[x.in_cisco?'Cisco (CCW-R)':'',x.in_sheet?'Teamets ark':''].filter(Boolean).join(' · ')||'Ikke i seneste CCW-R-eksport eller ark (fx kun Workbench-fil eller ældre import)';
  const agents_=[...new Set(['',...subAgents(subData),ag].filter((a,i)=>i===0||a))];
- box.innerHTML='<div class="crm-detail-head"><h3 id="subDetailH">'+subEsc(x.customer||'(ukendt kunde)')+'</h3><button type="button" class="secondary" id="subDetailClose">Luk detaljer</button></div><dl class="crm-dl">'+
+ subRendering=true;box.innerHTML='<div class="crm-detail-head"><h3 id="subDetailH">'+subEsc(x.customer||'(ukendt kunde)')+'</h3><button type="button" class="secondary" id="subDetailClose">Luk detaljer</button></div><dl class="crm-dl">'+
   row('Subscription-ID',sid+' · <a href="https://ccrc.cisco.com/subscriptions/detail/'+encodeURIComponent(x.sub_id)+'" target="_blank" rel="noopener noreferrer">Åbn i Cisco ↗</a>')+
   row('Produkt',subEsc(x.offer||'Ukendt'))+
   row('Fornyelsesdato',x.renewal_iso?subDK(x.renewal_iso)+U.daysBadge(x.renewal_iso)+(x.renewal?'':' <span class="crm-sub">(slutdato – Renewal Date mangler)</span>'):'Ukendt dato')+
@@ -1590,31 +1597,38 @@ function subDetailRender(keepFocus){const box=subEl('subDetail'),x=subOpenRow;if
   row('Kilder',subEsc(src))+
   (ed?'':row('Ansvarlig',subEsc(ag||'Ikke tildelt'))+row('Status',subEsc(x.status||'Ingen status')+prevTag(x.prev))+row('Kommentar',subEsc(x.notice||'–')))+'</dl>'+
   (ed?'<label class="crm-field">Ansvarlig <select class="sub-edit" id="subDAgent" data-id="'+sid+'" data-field="agent">'+agents_.map(a=>'<option value="'+subEsc(a)+'"'+(a===ag?' selected':'')+'>'+subEsc(a||'Ikke tildelt')+'</option>').join('')+'</select></label>'+
-   '<label class="crm-field">Status <select class="sub-edit" id="subDStatus" data-id="'+sid+'" data-field="status">'+SUB_STATES.map(t=>'<option value="'+subEsc(t)+'"'+(t===(x.status||'')?' selected':'')+'>'+subEsc(t||'Ingen status (Ikke behandlet)')+'</option>').join('')+((x.status&&!SUB_STATES.includes(x.status))?'<option selected value="'+subEsc(x.status)+'">'+subEsc(x.status)+'</option>':'')+'</select></label>'+prevTag(x.prev)+
-   '<label class="crm-field">Kommentar <textarea class="sub-edit" id="subDNotice" data-id="'+sid+'" data-field="notice" rows="4" maxlength="3000">'+subEsc(x.notice)+'</textarea></label>':'')+
+   '<label class="crm-field">Status <select class="sub-edit" id="subDStatus" data-id="'+sid+'" data-field="status">'+SUB_STATES.map(t=>'<option value="'+subEsc(t)+'"'+(t===stv?' selected':'')+'>'+subEsc(t||'Ingen status (Ikke behandlet)')+'</option>').join('')+((stv&&!SUB_STATES.includes(stv))?'<option selected value="'+subEsc(stv)+'">'+subEsc(stv)+'</option>':'')+'</select></label>'+prevTag(x.prev)+
+   '<label class="crm-field">Kommentar <textarea class="sub-edit" id="subDNotice" data-id="'+sid+'" data-field="notice" rows="4" maxlength="3000" aria-describedby="subNoteState">'+subEsc(note)+'</textarea></label><span class="crm-sub" id="subNoteState">'+(dirty?'Ændringer i kommentaren er ikke gemt endnu.':'')+'</span>':'')+
   '<div class="crm-detail-actions">'+(ed?'<button type="button" id="subNoteSave">Gem kommentar</button>':'')+'<button type="button" class="secondary" id="subHistBtn" data-hist-type="subscription" data-hist-key="'+sid+'" data-hist-title="'+subEsc((x.customer||'')+' · '+x.sub_id)+'">🕘 Historik</button><button type="button" class="secondary" id="subLinesBtn" aria-expanded="false" aria-controls="subLinesBox">Vis licenslinjer</button></div>'+
-  '<div id="subLinesBox"></div><p class="crm-sub" id="subDetailMsg" role="status" aria-live="polite"></p>';
- box.hidden=false;subEl('subSplit').classList.add('open');
+  '<div id="subLinesBox"></div><p class="crm-sub" id="subDetailMsg" role="status" aria-live="polite">'+subEsc(subMsgs.get(x.sub_id)||'')+'</p>';
+ subRendering=false;box.hidden=false;subEl('subSplit').classList.add('open');
  const hb=subEl('subHistBtn');hb.classList.add('hist-btn');hb.style.cssText='margin:0;padding:8px 12px;font-size:14px';
- if(f){const el=box.querySelector('[data-field="'+f+'"]')||subEl(f);if(el)el.focus()}}
-function subOpenDetail(sid){const x=subLast.find(r=>r.sub_id===sid);if(!x)return;subOpen=sid;subOpenRow=x;subDetailRender(false);
+ if(f){const el=box.querySelector('[data-field="'+f+'"]')||subEl(f);if(el){el.focus();if(caret&&el.tagName==='TEXTAREA'){el.setSelectionRange(caret[0],caret[1]);el.scrollTop=caret[2]}}}}
+function subOpenDetail(sid){const x=subLast.find(r=>r.sub_id===sid);if(!x)return;subOpen=sid;subOpenRow=x;if(!/^Gemmer/.test(subMsgs.get(sid)||''))subMsgs.delete(sid);subDetailRender(false);
  subEl('subRows').querySelectorAll('tr[data-sid]').forEach(tr=>{const on=tr.dataset.sid===sid;tr.classList.toggle('crm-row-open',on);const b=tr.querySelector('[data-open]');if(b)b.setAttribute('aria-expanded',String(on))});
  subEl('subDetail').focus();window.CRM_UI.announce('Detaljer for '+(x.customer||sid)+' er åbnet')}
 function subCloseDetail(){const sid=subOpen;subOpen='';subOpenRow=null;const box=subEl('subDetail');box.hidden=true;box.innerHTML='';subEl('subSplit').classList.remove('open');
  subEl('subRows').querySelectorAll('tr[data-sid]').forEach(tr=>{tr.classList.remove('crm-row-open');const b=tr.querySelector('[data-open]');if(b)b.setAttribute('aria-expanded','false')});
  const b=subEl('subRows').querySelector('[data-open="'+CSS.escape(sid)+'"]');if(b)b.focus();else subEl('subListRegion').focus()}
-async function subEdit(el){const id=el.dataset.id,field=el.dataset.field,msg=subEl('subDetailMsg');
- if(field==='notice'&&subOpenRow&&subOpenRow.sub_id===id&&(subOpenRow.notice||'')===el.value)return;   // uændret – intet at gemme
- try{await subSave(id,field,el.value);
-  const x=subLast.find(r=>r.sub_id===id);if(x)x[field]=el.value;if(subOpenRow&&subOpenRow.sub_id===id)subOpenRow[field]=el.value;
-  const t={status:'Status',agent:'Ansvarlig',notice:'Kommentaren'}[field]+' er gemt ✓';if(msg)msg.textContent=t;window.CRM_UI.announce(t);
-  await subLoad(true);const m=subEl('subDetailMsg');if(m)m.textContent=t}
- catch(e){if(msg)msg.textContent='Kunne ikke gemme: '+e.message;window.CRM_UI.announce('Kunne ikke gemme: '+e.message);await subLoad(true);const m=subEl('subDetailMsg');if(m)m.textContent='Kunne ikke gemme: '+e.message}}
+// Den sendte værdi fastholdes før await. Kladden fjernes kun, hvis den stadig er præcis den gemte værdi – ellers er der skrevet
+// mere imens, og den nyere tekst bliver stående (markeret som ikke gemt). Beskeden hører til aftalen, ikke til det åbne panel.
+async function subEdit(el){const id=el.dataset.id,field=el.dataset.field,value=el.value,k=subDK2(id,field);
+ const row=(subOpenRow&&subOpenRow.sub_id===id)?subOpenRow:subLast.find(r=>r.sub_id===id);
+ if(field==='notice'&&row&&(row.notice||'')===value&&!subDrafts.has(k))return;   // uændret – intet at gemme
+ subDrafts.set(k,value);const label={status:'Status',agent:'Ansvarlig',notice:'Kommentaren'}[field];subSetMsg(id,'Gemmer '+label.toLowerCase()+' …');
+ try{await subSave(id,field,value);
+  for(const r of [subLast.find(r=>r.sub_id===id),subOpenRow&&subOpenRow.sub_id===id?subOpenRow:null])if(r)r[field]=value;
+  const newer=subDrafts.has(k)&&subDrafts.get(k)!==value;if(!newer)subDrafts.delete(k);
+  const t=label+' er gemt ✓'+(newer?' – du har ændret teksten siden; den nye tekst er ikke gemt endnu.':'');subSetMsg(id,t);window.CRM_UI.announce(t);
+  await subLoad(true)}
+ catch(e){if(field!=='notice'&&subDrafts.get(k)===value)subDrafts.delete(k);   // et valg, der ikke blev gemt, vises igen som serverens værdi; tekst bevares
+  const t='Kunne ikke gemme '+label.toLowerCase()+': '+e.message;subSetMsg(id,t);window.CRM_UI.announce(t);await subLoad(true)}}
 subEl('subRows').addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(!b)return;if(subOpen===b.dataset.open)subCloseDetail();else subOpenDetail(b.dataset.open)});
 subEl('subRows').addEventListener('change',e=>{const c=e.target.closest('[data-sel]');if(!c)return;c.checked?subSel.add(c.dataset.sel):subSel.delete(c.dataset.sel);subSelUI()});
 const subDet=subEl('subDetail');
 subDet.addEventListener('change',e=>{if(e.target.matches('select.sub-edit'))subEdit(e.target)});
-subDet.addEventListener('focusout',e=>{if(e.target.matches('textarea.sub-edit')&&!(e.relatedTarget&&e.relatedTarget.id==='subNoteSave'))subEdit(e.target)});
+subDet.addEventListener('input',e=>{const t=e.target;if(!t.matches('textarea.sub-edit'))return;const k=subDK2(t.dataset.id,'notice');subDrafts.set(k,t.value);const r=subOpenRow,st=subEl('subNoteState');if(st)st.textContent=r&&(r.notice||'')!==t.value?'Ændringer i kommentaren er ikke gemt endnu.':''});
+subDet.addEventListener('focusout',e=>{if(!subRendering&&e.target.matches('textarea.sub-edit')&&!(e.relatedTarget&&e.relatedTarget.id==='subNoteSave'))subEdit(e.target)});
 subDet.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.target.closest('details[open]')){e.preventDefault();subCloseDetail()}});
 subDet.addEventListener('click',async e=>{const t=e.target;
  if(t.id==='subDetailClose'){subCloseDetail();return}

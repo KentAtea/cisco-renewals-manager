@@ -107,6 +107,8 @@ udviklingen 27-10-2026.
   Cisco, produkt, datoer, frist, automatisk fornyelse ("Ukendt", når den ikke kendes), pris, PO, statuskategori, kilder,
   ansvarlig, status og kommentar (rettes her med de samme handlinger som før), historik og licenslinjer. "Luk detaljer"
   eller Escape giver fokus tilbage til rækken; filtrene bevares.
+  Tekst, der skrives, mens en gemning venter på svar, bliver stående og er markeret som "ikke gemt endnu" – et sent
+  svar eller en ny indlæsning kan ikke fjerne den (review AFL-149-2). Gemmebeskeden hører til den aftale, der blev gemt.
 - **Handlingsbjælken** vises kun ved markering: "n af m valgt" · Vælg handling (sæt status eller ansvarlig) · Anvend ·
   Kopiér subscription-ID'er · Fravælg alle. Ændringerne går gennem den eksisterende handling pr. aftale (samme
   rettighedskontrol og aktivitetslog) efter én bekræftelse. "Markér alle viste" gælder kun de viste rækker, og
