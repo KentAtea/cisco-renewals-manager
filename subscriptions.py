@@ -393,6 +393,12 @@ def search(db,args,_skip=None,_raw=False):
   for row in rows:
    raw=(row.get('agent') or '').strip()
    row['agent']=mapping.get(raw.casefold(),raw)
+  # v1.39.4 (#146 Del B): hvilke kilder har aftalen? Cisco = seneste CCW-R-eksport (Subscriptions), arket = teamets
+  # seneste ark. Kun aflæsning på subscription-ID – ingen navnekobling og intet gemmes.
+  try:in_cisco={r[0].strip() for r in c.execute("SELECT DISTINCT contract_id FROM ccwr_lines WHERE category='subscription' AND in_latest=1 AND contract_id<>''")}
+  except sqlite3.OperationalError:in_cisco=set()
+  try:in_sheet={str(r[0] or '').strip() for r in c.execute('SELECT sub_id FROM sub_sheet_rows')}
+  except sqlite3.OperationalError:in_sheet=set()
 
  q=args.get('q','').casefold().strip()
  owner=args.get('agent','')
@@ -403,6 +409,14 @@ def search(db,args,_skip=None,_raw=False):
  show_inactive=args.get('show_inactive','')=='1'
  if card not in ('','total','booked','in_progress','declined','unhandled','cancelled','expired','focus'):
   card=''
+ # v1.39.4 (#146 Del B): fanen "Mine aftaler" (scope=me) = aftaler, hvor profilen er ansvarlig. Navnet sættes af serveren
+ # (profilen), aldrig af browseren; samme navneopslag (navn, initialer, aliaser) som ansvarlig-kolonnen. Uden profil: ingen.
+ mine=None
+ if str(args.get('scope',''))=='me':
+  me=str(args.get('me','') or '').strip()
+  mine=mapping.get(me.casefold(),me) if me else ''
+ source=str(args.get('source',''))
+ if source not in ('','cisco','sheet','both'):source=''
  # v1.22.0: samme tidsvindue som Fornyelsesoverblikket, efter Renewal Date (mangler den: End Date).
  # 'all' (standard for andre moduler) = ingen begrænsning; Subscriptions-overblikket sender 'counts'.
  window=str(args.get('window','all'))
@@ -438,7 +452,12 @@ def search(db,args,_skip=None,_raw=False):
   if cf and not all(colfilter.match(CF_GET[k](x),f) for k,f in cf.items()):continue
   if owner=='__unassigned__' and (x.get('agent') or '').strip():continue
   elif owner and owner!='__unassigned__' and x['agent']!=owner:continue
+  if mine is not None and not q and (not mine or x['agent']!=mine):continue   # som Del A: en søgning gælder alle aftaler uanset fane
   if q and not any(q in str(x.get(k,'')).casefold() for k in ('customer','offer','sub_id','notice','po')):continue
+  sid0=str(x.get('sub_id') or '').strip();x['in_cisco']=sid0 in in_cisco;x['in_sheet']=sid0 in in_sheet
+  if source=='cisco' and not (x['in_cisco'] and not x['in_sheet']):continue
+  if source=='sheet' and not (x['in_sheet'] and not x['in_cisco']):continue
+  if source=='both' and not (x['in_cisco'] and x['in_sheet']):continue
   x['renewal_iso']=iso_date(x['renewal']) or iso_date(x['end'])
   end_iso=iso_date(x.get('end',''))
   x['overdue_days']=max(0,(datetime.date.today()-datetime.date.fromisoformat(end_iso)).days) if end_iso else 0
@@ -463,7 +482,11 @@ def search(db,args,_skip=None,_raw=False):
  search_all=bool(q) and window=='counts'
  for x in pool:
   if search_all or window=='all' or x['window']==window or (window=='counts' and x['window'] in ('fyrr','pyrr')):base.append(x)
+ for x in base:x['group']=status_group(x)   # v1.39.4: statuskategori pr. aftale (samme regel som kortene)
  stats={'total':len(base),'booked':sum(status_group(x)=='booked' for x in base),'declined':sum(status_group(x)=='declined' for x in base),'in_progress':sum(status_group(x)=='in_progress' for x in base),'unhandled':sum(status_group(x)=='unhandled' for x in base),'cancelled':sum(status_group(x)=='cancelled' for x in base),'expired':sum(status_group(x)=='expired' for x in base)}
+ # v1.39.4 (#146 Del B): "Aftaler i visningen" = præcis de aftaler, listen viser uden statusfilter (alle kategorier, også
+ # Fravalgt – undtagen når fravalgte bevidst er skjult). Kort og liste bruger altid samme søgeresultat.
+ stats['view_total']=stats['total']-(0 if show_declined else stats['declined'])
  focus_due=[x for x in base if due(x)]
  focus_expired=sum(x['renewal_iso']<today for x in focus_due)
  if card=='focus':filtered=focus_due
@@ -488,7 +511,7 @@ def search(db,args,_skip=None,_raw=False):
  # v1.23.0: tidligere perioders status og notice (historik) for de viste subscriptions
  with sqlite3.connect(db) as c:prev=periods.lookup(c,'sub',[x['sub_id'] for x in page])
  page=[dict(x,prev=prev.get(x['sub_id'],[])) for x in page]
- return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all}
+ return {'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all,'scope':'me' if mine is not None else '','me':mine or '','source':source}
 
 
 def sheet(db,args):

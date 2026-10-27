@@ -3,7 +3,7 @@ der ligger uden for standardvinduet. Tal og statuskort følger søgningen (præc
 Kræver en kørende server med TOM database (python app.py). Rækkefølge: python tests/subs_search_ui_test.py [cisco|ark]
 (standard: cisco = Cisco-eksport før teamets ark; ark = teamets ark først). Kør hver rækkefølge mod sin egen tomme database.
 Kun opdigtede data."""
-import os, sys, io, re, json, datetime, urllib.request
+import os, sys, io, re, json, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
 import openpyxl, xlsxwriter
@@ -65,15 +65,23 @@ with sync_playwright() as pw:
     pg.goto(B + '/'); pg.evaluate("localStorage.setItem('crm_show_collection_modules','1')"); pg.reload(); pg.wait_for_timeout(800)
     pg.click('a.nav-item[href="#subPanel"]'); pg.wait_for_timeout(1200)
     rows = lambda: pg.inner_text('#subRows')
+    # v1.39.4 (#146 Del B): fire nøgletalskort (Aftaler i visningen · Ikke behandlet · I gang · Booket). De øvrige tal
+    # (Fravalgt, opsagt, udløbet, kræver handling) kontrolleres i samme søgeresultat via API'et (samme argumenter som siden).
     def cards():
-        return {k: int(pg.inner_text(f'#subStats [data-card="{k}"] b')) for k in ('total', 'booked', 'in_progress', 'declined', 'unhandled', 'cancelled', 'expired', 'focus')}
-    def win(k): return int(pg.inner_text(f'#subWindow [data-win="{k}"] b'))
+        return {k: int(pg.inner_text(f'#subStats [data-card="{k}"] .crm-card-n').replace('.', '')) for k in ('total', 'unhandled', 'in_progress', 'booked')}
+    def api_stats(q):
+        st = get('/api/subscriptions?' + urllib.parse.urlencode({'q': q, 'window': 'counts', 'show_declined': '1', 'show_inactive': '1' if q else ''}))
+        return dict(st['stats'], focus=st['focus_total'])
+    def win(k): return int(re.search(r'\((\d+)\)', pg.inner_text(f'#subWindow option[value="{k}"]')).group(1))
     def search(q): pg.fill('#subSearch', q); pg.wait_for_timeout(900)
+    def listed(): return int(pg.inner_text('#subCount').split(' ')[0])
+    scope = lambda: pg.inner_text('#subScope')
 
     print('Uden søgning:')
     check(all(s in rows() for s in ('SubA0000001', 'SubB0000001', 'SubC0000001')) and not any(s in rows() for s in ('SubD0000001', 'SubG0000001')), 'Standardvinduet: A, B og C – ikke D og G')
-    check(cards() == {'total': 3, 'booked': 1, 'in_progress': 1, 'declined': 0, 'unhandled': 1, 'cancelled': 0, 'expired': 0, 'focus': 0}, f'Kort: {cards()}')
-    check('søgningen gælder' not in pg.inner_text('#subCount') and pg.get_attribute('#subWindow [aria-pressed=true]', 'data-win') == 'counts', 'Ingen tekst om alle tidsvinduer; "I tidsvinduet" er markeret')
+    check(cards() == {'total': 3, 'booked': 1, 'in_progress': 1, 'unhandled': 1}, f'Kort: {cards()}')
+    check(listed() == cards()['total'], 'Aftaler i visningen = antal i listen')
+    check('søgningen gælder' not in pg.inner_text('#subCount') and pg.input_value('#subWindow') == 'counts' and 'Standardvindue' in scope(), 'Ingen tekst om alle tidsvinduer; standardvinduet er valgt og forklaret')
 
     print('Søgning efter enkelte poster uden for tidsvinduet:')
     for q, sid, tag, want in [('DELTA', 'SubD0000001', 'Senere end 12 mdr.', {'total': 1, 'unhandled': 1, 'focus': 0}),
@@ -81,35 +89,39 @@ with sync_playwright() as pw:
                               ('GOLF', 'SubG0000001', 'Historik', {'total': 1, 'unhandled': 1, 'focus': 1}),
                               ('INDIA', 'SubI0000001', 'Senere end 12 mdr.', {'total': 1, 'cancelled': 1, 'focus': 0})]:
         search(q)
-        c = cards(); exp = {k: 0 for k in c}; exp.update(want)
-        check(sid in rows() and 'Ingen subscriptions' not in rows(), f'Søg "{q}" finder {sid}')
+        c = api_stats(q); exp = {k: 0 for k in c}; exp.update(want, view_total=want['total'])
+        check(sid in rows() and 'Ingen aftaler' not in rows(), f'Søg "{q}" finder {sid}')
         check(pg.locator('#subRows .sub-win-tag').count() == 1 and tag in pg.inner_text('#subRows .sub-win-tag'), f'Mærket "{tag}" vises')
-        check(c == exp, f'Kort for "{q}": {c}')
-        check('søgningen gælder alle tidsvinduer' in pg.inner_text('#subCount') and pg.get_attribute('#subWindow [aria-pressed=true]', 'data-win') == 'all',
-              'Tælleren nævner alle tidsvinduer, og "Alle" er markeret')
+        check({k: c[k] for k in exp} == exp, f'Tal for "{q}": {c}')
+        check(cards() == {'total': want['total'], 'unhandled': want.get('unhandled', 0), 'in_progress': 0, 'booked': 0} and listed() == want['total'], f'Kortene følger søgningen ({cards()})')
+        check('søgningen gælder alle tidsvinduer' in pg.inner_text('#subCount') and 'søgningen finder også aftaler uden for vinduet' in scope(),
+              'Tælleren og afgrænsningsteksten nævner alle tidsvinduer')
     os.makedirs('shots', exist_ok=True); pg.locator('#subRows tr').first.scroll_into_view_if_needed(); pg.screenshot(path=f'shots/subs_search_82_{ORDER}.png')
 
     print('Bred søgning ("TESTKUNDE"):')
     search('TESTKUNDE')
-    check(cards() == {'total': 9, 'booked': 1, 'in_progress': 1, 'declined': 1, 'unhandled': 4, 'cancelled': 1, 'expired': 1, 'focus': 1}, f'Kort: {cards()}')
+    check(api_stats('TESTKUNDE') == {'total': 9, 'booked': 1, 'in_progress': 1, 'declined': 1, 'unhandled': 4, 'cancelled': 1, 'expired': 1, 'focus': 1, 'view_total': 9}, f'Tal: {api_stats("TESTKUNDE")}')
+    check(cards() == {'total': 9, 'booked': 1, 'in_progress': 1, 'unhandled': 4}, f'Kort: {cards()} (Aftaler i visningen indeholder også Fravalgt, opsagt og udløbet)')
     check((win('counts'), win('fyrr'), win('later'), win('history'), win('nodate'), win('pyrr_done'), win('all')) == (3, 3, 3, 1, 1, 1, 9),
           'Tidsvinduer: I tidsvinduet 3 · Næste 12 mdr. 3 · Senere 3 · Historik 1 · Uden dato 1 · Udløbet booket/fravalgt 1 · Alle 9')
-    check(pg.inner_text('#subCount').startswith('8 subscriptions') and 'SubH0000001' not in rows(), 'Tabellen: 8 rækker – Fravalgt (H) skjult uden "Vis fravalgte"')
-    check(pg.locator('#subRows .sub-win-tag').count() == 5, f'5 rækker uden for tidsvinduet har mærke ({pg.locator("#subRows .sub-win-tag").count()})')
-    pg.check('#subShowDeclined'); pg.wait_for_timeout(900)
-    check(pg.inner_text('#subCount').startswith('9 subscriptions') and 'SubH0000001' in rows(), 'Med "Vis fravalgte": 9 rækker inkl. H')
-    pg.uncheck('#subShowDeclined'); pg.wait_for_timeout(600)
-    pg.click('#subFocusCard'); pg.wait_for_timeout(900)
-    check('SubG0000001' in rows() and pg.inner_text('#subCount').startswith('1 subscriptions'), 'Fokus under søgning viser kun G (historisk ACTIVE, ikke booket)')
-    pg.click('#subFocusCard'); pg.wait_for_timeout(600)
+    check(listed() == 9 and 'SubH0000001' in rows(), 'Tabellen: 9 rækker = kortet – Fravalgt (H) er med')
+    check(pg.locator('#subRows .sub-win-tag').count() == 6, f'6 rækker uden for tidsvinduet har mærke – også Fravalgt H ({pg.locator("#subRows .sub-win-tag").count()})')
+    pg.click('#subMore summary'); pg.check('#subHideDeclined'); pg.wait_for_timeout(900)
+    check(listed() == 8 and cards()['total'] == 8 and 'SubH0000001' not in rows(), 'Med "Skjul fravalgte": 8 i kortet og 8 rækker uden H')
+    pg.uncheck('#subHideDeclined'); pg.wait_for_timeout(700)
+    pg.select_option('#subStatus', 'focus'); pg.wait_for_timeout(900)
+    check('SubG0000001' in rows() and listed() == 1, 'Kræver handling under søgning viser kun G (historisk ACTIVE, ikke booket)')
+    pg.select_option('#subStatus', 'declined'); pg.wait_for_timeout(900)
+    check('SubH0000001' in rows() and listed() == 1, 'Statusfilteret Fravalgt viser H')
+    pg.select_option('#subStatus', ''); pg.wait_for_timeout(700)
 
     print('Bevidst valgt vindue og tom søgning:')
     search('BRAVO')
     check('SubB0000001' in rows() and pg.locator('#subRows .sub-win-tag').count() == 0, 'Træffer i tidsvinduet: intet mærke')
-    search('DELTA'); pg.click('#subWindow [data-win="fyrr"]'); pg.wait_for_timeout(900)
+    search('DELTA'); pg.select_option('#subWindow', 'fyrr'); pg.wait_for_timeout(900)
     check('SubD0000001' not in rows() and 'søgningen gælder' not in pg.inner_text('#subCount') and cards()['total'] == 0, 'Vindue "Næste 12 mdr." respekteres (0 i kortet)')
-    check(pg.get_attribute('#subWindow [aria-pressed=true]', 'data-win') == 'fyrr', 'Det valgte vindue forbliver markeret')
-    pg.click('#subWindow [data-win="counts"]'); search('')
+    check(pg.input_value('#subWindow') == 'fyrr' and '(valgt)' in scope(), 'Det valgte vindue forbliver valgt og står i afgrænsningen')
+    pg.select_option('#subWindow', 'counts'); pg.wait_for_timeout(500); search('')
     check('SubD0000001' not in rows() and 'SubA0000001' in rows() and cards()['total'] == 3, 'Tom søgning: tilbage til standardvinduet (3)')
     check(not errors, f'Ingen JavaScript-fejl ({errors[:2]})')
     br.close()
