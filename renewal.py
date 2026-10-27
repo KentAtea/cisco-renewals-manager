@@ -30,6 +30,7 @@ import activity
 import colfilter
 import eastate
 import history
+import period_status
 import periods
 import statuses
 import navstate
@@ -288,7 +289,16 @@ def work_lines(db, today=None):
         # v1.23.0: en tidligere periode, der blev booket eller tabt, tæller fortsat på sin egen dato i Min uge, prognose og
         # konkurrence – også når Cisco har forlænget linjen, og den nuværende periode er åben igen.
         lo, hi = recon.add_months(today, -12).isoformat(), recon.add_months(today, 12).isoformat()
-        for h in periods.history_lines(c, 'line', lo, hi, BOOKED, LOST):
+        # v1.39.6 (#153): en tidligere periode tælles aldrig oven i linjens nuværende periode, når det er samme fornyelse
+        # (fx hvis Cisco har rettet datoen tilbage) – samme regel som periodeopslaget (period_status).
+        cur = {}
+        for ident, end in c.execute("SELECT ident,end_iso FROM renewal_rows WHERE minor=0 AND src='cisco' AND COALESCE(ident,'')<>''"):
+            cur.setdefault(ident, []).append(end or '')
+        # Review AFL-156-2: historikposter med kun en rettet dato er også samme fornyelse (periods.collapse).
+        # Review AFL-156-4: hele historikken samles først (kæder kan række ud over ±12 mdr.), derefter afgrænses til vinduet.
+        for h in periods.collapse(periods.history_lines(c, 'line', periods.ALL_FROM, periods.ALL_TO, BOOKED, LOST), cur):
+            if not lo <= h['date'].isoformat() <= hi:
+                continue
             m = h['meta']
             if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
                 continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke
@@ -818,6 +828,9 @@ VIEWS = {  # quick filters from the cards (beslutning: click a number -> the lis
     'owner_kartotek': "owner_src='Kundekartotek' AND counts=1",
     # v1.39.3 (#146, B1): fanen "Skal rettes" = de tre datakvalitetstal samlet (samme regler som kortene før)
     'fix': "((counts=1 AND category='service' AND value IS NULL AND value_est_amt IS NULL) OR (owner='' AND counts=1) OR rule='nodate')",
+    # v1.39.6 (#153): alle gyldige fornyelser (også bookede/fravalgte PYRR-linjer og linjer uden for de 12 måneder) – til et
+    # valgt periodevindue. Samme afgrænsning som periodens målinger (period_status.LINE_SQL).
+    'period': period_status.LINE_SQL,
 }
 # v1.39.3 (#146, B1): opgavekortet "Udløber inden 90 dage" (Kents svar 26-10-2026: 90 dage) – linjer, der tæller, udløber
 # fra i dag til og med om 90 dage og ikke har en status (samme regel som "uden status" fra Min uge). Datoen er dagens, så
@@ -950,6 +963,10 @@ def _where(args, skip=None, exact=False, dash=False):
         if v:
             where.append(f"end_iso<>'' AND end_iso{op}?")
             params.append(v)
+    if str(args.get('quarters', '')).strip():   # v1.39.6 (#153): ét eller flere Cisco-kvartaler (efter Ciscos slutdato)
+        qc, qp = period_status.sql(period_status.ranges({'quarters': args.get('quarters')}))
+        where.append(qc)
+        params.extend(qp)
     state = str(args.get('state', ''))
     if state in ('open', 'none'):
         closed = sorted(BOOKED | LOST)
@@ -1062,7 +1079,19 @@ def _list_clause(c, args, db=None, links=None):
             clause, params, exact = ec, ep, True
     if db is not None:
         clause, params = _cat_clause(c, db, clause, params, args, links)
+        if str(args.get('declined', '')) == 'hide' and not raw:
+            clause, params = _hide_declined(c, db, clause, params, links)
     return clause, params, exact
+
+
+def _hide_declined(c, db, clause, params, links=None):
+    """v1.39.6 (#153): "Vis fravalgte" fra = linjer i kategorien Fravalgt vises ikke i listen. Kun en visning: dashboardet,
+    periodens målinger og linjens status/historik er uændrede. En søgning viser altid alle linjer."""
+    links = pmc.quote_links(db) if links is None else links
+    rows = [dict(r) for r in c.execute(f'SELECT rid,ident,customer_status,nav,pmc_id,instance,serial,end_iso FROM renewal_rows WHERE {clause}', params)]
+    offers = _offers(c, [r['pmc_id'] for r in rows])
+    keep = [r['rid'] for r in rows if classify_row(r, offers, links)[0] != statuses.DECLINED]
+    return f'({clause}) AND rid IN (SELECT value FROM json_each(?))', list(params) + [json.dumps(keep)]
 
 
 def search(db, args):
@@ -1139,9 +1168,30 @@ def search(db, args):
         r['quotes'] = [{k: q.get(k) for k in ('id', 'draft', 'version', 'status', 'kind', 'booked', 'excluded', 'archived')} for q in lf['quote_links']]
         r['quote_conflict'] = lf['quote_conflict']
         r['baskets'] = lf.get('baskets') or []   # v1.31.0 (#59): fornyelseskurve (nuværende periode); ⚠ ved flere
-    return {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
-            'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi, 'dashboard': dash,
-            'vcounts': vcounts, 'vcounts_me': vcounts_me, 'me': str(args.get('me', '') or ''), 'mine': len(args.get('_mine') or [])}
+    out = {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
+           'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi, 'dashboard': dash,
+           'vcounts': vcounts, 'vcounts_me': vcounts_me, 'me': str(args.get('me', '') or ''), 'mine': len(args.get('_mine') or [])}
+    out['period'] = period_window(db, args)
+    return out
+
+
+def period_window(db, args):
+    """v1.39.6 (#153): periodestatus for det valgte vindue (Cisco-kvartaler, eller datointerval efrom/eto med period=1) – eller
+    None uden vindue og ved en søgning. Grundlaget følger fornyelsen, der udløber i vinduet (nuværende og tidligere perioder), og ansvarlig/
+    fanen "Min arbejdsliste"; øvrige filtre i listen ændrer ikke periodens grundlag."""
+    if str(args.get('q', '')).strip() or not (str(args.get('quarters', '')).strip() or str(args.get('period', '')) == '1'):
+        return None   # kun når et periodevindue er valgt (kvartaler, eller datointerval med period=1)
+    rs = period_status.ranges(args)
+    if not rs:
+        return None
+    owner = str(args.get('owner', '')).strip()
+    owner_ok = None
+    if str(args.get('scope', '')) == 'me':
+        mine = set(args.get('_mine') or [])
+        owner_ok = lambda o: (o or '') in mine
+    elif owner:
+        owner_ok = lambda o: (o or '') == owner
+    return period_status.window(db, rs, 'line', owner_ok, show_declined=str(args.get('declined', '')) != 'hide')
 
 
 def view_counts(c, mine=None):
@@ -1166,18 +1216,22 @@ def _dashboard(c, clause, params, links):
     rows = [dict(r) for r in c.execute(f'SELECT ident,customer_status,nav,pmc_id,instance,serial,value,rule,end_iso FROM renewal_rows WHERE {clause}', params)]
     offers = _offers(c, [r['pmc_id'] for r in rows])
     d = {k: {'count': 0, 'value': 0.0} for k in statuses.ORDER}
+    cats = []
     for r in rows:
         cat = classify_row(r, offers, links)[0]
+        cats.append(cat)
         d[cat]['count'] += 1
         d[cat]['value'] += r['value'] or 0
     lines = len(rows)
     booked = d[statuses.BOOKED_CAT]
     hidden = sum(1 for r in rows if r.get('rule') == 'optout')
+    m = statuses.measure(cat for cat in cats)   # v1.39.6 (#153): samme formel som periodens målinger
     out = {'lines': lines, 'optout_hidden': hidden, 'total_value': round(sum(x['value'] for x in d.values())),
+           'declined': m['declined'], 'missing': m['missing'], 'done_percent': m['done_percent'],
            'booked': booked['count'], 'booked_value': round(booked['value']),
            'outstanding': d[statuses.NONE]['count'] + d[statuses.IN_PROGRESS]['count'],
            'outstanding_value': round(d[statuses.NONE]['value'] + d[statuses.IN_PROGRESS]['value']),
-           'booked_percent': round(100 * booked['count'] / lines, 1) if lines else 0,
+           'booked_percent': m['booked_percent'],
            'categories': {statuses.LABELS[k]: {'count': v['count'], 'value': round(v['value'])} for k, v in d.items()}}
     return out
 

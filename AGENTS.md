@@ -626,6 +626,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Fornyelsesoverblik og ens kategorisering (v1.27.0) | `python tests/renewal_v127_test.py` · med server (efter `http_test.py`): `python tests/renewal_v127_ui_test.py` |
 | Fornyelsesoverblik B1: faner, opgavekort, filterpanel, handlingsbjælke og kolonnevalg (#146 Del A, v1.39.3) | `python tests/renewal_b1_test.py` · med server (tom database): `python tests/renewal_b1_ui_test.py` |
 | Subscriptions B1: faner, nøgletal = liste, filterrække, kilde, detaljepanel og handlingsbjælke (#146 Del B, v1.39.4) | `python tests/subs_b1_test.py` · med server (tom database): `python tests/subs_b1_ui_test.py` |
+| Periodestatus og fælles optælling: vindue efter Cisco-kvartal/datointerval, tidligere perioder, Booket % og Færdigbehandlet %, "Vis fravalgte" kun visning, 100/50/50, Subscriptions pr. aftale, Min side = samme tal (#153 PR A, v1.39.6) | `python tests/period_status_test.py` |
 | Min side B1: opgavekort og chips = de tidligere KPI'er, faner Mine/Teamets tal, klik, tilstande og 375 px (#146 Del C, v1.39.5) | med server (tom database): `python tests/home_b1_ui_test.py` · regression: `python tests/home_access_test.py` · `python tests/home_speed_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
@@ -830,6 +831,28 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   **v1.39.5 (#146 Del C):** Min side bruger de samme byggeklodser (faner, opgavekort, chips, tilstande). Kortene, chips og
   antallet ved "Tilbud der afventer kunden" tegnes kun af det svar, siden allerede henter (`/api/home`) – ingen nye datakald,
   samme `data-go`-klik. Fanerne "Mine tal / Teamets tal" styrer den samme indstilling som før (`crm_home_scope`).
+  **v1.39.6 (#153):** "ændrer ingen regel, status eller tal" gælder fortsat fanerne, kortene og filtrene. Et valgt
+  periodevindue (Cisco-kvartaler `quarters` eller datointerval) er derimod den nye periodestatusregel herunder: dets tal
+  følger fornyelsen, der udløber i vinduet, og omfatter også tidligere perioders resultat. Det er ejerens beslutning
+  27-10-2026, ikke en afgrænsning fra B1.
+- **Periodestatus og fælles optælling (#153, ejerens beslutninger 27-10-2026):** defineres i `period_status.py`; formlen
+  kun i `statuses.measure`. Status og tal i et vindue (datointerval eller ét/flere Cisco-kvartaler, `home._quarter_bounds`)
+  følger den konkrete fornyelse med udløb i vinduet – ikke bookingdatoen. En fornyelse = (art, linjens ident eller
+  subscription-ID, periode); nuværende periode fra `renewal_rows`/`sub_rows` (fælles regel `renewal.classify_row` /
+  `subscriptions.period_cat`), tidligere perioder fra `period_history` (kun læsning; kun Booket og Fravalgt). Er historikken
+  og den nuværende periode samme fornyelse (`periods.same`), gælder den nuværende. Historikposter med kun en rettet dato
+  samles først (af hele historikken) til én kæde = én fornyelse; rører kæden den nuværende periode, udgår hele kæden,
+  ellers bruges dens seneste dato (`periods.collapse`) – aldrig dobbelttælling (også i `work_lines`). Aftalernes
+  nuværende perioder slås op ét sted for alle aftaler, også opsagte (`subscriptions.current_periods`). Serverens
+  kundeafgrænsning (`_subs`) gælder også periodetallene og historikken. Ny dækningsslutdato vises særskilt: tidligere periode = nuværende Cisco-dato; nuværende periode = aktiv
+  tilbudsbookings dækning (#88 del 1). En linje uden udløb i vinduet indgår ikke dér. Grundlaget = alle gyldige fornyelser i
+  vinduet, også Fravalgt (linjer: `period_status.LINE_SQL` – ikke EA, opsagte, LDoS og uden dato; subscriptions: ikke
+  opsagte; udløbet over 30 dage uden booking = Fravalgt med årsag). Booket % = Booket / grundlag; Færdigbehandlet % =
+  (Booket + Fravalgt) / grundlag; mangler booking = Ikke behandlet + I gang. "Vis fravalgte" (`declined=hide` /
+  `show_declined`) er kun en visning af listen og ændrer aldrig grundlaget. Subscriptions tælles pr. aftale; underliggende
+  service-/licenslinjer tælles ikke igen. Ingen klassifikation af fravalgsårsager (TODO 41), ingen foreløbig næste periode
+  (#88 del 2) og ingen beløb/bookingomsætning. Intet skrives ved aflæsning; bookinglåse, annullering, import og historik er
+  uændrede.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.
