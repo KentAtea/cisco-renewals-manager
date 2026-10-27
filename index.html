@@ -620,7 +620,9 @@ body[data-view="renewal"] main > section.panel:not(#renewalPanel){display:none!i
 #homeTabs{margin:0 0 14px}#homePanel .home-tasks{margin:0 0 16px}#homePanel .home-tasks .crm-h3{margin-top:0}
 .home-task{text-align:left}.home-task.k-zero{background:var(--color-grey-50)}.home-task.k-zero .crm-card-n{color:var(--color-grey-600)}.home-task-desc{font-size:12px}
 .home-ph{cursor:default}.home-chips{align-items:center}.home-chips-lbl{font-size:14px;color:var(--color-grey-700);margin-right:2px}.crm-chip.k-zero{background:var(--color-grey-50)}
-.home-count{border:0;cursor:pointer;margin-left:8px;vertical-align:middle;font-size:13px;min-height:24px}.home-count:focus-visible{outline:var(--focus-outline);outline-offset:2px}.home-count.k-zero{color:var(--color-grey-600)}
+/* klikflade mindst 44×44 px (review AFL-150-2); det synlige mærke er det fælles .crm-count */
+.home-count{all:unset;box-sizing:border-box;cursor:pointer;margin-left:2px;vertical-align:middle;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center}.home-count[hidden]{display:none}.home-count .crm-count{font-size:13px}.home-count:focus-visible{outline:var(--focus-outline);outline-offset:-4px}.home-count.k-zero .crm-count{color:var(--color-grey-600)}
+.home-chips .crm-chip{min-height:44px;min-width:44px}
 #homeCustomers,#homeQuotes,#homeChartTable{overflow-x:auto;max-width:100%}   /* tabeller ruller i egen boks (375 px) */
 .home-funcard .home-joke{margin:0 0 10px}.home-funcard[hidden]{display:none}.home-err{display:block}
 .crm-listcol{min-width:0}.crm-idline{display:block;color:var(--color-grey-600);font-size:13px}
@@ -746,7 +748,7 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
 <div class="crm-tabs" id="homeTabs" aria-label="Vis egne tal eller teamets tal"></div>
 <div id="homeStale"></div>
 <section class="home-tasks" id="homeTasks" aria-labelledby="homeTaskH"><h3 class="crm-h3" id="homeTaskH">Dine opgaver</h3><div class="crm-cards" id="homeKpis" aria-busy="true"></div><div class="crm-chips home-chips" id="homeChips"></div><p class="hint" id="homeKpiNote"></p></section>
-<div class="home-grid"><div class="home-card"><div class="home-card-head"><h3>Kunder at tage fat i</h3><span class="hint">Åbne linjer udløbet eller ≤ 90 dage · klik for at se linjerne</span></div><div id="homeCustomers"></div></div><div class="home-card"><div class="home-card-head"><h3>Tilbud der afventer kunden <button type="button" class="crm-count home-count" id="homeQuotesN" data-go="quotes" hidden></button></h3><button type="button" class="linkbtn" id="homeAllQuotes">Alle mine tilbud →</button></div><div id="homeQuotes"></div><p class="hint" id="homeDrafts"></p></div></div>
+<div class="home-grid"><div class="home-card"><div class="home-card-head"><h3>Kunder at tage fat i</h3><span class="hint">Åbne linjer udløbet eller ≤ 90 dage · klik for at se linjerne</span></div><div id="homeCustomers"></div></div><div class="home-card"><div class="home-card-head"><h3>Tilbud der afventer kunden <button type="button" class="home-count" id="homeQuotesN" data-go="quotes" hidden><span class="crm-count"></span></button></h3><button type="button" class="linkbtn" id="homeAllQuotes">Alle mine tilbud →</button></div><div id="homeQuotes"></div><p class="hint" id="homeDrafts"></p></div></div>
 <div class="home-grid home-grid-forecast"><div class="home-card"><div class="home-card-head"><h3>Prognose · fornyelser pr. udløbsmåned</h3><div class="home-seg" role="group" aria-label="Vis antal eller værdi"><button type="button" data-mode="value" aria-pressed="true">Værdi</button><button type="button" data-mode="count" aria-pressed="false">Antal linjer</button></div></div><div class="home-legend"><span><i class="sw sw-booked"></i>Booket</span><span><i class="sw sw-open"></i>Udestående (Ikke behandlet + I gang)</span><span><i class="sw sw-lost"></i>Fravalgt</span></div><div id="homeChart" class="home-chart"></div><div id="homeTip" class="home-tip" hidden></div><details class="home-table"><summary>Vis som tabel</summary><div id="homeChartTable"></div></details><p class="hint" id="homeChartNote"></p></div><div class="home-card"><div class="home-card-head"><h3>Kvartalsmål · fornyelsespipeline</h3></div><div id="homeTargets"></div></div></div>
 <div class="home-card home-funcard" id="homeFunCard"><div id="homeJoke" class="home-joke"></div><section id="homeFun" class="home-fun"></section></div>
 </section>
@@ -1998,15 +2000,17 @@ function kpis(d){const k=d.kpi,s=d.subscriptions,q=d.quotes;
  el('homeKpis').removeAttribute('aria-busy');
  const chip=(go,label,c,desc)=>`<button type="button" class="crm-chip${HOME_ZERO(c.count)?' k-zero':''}" data-go="${go}" aria-description="${esc(desc)}">${label} <span class="crm-count">${num(c.count)}</span> · ${kr(c.value)}*</button>`;
  el('homeChips').innerHTML='<span class="home-chips-lbl">Kommende udløb:</span>'+chip('d60','31–60 dage',k.d60,'Åbne linjer, der udløber om 31–60 dage')+chip('d90','61–90 dage',k.d90,'Åbne linjer, der udløber om 61–90 dage');
- const qn=el('homeQuotesN');qn.hidden=false;qn.textContent=num(q.waiting_total);qn.classList.toggle('k-zero',HOME_ZERO(q.waiting_total));qn.setAttribute('aria-label',num(q.waiting_total)+' tilbud afventer kunden – vis alle');qn.title='Seneste version af tilbud med status Sendt til kunden eller Afventer svar';
+ const qn=el('homeQuotesN');qn.hidden=false;qn.firstElementChild.textContent=num(q.waiting_total);qn.classList.toggle('k-zero',HOME_ZERO(q.waiting_total));qn.setAttribute('aria-label',num(q.waiting_total)+' tilbud afventer kunden – vis alle');qn.title='Seneste version af tilbud med status Sendt til kunden eller Afventer svar';
  el('homeDrafts').textContent=num(q.drafts)+(q.drafts===1?' kladde':' kladder');
  el('homeAllQuotes').textContent=homeOwner()?'Alle mine tilbud →':'Alle tilbud →';
  el('homeKpiNote').textContent=d.source==='Fornyelsesoverblik'?'* Værdi = SmartNet-listepris fra PMC i USD (kilde: Fornyelsesoverblikket). Licenser og subscriptions har intet beløb.':'* Værdier fra PMC-kolonnen Adjusted Opportunity (listepris i USD).'}
 // Indlæser: pladsholdere i kortenes form, så siden ikke hopper
 function homePlaceholders(){if(el('homeKpis').children.length)return;el('homeKpis').setAttribute('aria-busy','true');
  el('homeKpis').innerHTML=['Udløbet uden booking','Udløber inden 30 dage','Mangler status (≤ 90 dage)','Subscriptions kræver handling'].map(t=>`<div class="crm-card home-task home-ph" aria-hidden="true"><span class="crm-card-n">–</span><span class="crm-card-t">${t}</span><span class="crm-card-h">Indlæser…</span></div>`).join('')}
-function homeTabs(){const U=window.CRM_UI;if(!U)return;U.tabs(el('homeTabs'),{active:homeScope(),items:[{key:'me',label:'Mine tal'},{key:'team',label:'Teamets tal'}],
+// Review AFL-150-2: fanerne tegnes også fra EA-forsidens kaldesti (window.homeTabs) og venter selv på de fælles byggeklodser
+function homeTabs(){const U=window.CRM_UI;if(!U){setTimeout(homeTabs,30);return}el('homeScope').value=homeScope();U.tabs(el('homeTabs'),{active:homeScope(),items:[{key:'me',label:'Mine tal'},{key:'team',label:'Teamets tal'}],
  onChange:(k,kb)=>{if(k===homeScope())return;try{localStorage.setItem('crm_home_scope',k)}catch(e){}el('homeScope').value=k;homeLoad();if(kb)setTimeout(()=>U.focusTab(el('homeTabs'),k),0)}})}
+window.homeTabs=homeTabs;
 
 function customers(d){const rows=d.customers;
  el('homeCustomers').innerHTML=!d.pmc_loaded?'<div class="home-empty">Importér PMC-arket under Indstillinger for at se kunder.</div>':rows.length?`<table class="home-list"><thead><tr><th>Kunde</th><th class="num">Linjer</th><th class="num">Uden status</th><th>Første udløb</th><th class="num">Værdi*</th></tr></thead><tbody>${rows.map(r=>`<tr data-customer="${esc(r.customer)}" title="Vis kundens linjer i Fornyelsesoverblik"><td>${esc(r.customer)}${r.overdue?`<span class="home-badge b-red">${num(r.overdue)} udløbet</span>`:''}</td><td class="num">${num(r.lines)}</td><td class="num">${r.no_status?`<span class="home-badge b-amber">${num(r.no_status)}</span>`:'–'}</td><td>${dk(r.first)}</td><td class="num">${kr(r.value)}</td></tr>`).join('')}</tbody></table>`:'<div class="home-empty">🎉 Ingen åbne linjer, der er udløbet eller udløber inden 90 dage.</div>'}
@@ -2943,7 +2947,7 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
   const q1=$q('#crmEaQuotes');if(q1)q1.onclick=()=>go('#managePanel','ea');const f1=$q('#crmEaFinder');if(f1)f1.onclick=()=>go('#eaPanel');
  };
  const origHome=window.homeLoad;
- window.homeLoad=async function(){const p=$q('#homePanel');if(window.crmHomeEa()){return window.crmRenderEaHome()}p.classList.remove('crm-ea-mode');const b=$q('#crmEaHome');if(b)b.remove();return origHome()};
+ window.homeLoad=async function(){const p=$q('#homePanel');if(window.crmHomeEa()){if(window.homeTabs)window.homeTabs();return window.crmRenderEaHome()}p.classList.remove('crm-ea-mode');const b=$q('#crmEaHome');if(b)b.remove();return origHome()};
  // gammel visningsindstilling bruges kun, når rettighederne ikke er slået til
  window.crmOrigCollection=window.applyCollectionVisibility;
  window.applyCollectionVisibility=function(){if(active())menu();else if(window.crmOrigCollection)window.crmOrigCollection()};

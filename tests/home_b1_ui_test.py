@@ -25,7 +25,7 @@ def call(method, path, data=None, profile='', raw=None, headers=None):
     try:
         with op.open(req, timeout=300) as r: return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b'{}')
-ADMIN, REN = 'Anna', 'Bo'
+ADMIN, REN, EA = 'Anna', 'Bo', 'Carl'
 T = datetime.date.today()
 INST = lambda n: str(881100 + n)
 # n: (udløb om dage, ansvarlig, Status på kunden) – dækker udløbet, ≤ 30, 31–60, 61–90 og senere
@@ -164,7 +164,37 @@ with sync_playwright() as p:
     check(cols == 2, f'Opgavekortene står to og to ({cols} kolonner)')
     tgt = mp.eval_on_selector_all('#homeTabs [role=tab], #homeKpis [data-go]', 'x=>Math.min(...x.map(e=>e.getBoundingClientRect().height))')
     check(tgt >= 44, f'Berøringsflader mindst 44 px ({tgt:.0f})')
+    # review AFL-150-2: også de nye genveje – chips og antallet ved tilbuddene – i både bredde og højde
+    sz = mp.eval_on_selector_all('#homeChips [data-go], #homeQuotesN', 'x=>x.map(e=>{const r=e.getBoundingClientRect();return [e.dataset.go,Math.round(r.width),Math.round(r.height)]})')
+    check(len(sz) == 3 and all(w >= 44 and h >= 44 for _, w, h in sz), f'Chips og tilbudsmærke: klikflade mindst 44×44 px ({sz})')
     mp.screenshot(path='shots/home_b1_375.png', full_page=True); m.close()
+
+    print('7) EA-forsiden har også fanerne (review AFL-150-2):')
+    stc, _ = call('POST', '/api/users/access', {'id': emps[EA], 'teams': ['ea'], 'is_admin': False, 'reset': True}, ADMIN)
+    check(stc == 200, f'Carl er i EA-teamet ({stc})')
+    e = br.new_context(viewport={'width': 1400, 'height': 900})
+    e.add_init_script("if(!sessionStorage.getItem('t')){sessionStorage.setItem('t','1');localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s);localStorage.setItem('crm_home_scope','team')}" % json.dumps(EA))
+    ep = e.new_page(); ep.on('pageerror', lambda x: errs.append(str(x)))
+    ep.goto(B + '/#managePanel'); ep.wait_for_timeout(1800)
+    ep.click('a.nav-item[href="#homePanel"]'); ep.wait_for_timeout(1800)
+    sel = lambda q: q.get_attribute('#homeTabs [aria-selected=true]', 'data-tab')
+    check(ep.is_visible('#crmEaHome') and ep.locator('#homeTabs [role=tab]').count() == 2 and ep.is_visible('#homeTabs') and sel(ep) == 'team',
+          f'Frisk EA-start fra en anden side: EA-forsiden med fanerne, "Teamets tal" valgt som gemt ({sel(ep)})')
+    ep.click('#homeTabs [data-tab=me]'); ep.wait_for_timeout(1500)
+    check(sel(ep) == 'me' and ep.evaluate("localStorage.getItem('crm_home_scope')") == 'me' and ep.is_visible('#crmEaHome'), 'EA: klik på "Mine tal" skifter markering og gemt indstilling')
+    e.close()
+    pg.set_viewport_size({'width': 1400, 'height': 900}); go_home()
+    check(sel(pg) == 'me' and pg.is_visible('#homeKpis'), 'Renewal (Anna): fanerne og kortene vises')
+    pg.select_option('#homeMe', EA); pg.wait_for_timeout(2000)
+    check(pg.is_visible('#crmEaHome') and not pg.is_visible('#homeKpis') and pg.is_visible('#homeTabs'), 'Skift til EA-profil: EA-forsiden med fanerne')
+    pg.click('#homeTabs [data-tab=team]'); pg.wait_for_timeout(1500)
+    check(sel(pg) == 'team' and pg.evaluate("localStorage.getItem('crm_home_scope')") == 'team' and pg.is_visible('#crmEaHome'),
+          'Renewal → EA → klik "Teamets tal": markering og gemt indstilling følges ad')
+    pg.focus('#homeTabs [data-tab=team]'); pg.keyboard.press('ArrowLeft'); pg.wait_for_timeout(1500)
+    check(sel(pg) == 'me' and pg.evaluate('document.activeElement.dataset.tab') == 'me' and pg.evaluate("localStorage.getItem('crm_home_scope')") == 'me',
+          'Piletast på EA-forsiden: markering, fokus og gemt indstilling følges ad')
+    pg.select_option('#homeMe', ADMIN); pg.wait_for_timeout(2000)
+    check(pg.is_visible('#homeKpis') and not pg.is_visible('#crmEaHome') and sel(pg) == 'me' and shown() == expected(H_ME), 'Tilbage til Renewal: kortene og tallene vises igen')
     check(not errs, f'Ingen JavaScript-fejl ({errs[:2]})')
     br.close()
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
