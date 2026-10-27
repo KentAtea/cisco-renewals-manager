@@ -84,11 +84,19 @@ def sql(rs, col='end_iso'):
     return '(' + ' OR '.join(f'{col} BETWEEN ? AND ?' for _ in rs) + ')', [x for r in rs for x in r]
 
 
-def _history(c, kind, rs, booked, lost):
-    out = []
-    for lo, hi in rs:
-        out.extend(periods.history_lines(c, kind, lo, hi, booked, lost))
-    return out
+def _history(c, kind, rs, booked, lost, current=None):
+    """Tidligere perioder i vinduet – én pr. fornyelse (periods.collapse). Der hentes en margen på NEW_PERIOD_DAYS på hver
+    side, så en rettet dato lige uden for vinduet samles med sin fornyelse, før vinduet afgør, om den er med."""
+    pad = datetime.timedelta(days=periods.NEW_PERIOD_DAYS)
+    lo = (datetime.date.fromisoformat(max(rs[0][0], '0001-02-01')) - pad).isoformat()
+    hi = (datetime.date.fromisoformat(min(rs[-1][1], '9999-11-30')) + pad).isoformat()
+    seen, out = set(), []
+    for h in periods.history_lines(c, kind, lo, hi, booked, lost):
+        k = (h['key'], h['date'])
+        if k not in seen:
+            seen.add(k)
+            out.append(h)
+    return [h for h in periods.collapse(out, current) if inside(rs, h['date'].isoformat())]
 
 
 def _fmt(x):
@@ -127,15 +135,13 @@ def line_items(db, rs, owner_ok=None):
                           'customer': r['customer'] or '', 'owner': r['owner'] or '', 'product': r['product'] or '',
                           'instance': r['instance'] or '', 'serial': r['serial'] or '', 'category': r['category'],
                           'value': float(r['value'] or 0) if r['category'] == 'service' else 0.0})
-        for h in _history(c, 'line', rs, statuses.BOOKED, statuses.LOST):
+        for h in _history(c, 'line', rs, statuses.BOOKED, statuses.LOST, cur):
             m = h['meta']
             if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
                 continue   # samme afgrænsning som Min uge og overblikket
             if owner_ok is not None and not owner_ok(h['owner']):
                 continue
-            per = h['date'].isoformat()
-            if any(periods.same(per, e) for e in cur.get(h['key'], ())):
-                continue   # samme fornyelse som linjens nuværende periode – den nuværende gælder
+            per = h['date'].isoformat()   # samme fornyelse som linjens nuværende periode er allerede udeladt (collapse)
             newer = sorted(e for e in cur.get(h['key'], ()) if periods.is_new(per, e))
             items.append({'kind': 'line', 'key': h['key'], 'period': per,
                           'cat': statuses.category(h['status'], statuses.is_optout(m.get('nav'))), 'status': h['status'],
@@ -146,15 +152,18 @@ def line_items(db, rs, owner_ok=None):
     return _unique(items)
 
 
-def sub_items(db, rs, owner_ok=None):
+def sub_items(db, rs, owner_ok=None, only=None):
     """Subscriptions med fornyelse i vinduet – én pr. aftale (subscription-ID) og fornyelse. Underliggende service- og
-    licenslinjer tælles ikke her (de hører til Fornyelsesoverblikket)."""
+    licenslinjer tælles ikke her (de hører til Fornyelsesoverblikket). only: serverens kundeafgrænsning (sæt af
+    subscription-ID'er fra kundekartoteket, også et tomt sæt) – gælder både nuværende perioder og historikken."""
     import subscriptions
     items = []
-    rows = subscriptions.search(db, {'window': 'all', 'show_inactive': '1', 'show_declined': '1'}, _raw=True)
-    cur = {}
+    a = {'window': 'all', 'show_inactive': '1', 'show_declined': '1'}
+    if only is not None:
+        a['_subs'] = set(only)
+    rows = subscriptions.search(db, a, _raw=True)
+    cur = subscriptions.current_periods(db)   # alle aftalers nuværende periode – også opsagte (samme opslag som work_lines)
     for x in rows:
-        cur.setdefault(x.get('sub_id'), []).append(x.get('renewal_iso') or '')
         if not inside(rs, x.get('renewal_iso')) or (owner_ok is not None and not owner_ok(x.get('agent'))):
             continue
         cat, reason = subscriptions.period_cat(x)
@@ -165,15 +174,15 @@ def sub_items(db, rs, owner_ok=None):
                       'customer': x.get('customer') or '', 'owner': x.get('agent') or '', 'product': x.get('offer') or ''})
     import home
     with sqlite3.connect(db) as c:
-        hist = _history(c, 'sub', rs, {'Booket'}, {'Fravalgt'})
+        hist = _history(c, 'sub', rs, {'Booket'}, {'Fravalgt'}, cur)
         mapping, _ = home._employees(c)   # samme navneopslag som aftalernes ansvarlig-kolonne
     for h in hist:
+        if only is not None and h['key'] not in only:
+            continue   # kundeafgrænsningen gælder også tidligere perioder
         h['owner'] = mapping.get(str(h['owner'] or '').strip().casefold(), str(h['owner'] or '').strip())
         if owner_ok is not None and not owner_ok(h['owner']):
             continue
         per = h['date'].isoformat()
-        if any(periods.same(per, e) for e in cur.get(h['key'], ())):
-            continue
         newer = sorted(e for e in cur.get(h['key'], ()) if periods.is_new(per, e))
         items.append({'kind': 'sub', 'key': h['key'], 'period': per, 'cat': {'booked': statuses.BOOKED_CAT, 'lost': statuses.DECLINED}[h['state']],
                       'status': h['status'], 'reason': '', 'current': False, 'new_end': newer[0] if newer else '',
@@ -192,11 +201,11 @@ def _unique(items):
     return out
 
 
-def window(db, rs, kind, owner_ok=None, show_declined=False):
+def window(db, rs, kind, owner_ok=None, show_declined=False, only=None):
     """Periodestatus for vinduet rs. kind: 'line' (Fornyelsesoverblik) eller 'sub' (Subscriptions).
     Returnerer målingerne (statuses.measure over HELE grundlaget – også Fravalgt) og de tidligere perioders resultater
     (skrivebeskyttet, med ny dækningsslutdato). show_declined styrer kun, om fravalgte tidligere perioder vises."""
-    items = line_items(db, rs, owner_ok) if kind == 'line' else sub_items(db, rs, owner_ok)
+    items = line_items(db, rs, owner_ok) if kind == 'line' else sub_items(db, rs, owner_ok, only)
     stats = statuses.measure(x['cat'] for x in items)
     prev = [x for x in items if not x['current'] and (show_declined or x['cat'] != statuses.DECLINED)]
     prev.sort(key=lambda x: (x['period'], x['customer'], str(x['key'])))

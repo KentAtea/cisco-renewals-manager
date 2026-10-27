@@ -34,6 +34,31 @@ def same(a, b):
     return bool(_d(a) and _d(b)) and not is_new(a, b) and not is_new(b, a)
 
 
+def collapse(entries, current=None):
+    """v1.39.6 (#153, review AFL-156-2): tidligere perioder (fra history_lines) som én post pr. fornyelse.
+    * Er en post samme fornyelse som en nuværende periode (current: {key: [datoer]}), gælder den nuværende – posten udgår.
+    * Poster for samme nøgle, hvis datoer kun er rettet (højst NEW_PERIOD_DAYS fra hinanden, i kæde), er samme fornyelse;
+      den med den seneste dato (den rettede) bruges. Reelt forskellige fornyelser (fx hvert år) bevares hver for sig.
+    Kun aflæsning – historikken ændres aldrig."""
+    current = current or {}
+    keep = [h for h in entries if not any(same(h['date'].isoformat(), e) for e in current.get(h['key'], ()))]
+    by = {}
+    for h in keep:
+        by.setdefault(h['key'], []).append(h)
+    out = []
+    for lst in by.values():
+        lst.sort(key=lambda h: h['date'])
+        group = [lst[0]]
+        for h in lst[1:]:
+            if same(group[-1]['date'].isoformat(), h['date'].isoformat()):
+                group.append(h)
+            else:
+                out.append(group[-1])
+                group = [h]
+        out.append(group[-1])
+    return out
+
+
 def setup(c):
     c.execute('CREATE TABLE IF NOT EXISTS period_history (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, period TEXT NOT NULL, '
               'status TEXT NOT NULL DEFAULT "", comment TEXT NOT NULL DEFAULT "", source TEXT NOT NULL DEFAULT "", owner TEXT NOT NULL DEFAULT "", '

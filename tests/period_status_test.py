@@ -273,6 +273,61 @@ check(subscriptions.search(db, {'window': 'all', 'from': '2026-11-01', 'to': '20
       'Subscriptions: samme regel for datointervallet')
 check(row(1)['lock'] if row(1).get('lock') else True, 'Bookinglåse aflæses som før')
 
+print('12) Review AFL-156-2 – fund 1: rettet dato i historikken er samme fornyelse:')
+it_ = lambda sid, ren, st='ACTIVE', **kw: dict({'sub_id': sid, 'customer': 'TESTKUNDE PERIODE A/S', 'offer': 'C9K-NETWORK-SUB', 'agent': '', 'status': '',
+                                               'notice': '', 'renewal': ren, 'end': ren, 'start': '', 'currency': 'USD', 'monthly': '1', 'po': '',
+                                               'cisco_status': st}, **kw)
+subscriptions.save(db, 'cisco', {'source': 'Cisco CCW-R', 'items': [it_('SubDUP0001', '2028-01-03')], 'lines': None})
+sheet = lambda *items: subscriptions.save(db, 'ark', {'source': 'Atea Header', 'items': list(items), 'lines': None})
+sheet(it_('SubDUP0001', '2027-01-03', status='Booket'))
+sheet(it_('SubDUP0001', '2027-01-08', status='Booket'))
+with sqlite3.connect(db) as c:
+    nh = c.execute("SELECT COUNT(*) FROM period_history WHERE kind='sub' AND key='SubDUP0001'").fetchone()[0]
+d1 = item('sub', 'SubDUP0001', quarters=Q1)
+check(nh == 2 and len(d1) == 1 and d1[0]['cat'] == 'booked' and d1[0]['period'] == '2027-01-08',
+      f'To arkimporter (03-01 og rettet 08-01-2027) i historikken ({nh}) = én Booket fornyelse ({[(x["period"], x["cat"]) for x in d1]})')
+wd = [x for x in subscriptions.work_lines(db) if x['sub_id'] == 'SubDUP0001' and x['date'].year == 2027]
+check(len(wd) == 1, f'Min uge/Min side tæller også kun én ({len(wd)})')
+with sqlite3.connect(db) as c:
+    for per in ('2025-01-05', '2026-01-05'):
+        periods.archive(c, 'sub', 'SubYEAR001', per, 'Booket', '', 'program', '', None, 'subscription', 'TESTKUNDE PERIODE A/S', {})
+    periods.archive(c, 'line', 'I:771599', '2026-12-01', 'Booket', '', 'program', '', None, 'service', 'TESTKUNDE PERIODE A/S', {'rule': 'active', 'instance': '771599'})
+    periods.archive(c, 'line', 'I:771599', '2026-12-06', 'Booket', '', 'program', '', None, 'service', 'TESTKUNDE PERIODE A/S', {'rule': 'active', 'instance': '771599'})
+yr = item('sub', 'SubYEAR001', efrom='2025-01-01', eto='2026-12-31')
+check(len(yr) == 2, f'Reelt forskellige årsfornyelser bevares hver for sig ({len(yr)})')
+ln = item('line', 'I:771599', quarters=Q1)
+check(len(ln) == 1 and ln[0]['period'] == '2026-12-06', f'Linjer: rettet dato i historikken = én fornyelse ({[x["period"] for x in ln]})')
+check(len([x for x in renewal.work_lines(db) if x.get('instance') == '771599']) == 1, 'Linjer i Min uge/Min side: kun én')
+pc = period_status.ranges({'efrom': '2026-12-04', 'eto': '2026-12-31'})
+check(len([x for x in period_status.line_items(db, pc) if x['key'] == 'I:771599']) == 1
+      and not [x for x in period_status.line_items(db, period_status.ranges({'efrom': '2026-11-01', 'eto': '2026-12-03'})) if x['key'] == 'I:771599'],
+      'Fornyelsen tæller i det vindue, hvor den rettede dato ligger – aldrig i to vinduer')
+
+print('13) Review AFL-156-2 – fund 2: kundeafgrænsningen gælder også periodetallene:')
+one = subscriptions.search(db, {'window': 'all', 'quarters': Q1, 'show_inactive': '1', 'show_declined': '1', '_subs': {'Sub9300001'}})
+check(one['total'] == 0 and one['period']['stats']['basis'] == 1 and [x['key'] for x in one['period']['previous']] == ['Sub9300001'],
+      f'Én valgt aftale: kun dens fornyelse i periodetallene ({one["period"]["stats"]["basis"]}, {[x["key"] for x in one["period"]["previous"]]})')
+none = subscriptions.search(db, {'window': 'all', 'quarters': Q1, 'show_inactive': '1', '_subs': set()})
+check(none['total'] == 0 and none['period']['stats']['basis'] == 0 and none['period']['previous'] == [],
+      'Tom kundemængde: ingen aftaler og ingen fremmed historik')
+alls = subscriptions.search(db, {'window': 'all', 'quarters': Q1, 'show_inactive': '1'})
+check(alls['period']['stats']['basis'] > 1, f'Uden afgrænsning: alle aftaler ({alls["period"]["stats"]["basis"]})')
+
+print('14) Review AFL-156-2 – fund 3: opsagt aftale + historik for samme fornyelse giver samme tal begge veje:')
+with sqlite3.connect(db) as c:
+    periods.archive(c, 'sub', 'Sub9300003', '2027-01-20', 'Booket', '', 'program', '', None, 'subscription', 'TESTKUNDE PERIODE A/S', {})
+check(item('sub', 'Sub9300003', quarters=Q1) == [], 'Periodeopslaget: opsagt – ingen post')
+check(not [x for x in subscriptions.work_lines(db) if x['sub_id'] == 'Sub9300003'], 'Min uge/Min side: heller ingen Booket for den opsagte fornyelse')
+ov2 = {q['quarter']: q for q in home.overview(db, {})['quarters']}
+for q in (cur_q, next_q):
+    rs = period_status.ranges({'quarters': q})
+    contracts = {str(x.get('contract') or '').strip().upper() for x in renewal.work_lines(db) if x.get('contract')}
+    li = period_status.line_items(db, rs)
+    si = [x for x in period_status.sub_items(db, rs) if str(x['key']).strip().upper() not in contracts]
+    exp = statuses.measure(x['cat'] for x in li + si)
+    check(ov2[q]['lines'] == exp['basis'] and ov2[q]['booked'] == exp['booked'] and ov2[q]['declined'] == exp['declined'],
+          f'{q}: Min side = periodeopslaget efter rettelserne ({ov2[q]["lines"]}/{ov2[q]["booked"]}/{ov2[q]["declined"]})')
+
 print()
 if fails:
     print(f'FEJL: {len(fails)}'); [print('  - ' + f) for f in fails]; sys.exit(1)

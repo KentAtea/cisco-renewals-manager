@@ -840,8 +840,10 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   følger den konkrete fornyelse med udløb i vinduet – ikke bookingdatoen. En fornyelse = (art, linjens ident eller
   subscription-ID, periode); nuværende periode fra `renewal_rows`/`sub_rows` (fælles regel `renewal.classify_row` /
   `subscriptions.period_cat`), tidligere perioder fra `period_history` (kun læsning; kun Booket og Fravalgt). Er historikken
-  og den nuværende periode samme fornyelse (`periods.same`), gælder den nuværende – aldrig dobbelttælling (også i
-  `work_lines`). Ny dækningsslutdato vises særskilt: tidligere periode = nuværende Cisco-dato; nuværende periode = aktiv
+  og den nuværende periode samme fornyelse (`periods.same`), gælder den nuværende, og historikposter med kun en rettet dato
+  samles til én fornyelse (`periods.collapse`, seneste dato) – aldrig dobbelttælling (også i `work_lines`). Aftalernes
+  nuværende perioder slås op ét sted for alle aftaler, også opsagte (`subscriptions.current_periods`). Serverens
+  kundeafgrænsning (`_subs`) gælder også periodetallene og historikken. Ny dækningsslutdato vises særskilt: tidligere periode = nuværende Cisco-dato; nuværende periode = aktiv
   tilbudsbookings dækning (#88 del 1). En linje uden udløb i vinduet indgår ikke dér. Grundlaget = alle gyldige fornyelser i
   vinduet, også Fravalgt (linjer: `period_status.LINE_SQL` – ikke EA, opsagte, LDoS og uden dato; subscriptions: ikke
   opsagte; udløbet over 30 dage uden booking = Fravalgt med årsag). Booket % = Booket / grundlag; Færdigbehandlet % =

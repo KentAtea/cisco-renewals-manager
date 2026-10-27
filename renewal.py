@@ -294,12 +294,11 @@ def work_lines(db, today=None):
         cur = {}
         for ident, end in c.execute("SELECT ident,end_iso FROM renewal_rows WHERE minor=0 AND src='cisco' AND COALESCE(ident,'')<>''"):
             cur.setdefault(ident, []).append(end or '')
-        for h in periods.history_lines(c, 'line', lo, hi, BOOKED, LOST):
+        # Review AFL-156-2: historikposter med kun en rettet dato er også samme fornyelse (periods.collapse).
+        for h in periods.collapse(periods.history_lines(c, 'line', lo, hi, BOOKED, LOST), cur):
             m = h['meta']
             if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
                 continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke
-            if any(periods.same(h['date'].isoformat(), e) for e in cur.get(h['key'], ())):
-                continue
             hcat = statuses.category(h['status'], statuses.is_optout(m.get('nav')))   # v1.27.0 (#42): tidligere perioder følger samme regel
             hstate = 'booked' if hcat == statuses.BOOKED_CAT else 'lost' if hcat == statuses.DECLINED else 'open'
             out.append({'customer': h['customer'], 'gu_name': m.get('gu_name', ''), 'gu': m.get('gu', ''), 'customer_id': m.get('customer_id', ''),

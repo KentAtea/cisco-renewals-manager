@@ -356,6 +356,16 @@ def period_cat(x):
  if lc=='expired' and grace_left(x) is None:return 'declined',EXPIRED_REASON
  return ('in_progress' if st=='i gang' else 'none'),''
 
+def current_periods(db):
+ """v1.39.6 (#153, review AFL-156-2): {subscription-ID: [nuværende periode]} for ALLE aftaler – også opsagte og udløbne.
+ Bruges af Min uge (work_lines) og periodeopslaget, så en tidligere periode aldrig tælles oven i samme fornyelse."""
+ out={}
+ with sqlite3.connect(db) as c:
+  for sid,rn,en in c.execute('SELECT sub_id,renewal,end FROM sub_rows'):
+   p=period_of(rn,en)
+   if sid and p:out.setdefault(sid,[]).append(p)
+ return out
+
 def work_lines(db,today=None):
  """v1.22.0: subscriptions i tidsvinduet til Min uge (prognose, kvartaler, konkurrence) – tælles som antal (intet beløb,
  fordi månedsprisen er i forskellige valutaer). Opsagte (Cancelled) tæller aldrig; udløbne (Expired) tæller som tabt."""
@@ -373,11 +383,11 @@ def work_lines(db,today=None):
  # v1.39.6 (#153): men aldrig to gange – er aftalens nuværende periode samme fornyelse, gælder den nuværende.
  import recon
  today=today or datetime.date.today()
- cur={}
- for x in out:cur.setdefault(x['sub_id'],[]).append(x['date'].isoformat())
+ # Review AFL-156-2: opslaget bygges af ALLE aftalers nuværende periode (også opsagte) – samme som periodeopslaget – og
+ # historikposter med kun en rettet dato er samme fornyelse (periods.collapse).
+ cur=current_periods(db)
  with sqlite3.connect(db) as c:
-  for h in periods.history_lines(c,'sub',recon.add_months(today,-12).isoformat(),recon.add_months(today,12).isoformat(),{'Booket'},{'Fravalgt'}):
-   if any(periods.same(h['date'].isoformat(),d) for d in cur.get(h['key'],())):continue
+  for h in periods.collapse(periods.history_lines(c,'sub',recon.add_months(today,-12).isoformat(),recon.add_months(today,12).isoformat(),{'Booket'},{'Fravalgt'}),cur):
    out.append({'customer':h['customer'],'owner':h['owner'],'date':h['date'],'state':h['state'],'status':h['status'],'cat':{'booked':'booked','lost':'declined'}[h['state']],'value':0.0,'kind':'subscription',
                'sub_id':h['key'],'gu_name':'','gu':'','customer_id':'','instance':'','serial':'','product':h['meta'].get('product',''),'period':'tidligere'})
  return out
@@ -535,7 +545,7 @@ def search(db,args,_skip=None,_raw=False):
   if mine is not None:ok=lambda a:bool(mine) and a==mine
   elif owner=='__unassigned__':ok=lambda a:not (a or '').strip()
   elif owner:ok=lambda a:a==owner
-  period=period_status.window(db,rs,'sub',ok,show_declined=show_declined) if rs else None
+  period=period_status.window(db,rs,'sub',ok,show_declined=show_declined,only=only if isinstance(only,set) else None) if rs else None   # review AFL-156-2: samme kundeafgrænsning
  return {'period':period,'measure':measure,'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all,'scope':'me' if mine is not None else '','me':mine or '','source':source}
 
 
