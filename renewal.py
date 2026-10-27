@@ -816,13 +816,50 @@ VIEWS = {  # quick filters from the cards (beslutning: click a number -> the lis
     'svc': "category='service' AND counts=1", 'lic': "category='license' AND counts=1",
     'owner_konto': "owner_src='Samme Cisco-konto' AND counts=1", 'owner_koncern': "owner_src='Samme koncern' AND counts=1",
     'owner_kartotek': "owner_src='Kundekartotek' AND counts=1",
+    # v1.39.3 (#146, B1): fanen "Skal rettes" = de tre datakvalitetstal samlet (samme regler som kortene før)
+    'fix': "((counts=1 AND category='service' AND value IS NULL AND value_est_amt IS NULL) OR (owner='' AND counts=1) OR rule='nodate')",
 }
+# v1.39.3 (#146, B1): opgavekortet "Udløber inden 90 dage" (Kents svar 26-10-2026: 90 dage) – linjer, der tæller, udløber
+# fra i dag til og med om 90 dage og ikke har en status (samme regel som "uden status" fra Min uge). Datoen er dagens, så
+# visningen står ikke i VIEWS.
+SOON_DAYS = 90
+SOON_SQL = ("counts=1 AND end_iso<>'' AND end_iso BETWEEN ? AND ? AND COALESCE(customer_status,'')='' "
+            "AND COALESCE(nav,'')<>'Fravalgt'")
+# Filterpanelets gruppe "Udløb" (vælg én): værdi -> regel. '90' er den samme regel som udløbsfilteret 90 dage.
+UDL = {'12m': 'active', 'expired': 'expired', 'later': 'later'}
+TYPES = ('service', 'license')
+
+
+def _soon_params(today=None):
+    t = today or datetime.date.today()
+    return [t.isoformat(), (t + datetime.timedelta(days=SOON_DAYS)).isoformat()]
+
+
+def my_owners(c, me):
+    """v1.39.3 (#146): "Min arbejdsliste" = linjer, hvor brugeren er ansvarlig (Kents svar 26-10-2026). Ansvarlig står som
+    tekst (navn, initialer eller alias fra PMC/QS/tilbud); samme opslag som Min uge (home._employees) afgør, hvilke
+    værdier der er brugerens. Uden profil: ingen linjer."""
+    me = str(me or '').strip()
+    if not me:
+        return []
+    import home
+    mapping, _ = home._employees(c)
+    canon = lambda v: mapping.get(str(v or '').strip().casefold(), str(v or '').strip())
+    me_c = canon(me)
+    owners = [r[0] for r in c.execute("SELECT DISTINCT owner FROM renewal_rows WHERE owner<>''")]
+    return sorted({o for o in owners if canon(o) == me_c} | {me})
 
 
 def _where(args, skip=None, exact=False, dash=False):
     view = str(args.get('view', 'counts'))
     where = [VIEWS.get(view, VIEWS['counts'])]
     params = []
+    # v1.39.3 (#146, review AFL-148-2): en søgning gælder alle linjer – også skjulte – uanset fane, opgavekort og kategori.
+    # Fanens/kortets grundafgrænsning ophæves derfor ved søgning (som før kun for standardvisningen); de øvrige filtre gælder.
+    searching = bool(str(args.get('q', '')).strip())
+    if view == 'soon90' and not searching:   # opgavekortet "Udløber inden 90 dage"
+        where[0] = '(' + SOON_SQL + ')'
+        params = _soon_params()
     if str(args.get('minor', '')) != 'show' and not str(args.get('q', '')).strip():
         where.append('minor=0')
     raw = str(args.get('q', '')).strip()[:40000]
@@ -831,21 +868,18 @@ def _where(args, skip=None, exact=False, dash=False):
     if nums:  # v1.21.3: mange numre indsat fra Excel – præcist opslag i indekset
         where.append('(serial_n IN (SELECT value FROM json_each(?)) OR instance_n IN (SELECT value FROM json_each(?)))')
         params.extend([json.dumps(nums[0])] * 2)
-        if view == 'counts':
-            where[0] = '1'
+        where[0] = '1'
     elif q and exact:  # ét helt nummer: præcist opslag først (hurtigt); search() falder tilbage til delsøgning
         where.append('(serial_n=? OR instance_n=?)')
         params.extend([num_key(q)] * 2)
-        if view == 'counts':
-            where[0] = '1'
+        where[0] = '1'
     elif q:  # v1.21.3: samme felter som før, men i én forudberegnet søgetekst (kunde, koncern, produkt, beskrivelse, numre, kontrakt, kommentar, ansvarlig)
         qn = ''.join(ch for ch in q.lower() if ch not in '- ')
         where.append('(instr(stext,?)>0' + (' OR instr(stext,?)>0' if len(qn) >= 4 and qn != q.lower() else '') + ')')
         params.append(q.lower())
         if len(qn) >= 4 and qn != q.lower():
             params.append(qn)
-        if view == 'counts':  # search finds hidden lines too (EA, fravalgt, historik …)
-            where[0] = '1'
+        where[0] = '1'   # search finds hidden lines too (EA, fravalgt, historik …) – i alle visninger
     if q and not exact:  # v1.27.0 (#42): søg også på tilbudsnr. fra PMC-arket
         where[-1] = where[-1][:-1] + " OR pmc_id IN (SELECT id FROM pmc_rows WHERE instr(lower(COALESCE(offer,'')),?)>0))"
         params.append(q.lower())
@@ -879,6 +913,33 @@ def _where(args, skip=None, exact=False, dash=False):
     if owner:
         where.append('owner=?')
         params.append(owner)
+    # v1.39.3 (#146): fanen "Min arbejdsliste" (scope=me). Søgning gælder alle linjer som hidtil (også skjulte), så en
+    # søgning eller indsatte numre fra Excel finder linjen uanset fane. Navnet sættes af serveren (profilen), ikke browseren.
+    if str(args.get('scope', '')) == 'me' and not raw:
+        mine = args.get('_mine')
+        if not isinstance(mine, list):
+            mine = [str(args.get('me', '')).strip()] if str(args.get('me', '')).strip() else []
+        if mine:
+            where.append('owner IN (SELECT value FROM json_each(?))')
+            params.append(json.dumps(mine))
+        else:
+            where.append('0')
+    udl = str(args.get('udl', ''))   # v1.39.3 (#146): filterpanelets "Udløb"
+    if udl == '90':
+        t = datetime.date.today()
+        where.append("end_iso<>'' AND end_iso BETWEEN ? AND ?")
+        params.extend([t.isoformat(), (t + datetime.timedelta(days=SOON_DAYS)).isoformat()])
+    elif udl in UDL:
+        where.append('rule=?')
+        params.append(UDL[udl])
+    types = [x for x in str(args.get('type', '')).split(',') if x in TYPES]   # "Type": Service · Licenser
+    if types and len(types) < len(TYPES):
+        where.append(f"category IN ({','.join('?' * len(types))})")
+        params.extend(types)
+    cstat = str(args.get('cstat', '')).strip()[:80]   # "Mere": Cisco-status
+    if cstat:
+        where.append("COALESCE(cisco_status,'')=?")
+        params.append('' if cstat == '__none' else cstat)
     # v1.21.1: links from Min uge (kunde, udløbsperiode, kun åbne / uden status)
     customer = str(args.get('customer', '')).strip()[:200]
     if customer:
@@ -960,16 +1021,48 @@ def _multi(c, keys, dupes, clause, params):
             'rounded': sci, 'hidden': hidden, 'rids': rids}
 
 
-def _list_clause(c, args):
+def _prep(c, args):
+    """v1.39.3 (#146): kopi af argumenterne med brugerens ansvarlig-værdier til fanen "Min arbejdsliste" (scope=me)."""
+    a = dict(args)
+    a.pop('_mine', None)   # kun serveren sætter listen
+    if str(a.get('scope', '')) == 'me' or 'me' in a:
+        a['_mine'] = my_owners(c, a.get('me', ''))
+    return a
+
+
+def _cats(args):
+    cats = [x for x in str(args.get('cat', '')).split(',') if x in statuses.ORDER]
+    return cats if 0 < len(set(cats)) < len(statuses.ORDER) else []
+
+
+def _cat_clause(c, db, clause, params, args, links=None):
+    """v1.39.3 (#146): filterpanelets "Status på kunden" (Ikke behandlet / I gang / Booket / Fravalgt). Kategorien findes
+    kun med den fælles regel (classify_row -> statuses.classify), så filteret afgrænser til de linjer, reglen placerer i de
+    valgte kategorier – samme kategori, som listen, dashboardet og eksporten viser."""
+    cats = _cats(args)
+    if not cats:
+        return clause, params
+    links = pmc.quote_links(db) if links is None else links
+    rows = [dict(r) for r in c.execute(f'SELECT rid,ident,customer_status,nav,pmc_id,instance,serial,end_iso FROM renewal_rows WHERE {clause}', params)]
+    offers = _offers(c, [r['pmc_id'] for r in rows])
+    keep = [r['rid'] for r in rows if classify_row(r, offers, links)[0] in cats]
+    return f'({clause}) AND rid IN (SELECT value FROM json_each(?))', list(params) + [json.dumps(keep)]
+
+
+def _list_clause(c, args, db=None, links=None):
     """Den fælles søgeregel for liste, Excel-eksport og "Kopiér alle filtrerede" (gennemgang af PR #44): ét helt nummer
-    giver præcist opslag, hvis det har hits – ellers delsøgning. Returnerer (clause, params, præcist_opslag_brugt)."""
+    giver præcist opslag, hvis det har hits – ellers delsøgning. Returnerer (clause, params, præcist_opslag_brugt).
+    v1.39.3 (#146): statusfilteret gælder også her, så liste, eksport og kopiering altid viser de samme linjer."""
     clause, params = _where(args)
     raw = str(args.get('q', '')).strip()
+    exact = False
     if not numbers(raw[:40000]) and _looks_like_number(raw):
         ec, ep = _where(args, exact=True)
         if c.execute(f'SELECT 1 FROM renewal_rows WHERE {ec} LIMIT 1', ep).fetchone():
-            return ec, ep, True
-    return clause, params, False
+            clause, params, exact = ec, ep, True
+    if db is not None:
+        clause, params = _cat_clause(c, db, clause, params, args, links)
+    return clause, params, exact
 
 
 def search(db, args):
@@ -985,13 +1078,22 @@ def search(db, args):
     if sort in CF_EXPR:
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_iso, customer'
     with _connect(db) as c:
-        clause, params, _ = _list_clause(c, args)   # ét nummer: præcist opslag, hvis det giver hits
+        args = _prep(c, args)
+        links = pmc.quote_links(db)
+        clause, params, _ = _list_clause(c, args, db, links)   # ét nummer: præcist opslag, hvis det giver hits
         total, value, value_est = c.execute(f'SELECT COUNT(*),COALESCE(SUM(value),0),COALESCE(SUM(value_est_amt),0) FROM renewal_rows WHERE {clause}', params).fetchone()
         rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
-        links = pmc.quote_links(db)
-        dclause, dparams = _where(args, dash=True) if not single else (clause, params)
+        if not single:
+            dclause, dparams = _where(args, dash=True)
+            dclause, dparams = _cat_clause(c, db, dclause, dparams, args, links)
+        else:
+            dclause, dparams = clause, params
         dash = _dashboard(c, dclause, dparams, links)
         cards = _cached(c, db, 'cards', lambda: _cards(c))
+        # v1.39.3 (#146): tal til faner og opgavekort. Teamets tal (alle ansvarlige) og – med en profil – brugerens egne.
+        today = datetime.date.today().isoformat()
+        vcounts = _cached(c, db, 'vcounts:' + today, lambda: view_counts(c))
+        vcounts_me = view_counts(c, args.get('_mine') or []) if 'me' in args else None   # uden profil: 0
         owners = _cached(c, db, 'owners', lambda: [r[0] for r in c.execute("SELECT owner FROM renewal_rows WHERE owner<>'' GROUP BY owner ORDER BY owner COLLATE NOCASE")])
         multi = _multi(c, nums[0], nums[1], clause, params) if nums else None
         built = (c.execute("SELECT v FROM renewal_meta WHERE k='built'").fetchone() or [''])[0]
@@ -1038,7 +1140,23 @@ def search(db, args):
         r['quote_conflict'] = lf['quote_conflict']
         r['baskets'] = lf.get('baskets') or []   # v1.31.0 (#59): fornyelseskurve (nuværende periode); ⚠ ved flere
     return {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
-            'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi, 'dashboard': dash}
+            'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi, 'dashboard': dash,
+            'vcounts': vcounts, 'vcounts_me': vcounts_me, 'me': str(args.get('me', '') or ''), 'mine': len(args.get('_mine') or [])}
+
+
+def view_counts(c, mine=None):
+    """v1.39.3 (#146): antal pr. visning (de tidligere tal-kasser, fanerne og opgavekortene) – samme regler som VIEWS og
+    som kortene før (hovedlinjer, minor=0). mine=None: alle ansvarlige; ellers kun linjer med disse ansvarlig-værdier."""
+    oc, op = '1', []
+    if mine is not None:
+        if not mine:   # ingen profil eller intet ansvar: alle tal er 0 (ingen opslag)
+            return dict.fromkeys(list(VIEWS) + ['soon90'], 0)
+        oc, op = 'owner IN (SELECT value FROM json_each(?))', [json.dumps(list(mine))]
+    out = {}
+    for k, sql in VIEWS.items():
+        out[k] = c.execute(f'SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND ({sql}) AND {oc}', op).fetchone()[0]
+    out['soon90'] = c.execute(f'SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND ({SOON_SQL}) AND {oc}', _soon_params() + op).fetchone()[0]
+    return out
 
 
 def _dashboard(c, clause, params, links):
@@ -1064,6 +1182,63 @@ def _dashboard(c, clause, params, links):
     return out
 
 
+def facets(db, args):
+    """v1.39.3 (#146): antal ved hvert valg i filterpanelet, regnet ud fra de øvrige valg (fane, kort, søgning, datoer,
+    ansvarlig og de andre grupper). Ren aflæsning – samme regler som listen (_where/_list_clause og classify_row)."""
+    with _connect(db) as c:
+        args = _prep(c, args)
+        links = pmc.quote_links(db)
+        base = {k: v for k, v in args.items() if k not in ('udl', 'type', 'cat', 'cstat')}
+        clause, params, _ = _list_clause(c, base)
+        rows = [dict(r) for r in c.execute('SELECT rid,ident,customer_status,nav,pmc_id,instance,serial,end_iso,rule,category,'
+                                           f"COALESCE(cisco_status,'') AS cs FROM renewal_rows WHERE {clause}", params)]
+        offers = _offers(c, [r['pmc_id'] for r in rows])
+        for r in rows:
+            r['cat'] = classify_row(r, offers, links)[0]
+        t = datetime.date.today()
+        lo, hi = t.isoformat(), (t + datetime.timedelta(days=SOON_DAYS)).isoformat()
+
+        def in_udl(r, v):
+            if v == '90':
+                return bool(r['end_iso']) and lo <= r['end_iso'] <= hi
+            return r['rule'] == UDL.get(v)
+        udl = str(args.get('udl', ''))
+        udl = udl if udl == '90' or udl in UDL else ''
+        types = {x for x in str(args.get('type', '')).split(',') if x in TYPES}
+        types = types if types and len(types) < len(TYPES) else set()
+        cats = set(_cats(args))
+        cstat = str(args.get('cstat', '')).strip()[:80]
+        ok = {
+            'udl': lambda r: not udl or in_udl(r, udl),
+            'type': lambda r: not types or r['category'] in types,
+            'cat': lambda r: not cats or r['cat'] in cats,
+            'cstat': lambda r: not cstat or r['cs'] == ('' if cstat == '__none' else cstat),
+        }
+
+        def others(r, skip):
+            return all(f(r) for k, f in ok.items() if k != skip)
+        out = {'udl': {v: 0 for v in ('90', '12m', 'expired', 'later')}, 'type': {v: 0 for v in TYPES},
+               'cat': {k: 0 for k in statuses.ORDER}, 'cstat': collections.Counter()}
+        for r in rows:
+            if others(r, 'udl'):
+                for v in out['udl']:
+                    out['udl'][v] += in_udl(r, v)
+            if others(r, 'type') and r['category'] in out['type']:
+                out['type'][r['category']] += 1
+            if others(r, 'cat'):
+                out['cat'][r['cat']] += 1
+            if others(r, 'cstat'):
+                out['cstat'][r['cs']] += 1
+        out['cstat'] = [{'value': k or '__none', 'label': k or '(tom)', 'n': n} for k, n in sorted(out['cstat'].items(), key=lambda x: (x[0] == '', x[0].casefold()))][:200]
+        out['total'] = sum(1 for r in rows if others(r, ''))
+        # Visning: hvor mange linjer under EA / minor-linjer de øvrige valg giver
+        ec, ep, _ = _list_clause(c, dict(args, ea='only'), db, links)
+        out['ea'] = c.execute(f'SELECT COUNT(*) FROM renewal_rows WHERE {ec}', ep).fetchone()[0]
+        mc, mp, _ = _list_clause(c, dict(args, minor='show'), db, links)
+        out['minor'] = c.execute(f'SELECT COUNT(*) FROM renewal_rows WHERE ({mc}) AND minor=1', mp).fetchone()[0]
+    return out
+
+
 def numbers_for(db, args, kind='instance'):
     """v1.27.0 (#42): alle filtrerede instans- eller serienumre (til "Kopiér alle filtrerede instansnumre")."""
     col = 'instance' if kind == 'instance' else 'serial'
@@ -1072,7 +1247,7 @@ def numbers_for(db, args, kind='instance'):
         clause, params = 'rid IN (SELECT value FROM json_each(?))', [json.dumps(rids)]
     with _connect(db) as c:
         if not rids:   # alle filtrerede linjer – samme søgeregel som listen og eksporten
-            clause, params, _ = _list_clause(c, args)
+            clause, params, _ = _list_clause(c, _prep(c, args), db)
         vals = [r[0] for r in c.execute(f"SELECT {col} FROM renewal_rows WHERE {clause} AND COALESCE({col},'')<>'' ORDER BY end_iso, customer LIMIT 200000", params)]
     return {'kind': col, 'values': list(dict.fromkeys(vals)), 'total': len(vals)}
 
@@ -1096,8 +1271,10 @@ def column_values(db, args):
     col = str(args.get('col', ''))
     if col not in CF_EXPR:
         raise ValueError('Ukendt kolonne')
-    clause, params = _where(args, skip=col)
     with _connect(db) as c:
+        args = _prep(c, args)
+        clause, params = _where(args, skip=col)
+        clause, params = _cat_clause(c, db, clause, params, args)
         return colfilter.sql_values(c, 'FROM renewal_rows WHERE ' + clause, params, CF_EXPR[col], str(args.get('search', '')).strip()[:200])
 
 
@@ -1343,7 +1520,7 @@ def export_xlsx(db, args):
     import io
     import atea_style as A
     with _connect(db) as c:
-        clause, params, _ = _list_clause(c, args)   # samme søgeregel som listen
+        clause, params, _ = _list_clause(c, _prep(c, args), db)   # samme søgeregel som listen
         rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY end_iso=\'\', end_iso, customer LIMIT 200000', params)]
         offers = _offers(c, [r.get('pmc_id') for r in rows])
         import quote_sync   # #88 del 1: samme regel som visningen; kun den bookede dato, der afventer Cisco

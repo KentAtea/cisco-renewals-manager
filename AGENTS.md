@@ -624,6 +624,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Navision-journal: Fra-/Tildato som Excel-datoer, salgsbeløb = linjetotal ved antal > 1 (#137) | `python tests/journal_137_test.py` |
 | Teams og rettigheder (v1.25.0) | `python tests/users_test.py` · `python tests/home_subs_access_test.py` · med server (tom database): `python tests/access_test.py` · `python tests/teams_ui_test.py` · `python tests/home_access_test.py` |
 | Fornyelsesoverblik og ens kategorisering (v1.27.0) | `python tests/renewal_v127_test.py` · med server (efter `http_test.py`): `python tests/renewal_v127_ui_test.py` |
+| Fornyelsesoverblik B1: faner, opgavekort, filterpanel, handlingsbjælke og kolonnevalg (#146 Del A, v1.39.3) | `python tests/renewal_b1_test.py` · med server (tom database): `python tests/renewal_b1_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
@@ -812,6 +813,14 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `list_price` (kolonne, antal med pris, ulæselige) og `version`, så siden kan sige det, når listeprisen mangler.
   Formatvalg i `parse_xlsx`: EA-fil kun ved EA-oplysninger øverst (`_is_ea_file`); ellers CCW-R, når række 27 passer
   (`_is_ccwr_quote`) – også med "End Customer GU Name". `list_price` returnerer altid et decimaltal uden eksponent.
+- **B1-design og fælles byggeklodser (#146, v1.39.3):** skærme i B1-stil bruger de fælles byggeklodser i `index.html`
+  (CSS-klasserne `crm-*` og `window.CRM_UI`: faner, kort, kolonnevalg, handlingsbjælke, "x dage", statusmærker, tilstande
+  og oplæsning) – ingen egne kopier pr. skærm. Statusfarver kun fra `.status--*` i `assets/atea-tokens.css`. Visningsvalg
+  (kolonner, fane) huskes kun i browseren (try/catch), aldrig i databasen. Fornyelsesoverblikkets faner, opgavekort og
+  filtre er kun afgrænsninger i `renewal.py` (`VIEWS`, `SOON_SQL`, `UDL`, `_cat_clause`, `facets`); de ændrer ingen
+  regel, status eller tal, og de tidligere tal-kasser kan stadig vælges (Mere → Kategori). "Min arbejdsliste" = linjer,
+  hvor profilen er ansvarlig (`renewal.my_owners`, samme navneopslag som Min uge); navnet sættes af serveren. Søgning
+  gælder alle linjer uanset fane.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

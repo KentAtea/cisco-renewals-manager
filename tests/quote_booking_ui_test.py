@@ -82,7 +82,8 @@ with sync_playwright() as p:
         d.accept() if (policy['answer'] or d.type == 'alert') else d.dismiss()
     pg.on('dialog', on_dialog)
     def use(profile):
-        pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(profile)})"); pg.reload(); pg.wait_for_timeout(1500)
+        # v1.39.3 (#146): kolonnen Tilbudsnr. vælges (standardkolonnerne viser den ikke)
+        pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(profile)});localStorage.setItem('crm.cols.renewal',JSON.stringify(['sel','customer','product','end','status','value','quote']))"); pg.reload(); pg.wait_for_timeout(1500)
     def manage():
         pg.click('a.nav-item[href="#managePanel"][data-qkind="renewal"]'); pg.wait_for_timeout(900)
     pg.goto(B); use(REN)

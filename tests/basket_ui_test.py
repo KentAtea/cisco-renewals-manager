@@ -68,7 +68,8 @@ with sync_playwright() as p:
         d.accept() if policy['answer'] else d.dismiss()
     pg.on('dialog', on_dialog)
     def use(profile):
-        pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(profile)})"); pg.reload(); pg.wait_for_timeout(1500)
+        # v1.39.3 (#146): kolonnen Tilbudsnr. (med kladdenumrene) vælges – standardkolonnerne viser den ikke
+        pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(profile)});localStorage.setItem('crm.cols.renewal',JSON.stringify(['sel','customer','product','end','status','value','quote']))"); pg.reload(); pg.wait_for_timeout(1500)
     def to_overview():
         pg.click('a.nav-item[href="#renewalPanel"]'); pg.wait_for_timeout(800)
         pg.fill('#rnQ', 'TESTKUNDE PHI'); pg.wait_for_timeout(1200)
@@ -83,9 +84,9 @@ with sync_playwright() as p:
 
     print('2) Flyt til fornyelseskurv fra overblikket – ny kurv:')
     to_overview()
-    check(pg.is_disabled('#rnBasket'), 'Knappen er inaktiv uden markerede linjer')
+    check(pg.is_hidden('#rnBasket'), 'Knappen vises ikke uden markerede linjer (v1.39.3: handlingsbjælken kun ved markering)')
     tick(1, 2, 3)
-    check(pg.is_enabled('#rnBasket'), 'Knappen bliver aktiv, når linjer er markeret')
+    check(pg.is_visible('#rnBasket') and pg.is_enabled('#rnBasket'), 'Knappen vises og er aktiv, når linjer er markeret')
     pg.click('#rnBasket'); pg.wait_for_selector('#bkDialog[open]')
     t = plan_text()
     check('Tilføjes til (ny gentegningskladde): 3 linjer' in t, f'Opsummeringen viser, hvad der tilføjes ({t[:120]!r})')

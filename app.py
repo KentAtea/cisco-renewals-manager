@@ -31,7 +31,7 @@ import baskets   # v1.31.0 (#59): fornyelseskurve
 import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.39.2'
+VERSION='1.39.3'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -1198,16 +1198,18 @@ class Handler(BaseHTTPRequestHandler):
    try:self.respond(200,pmc_assistant.ask(DB,args.get('question',''),args.get('owner','')) )
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
-  elif p in ('/api/renewal','/api/renewal/values','/api/renewal/export','/api/renewal/numbers'):
+  elif p in ('/api/renewal','/api/renewal/values','/api/renewal/export','/api/renewal/numbers','/api/renewal/facets'):
    from urllib.parse import parse_qs,quote
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   args['me']=self.profile_name() or ''   # v1.39.3 (#146): "Min arbejdsliste" – profilen sættes af serveren, ikke browseren
    try:
     if p=='/api/renewal':self.respond(200,renewal.search(DB,args));return
+    if p=='/api/renewal/facets':self.respond(200,renewal.facets(DB,args));return   # v1.39.3 (#146): antal i filterpanelet
     if p=='/api/renewal/values':self.respond(200,renewal.column_values(DB,args));return
     if p=='/api/renewal/numbers':self.respond(200,renewal.numbers_for(DB,args,args.get('kind','instance')));return   # v1.27.0 (#42)
     payload=renewal.export_xlsx(DB,args)
    except ValueError as e:self.respond(400,{'error':str(e)});return
-   self.alog('export','export','fornyelsesoverblik',ref='Fornyelsesoverblik (Excel)',details={'filtre':{k:str(v)[:80] for k,v in args.items() if not str(k).startswith('_') and v}})   # v1.30.0
+   self.alog('export','export','fornyelsesoverblik',ref='Fornyelsesoverblik (Excel)',details={'filtre':{k:str(v)[:80] for k,v in args.items() if not str(k).startswith('_') and k!='me' and v}})   # v1.30.0
    name='Fornyelsesoverblik_'+datetime.date.today().isoformat()+'.xlsx'
    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{name}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
   elif p=='/api/notifications':   # #64: klokken på Min side (egne + "Uden ansvarlig"; kun det profilen må se)
