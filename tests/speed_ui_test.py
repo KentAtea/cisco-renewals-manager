@@ -55,7 +55,7 @@ with sync_playwright() as p:
     check(pg.is_visible('#rnMulti') and '2 fundet' in txt and '1 ikke fundet' in txt and '1 dubletter fjernet' in txt, f'Opsummering vises: {txt.splitlines()[0][:110]}')
     check('på flere linjer' in txt and 'skjulte/historiske' in txt, 'Numre på flere linjer og skjulte linjer nævnes')
     pg.click('#rnMultiAll'); pg.wait_for_timeout(200)
-    check(pg.inner_text('#rnSel').startswith('3 valgt'), f"Vælg alle fundne linjer: {pg.inner_text('#rnSel')}")
+    check(pg.inner_text('#rnSel').startswith('3 af'), f"Vælg alle fundne linjer: {pg.inner_text('#rnSel')}")
     pg.fill('#rnQ', ''); pg.wait_for_timeout(800)
     check(not pg.is_visible('#rnMulti'), 'Opsummeringen forsvinder ved almindelig søgning')
 
@@ -80,7 +80,7 @@ with sync_playwright() as p:
     pg.select_option('#rnBulkStatus', 'Booket'); pg.click('#rnBulkApply'); pg.wait_for_timeout(1200)
     check(sent and sent[-1].get('build') == 'b1', 'Gem sender udgavenummeret for den viste liste')
     check(any('Intet er gemt' in m for m in dialogs), 'Afvist gem viser en tydelig besked')
-    check(pg.inner_text('#rnSel').startswith('0 valgt'), 'Markeringerne ryddes, og listen hentes igen')
+    check(pg.inner_text('#rnSel').startswith('0 af') and pg.is_hidden('#rnBulk'), 'Markeringerne ryddes, og listen hentes igen')
     pg.click('#rnMultiAll'); pg.wait_for_timeout(200); pg.select_option('#rnBulkStatus', 'Booket'); pg.click('#rnBulkApply'); pg.wait_for_timeout(1000)
     check(sent[-1].get('build') == 'b2' and len(sent[-1]['rids']) == 3, 'Efter ny visning gemmes med den nye udgave')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')

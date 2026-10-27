@@ -111,7 +111,7 @@ with sync_playwright() as p:
     pg.screenshot(path='shots/booking_lock_overview.png')
     pg.check(f'#rnRows [data-sel="{rows()[INST(4)]["rid"]}"]'); pg.check(f'#rnRows [data-sel="{rows()[INST(2)]["rid"]}"]')
     answer['prompt'] = 'Fejlregistrering (opdigtet)'
-    pg.click('#rnRelease'); pg.wait_for_timeout(1500)
+    pg.click('#rnSelMore summary'); pg.click('#rnRelease'); pg.wait_for_timeout(1500)   # v1.39.3 (#146): under Mere ▾ i handlingsbjælken
     msg = dialogs[-1][1]
     check('Manuel Booket ophævet på 1 linjer' in msg and 'KL-4401' in msg, f'Ophæv manuel Booket: én ophævet, tilbudsbookingen sprunget over med forklaring')
     R = rows()

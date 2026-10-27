@@ -12,15 +12,19 @@ def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); f
 with sync_playwright() as p:
     b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1300, 'height': 800}, accept_downloads=True)
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: d.accept())
-    pg.goto(B); pg.evaluate("localStorage.setItem('crm_show_collection_modules','1')"); pg.reload(); pg.wait_for_timeout(1200)
+    pg.goto(B); pg.evaluate("localStorage.setItem('crm_show_collection_modules','1')")
+    # v1.39.3 (#146): standard er færre kolonner; denne test kontrollerer alle kolonner, så alle vælges (kolonnevalget huskes i browseren)
+    pg.evaluate("localStorage.setItem('crm.cols.renewal',JSON.stringify(['sel','customer','product','serial','instance','category','end','cisco_status','in_pmc','owner','status','status_cat','comment','value','quote','nav','tags']))"); pg.reload(); pg.wait_for_timeout(1200)
     pg.click('a.nav-item[href="#renewalPanel"]')
     pg.wait_for_function("document.querySelectorAll('#rnRows tr[data-rid]').length>0", timeout=30000); pg.wait_for_timeout(500)
 
     print('1) Dashboard og kolonner:')
+    pg.click('#rnTabs [data-tab=dash]'); pg.wait_for_timeout(1500)   # v1.39.3 (#146): dashboardet ligger i fanen Teamets dashboard
     dash = pg.inner_text('#rnDash')
     check('fornyelsesdashboard' in dash and 'Til fornyelse' in dash and 'Booket' in dash and 'Mangler håndtering' in dash and '%' in dash,
           'Teamets fornyelsesdashboard med booket %, til fornyelse, booket og mangler håndtering')
     check(all(x in dash for x in ('Ikke behandlet', 'I gang', 'Fravalgt')) and 'antal, ikke beløb' in dash, 'Fordeling på de fire kategorier og forklaring af beregningsgrundlaget')
+    pg.click('#rnTabs [data-tab=team]'); pg.wait_for_timeout(1500)
     heads = pg.eval_on_selector_all('#renewalPanel .rn-table thead th', 'x=>x.map(e=>e.textContent.replace("▾","").trim())')
     check('Tilbudsnr.' in heads and 'Servicetilstand (E)' in heads and 'Statuskategori' in heads, 'Kolonnerne Tilbudsnr., Servicetilstand (E) og Statuskategori')
     ncols = pg.evaluate("document.querySelector('#rnRows tr[data-rid]').children.length")
@@ -48,14 +52,14 @@ with sync_playwright() as p:
         pg.click('#rnNext'); pg.wait_for_timeout(1500)
         check(f'{page_rows} markeret' in pg.inner_text('#rnSelInfo') and not pg.is_checked('#rnAllPage'), 'Markeringen bevares på næste side – adskilt fra de filtrerede linjer')
         pg.click('#rnPrev'); pg.wait_for_timeout(1500)
-    pg.click('#rnCopyInstance'); pg.wait_for_timeout(800)
+    pg.click('#rnSelMore summary'); pg.click('#rnCopyInstance'); pg.wait_for_timeout(800)   # v1.39.3: under Mere ▾ i handlingsbjælken
     copied = (pg.evaluate('window.__rnCopied') or '').split('\n')
     page_inst = [x for x in pg.eval_on_selector_all('#rnRows tr[data-rid]', 'x=>x.map(r=>r.children[4].textContent.trim())') if x]
     check(sorted(set(copied)) == sorted(set(page_inst)), f'Kopiér instansnumre: præcis de markerede ({len(set(copied))})')
     pg.click('#rnCopySerial'); pg.wait_for_timeout(800)
     page_ser = [x for x in pg.eval_on_selector_all('#rnRows tr[data-rid]', 'x=>x.map(r=>r.children[3].textContent.trim())') if x]
     check(sorted(set((pg.evaluate('window.__rnCopied') or '').split('\n'))) == sorted(set(page_ser)), 'Kopiér serienumre: præcis de markerede')
-    pg.click('#rnCopyFiltered'); pg.wait_for_timeout(1200)
+    pg.click('#rnListMore summary'); pg.click('#rnCopyFiltered'); pg.wait_for_timeout(1200)   # v1.39.3: under Mere ▾ ved Eksportér
     allc = [x for x in (pg.evaluate('window.__rnCopied') or '').split('\n') if x]
     api = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(B + '/api/renewal/numbers?view=counts&kind=instance').read())
     check(len(allc) == len(api['values']) and len(allc) >= len(set(page_inst)) and 'alle filtrerede' in pg.inner_text('#rnSelInfo'), f'Kopiér alle filtrerede instansnumre ({len(allc)})')
@@ -66,14 +70,14 @@ with sync_playwright() as p:
     check(n == total and 'Tilbudsnr. (PMC)' in hdr and 'Servicetilstand (E)' in hdr and 'Statuskategori' in hdr, f'Eksportér filtrerede: alle {total} filtrerede linjer med de nye kolonner ({n})')
 
     print('4) Filtre og nulstil:')
-    pg.select_option('#rnExpiry', '90'); pg.wait_for_timeout(1500)
+    pg.check('#rnFilters input[name=rnUdl][value="90"]'); pg.wait_for_timeout(1500)   # v1.39.3: filterpanelet (Udløb, Visning, Mere)
     t90 = pg.inner_text('#rnCount')
-    pg.select_option('#rnEa', 'only'); pg.wait_for_timeout(1500)
+    pg.click('#rnMore summary'); pg.check('#rnEaOnly'); pg.wait_for_timeout(1500)
     tea = pg.inner_text('#rnCount')
     pg.fill('#rnFrom', '2099-01-01'); pg.dispatch_event('#rnFrom', 'change'); pg.wait_for_timeout(1500)
     check(pg.inner_text('#rnCount').startswith('0 linjer') or ' 0 linjer' in pg.inner_text('#rnCount') or pg.locator('#rnRows tr[data-rid]').count() == 0, 'Fra-dato filtrerer')
     pg.click('#rnReset'); pg.wait_for_timeout(1500)
-    check(pg.input_value('#rnExpiry') == '' and pg.input_value('#rnEa') == '' and pg.input_value('#rnFrom') == '' and pg.locator('#rnRows tr[data-rid]').count() > 0, 'Nulstil rydder dato, udløb og EA-filter')
+    check(pg.is_checked('#rnFilters input[name=rnUdl][value=""]') and not pg.is_checked('#rnEaOnly') and not pg.is_checked('#rnEaShow') and pg.input_value('#rnFrom') == '' and pg.locator('#rnRows tr[data-rid]').count() > 0, 'Nulstil rydder dato, udløb og EA-filter')
     pg.screenshot(path='tdb/fornyelsesoverblik_v127.png')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     b.close()

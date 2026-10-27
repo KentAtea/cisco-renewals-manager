@@ -78,6 +78,42 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.39.3 – Fornyelsesoverblik i nyt design B1: faner, opgavekort og filterpanel (#146 Del A, 27-10-2026)
+**Kun skærmen Fornyelsesoverblik er ændret.** Regler, beregninger, status, tal, database, import, eksport og rettigheder
+er uændrede. Versionsplaceringen (v1.39.3 = Del A) og udviklingen er godkendt af ejeren 26-10-2026.
+
+- **Toplinje:** overskrift og tre nøgletal på én linje – Til fornyelse, I gang og Booket (antal, procent og en lille
+  bjælke). Tallene følger den valgte fane og filtrene.
+- **Fem faner** i stedet for de 30 tal-kasser: **Min arbejdsliste** (linjer, hvor du er ansvarlig – også når du står med
+  initialer), **Teamets arbejdsliste**, **Skal rettes** (mangler listepris, ansvarlig eller slutdato), **Teamets dashboard**
+  (måleren og forklaringen bag "? Sådan regnes tallene") og **Alle linjer**. Faneskift med piletasterne. Uden valgt profil
+  åbner Teamets arbejdsliste. Den valgte fane huskes på pc'en.
+- **"Dine opgaver i dag" – fire opgavekort:** Kræver handling, Dyre fravalg, **Udløber inden 90 dage** (ny: dine linjer
+  uden status, der udløber inden for 90 dage) og Mangler ansvarlig. Klik = listen filtreres ("Vises nu ✓"), klik igen =
+  filteret fjernes. Tallene følger fanen.
+- **Filterpanel til venstre** med antal ved hvert valg: Udløb (inden 90 dage, næste 12 mdr., udløbet – kan vindes
+  tilbage, senere end 12 mdr.), Status på kunden (Ikke behandlet, I gang, Booket, Fravalgt – samme regel som hidtil),
+  Type (Service, Licenser), Visning (linjer under EA, minor-linjer) og **Mere** (fra/til dato, ansvarlig, kategori,
+  Cisco-status, kun linjer under EA). **Intet tal er fjernet:** alle de tidligere tal-kasser kan vælges under Mere →
+  Kategori med deres antal. "Næste 30 dage" vælges nu med fra/til dato.
+- **Søgning** ("Søg – eller indsæt mange numre fra Excel") gælder som hidtil alle linjer – også skjulte – uanset fane.
+  Linjen "Viser X linjer · …" siger, hvad listen viser.
+- **Handlingsbjælken vises kun, når mindst én linje er valgt:** "n af m valgt" · Sæt status … · Anvend · Kopiér
+  serienumre · Flyt til gentegningskladde · Mere ▾ (Kopiér instansnumre, Følg PMC-arket igen, Ophæv manuel Booket …) ·
+  Fravælg alle. Ingen grå, døde knapper. Handlingerne virker som før. Efter en handling læses resultatet op (fx "2 linjer
+  opdateret"), og fokus går tilbage til listen. Markeringen nulstilles ved skift af fane, kort eller filter.
+  "Kopiér alle filtrerede instansnumre" ligger under Mere ▾ ved Eksportér, fordi den ikke kræver en markering.
+- **Tabellen** viser som standard Kunde, Produkt, Slutdato (med "x dage"-mærke – orange under 60 dage), Status på kunden
+  (statusmærke, tilbudsbehandling og statusvælger) og Listepris. De øvrige kolonner vælges under **"Kolonner …"**. Valget
+  huskes kun i browseren på pc'en (ejerens svar 26-10-2026) – intet gemmes i databasen.
+- **Smal skærm (375 px):** ingen vandret rulning af siden; filtrene foldes sammen bag "Filtre (n)", kortene står i to
+  rækker, fanerne og tabellen ruller i deres egen boks.
+- **Fælles byggeklodser** (faner, kort, kolonnevalg, handlingsbjælke, statusmærker, tilstande) er lavet til genbrug i
+  Subscriptions (Del B, v1.39.4) og Min side (Del C, v1.39.5), som endnu ikke er bygget.
+
+Tests: `tests/renewal_b1_test.py` (ny, uden server) og `tests/renewal_b1_ui_test.py` (ny, tom database). De eksisterende
+browsertests for overblikket er tilpasset de nye placeringer af knapper og filtre.
+
 # v1.39.2 – Navision-journal: datoer og salgsbeløb ved antal over 1 (#137, fejlrettelse, 26-10-2026)
 **v1.39.2 = v1.39.1 + rettelsen af Navision-journalen (#137, PR #138).** Versionsplaceringen er godkendt af ejeren
 26-10-2026. Pakken indeholder desuden alt, der er lagt sammen i `main` siden v1.39.1 – herunder **listeprisrettelsen
