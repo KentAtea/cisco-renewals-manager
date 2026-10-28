@@ -78,6 +78,27 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# Næste version (versionsnummer ikke besluttet) – Subscriptions: kolonnevalg, datoer og udfoldede detaljer (#161, 28-10-2026)
+**Subscriptions viser nu de samme 11 kolonner som teamets ark, kolonnevalget huskes på profilen, Fornyelse står altid som en
+dato, og detaljerne foldes ud direkte under aftalen.** Krav, design C og udviklingsstart er godkendt af ejeren 28-10-2026 (#161).
+Versionsnummeret er ikke besluttet; `VERSION` er uændret.
+
+- **Standardkolonner** (i denne rækkefølge): Kunde, Subscription ID, Produkt / offer, Service ansvarlig, Status,
+  Notice / kommentar, Fornyelse, Slut, Månedspris, Valuta og PO. Automatisk fornyelse, Frist for ændring/opsigelse og Kilder
+  kan vælges til under **Kolonner …** ved søgefeltet. Valget huskes på din profil som i Fornyelsesoverblikket; en anden
+  profil får aldrig dit valg, og **Gendan standard** viser de 11 kolonner igen. Et gammelt browservalg bruges ikke.
+- **Fornyelse som dato (fx 46509 → 02-05-2027):** teamets ark kan have rigtige Excel-datoer og tekstdatoer i samme kolonne.
+  Excel gemmer en dato som et tal; importen læste kun tekstdatoer, så tallet blev vist. Nu vurderes hver celle for sig, og
+  datoen bruges også i sortering, datofiltre, Cisco-kvartaler og optælling. Tekstdatoer, tomme og ulæselige datoer er uændrede –
+  der opfindes ingen dato. Slut og licenslinjernes datoer behandles ens, og kildevisningen Subscriptions-ark viser også datoen.
+- **Allerede importerede tal** omskrives én gang ved opstart til den rigtige dato. Status, kommentar, ansvarlig, booking og
+  historik bevares, og der opstår ingen ny periode (perioden følger nu den læste Fornyelse-dato i stedet for slutdatoen).
+- **Detaljer under aftalen (design C):** klik på kundenavnet (▸) folder detaljerne ud lige under rækken; listen beholder hele
+  bredden. Øverst fem nøgletal (Fornyelse, Frist, Slut, Automatisk fornyelse, Månedlig pris), derunder Ansvarlig, Status og
+  Kommentar og en grå boks med Aftaleoplysninger. Samme handlinger og rettigheder som før. Luk med kundenavnet, *Luk detaljer*
+  eller Escape. På smal skærm vises aftalerne som kort.
+- Uændret: regler for status, perioder, kildeforrang, booking, rettigheder og Excel-eksport. Ingen nye tabeller.
+
 # Næste version (versionsnummer ikke besluttet) – Kolonnevalg i Fornyelsesoverblikket (#158, 28-10-2026)
 **Fornyelsesoverblikket viser nu 13 faste standardkolonner, og hver medarbejder kan selv vælge kolonner, som huskes på profilen.**
 Krav og udviklingsstart er godkendt af ejeren 28-10-2026 (#158). Versionsnummeret er ikke besluttet; `VERSION` er uændret.

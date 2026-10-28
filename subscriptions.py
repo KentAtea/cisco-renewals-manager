@@ -27,15 +27,75 @@ def setup(db):
    if name not in existing:c.execute("ALTER TABLE sub_rows ADD COLUMN "+name+" TEXT DEFAULT ''")
   # v1.23.0: status og notice hører til én fornyelse. Eksisterende værdier knyttes til den periode, de har i dag.
   periods.setup(c)
+  _norm_stored_dates(c)   # #161: Excel-serietal fra tidligere importer -> ISO-dato (før perioderne udfyldes)
   todo=[(r[0],r[1],r[2]) for r in c.execute("SELECT sub_id,renewal,end FROM sub_rows WHERE COALESCE(status_period,'')=''")]
   c.executemany('UPDATE sub_rows SET status_period=? WHERE sub_id=?',[(period_of(rn,en),sid) for sid,rn,en in todo if period_of(rn,en)])
+# #161: Excel gemmer en dato som et tal (dage siden 1899-12-30) med et datoformat på cellen. Et ark kan blande sådanne celler
+# med tekstdatoer i samme kolonne, så hver celle vurderes for sig: tal + datoformat -> ISO-dato. Tekst er uændret.
+_DATE_FMT_IDS=set(range(14,23))|set(range(27,37))|set(range(45,48))|set(range(50,59))
+def _is_date_fmt(code):
+ code=re.sub(r'"[^"]*"|\\.|\[[^\]]*\]','',str(code or '')).casefold()   # tekst i anførselstegn, \x og [farve/sprog] tæller ikke
+ code=code.split(';')[0]
+ return bool(re.search(r'[dy]',code)) or ('m' in code and not re.search(r'[hs:]',code))   # m alene = måned, med h/s/: = minut
+def _date_styles(z):
+ """Indeks på cellestile (s="n"), hvis talformat er et datoformat."""
+ if 'xl/styles.xml' not in z.namelist():return set()
+ root=ET.fromstring(z.read('xl/styles.xml'))
+ custom={int(x.get('numFmtId','-1')):x.get('formatCode','') for x in root.findall('m:numFmts/m:numFmt',N)}
+ out=set()
+ for i,xf in enumerate(root.findall('m:cellXfs/m:xf',N)):
+  try:fid=int(xf.get('numFmtId','0'))
+  except ValueError:continue
+  if fid in _DATE_FMT_IDS or (fid in custom and _is_date_fmt(custom[fid])):out.add(i)
+ return out
+def excel_serial(v,date1904=False,lo=1,hi=2958465):
+ """Excel-seriedato ('46509' eller '46509.5') -> 'YYYY-MM-DD', ellers ''. Klokkeslæt (decimaler) ignoreres."""
+ t=str(v if v is not None else '').strip()
+ if not re.fullmatch(r'\d{1,7}(?:\.\d+)?',t):return ''
+ n=int(float(t))
+ if not lo<=n<=hi:return ''
+ try:return ((datetime.date(1904,1,1) if date1904 else datetime.date(1899,12,30))+datetime.timedelta(days=n)).isoformat()
+ except OverflowError:return ''
+# Et rent tal i en datokolonne (fx en celle uden datoformat eller en CSV-celle) kan kun være en seriedato. Kun 1970–2100,
+# så andre tal aldrig bliver til en opdigtet dato.
+SERIAL_LO,SERIAL_HI=25569,73415
+def norm_date(v):
+ """#161: datofelt fra en import. Et Excel-serietal bliver til ISO-dato; alt andet (tekstdatoer, tomt, ugyldigt) er uændret."""
+ return excel_serial(v,lo=SERIAL_LO,hi=SERIAL_HI) or v
+def _norm_item_dates(parsed):
+ for x in parsed['items']:
+  for k in ('renewal','end','start'):x[k]=norm_date(x.get(k,''))
+ for x in parsed['lines'] or []:
+  for k in ('renewal','end'):x[k]=norm_date(x.get(k,''))
+ return parsed
+def _norm_stored_dates(c):
+ """#161: tidligere importer gemte Excel-serietal som tekst (fx '46509'). De omskrives én gang til ISO-dato – samme dato,
+ ingen ny periode. Perioden for status/notice (status_period) fulgte dengang slutdatoen, fordi Renewal Date ikke kunne læses;
+ den flyttes til den læste Renewal Date, så den samme fornyelse ikke ligner en ny periode ved næste import. Intet slettes,
+ og historikken (period_history) er uændret."""
+ glob="TRIM(COALESCE({0},'')) GLOB '[0-9]*' AND TRIM({0}) NOT GLOB '*[^0-9.]*'"
+ for table,cols in (('sub_rows',('renewal','end','start')),('sub_lines',('renewal','end')),('sub_sheet_rows',('renewal','end','start'))):
+  if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():continue
+  have={x[1] for x in c.execute(f'PRAGMA table_info({table})')}
+  for col in cols:
+   if col not in have:continue
+   rows=c.execute(f'SELECT rowid,{col}'+(",renewal,end,status_period" if table=='sub_rows' else '')+f' FROM {table} WHERE '+glob.format(col)).fetchall()
+   for r in rows:
+    iso=excel_serial(r[1],lo=SERIAL_LO,hi=SERIAL_HI)
+    if not iso:continue
+    if table=='sub_rows' and col=='renewal':
+     old_p=_iso_text(r[3] or '')   # perioden, som den blev beregnet før rettelsen (Renewal Date ulæselig -> slutdato)
+     if r[4] and r[4]==old_p and old_p!=iso:c.execute('UPDATE sub_rows SET status_period=? WHERE rowid=?',(iso,r[0]))
+    c.execute(f'UPDATE {table} SET {col}=? WHERE rowid=?',(iso,r[0]))
 def _sheets(blob):
  if len(blob)>30000000:raise ValueError('Filen er for stor (maks. 30 MB)')
  with zipfile.ZipFile(io.BytesIO(blob)) as z:
   if len(z.namelist())>500:raise ValueError('Ugyldig Excel-fil')
   ss=[]
   if 'xl/sharedStrings.xml' in z.namelist():ss=[''.join(x.itertext()) for x in ET.fromstring(z.read('xl/sharedStrings.xml'))]
+  dates=_date_styles(z)   # #161
   wb=ET.fromstring(z.read('xl/workbook.xml'))
+  pr=wb.find('m:workbookPr',N);d1904=pr is not None and str(pr.get('date1904','')).lower() in ('1','true')
   rels=ET.fromstring(z.read('xl/_rels/workbook.xml.rels'))
   targets={x.get('Id'):x.get('Target') for x in rels}
   for sh in wb.findall('m:sheets/m:sheet',N):
@@ -52,6 +112,7 @@ def _sheets(blob):
      v=cell.find('m:v',N);inline=cell.find('m:is',N)
      val=v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
      if cell.get('t')=='s' and val:val=ss[int(val)]
+     elif cell.get('t') in (None,'n') and val and str(cell.get('s','')).isdigit() and int(cell.get('s')) in dates:val=excel_serial(val,d1904) or val   # #161: datocelle
      vals[ref.group()]=str(val).strip()
     if vals:rows.append(vals)
    yield sh.get('name',''),rows
@@ -122,8 +183,8 @@ def _parse_csv(blob):
  return {'source':'Atea Header' if atea else 'Cisco Header CSV','items':list(items.values()),'lines':None}
 
 def parse_file(blob,filename):
- if filename.lower().endswith('.csv'):return _parse_csv(blob)
- if filename.lower().endswith('.xlsx'):return parse(blob)
+ if filename.lower().endswith('.csv'):return _norm_item_dates(_parse_csv(blob))
+ if filename.lower().endswith('.xlsx'):return _norm_item_dates(parse(blob))
  raise ValueError('Vælg en .xlsx- eller .csv-fil')
 
 def parse(blob):
@@ -297,11 +358,14 @@ def edit(db,sid,field,value):
 def period_of(renewal,end):
  """v1.23.0: perioden for én subscription = Renewal Date, ellers End Date ('YYYY-MM-DD' eller '')."""
  return iso_date(renewal or '') or iso_date(end or '')
-def iso_date(s):
+def _iso_text(s):
  for fmt in ('%d %b %Y','%Y-%m-%d','%d-%m-%Y'):
   try:return datetime.datetime.strptime(s,fmt).date().isoformat()
   except ValueError:pass
  return ''
+def iso_date(s):
+ """Tekstdato -> 'YYYY-MM-DD'. #161: også et Excel-serietal (1970–2100), så sortering, filtre og perioder læser det som dato."""
+ return _iso_text(s) or excel_serial(s,lo=SERIAL_LO,hi=SERIAL_HI)
 def _auto_renew_label(v):
  n=str(v if v is not None else '').strip()
  if not n:return ''
@@ -310,6 +374,8 @@ def _auto_renew_label(v):
  return n
 CF_GET={'customer':lambda x:x.get('customer'),'sub_id':lambda x:x.get('sub_id'),'offer':lambda x:x.get('offer'),'agent':lambda x:x.get('agent'),'renewal':lambda x:iso_date(x.get('renewal')) or str(x.get('renewal') or ''),'end':lambda x:iso_date(x.get('end')) or str(x.get('end') or ''),'auto_renew':lambda x:_auto_renew_label(x.get('auto_renew_term')),'monthly':lambda x:x.get('monthly'),'currency':lambda x:x.get('currency'),'status':lambda x:x.get('status'),'notice':lambda x:x.get('notice'),'po':lambda x:x.get('po')}
 CF_NUMERIC={'monthly'}
+# #161: kolonnerne i Subscriptions' kolonnevalg (nøglerne i index.html). Kun disse kan gemmes på en profil.
+VIEW_COLS=('sel','customer','sub_id','offer','agent','status','notice','renewal','end','monthly','currency','po','auto_renew','deadline','sources')
 WINDOWS=('all','counts','fyrr','pyrr','pyrr_done','later','history','nodate')
 WINDOW_LABELS={'fyrr':'Næste 12 mdr.','pyrr':'Udløbet seneste 12 mdr., ikke booket','pyrr_done':'Udløbet seneste 12 mdr., booket/fravalgt',
                'later':'Senere end 12 mdr.','history':'Historik (ældre end 12 mdr.)','nodate':'Uden dato'}
@@ -490,7 +556,7 @@ def search(db,args,_skip=None,_raw=False):
   if source=='sheet' and not (x['in_sheet'] and not x['in_cisco']):continue
   if source=='both' and not (x['in_cisco'] and x['in_sheet']):continue
   x['renewal_iso']=iso_date(x['renewal']) or iso_date(x['end'])
-  end_iso=iso_date(x.get('end',''))
+  end_iso=iso_date(x.get('end',''));x['end_iso']=end_iso
   x['overdue_days']=max(0,(datetime.date.today()-datetime.date.fromisoformat(end_iso)).days) if end_iso else 0
   x['overdue_level']='red' if x['overdue_days']>30 else 'yellow' if x['overdue_days']>0 else ''
   d=x['renewal_iso']
@@ -579,6 +645,8 @@ def sheet(db,args):
   except sqlite3.OperationalError:rows=[]
  meta={'filename':rows[0][-2],'imported':rows[0][-1]} if rows else {}
  data=[dict(zip(cols,r[:len(cols)])) for r in rows]
+ for d in data:   # #161: læsbar dato ved siden af arkets egen værdi
+  for k in ('renewal','end','start'):d[k+'_iso']=iso_date(str(d.get(k) or ''))
  if q:data=[d for d in data if any(q in str(v or '').casefold() for v in d.values())]
  sort=str(args.get('sort','end'));sort=sort if sort in cols else 'end'
  rev=str(args.get('dir',''))=='desc'

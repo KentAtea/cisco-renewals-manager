@@ -32,7 +32,20 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
-## Kolonnevalg i Fornyelsesoverblikket – #158 (ejerens beslutning 28-10-2026)
+## Subscriptions: kolonnevalg, Fornyelse-dato og udfoldede detaljer – #161 (ejerens beslutninger 28-10-2026)
+- **Besluttet:** de 11 standardkolonner som teamets ark; kolonnevalget gemmes pr. medarbejderprofil som #158 (visning `subs`,
+  nøgle `cols.subs`). Dette udvider #158-reglen til Subscriptions og erstatter den tidligere browserlagring (`crm_cols_subs`)
+  for denne skærm. Design C · Kompakt arbejdsfelt til detaljer under rækken.
+- **Årsag til tallet i Fornyelse:** Excel-datoceller (tal med datoformat) blev læst som rå tal; kun tekstdatoer kunne læses.
+  Nu læses hver celle for sig (celletype og talformat), og et rent tal i en datokolonne (1970–2100) læses som Excel-dato.
+- **Teknisk valg (eksisterende data):** gemte serietal i `sub_rows`, `sub_lines` og `sub_sheet_rows` omskrives én gang ved
+  opstart. Var perioden (`status_period`) sat ud fra slutdatoen, fordi Renewal Date ikke kunne læses, flyttes den til den læste
+  dato – samme fornyelse, ingen historikpost, status og kommentar bevares. Kan ændres, hvis ejeren ønsker det.
+- **Teknisk valg (detaljer):** en aftale, der efter en ændring ikke længere passer til filtrene, bliver stående med sine
+  detaljer, indtil de lukkes (så ikke-gemt tekst ikke forsvinder). Valgte ekstra kolonner: Automatisk fornyelse, Frist for
+  ændring/opsigelse og Kilder.
+- **Ikke med:** versionsnummer; ændringer af Fornyelsesoverblikket; andre importer (fx CCW-R, EA) end Subscriptions-filen.
+
 - **Besluttet:** de 13 standardkolonner (Kunde, Produkt, Serienummer, Instansnummer, Service, Startdato, Slutdato, Ansvarlig, KAM,
   Status på kunden, Tilbudsbehandling, Kommentar, Tilbudsnr.); andre kolonner som tilvalg; valget gemmes pr. medarbejderprofil
   på serveren. Kun denne skærm. "Varelinjer" dækkes af Produkt (ingen ekstra kolonne). Ingen nye eksportkrav.
@@ -40,7 +53,7 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
   (som teamvalget) og logges ikke i aktivitetsloggen – det er en visningsindstilling, ikke forretningsdata. Et gammelt
   browservalg ignoreres (det kan ikke sikkert knyttes til en profil). Tilbudsbehandling står ikke længere også i cellen
   "Status på kunden". Kan ændres, hvis ejeren ønsker det.
-- **Ikke med:** versionsnummer (koordineres med Projektlederen); kolonnevalg på andre skærme (fx Subscriptions).
+- **Ikke med:** versionsnummer (koordineres med Projektlederen); kolonnevalg på andre skærme (Subscriptions: se #161 ovenfor).
 
 ## Tilbud fra gentegningskladde – #75 (v1.38.0)
 

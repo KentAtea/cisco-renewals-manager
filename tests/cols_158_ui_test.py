@@ -97,8 +97,8 @@ check(st == 200 and d['profile'] == 'Carl' and cols(REN)[1]['saved'] is False an
       'Et ID/navn fra browseren ignoreres – valget gemmes på den valgte profil; Carl (kun Se) må gemme sit eget')
 st, _ = call('POST', '/api/me/cols', {'view': 'renewal', 'reset': True}, VIEWER)
 check(st == 200 and cols(VIEWER)[1]['saved'] is False, 'Gendan standard via API')
-st, _ = call('POST', '/api/me/cols', {'view': 'subs', 'cols': ['x']}, ADMIN)
-check(st >= 400, f'Andre visninger kan ikke gemmes ({st})')
+st, _ = call('POST', '/api/me/cols', {'view': 'ukendt', 'cols': ['x']}, ADMIN)
+check(st >= 400, f'Ukendte visninger kan ikke gemmes ({st})')   # #161: Subscriptions har nu sin egen visning ('subs')
 
 with sync_playwright() as p:
     br = p.chromium.launch()

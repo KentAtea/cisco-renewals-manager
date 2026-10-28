@@ -628,6 +628,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Subscriptions B1: faner, nøgletal = liste, filterrække, kilde, detaljepanel og handlingsbjælke (#146 Del B, v1.39.4) | `python tests/subs_b1_test.py` · med server (tom database): `python tests/subs_b1_ui_test.py` |
 | Periodestatus og fælles optælling: vindue efter Cisco-kvartal/datointerval, tidligere perioder, Booket % og Færdigbehandlet %, "Vis fravalgte" kun visning, 100/50/50, Subscriptions pr. aftale, Min side = samme tal (#153 PR A, v1.39.6) | `python tests/period_status_test.py` |
 | Kolonnevalg i Fornyelsesoverblikket: 13 standardkolonner, valg gemt pr. profil, Startdato/KAM/Service/Tilbudsbehandling (#158) | `python tests/cols_158_test.py` · med server (tom database): `python tests/cols_158_ui_test.py` |
+| Subscriptions: 11 standardkolonner, kolonnevalg pr. profil, Excel-datoer (blandede formater, gamle serietal), detaljer under rækken (design C), 375 px (#161) | `python tests/subs_161_test.py` · med server (tom database): `python tests/subs_161_ui_test.py` |
 | Periodestatus i brugerfladen: kvartalsvalg i panel og chips (samme valg), periodekort, tidligere periode skrivebeskyttet, "Vis fravalgte" fra, Min side "Status i kvartalet", 375 px (#153 PR B, v1.39.6) | med server (tom database): `python tests/period_status_ui_test.py` |
 | Min side B1: opgavekort og chips = de tidligere KPI'er, faner Mine/Teamets tal, klik, tilstande og 375 px (#146 Del C, v1.39.5) | med server (tom database): `python tests/home_b1_ui_test.py` · regression: `python tests/home_access_test.py` · `python tests/home_speed_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
@@ -849,7 +850,15 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   aflæsning, `renewal.line_extras`): Service = Ciscos serviceniveau (ikke Servicetilstand (E)); Startdato = start_date_iso på
   netop linjens Cisco-række (ellers "ukendt"; tidligere perioder "ikke registreret" – ingen opfundet dato); KAM = QS ved sikkert
   match, ellers PMC-arket (som KAM-pakken); Tilbudsbehandling = den afledte behandling (`pmc.TREATMENT_LABELS`), ikke Status på
-  kunden. Eksporten er uændret. Andre skærme følger fortsat browserreglen.
+  kunden. Eksporten er uændret. Andre skærme følger fortsat browserreglen – undtagen Subscriptions (#161, herunder).
+- **Subscriptions: kolonnevalg og datoer (#161, ejerens beslutning 28-10-2026):** kolonnevalget gemmes som #158 pr. profil og
+  visning (`/api/me/cols` med visning `subs`, nøgle `cols.subs`, kun nøgler fra `subscriptions.VIEW_COLS`, kræver Se på
+  Subscriptions); de 11 standardkolonner er Kunde, Subscription ID, Produkt / offer, Service ansvarlig, Status, Notice /
+  kommentar, Fornyelse, Slut, Månedspris, Valuta og PO (`SUB_COLS` i `index.html`). Det gamle browservalg `crm_cols_subs`
+  bruges ikke. Datoer fra Subscriptions-filen læses pr. celle (`subscriptions._sheets`: tal med datoformat → ISO-dato;
+  `norm_date`: et rent tal i en datokolonne 1970–2100 → ISO-dato; tekst uændret). Gemte serietal omskrives én gang ved opstart
+  (`subscriptions._norm_stored_dates`) uden ny periode og uden historikpost. Detaljerne foldes ud under rækken (design C) med
+  de samme handlinger og rettigheder som det tidligere højrepanel.
 - **Periodestatus og fælles optælling (#153, ejerens beslutninger 27-10-2026):** defineres i `period_status.py`; formlen
   kun i `statuses.measure`. Status og tal i et vindue (datointerval eller ét/flere Cisco-kvartaler, `home._quarter_bounds`)
   følger den konkrete fornyelse med udløb i vinduet – ikke bookingdatoen. En fornyelse = (art, linjens ident eller

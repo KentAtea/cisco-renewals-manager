@@ -628,6 +628,32 @@ body[data-view="renewal"] main > section.panel:not(#renewalPanel){display:none!i
 .crm-listcol{min-width:0}.crm-idline{display:block;color:var(--color-grey-600);font-size:13px}
 .crm-table td,.crm-table th{font-size:14px}.crm-table thead th{font-size:13px;font-weight:var(--font-weight-semibold);color:var(--color-grey-600)}
 .crm-table tr.crm-row-open>td{background:var(--color-green-50)}
+/* #161 (design C · Kompakt arbejdsfelt): Subscriptions' detaljer foldes ud direkte under aftalens række */
+#subTable tr.crm-row-open>td:first-child{box-shadow:inset 4px 0 0 var(--color-green-500)}.sub-caret{display:inline-block;width:1em;color:var(--color-grey-600)}
+#subTable .sub-moff{display:none}#subTable .sub-stale{color:var(--color-grey-600);font-style:italic}
+#subTable>tbody>tr.sub-xrow>td.sub-xcell{padding:4px 8px 14px;background:var(--color-green-50)}
+.sub-xdetail{position:sticky;left:0;box-sizing:border-box;max-height:none;overflow:visible;border-left:4px solid var(--color-green-500);border-radius:var(--radius-md);box-shadow:var(--elevation-level-2);white-space:normal}
+.sub-xhead{align-items:flex-start}.sub-xhead .crm-sub{margin:2px 0 0;overflow-wrap:anywhere}.sub-xhead-r{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sub-xnums{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:12px 0;padding:10px 0;border-top:1px solid var(--color-border-subtle);border-bottom:1px solid var(--color-border-subtle)}
+.sub-xnum dt{font-size:12px;color:var(--color-grey-600)}.sub-xnum dd{margin:2px 0 0;font-weight:600;color:var(--color-grey-800);overflow-wrap:anywhere}.sub-xnum .crm-days{margin-left:0}
+.sub-xbody{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start}
+.sub-xpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.sub-xpair .crm-field select{width:100%}
+.sub-xwork .crm-field textarea{width:100%;min-height:96px;max-height:12em;field-sizing:content;overflow:auto;resize:vertical}
+.sub-xinfo{background:var(--color-grey-25);border:1px solid var(--color-border-subtle);border-radius:var(--radius-md);padding:10px 14px}.sub-xinfo h4{margin:0 0 6px;font-size:14px;color:var(--color-grey-800)}.sub-xinfo .crm-dl{margin:0}
+.sub-xnote{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}.sub-xnote.open{display:block}
+.sub-xdetail .crm-detail-actions{align-items:center}.sub-xdetail .crm-detail-actions .crm-push{margin:0 0 0 auto}.sub-xdetail button{min-height:44px}
+#subLinesBox{margin-top:10px}#subLinesBox .tablewrap{max-width:100%}
+@media(max-width:900px){.sub-xnums{grid-template-columns:repeat(3,minmax(0,1fr))}.sub-xbody{grid-template-columns:minmax(0,1fr)}}
+/* Smal skærm: hver aftale som et kort (kunde + status, ID · produkt, fornyelse); detaljerne i fuld bredde under kortet */
+@media(max-width:700px){#subTable thead{display:none}#subTable,#subTable>tbody{display:block;width:100%}
+ #subTable>tbody>tr{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 8px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-md);margin:0 0 8px;padding:8px 10px;background:var(--color-white)}
+ #subTable>tbody>tr>td{display:none;border:0;padding:0}
+ #subTable>tbody>tr>td.sc-sel,#subTable>tbody>tr>td.sc-customer{display:block}#subTable>tbody>tr>td.sc-customer{flex:1 1 0;min-width:0}
+ #subTable>tbody>tr>td.sc-status,#subTable>tbody>tr>td.sc-renewal{display:block!important}#subTable>tbody>tr>td.sc-renewal{flex-basis:100%}
+ #subTable .sub-moff{display:inline}#subTable>tbody>tr.crm-state-row>td{display:block;flex-basis:100%}
+ #subTable>tbody>tr.sub-xrow{padding:0;border:0;background:none}#subTable>tbody>tr.sub-xrow>td.sub-xcell{display:block;flex-basis:100%;padding:0}
+ .sub-xnums{grid-template-columns:repeat(2,minmax(0,1fr))}.sub-xpair{grid-template-columns:minmax(0,1fr)}.sub-xdetail .crm-detail-actions .crm-push{flex-basis:100%;margin:0}
+ .sub-xdetail .crm-detail-actions button{flex:1 1 auto}}
 /* v1.39.6 (#153, PR B): periodekort, kvartalschips og rækker fra en afsluttet periode (kun eksisterende byggeklodser) */
 .crm-period-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:18px 0 8px}.crm-period-head .crm-h3{margin:0}
 .crm-qchips{margin:0;flex-wrap:nowrap;overflow-x:auto;max-width:100%}.crm-qchips .crm-chip{min-height:44px;white-space:nowrap}
@@ -639,7 +665,7 @@ tr.crm-prev-row>td{background:var(--color-grey-25,#F7F7F7)}
  .crm-filters-toggle{display:inline-flex}.crm-filters-head h3{display:none}.crm-filters:not(.open) .crm-filters-body{display:none}
  .crm-filterrow:not(.open) .crm-filters-body{display:none}.crm-filterrow.open .crm-filters-toggle{margin-bottom:8px}
  .crm-split.open{grid-template-columns:minmax(0,1fr)}.crm-split.open .crm-detail{order:-1;position:static;max-height:none}}
-@media(max-width:480px){.crm-kpis{gap:14px}.crm-kpi{min-width:90px}.crm-card-n{font-size:24px}.crm-pagehead h2{font-size:24px}.crm-actionbar .crm-push{margin-left:0}.crm-menu{left:0;right:auto;min-width:220px}#rnColsPop .crm-menu{left:auto;right:0}}
+@media(max-width:480px){.crm-kpis{gap:14px}.crm-kpi{min-width:90px}.crm-card-n{font-size:24px}.crm-pagehead h2{font-size:24px}.crm-actionbar .crm-push{margin-left:0}.crm-menu{left:0;right:auto;min-width:220px}#rnColsPop .crm-menu,#subColsPop .crm-menu{left:auto;right:0}}
 /* v1.28.0 (issue #50): Booket/Genåbn på Renewal-tilbud og tilbud på linjerne i Fornyelsesoverblikket */
 tr.q-booked td{background:var(--color-green-50,#E6F3E6)}.q-booked-tag{display:inline-block;margin:4px 0 0 6px;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;color:var(--status-booked-fg,#005300);background:var(--status-booked-bg,#D9EDD9);white-space:nowrap}
 .q-warn{color:var(--status-risk-fg,#8E491C);font-weight:700;cursor:help}.q-booked-box{background:var(--status-booked-bg,#D9EDD9);color:var(--status-booked-fg,#005300);border:1px solid var(--color-green-500,#008A00);border-radius:8px;padding:12px 16px;margin:0 0 14px}.q-booked-box b{font-size:18px}.q-booked-box .hint{color:var(--color-grey-700,#2E3438);margin:4px 0 8px}
@@ -773,21 +799,19 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
 <div class="crm-tabs" id="subTabs" aria-label="Visninger"></div>
 <section aria-labelledby="subCardsH"><div class="crm-period-head"><h3 class="crm-h3" id="subCardsH">Status i perioden</h3><div class="crm-chips crm-qchips" id="subQChips" role="group" aria-label="Vælg Cisco-kvartal"></div></div><p class="crm-basis" id="subBasis"></p><div class="crm-cards" id="subStats"></div></section>
 <div class="crm-filterrow" id="subFilters" role="search" aria-label="Filtre for subscriptions"><button type="button" class="secondary crm-filters-toggle" id="subFiltersToggle" aria-expanded="false" aria-controls="subFiltersBody">Filtre</button>
-<div class="crm-filters-body" id="subFiltersBody"><div class="crm-searchrow"><input id="subSearch" class="crm-search" type="search" placeholder="Søg kunde, subscription-ID, produkt, kommentar eller PO" aria-label="Søg kunde, subscription-ID, produkt, kommentar eller PO" title="Søger i kunde, subscription-ID, produkt (Offer Name), kommentar og PO. I standardvinduet finder søgningen også aftaler uden for vinduet."></div>
+<div class="crm-filters-body" id="subFiltersBody"><div class="crm-searchrow"><input id="subSearch" class="crm-search" type="search" placeholder="Søg kunde, subscription-ID, produkt, kommentar eller PO" aria-label="Søg kunde, subscription-ID, produkt, kommentar eller PO" title="Søger i kunde, subscription-ID, produkt (Offer Name), kommentar og PO. I standardvinduet finder søgningen også aftaler uden for vinduet."><details class="crm-pop" id="subColsPop"><summary id="subCols">Kolonner …</summary><div class="crm-menu" id="subColsMenu"></div></details></div>
 <div class="crm-filterline"><label class="crm-field">Fornyelsesdato <select id="subWindow" title="Tidsvindue efter Renewal Date (mangler den: End Date) – samme regel som Fornyelsesoverblikket"></select></label><details class="crm-pop" id="subQPop" hidden><summary id="subQSum">Kvartaler ▾</summary><div class="crm-menu"><fieldset class="crm-qlist" id="subQList"></fieldset></div></details><span class="crm-range" id="subRange" hidden><label class="crm-field">Fornyelsesdato fra <input id="subFrom" type="date"></label><label class="crm-field">Fornyelsesdato til <input id="subTo" type="date"></label></span><label class="crm-field">Ansvarlig <select id="subAgent"><option value="">Alle ansvarlige</option></select></label><label class="crm-field">Statuskategori <select id="subStatus"><option value="">Alle statuskategorier</option></select></label><label class="crm-opt" title="Fravalgte aftaler skjules kun i listen – aldrig i tallene"><input type="checkbox" id="subShowDeclined"> Vis fravalgte <span class="crm-n" id="subDeclN"></span></label><button type="button" class="crm-link" id="subReset">Nulstil filtre</button></div>
 <p class="crm-scope" id="subScope" aria-live="polite"></p>
-<details class="crm-more" id="subMore"><summary>Flere filtre og kolonner <span class="crm-count" id="subMoreN" hidden></span></summary><div class="crm-more-body">
+<details class="crm-more" id="subMore"><summary>Flere filtre <span class="crm-count" id="subMoreN" hidden></span></summary><div class="crm-more-body">
 <label class="crm-field">Kilde <select id="subSource"><option value="">Alle kilder</option><option value="cisco">Kun Cisco (CCW-R)</option><option value="sheet">Kun teamets ark</option><option value="both">Både Cisco og arket</option></select></label>
 <div class="crm-field"><label class="crm-opt"><input type="checkbox" id="subShowInactive"> Vis EXPIRED / CANCELLED (udløbet eller opsagt hos Cisco)</label></div>
-<fieldset class="crm-field crm-colset"><legend>Kolonner (huskes kun på denne pc)</legend><div id="subColsMenu"></div></fieldset>
 <p class="crm-sub">Kilderne kan også ses hver for sig: <button type="button" class="crm-link" data-sub-nav="#ciscoSubPanel">Cisco-subscriptions (CCW-R)</button> · <button type="button" class="crm-link" data-sub-nav="#subSheetPanel">Teamets ark</button></p>
 </div></details></div></div>
 <details class="crm-howto"><summary>? Sådan regnes tallene</summary><p class="hint">Grundlisten er Ciscos subscriptions fra CCW-R (importeres under Indstillinger → Cisco CCW-R med filteret Subscriptions). Jeres interne Subscriptions-ark tilføjer Service Agent, status og noter. Workbench-filen fra Cisco (Cloud/SaaS Subscriptions) kan tilføje Renewal Date og pris. Aftalerne samles kun på subscription-ID. Redigerede statusser og noter gemmes lokalt og bevares ved næste import. <b>Tidsvindue:</b> som i Fornyelsesoverblikket – næste 12 måneder og ubookede fra de seneste 12 måneder, efter Renewal Date (mangler den: End Date). En søgning i standardvinduet finder også aftaler uden for vinduet; et bevidst valgt vindue respekteres. Frist for ændring/opsigelse vises under fornyelsesdatoen. En subscription, der er udløbet hos Cisco, kan bookes i 30 dage efter udløb – derefter tæller den under Fravalgt (udløbet uden booking). "Aftaler i visningen" tæller alle statuskategorier, også Fravalgt.</p></details>
 <div class="crm-showing"><span id="subShowing" aria-live="polite"></span><label class="crm-opt" id="subAllPageWrap"><input type="checkbox" id="subAllPage"> <span id="subAllPageTxt">Markér alle viste</span></label><span class="hint" id="subMsg" aria-live="polite"></span></div>
 <div id="subReadonly" class="crm-note" hidden>Du kan se aftalerne, men ikke rette dem: din profil har kun adgangen Se til Subscriptions.</div>
 <div class="crm-actionbar" id="subBulk" role="region" aria-label="Handlinger på valgte aftaler" hidden><b id="subSel">0 valgt</b><select id="subBulkAction" aria-label="Vælg handling for de valgte aftaler"><option value="">Vælg handling …</option></select><button type="button" id="subBulkApply">Anvend</button><button type="button" class="secondary" id="subCopyIds">Kopiér subscription-ID'er</button><button type="button" class="crm-link crm-push" id="subClearSel">Fravælg alle</button></div>
-<div class="crm-split" id="subSplit"><div class="crm-listcol"><div class="tablewrap" id="subListRegion" role="tabpanel" tabindex="-1"><table class="pmc-table crm-table" id="subTable"><thead><tr><th><input type="checkbox" id="subAll" title="Markér alle viste" aria-label="Markér alle viste aftaler"></th><th>Kunde</th><th>Subscription-ID</th><th>Produkt</th><th>Fornyelsesdato</th><th>Slutdato</th><th>Automatisk fornyelse</th><th>Ansvarlig</th><th>Status</th><th>Månedlig pris</th><th>Valuta</th><th>Kommentar</th><th>PO</th></tr></thead><tbody id="subRows"><tr><td colspan="13">Importér Subscriptionliste for at se data.</td></tr></tbody></table></div></div>
-<aside class="crm-detail" id="subDetail" role="region" aria-labelledby="subDetailH" tabindex="-1" hidden></aside></div>
+<div class="crm-split" id="subSplit"><div class="crm-listcol"><div class="tablewrap" id="subListRegion" role="tabpanel" tabindex="-1"><table class="pmc-table crm-table" id="subTable"><thead><tr><th><input type="checkbox" id="subAll" title="Markér alle viste" aria-label="Markér alle viste aftaler"></th><th>Kunde</th><th>Subscription ID</th><th>Produkt / offer</th><th>Service ansvarlig</th><th>Status</th><th>Notice / kommentar</th><th>Fornyelse</th><th>Slut</th><th>Månedspris</th><th>Valuta</th><th>PO</th><th>Automatisk fornyelse</th><th>Frist for ændring/opsigelse</th><th>Kilder</th></tr></thead><tbody id="subRows"><tr><td colspan="15">Importér Subscriptionliste for at se data.</td></tr></tbody></table></div></div></div>
 <div class="pmc-pager"><span id="subCount" class="hint"></span><div><button class="secondary" id="subPrev">← Forrige</button><button class="secondary" id="subNext">Næste →</button></div></div></section><section class="panel ccwr-panel" id="ciscoLicensePanel" data-ccwr="license"></section><section class="panel ccwr-panel" id="ciscoServicePanel" data-ccwr="service"></section><section class="panel ccwr-panel" id="ciscoSubPanel" data-ccwr="subscription"></section><section class="panel" id="subSheetPanel"><h2>▤ Subscriptions-ark <span class="pill">Kilde · teamets Excel</span></h2><p class="hint">Jeres subscription-Excel præcis som den blev indlæst senest (Service ansvarlig, status, kommentar/notice). Kun visning – ret i Subscriptions-overblikket eller i Excel. Arket gemmes her fra første upload efter v1.19.0. <span id="ssMeta"></span></p><div class="pmc-filters"><input id="ssQ" placeholder="Søg kunde, subscription ID, produkt, ansvarlig, status eller notice" style="flex:1;min-width:260px"></div><div class="tablewrap"><table class="pmc-table" id="ssTable"><thead><tr><th data-sort="customer">Kunde</th><th data-sort="sub_id">Subscription ID</th><th data-sort="offer">Produkt / offer</th><th data-sort="agent">Service ansvarlig</th><th data-sort="status">Status</th><th data-sort="notice">Notice / kommentar</th><th data-sort="renewal">Fornyelse</th><th data-sort="end">Slut</th><th data-sort="monthly">Månedspris</th><th data-sort="currency">Valuta</th><th data-sort="po">PO</th></tr></thead><tbody id="ssRows"><tr><td colspan="11">Henter…</td></tr></tbody></table></div><div class="pmc-pager"><span class="hint" id="ssCount"></span><div><button class="secondary" id="ssPrev">← Forrige</button><button class="secondary" id="ssNext">Næste →</button></div></div></section>
 <section class="panel crm-page" id="renewalPanel"><div class="crm-pagehead"><div><h2>Fornyelsesoverblik</h2><p class="crm-sub">Cisco Service og Licenser samlet med PMC-arket. <span id="rnBuilt"></span></p></div><div class="crm-kpis" id="rnKpis" aria-label="Nøgletal for den valgte fane og filtrene"></div></div>
 <div class="crm-tabs" id="rnTabs" aria-label="Visninger"></div>
@@ -1438,6 +1462,12 @@ const SUB_SPECIAL=[['focus','Kræver handling – udløbet eller næste 30 dage'
 const SUB_WINDOWS=[['counts','I tidsvinduet (standard)'],['fyrr','Næste 12 mdr.'],['pyrr','Udløbet seneste 12 mdr., ikke booket'],['pyrr_done','Udløbet seneste 12 mdr., booket/fravalgt'],['later','Senere end 12 mdr.'],['history','Historik (ældre end 12 mdr.)'],['nodate','Uden dato'],['all','Alle datoer'],['q','Cisco-kvartal'],['range','Datointerval']];
 const SUB_GROUP_LABEL={unhandled:'Ikke behandlet',in_progress:'I gang',booked:'Booket',declined:'Fravalgt',cancelled:'Opsagt hos Cisco',expired:'Udløbet hos Cisco',focus:'Kræver handling'};
 const SUB_GROUP_KEY={unhandled:'none',in_progress:'in_progress',booked:'booked',declined:'declined'};
+// #161: kolonnerne i listen (nøgle, overskrift, standard). Rækkefølgen er tabellens; nøglerne = subscriptions.VIEW_COLS.
+const SUB_COLS=[['sel','Valg',1],['customer','Kunde',1],['sub_id','Subscription ID',1],['offer','Produkt / offer',1],['agent','Service ansvarlig',1],['status','Status',1],['notice','Notice / kommentar',1],
+ ['renewal','Fornyelse',1],['end','Slut',1],['monthly','Månedspris',1],['currency','Valuta',1],['po','PO',1],['auto_renew','Automatisk fornyelse',0],['deadline','Frist for ændring/opsigelse',0],['sources','Kilder',0]];
+const SUB_NCOLS=SUB_COLS.length;
+// Kolonnefiltrenes nøgler (subscriptions.CF_GET); kolonner uden filter mangler
+const SUB_CF={customer:'customer',sub_id:'sub_id',offer:'offer',agent:'agent',status:'status',notice:'notice',renewal:'renewal',end:'end',monthly:'monthly',currency:'currency',po:'po',auto_renew:'auto_renew'};
 const SUB_STATES=['','Booket','Fravalgt','I gang','Cancelled','Expired'];
 const subCanEdit=()=>!window.crmPerm||window.crmPerm('subs')==='edit';
 const subHasMe=()=>!!(window.CRM_ME&&window.CRM_ME.profile&&window.CRM_ME.profile.name);
@@ -1457,24 +1487,33 @@ function subArgs(extra){const all=subTab==='all',pw=!all&&(subWindow==='q'||subW
 // Én gang: statusvalg, kolonnevalg og kolonnefiltre (de fælles byggeklodser er indlæst, når siden første gang hentes)
 function subInit(){if(subReady)return;subReady=true;const U=window.CRM_UI;
  subEl('subStatus').innerHTML='<option value="">Alle statuskategorier</option>'+SUB_CATS.map(([k,l])=>'<option value="'+k+'">'+l+'</option>').join('')+'<optgroup label="Særlige visninger">'+SUB_SPECIAL.map(([k,l])=>'<option value="'+k+'">'+subEsc(l)+'</option>').join('')+'</optgroup>';
- // Kolonnevalg huskes kun i browseren (Kents svar 3) – Kunde og markering er altid med
- window.subCols=U.colPicker({key:'crm_cols_subs',table:subEl('subTable'),menu:subEl('subColsMenu'),cols:[{n:1,key:'sel',fixed:true},{n:2,key:'customer',label:'Kunde',fixed:true},
-  {n:3,key:'sub_id',label:'Subscription-ID (link til Cisco og historik)'},{n:4,key:'offer',label:'Produkt',def:true},{n:5,key:'renewal',label:'Fornyelsesdato',def:true},{n:6,key:'end',label:'Slutdato / Overdue'},
-  {n:7,key:'auto_renew',label:'Automatisk fornyelse'},{n:8,key:'agent',label:'Ansvarlig',def:true},{n:9,key:'status',label:'Status',def:true},{n:10,key:'monthly',label:'Månedlig pris'},{n:11,key:'currency',label:'Valuta'},{n:12,key:'notice',label:'Kommentar'},{n:13,key:'po',label:'PO'}]});
- window.subCF=makeColFilter({prefix:'sub',table:subEl('subTable'),cols:[null,'customer','sub_id','offer','renewal','end','auto_renew','agent','status','monthly','currency','notice','po'],dates:['renewal','end'],numeric:['monthly'],
+ // #161 (ejerens beslutning 28-10-2026): de 11 standardkolonner i fast rækkefølge som teamets ark; valget gemmes på
+ // medarbejderprofilen (/api/me/cols, visning "subs") som Fornyelsesoverblikket (#158). Fast: markeringen og Kunde.
+ // Et gammelt browservalg (crm_cols_subs) tilhører ingen bestemt profil og bruges ikke.
+ try{localStorage.removeItem('crm_cols_subs')}catch(e){}
+ const call=async body=>{const r=await fetch('/api/me/cols'+(body?'':'?view=subs'),body?{method:'POST',body:JSON.stringify(Object.assign({view:'subs'},body))}:{}),d=await r.json();if(!r.ok)throw Error(d.error||'Serveren svarede '+r.status);return d};
+ const who=()=>{try{return localStorage.getItem('crm_me')||''}catch(e){return ''}};   // samme kilde som fetch-wrapperens X-CRM-Profile
+ window.subCols=U.colPicker({key:'crm.cols.subs',table:subEl('subTable'),menu:subEl('subColsMenu'),cols:SUB_COLS.map(([k,l,d],i)=>({n:i+1,key:k,label:l,def:!!d,fixed:k==='sel'||k==='customer'})),
+  remote:{load:()=>call(null),save:cols=>call({cols}),reset:()=>call({reset:true}),profile:who}});
+ window.addEventListener('crm-profile',()=>subCols.reload());
+ window.addEventListener('storage',e=>{if(e.key==='crm_me')subCols.reload()});   // profilskift i en anden fane
+ window.subCF=makeColFilter({prefix:'sub',table:subEl('subTable'),cols:SUB_COLS.map(([k])=>SUB_CF[k]||null),dates:['renewal','end'],numeric:['monthly'],
   fetchValues:async(col,search,other)=>{const q=subArgs({col,search,cf:JSON.stringify(other)});const r=await fetch('/api/subscriptions/values?'+q),d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke hente værdier');return d},
   onApply:()=>subChanged()})}
 async function subLoad(keepSel){if(!window.CRM_UI){setTimeout(()=>subLoad(keepSel),50);return}   // de fælles byggeklodser indlæses længere nede på siden
  subInit();const seq=++subSeq;
  if(!subTab){const t=window.CRM_UI.store.get('crm.subs.tab','');subTab=SUB_TABS.some(x=>x[0]===t)&&(t!=='me'||subHasMe())?t:(subHasMe()?'me':'team')}   // som Fornyelsesoverblikket
  if(!keepSel)subSel.clear();
- if(!subData)subEl('subRows').innerHTML=window.CRM_UI.stateRow('loading',13,{text:'Henter aftaler…'});
+ if(!subData)subEl('subRows').innerHTML=window.CRM_UI.stateRow('loading',SUB_NCOLS,{text:'Henter aftaler…'});
  subEl('subListRegion').setAttribute('aria-busy','true');
  const args=subArgs({offset:String(subOffset),...(window.subCF?subCF.params():{})});
  try{const r=await fetch('/api/subscriptions?'+args);const d=await r.json();if(seq!==subSeq)return;if(!r.ok)throw Error(d.error||'Hentning fejlede');
   subData=d;subLast=d.rows;const vis=new Set(d.rows.map(x=>x.sub_id));for(const k of [...subSel])if(!vis.has(k))subSel.delete(k);   // ingen skjulte markeringer
   subRender(d)}
- catch(e){if(seq!==subSeq)return;subEl('subRows').innerHTML=window.CRM_UI.stateRow('error',13,{text:e.message,action:'Prøv igen',actionId:'subRetry'});subEl('subShowing').textContent='';subEl('subCount').textContent='Fejl: '+e.message;
+ catch(e){if(seq!==subSeq)return;
+  // #161: er detaljerne åbne, bevares listen og detaljerne (fokus og ikke-gemt tekst); fejlen vises under listen
+  if(subOpen&&subDetRow&&subDetRow.isConnected){subEl('subCount').textContent='Fejl: '+e.message;window.CRM_UI.announce('Listen kunne ikke opdateres: '+e.message);return}
+  subEl('subRows').innerHTML=window.CRM_UI.stateRow('error',SUB_NCOLS,{text:e.message,action:'Prøv igen',actionId:'subRetry'});subEl('subShowing').textContent='';subEl('subCount').textContent='Fejl: '+e.message;
   const b=subEl('subRetry');if(b)b.onclick=()=>subLoad()}
  finally{if(seq===subSeq)subEl('subListRegion').removeAttribute('aria-busy')}}
 function subScopeText(d){const p=[];
@@ -1519,11 +1558,12 @@ function subRender(d){const U=window.CRM_UI,ed=subCanEdit(),st=d.stats||{},all=s
  // Review AFL-157-2: serveren har allerede afgrænset de tidligere perioder til det valgte kort/statusfilter
  const prevRows=d.period&&subOffset===0?(d.period.previous||[]):[],pv=d.period?(d.period.previous_total||0):0;
  const hid=(d.declined_hidden||0)+((d.period&&d.period.previous_declined_hidden)||0);
- subEl('subRows').innerHTML=d.rows.length||prevRows.length?prevRows.map(subPrevRowHtml).join('')+d.rows.map(x=>subRowHtml(x,d,ed)).join(''):
-  (subTab==='me'&&!subHasMe()&&!subEl('subSearch').value.trim()?U.stateRow('empty',13,{text:'Ingen profil valgt – vælg din profil øverst for at se dine aftaler.'}):
-   d.period&&!d.period.stats.basis?U.stateRow('empty',13,{text:'Ingen fornyelser udløber i '+subPeriodLabel(d.period)+'.',action:'Nulstil filtre',actionId:'subEmptyReset'}):
-   hid&&!subCard?U.stateRow('empty',13,{text:'Alle '+subNum(hid)+' aftaler'+(d.period?' i perioden':' i visningen')+' er fravalgt og skjult.',action:'Vis fravalgte',actionId:'subEmptyShowDeclined'}):
-   U.stateRow('empty',13,{text:'Ingen aftaler passer til filtrene.',action:'Nulstil filtre',actionId:'subEmptyReset'}));
+ if(subOpen){const x=d.rows.find(r=>r.sub_id===subOpen);if(x)subOpenRow=x}
+ subPaint(prevRows.map(x=>[null,subPrevRowHtml(x)]).concat(d.rows.map(x=>[x.sub_id,subRowHtml(x,d,ed)])),d.rows.length||prevRows.length?'':
+  (subTab==='me'&&!subHasMe()&&!subEl('subSearch').value.trim()?U.stateRow('empty',SUB_NCOLS,{text:'Ingen profil valgt – vælg din profil øverst for at se dine aftaler.'}):
+   d.period&&!d.period.stats.basis?U.stateRow('empty',SUB_NCOLS,{text:'Ingen fornyelser udløber i '+subPeriodLabel(d.period)+'.',action:'Nulstil filtre',actionId:'subEmptyReset'}):
+   hid&&!subCard?U.stateRow('empty',SUB_NCOLS,{text:'Alle '+subNum(hid)+' aftaler'+(d.period?' i perioden':' i visningen')+' er fravalgt og skjult.',action:'Vis fravalgte',actionId:'subEmptyShowDeclined'}):
+   U.stateRow('empty',SUB_NCOLS,{text:'Ingen aftaler passer til filtrene.',action:'Nulstil filtre',actionId:'subEmptyReset'})));
  const er=subEl('subEmptyReset');if(er)er.onclick=subResetAll;const es=subEl('subEmptyShowDeclined');if(es)es.onclick=()=>{subEl('subShowDeclined').checked=true;subChanged()};
  const from=d.total?subOffset+1:0,to=Math.min(d.total,subOffset+50);
  subEl('subShowing').innerHTML='Viser <b>'+subNum(d.total+pv)+'</b> '+(d.total+pv===1?'aftale':'aftaler')+(subCard?' · '+subEsc(SUB_GROUP_LABEL[subCard]||SUB_PCARD_LABEL[subCard]||subCard):'')+(d.total>50?' · '+subNum(from)+'–'+subNum(to)+' på denne side':'')+
@@ -1532,15 +1572,16 @@ function subRender(d){const U=window.CRM_UI,ed=subCanEdit(),st=d.stats||{},all=s
  subEl('subPrev').disabled=subOffset===0;subEl('subNext').disabled=subOffset+50>=d.total;
  subEl('subReadonly').hidden=ed;
  // Detaljepanelet følger de nye data (samme aftale), ellers beholdes den viste aftale
- if(subOpen){const x=d.rows.find(r=>r.sub_id===subOpen);if(x)subOpenRow=x;subDetailRender(true)}
+ if(subOpen)subDetailRender(true)
  subSelUI()}
 const SUB_PCARD_LABEL={p_booked:'Booket',p_done:'Færdigbehandlet',p_declined:'Fravalgt',p_missing:'Mangler booking'};
 const subPeriodLabel=p=>{const l=(p&&p.labels)||[];return l.length>1?l.slice(0,-1).join(', ')+' og '+l[l.length-1]:l[0]||''};
 // En tidligere periodes resultat (designspec #153 afsnit 3): skrivebeskyttet, oprindelig fornyelsesdato + "Ny fornyelse til …"
 function subPrevRowHtml(x){const U=window.CRM_UI,lbl=SUB_GROUP_LABEL[{booked:'booked',declined:'declined',in_progress:'in_progress',none:'unhandled'}[x.cat]]||'';
- return '<tr class="crm-prev-row" data-prev-sid="'+subEsc(x.key)+'"><td></td><td>'+subEsc(x.customer||'(ukendt kunde)')+'<span class="crm-idline">'+subEsc(x.key)+'</span></td><td>'+subEsc(x.key)+'</td><td>'+subEsc(x.product)+'</td>'+
-  '<td>'+subDK(x.period)+(x.new_end?'<span class="crm-prevnote">Ny fornyelse til '+subDK(x.new_end)+'</span>':'')+'</td><td></td><td></td><td>'+(x.owner?subEsc(canonicalAgent(x.owner)):'<span class="crm-sub">Ikke tildelt</span>')+'</td>'+
-  '<td><span aria-hidden="true">'+U.statusBadge(x.cat,lbl)+'<span class="crm-prevnote">Afsluttet periode</span></span><span class="crm-sr">'+subEsc(lbl+', afsluttet periode'+(x.new_end?', ny fornyelse til '+subDK(x.new_end):''))+'</span></td><td></td><td></td><td></td><td></td></tr>'}
+ return '<tr class="crm-prev-row" data-prev-sid="'+subEsc(x.key)+'"><td class="sc-sel"></td><td class="sc-customer">'+subEsc(x.customer||'(ukendt kunde)')+'<span class="crm-idline">'+subEsc(x.key)+'</span></td><td>'+subEsc(x.key)+'</td><td>'+subEsc(x.product)+'</td>'+
+  '<td>'+(x.owner?subEsc(canonicalAgent(x.owner)):'<span class="crm-sub">Ikke tildelt</span>')+'</td>'+
+  '<td class="sc-status"><span aria-hidden="true">'+U.statusBadge(x.cat,lbl)+'<span class="crm-prevnote">Afsluttet periode</span></span><span class="crm-sr">'+subEsc(lbl+', afsluttet periode'+(x.new_end?', ny fornyelse til '+subDK(x.new_end):''))+'</span></td><td></td>'+
+  '<td class="sc-renewal">'+subDK(x.period)+(x.new_end?'<span class="crm-prevnote">Ny fornyelse til '+subDK(x.new_end)+'</span>':'')+'</td>'+'<td></td>'.repeat(SUB_NCOLS-8)+'</tr>'}
 // Klik på en kvartalschip: skifter Fornyelsesdato til Cisco-kvartal og vælger kvartalet til/fra (mindst ét er altid valgt)
 function subPickQ(key){if(subTab==='all'){subTab='team';subTabUser=true}
  if(subWindow!=='q'){subWindow='q';subQuarters=[key]}else if(subQuarters.includes(key)){if(subQuarters.length===1){window.CRM_UI.announce('Mindst ét kvartal skal være valgt');return}subQuarters=subQuarters.filter(x=>x!==key)}else subQuarters=subQopts.map(o=>o.key).filter(k=>k===key||subQuarters.includes(k));
@@ -1548,16 +1589,24 @@ function subPickQ(key){if(subTab==='all'){subTab='team';subTabUser=true}
 function subMoreQ(){if(subTab==='all'){subTab='team';subTabUser=true}if(subWindow!=='q'||!subQuarters.length){subWindow='q';subQuarters=[(subQopts.find(o=>o.current)||{}).key].filter(Boolean)}
  const f=subEl('subFilters');if(getComputedStyle(subEl('subFiltersToggle')).display!=='none'&&!f.classList.contains('open'))subEl('subFiltersToggle').click();
  subLoad().then(()=>{subEl('subQPop').hidden=false;subEl('subQPop').open=true;const x=subEl('subQList').querySelector('input');if(x)x.focus()})}
-function subRowHtml(x,d,ed){const U=window.CRM_UI,g=x.group||'unhandled',open=x.sub_id===subOpen;
+// #161: en dato vises altid i dansk format; kan værdien ikke læses som dato, vises den, som den står i kilden
+const subDate=(iso,raw)=>iso?subDK(iso):subEsc(raw||'');
+const subSources=x=>[x.in_cisco?'Cisco (CCW-R)':'',x.in_sheet?'Teamets ark':''].filter(Boolean).join(' · ');
+// Frist for ændring/opsigelse med "om x dage" / "Frist overskredet" (samme farver som de fælles mærker)
+function subDeadlineText(x){if(!x.change_deadline)return '';const n=x.deadline_days;
+ return subDK(x.change_deadline)+(n===null||n===undefined?'':n<0?' <span class="crm-status status--risk">Frist overskredet</span>':' <span class="crm-days'+(n<60?' soon':'')+'">om '+subNum(n)+(n===1?' dag':' dage')+'</span>')}
+function subRowHtml(x,d,ed,stale){const U=window.CRM_UI,g=x.group||'unhandled',open=x.sub_id===subOpen;
  const date=x.renewal_iso?subDK(x.renewal_iso)+U.daysBadge(x.renewal_iso)+(x.renewal?'':'<span class="crm-idline">slutdato – Renewal Date mangler</span>'):'<span class="crm-sub">Ukendt dato</span>';
  const overdue=x.overdue_level?'<div style="margin-top:4px"><span style="display:inline-block;padding:3px 7px;border-radius:6px;font-size:11px;font-weight:700;background:'+(x.overdue_level==='red'?'#FBE9EA;color:#AB1D21':'#FDF2D1;color:#8E491C')+'">Overdue · '+x.overdue_days+' dage</span></div>':'';
  const note=String(x.notice||'');
- return '<tr data-sid="'+subEsc(x.sub_id)+'"'+(open?' class="crm-row-open"':'')+'><td>'+(ed?'<input type="checkbox" data-sel="'+subEsc(x.sub_id)+'"'+(subSel.has(x.sub_id)?' checked':'')+' aria-label="Vælg '+subEsc((x.customer||'')+' '+x.sub_id)+'">':'')+'</td>'+
-  '<td><button type="button" class="crm-link sub-open" data-open="'+subEsc(x.sub_id)+'" aria-expanded="'+open+'" aria-controls="subDetail" title="Vis detaljer">'+subEsc(x.customer||'(ukendt kunde)')+'</button><span class="crm-idline">'+subEsc(x.sub_id)+'</span></td>'+
+ return '<tr data-sid="'+subEsc(x.sub_id)+'"'+(open?' class="crm-row-open"':'')+(stale?' data-stale="1"':'')+'><td class="sc-sel">'+(ed?'<input type="checkbox" data-sel="'+subEsc(x.sub_id)+'"'+(subSel.has(x.sub_id)?' checked':'')+' aria-label="Vælg '+subEsc((x.customer||'')+' '+x.sub_id)+'">':'')+'</td>'+
+  '<td class="sc-customer"><button type="button" class="crm-link sub-open" data-open="'+subEsc(x.sub_id)+'" aria-expanded="'+open+'"'+(open?' aria-controls="subDetail"':'')+' title="'+(open?'Luk detaljer':'Vis detaljer')+'"><span class="sub-caret" aria-hidden="true">'+(open?'▾':'▸')+'</span> '+subEsc(x.customer||'(ukendt kunde)')+'</button><span class="crm-idline">'+subEsc(x.sub_id)+'<span class="sub-moff">'+(x.offer?' · '+subEsc(x.offer):'')+'</span></span>'+
+   (stale?'<span class="crm-idline sub-stale">Passer ikke længere til filtrene – forsvinder fra listen, når detaljerne lukkes</span>':'')+'</td>'+
   '<td><a href="https://ccrc.cisco.com/subscriptions/detail/'+encodeURIComponent(x.sub_id)+'" target="_blank" rel="noopener noreferrer" title="Åbn subscription i Cisco">'+subEsc(x.sub_id)+' ↗</a><button type="button" class="hist-btn" data-hist-type="subscription" data-hist-key="'+subEsc(x.sub_id)+'" data-hist-title="'+subEsc((x.customer||'')+' · '+x.sub_id)+'" title="Historik" aria-label="Historik for '+subEsc(x.sub_id)+'">🕘</button></td>'+
-  '<td>'+subEsc(x.offer)+'</td><td>'+date+subDeadline(x)+subWinTag(x,d)+'</td><td>'+subEsc(x.end)+overdue+'</td><td>'+subEsc(subAutoRenew(x))+'</td>'+
-  '<td>'+(x.agent?subEsc(canonicalAgent(x.agent)):'<span class="crm-sub">Ikke tildelt</span>')+'</td><td>'+subBadge(g)+prevTag(x.prev)+'</td>'+
-  '<td>'+subEsc(x.monthly)+'</td><td>'+subEsc(x.currency)+'</td><td title="'+subEsc(note)+'">'+subEsc(note.length>80?note.slice(0,79)+'…':note)+'</td><td>'+subEsc(x.po)+'</td></tr>'}
+  '<td>'+subEsc(x.offer)+'</td><td>'+(x.agent?subEsc(canonicalAgent(x.agent)):'<span class="crm-sub">Ikke tildelt</span>')+'</td><td class="sc-status">'+subBadge(g)+prevTag(x.prev)+'</td>'+
+  '<td title="'+subEsc(note)+'">'+subEsc(note.length>80?note.slice(0,79)+'…':note)+'</td>'+
+  '<td class="sc-renewal">'+date+subDeadline(x)+subWinTag(x,d)+'</td><td>'+subDate(x.end_iso,x.end)+overdue+'</td>'+
+  '<td>'+subEsc(x.monthly)+'</td><td>'+subEsc(x.currency)+'</td><td>'+subEsc(x.po)+'</td><td>'+subEsc(subAutoRenew(x))+'</td><td>'+subDeadlineText(x)+'</td><td>'+subEsc(subSources(x))+'</td></tr>'}
 subEl('subFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;subEl('subImportStatus').textContent='Importerer…';try{const r=await fetch('/api/subscriptions/import',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:await f.arrayBuffer()});const d=await r.json();if(!r.ok)throw Error(d.error||'Import fejlede');subEl('subImportStatus').textContent=d.count+' subscriptions ('+d.source+') · '+(d.line_count===null?'eksisterende licenslinjer bevaret':d.line_count+' licenslinjer')+(d.new_period?' · '+d.new_period+' med ny periode (gammel status/notice gemt som "↺ Tidligere")':'')+(d.old_period_values?' · '+d.old_period_values+' rækker i arket er fra en tidligere periode og er kun gemt i historikken':'')+' · '+f.name;document.getElementById('settingsSubStatus').textContent=d.count+' subscriptions ('+d.source+') · '+(d.line_count===null?'eksisterende licenslinjer bevaret':d.line_count+' licenslinjer')+' · '+f.name;subOffset=0;await subLoad()}catch(err){subEl('subImportStatus').textContent='Fejl: '+err.message}e.target.value=''};
 // Administration: same import handlers, now accessed via drag-and-drop in Settings.
 function settingsImportDrop(zoneId,inputId){const zone=document.getElementById(zoneId),input=document.getElementById(inputId);zone.onclick=e=>{if(e.target!==input)input.click()};zone.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();input.click()}};for(const ev of ['dragenter','dragover'])zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.add('dragover')});for(const ev of ['dragleave','drop'])zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove('dragover')});zone.addEventListener('drop',e=>{const file=[...e.dataTransfer.files].find(f=>inputId==='subFile'?/\.(xlsx|csv)$/i.test(f.name):/\.xlsx$/i.test(f.name));if(!file){alert(inputId==='subFile'?'Vælg en Subscription-fil (.xlsx eller .csv)':'Vælg en PMC Excel-fil (.xlsx)');return}if(!confirm(inputId==='pmcFile'?'Indlæs '+file.name+'?\nPMC-ark og QS-fil genkendes automatisk. En QS-fil vises først som forhåndsvisning.':'Importér '+file.name+' og opdatér Subscriptions?'))return;const dt=new DataTransfer();dt.items.add(file);input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))})}
@@ -1637,6 +1686,7 @@ subEl('subBulkApply').onclick=async()=>{const v=subEl('subBulkAction').value;if(
 // Detaljepanel ved listen: åbnes fra kunden, "Luk detaljer" (eller Escape) giver fokus tilbage til rækken; filtrene bevares
 // Review AFL-149-2 (P2): en ændring, der ikke er bekræftet gemt (kladde), har forrang for serverens værdi, når panelet
 // tegnes igen – et sent gemmesvar eller en ny indlæsning kan derfor aldrig fjerne nyere tekst. Nøgle: subscription-ID + felt.
+const subDet=document.createElement('div');subDet.className='crm-detail sub-xdetail';subDet.id='subDetail';subDet.setAttribute('role','region');subDet.setAttribute('aria-labelledby','subDetailH');subDet.tabIndex=-1;
 let subRendering=false;   // panelet tegnes igen: den gamle tekstboks mister fokus, men det er ikke brugeren, der forlader feltet
 // Review AFL-149-4 (P2): hver lokal ændring får et ændringsnummer. Et svar rydder kun præcis den ændring, det gemte –
 // aldrig en nyere ændring med samme tekst (fx A → Gem, B → Gem, A igen: svaret på den første A rydder ikke den sidste A).
@@ -1645,37 +1695,66 @@ const subDrafts=new Map(),subMsgs=new Map(),subDK2=(id,f)=>id+'\u0000'+f;
 const subDraft=(k,v)=>{const d={v,rev:++subRevN};subDrafts.set(k,d);return d};
 const subVal=(x,f)=>{const k=subDK2(x.sub_id,f);return subDrafts.has(k)?subDrafts.get(k).v:(f==='agent'?canonicalAgent(x.agent):(x[f]||''))};
 function subSetMsg(id,t){subMsgs.set(id,t);if(subOpen===id){const m=subEl('subDetailMsg');if(m)m.textContent=t}}
-function subDetailRender(keepFocus){const box=subEl('subDetail'),x=subOpenRow;if(!x){box.hidden=true;return}
+// #161 (ejerens valg 28-10-2026: design C · Kompakt arbejdsfelt): detaljerne foldes ud i en ekstra tabelrække direkte under
+// aftalens række; listen beholder hele bredden. Detaljefeltet er ét blivende element (subDet), og rækken med det flyttes ikke,
+// når listen tegnes igen – de andre rækker sættes ind omkring den. Så bevares fokus, markør og ikke-gemt tekst i kommentaren.
+let subDetRow=null,subOpenIdx=0;
+function subDetRowEl(){if(!subDetRow){subDetRow=document.createElement('tr');subDetRow.className='sub-xrow';const td=document.createElement('td');td.colSpan=SUB_NCOLS;td.className='sub-xcell';td.append(subDet);subDetRow.append(td)}return subDetRow}
+// items = [[subscription-ID eller null, rækkens HTML], …]; empty = tilstandsrækken, når listen er tom
+function subPaint(items,empty){const tb=subEl('subRows');
+ if(!subOpen||!subOpenRow){if(subDetRow)subDetRow.remove();tb.innerHTML=items.length?items.map(h=>h[1]).join(''):empty;return}
+ let i=items.findIndex(h=>h[0]===subOpen);const had=items.length;
+ // Aftalen passer ikke længere til filtrene (fx efter et statusskift): den bliver stående, indtil detaljerne lukkes
+ if(i<0){i=Math.min(subOpenIdx,items.length);items=[...items.slice(0,i),[subOpen,subRowHtml(subOpenRow,subData,subCanEdit(),true)],...items.slice(i)]}
+ subOpenIdx=i;const tr=subDetRowEl(),before=items.slice(0,i+1).map(h=>h[1]).join(''),after=items.slice(i+1).map(h=>h[1]).join('')+(had?'':empty);
+ if(tr.parentNode!==tb){tb.innerHTML='';tb.append(tr)}else[...tb.children].forEach(c=>{if(c!==tr)c.remove()});
+ tr.insertAdjacentHTML('beforebegin',before);tr.insertAdjacentHTML('afterend',after)}
+// Tabellen kan være bredere end skærmen (mange kolonner); detaljefeltet har altid listens synlige bredde og står fast ved vandret rulning
+function subDetWidth(){const w=subEl('subListRegion').clientWidth;if(w)subDet.style.width=Math.max(260,w-16)+'px'}
+window.addEventListener('resize',()=>{if(subOpen)subDetWidth()});
+function subDetailRender(keepFocus){const box=subDet,x=subOpenRow;if(!x){if(subDetRow)subDetRow.remove();return}subDetWidth();
  const U=window.CRM_UI,ed=subCanEdit(),g=x.group||'unhandled',ae=document.activeElement,f=keepFocus&&box.contains(ae)?ae.dataset.field||ae.id:'';
  const caret=f==='notice'&&ae.tagName==='TEXTAREA'?[ae.selectionStart,ae.selectionEnd,ae.scrollTop]:null;
- const row=(t,v)=>'<dt>'+t+'</dt><dd>'+v+'</dd>',sid=subEsc(x.sub_id),ag=subVal(x,'agent'),stv=subVal(x,'status'),note=subVal(x,'notice'),dirty=note!==(x.notice||'');
- const src=[x.in_cisco?'Cisco (CCW-R)':'',x.in_sheet?'Teamets ark':''].filter(Boolean).join(' · ')||'Ikke i seneste CCW-R-eksport eller ark (fx kun Workbench-fil eller ældre import)';
+ const row=(t,v)=>'<dt>'+t+'</dt><dd>'+v+'</dd>',num=(t,v)=>'<div class="sub-xnum"><dt>'+t+'</dt><dd>'+v+'</dd></div>',sid=subEsc(x.sub_id),ag=subVal(x,'agent'),stv=subVal(x,'status'),note=subVal(x,'notice'),dirty=note!==(x.notice||'');
+ const src=subSources(x)||'Ikke i seneste CCW-R-eksport eller ark (fx kun Workbench-fil eller ældre import)';
  const agents_=[...new Set(['',...subAgents(subData),ag].filter((a,i)=>i===0||a))];
- subRendering=true;box.innerHTML='<div class="crm-detail-head"><h3 id="subDetailH">'+subEsc(x.customer||'(ukendt kunde)')+'</h3><button type="button" class="secondary" id="subDetailClose">Luk detaljer</button></div><dl class="crm-dl">'+
-  row('Subscription-ID',sid+' · <a href="https://ccrc.cisco.com/subscriptions/detail/'+encodeURIComponent(x.sub_id)+'" target="_blank" rel="noopener noreferrer">Åbn i Cisco ↗</a>')+
-  row('Produkt',subEsc(x.offer||'Ukendt'))+
-  row('Fornyelsesdato',x.renewal_iso?subDK(x.renewal_iso)+U.daysBadge(x.renewal_iso)+(x.renewal?'':' <span class="crm-sub">(slutdato – Renewal Date mangler)</span>'):'Ukendt dato')+
-  row('Slutdato',subEsc(x.end||'Ukendt'))+
-  row('Frist for ændring/opsigelse',x.change_deadline?subEsc(subDK(x.change_deadline)):'Ukendt')+
-  row('Automatisk fornyelse',subEsc(subAutoRenew(x)))+
-  row('Månedlig pris',x.monthly?subEsc(x.monthly+' '+(x.currency||'')):'Ukendt')+
-  row('PO',subEsc(x.po||'–'))+
-  row('Statuskategori',subBadge(g)+subDeadline(x))+
-  row('Kilder',subEsc(src))+
-  (ed?'':row('Ansvarlig',subEsc(ag||'Ikke tildelt'))+row('Status',subEsc(x.status||'Ingen status')+prevTag(x.prev))+row('Kommentar',subEsc(x.notice||'–')))+'</dl>'+
-  (ed?'<label class="crm-field">Ansvarlig <select class="sub-edit" id="subDAgent" data-id="'+sid+'" data-field="agent">'+agents_.map(a=>'<option value="'+subEsc(a)+'"'+(a===ag?' selected':'')+'>'+subEsc(a||'Ikke tildelt')+'</option>').join('')+'</select></label>'+
-   '<label class="crm-field">Status <select class="sub-edit" id="subDStatus" data-id="'+sid+'" data-field="status">'+SUB_STATES.map(t=>'<option value="'+subEsc(t)+'"'+(t===stv?' selected':'')+'>'+subEsc(t||'Ingen status (Ikke behandlet)')+'</option>').join('')+((stv&&!SUB_STATES.includes(stv))?'<option selected value="'+subEsc(stv)+'">'+subEsc(stv)+'</option>':'')+'</select></label>'+prevTag(x.prev)+
-   '<label class="crm-field">Kommentar <textarea class="sub-edit" id="subDNotice" data-id="'+sid+'" data-field="notice" rows="4" maxlength="3000" aria-describedby="subNoteState">'+subEsc(note)+'</textarea></label><span class="crm-sub" id="subNoteState">'+(dirty?'Ændringer i kommentaren er ikke gemt endnu.':'')+'</span>':'')+
-  '<div class="crm-detail-actions">'+(ed?'<button type="button" id="subNoteSave">Gem kommentar</button>':'')+'<button type="button" class="secondary" id="subHistBtn" data-hist-type="subscription" data-hist-key="'+sid+'" data-hist-title="'+subEsc((x.customer||'')+' · '+x.sub_id)+'">🕘 Historik</button><button type="button" class="secondary" id="subLinesBtn" aria-expanded="false" aria-controls="subLinesBox">Vis licenslinjer</button></div>'+
-  '<div id="subLinesBox"></div><p class="crm-sub" id="subDetailMsg" role="status" aria-live="polite">'+subEsc(subMsgs.get(x.sub_id)||'')+'</p>';
- subRendering=false;box.hidden=false;subEl('subSplit').classList.add('open');
+ const linesOpen=!!(keepFocus&&box.querySelector('#subLinesBtn[aria-expanded="true"]')),linesHtml=linesOpen?subEl('subLinesBox').innerHTML:'';
+ subRendering=true;box.innerHTML='<div class="crm-detail-head sub-xhead"><div><h3 id="subDetailH">'+subEsc(x.customer||'(ukendt kunde)')+'</h3><p class="crm-sub">'+sid+(x.offer?' · '+subEsc(x.offer):'')+'</p></div>'+
+  '<div class="sub-xhead-r">'+subBadge(g)+'<button type="button" class="secondary" id="subDetailClose">Luk detaljer ✕</button></div></div>'+
+  // Nøgletallene, man handler på
+  '<dl class="sub-xnums">'+
+   num('Fornyelse',x.renewal_iso?subDK(x.renewal_iso)+' '+U.daysBadge(x.renewal_iso)+(x.renewal?'':'<span class="crm-idline">slutdato – Renewal Date mangler</span>'):'Ukendt')+
+   num('Frist for ændring/opsigelse',subDeadlineText(x)||'Ukendt')+
+   num('Slut',x.end_iso||x.end?subDate(x.end_iso,x.end):'Ukendt')+
+   num('Automatisk fornyelse',subEsc(subAutoRenew(x)))+
+   num('Månedlig pris',x.monthly?subEsc(x.monthly+' '+(x.currency||'')):'Ukendt')+'</dl>'+
+  '<div class="sub-xbody"><div class="sub-xwork">'+
+   (ed?'<div class="sub-xpair"><label class="crm-field">Ansvarlig <select class="sub-edit" id="subDAgent" data-id="'+sid+'" data-field="agent">'+agents_.map(a=>'<option value="'+subEsc(a)+'"'+(a===ag?' selected':'')+'>'+subEsc(a||'Ikke tildelt')+'</option>').join('')+'</select></label>'+
+    '<div><label class="crm-field">Status <select class="sub-edit" id="subDStatus" data-id="'+sid+'" data-field="status">'+SUB_STATES.map(t=>'<option value="'+subEsc(t)+'"'+(t===stv?' selected':'')+'>'+subEsc(t||'Ingen status (Ikke behandlet)')+'</option>').join('')+((stv&&!SUB_STATES.includes(stv))?'<option selected value="'+subEsc(stv)+'">'+subEsc(stv)+'</option>':'')+'</select></label>'+prevTag(x.prev)+'</div></div>'+
+    '<label class="crm-field">Kommentar <textarea class="sub-edit" id="subDNotice" data-id="'+sid+'" data-field="notice" rows="4" maxlength="3000" aria-describedby="subNoteState">'+subEsc(note)+'</textarea></label><span class="crm-sub" id="subNoteState">'+(dirty?'Ændringer i kommentaren er ikke gemt endnu.':'')+'</span>'
+   :'<dl class="crm-dl">'+row('Ansvarlig',subEsc(ag||'Ikke tildelt'))+row('Status',subEsc(x.status||'Ingen status')+prevTag(x.prev))+row('Kommentar','<div class="sub-xnote" id="subNoteRO">'+subEsc(x.notice||'–')+'</div><button type="button" class="crm-link" id="subNoteMore" hidden>Vis hele kommentaren</button>')+'</dl>')+'</div>'+
+   '<section class="sub-xinfo" aria-labelledby="subInfoH"><h4 id="subInfoH">Aftaleoplysninger</h4><dl class="crm-dl">'+
+    row('Subscription-ID',sid+' · <a href="https://ccrc.cisco.com/subscriptions/detail/'+encodeURIComponent(x.sub_id)+'" target="_blank" rel="noopener noreferrer">Åbn i Cisco ↗</a>')+
+    row('Produkt',subEsc(x.offer||'Ukendt'))+row('PO',subEsc(x.po||'–'))+row('Statuskategori',subBadge(g)+subDeadline(x))+row('Kilder',subEsc(src))+'</dl></section></div>'+
+  '<div class="crm-detail-actions">'+(ed?'<button type="button" id="subNoteSave">Gem kommentar</button>':'')+'<button type="button" class="secondary" id="subHistBtn" data-hist-type="subscription" data-hist-key="'+sid+'" data-hist-title="'+subEsc((x.customer||'')+' · '+x.sub_id)+'">🕘 Historik</button>'+
+   '<button type="button" class="secondary" id="subLinesBtn" aria-expanded="'+linesOpen+'" aria-controls="subLinesBox">'+(linesOpen?'Skjul licenslinjer ▴':'Vis licenslinjer ▾')+'</button>'+
+   '<p class="crm-sub crm-push" id="subDetailMsg" role="status" aria-live="polite">'+subEsc(subMsgs.get(x.sub_id)||'')+'</p></div>'+
+  '<div id="subLinesBox">'+linesHtml+'</div>';
+ subRendering=false;
  const hb=subEl('subHistBtn');hb.classList.add('hist-btn');hb.style.cssText='margin:0;padding:8px 12px;font-size:14px';
+ const ro=subEl('subNoteRO'),more=subEl('subNoteMore');if(ro&&more&&ro.scrollHeight>ro.clientHeight+2)more.hidden=false;   // uden redigeringsret: de første 6 linjer
  if(f){const el=box.querySelector('[data-field="'+f+'"]')||subEl(f);if(el){el.focus();if(caret&&el.tagName==='TEXTAREA'){el.setSelectionRange(caret[0],caret[1]);el.scrollTop=caret[2]}}}}
-function subOpenDetail(sid){const x=subLast.find(r=>r.sub_id===sid);if(!x)return;subOpen=sid;subOpenRow=x;if(!/^Gemmer/.test(subMsgs.get(sid)||''))subMsgs.delete(sid);subDetailRender(false);
- subEl('subRows').querySelectorAll('tr[data-sid]').forEach(tr=>{const on=tr.dataset.sid===sid;tr.classList.toggle('crm-row-open',on);const b=tr.querySelector('[data-open]');if(b)b.setAttribute('aria-expanded',String(on))});
- subEl('subDetail').focus();window.CRM_UI.announce('Detaljer for '+(x.customer||sid)+' er åbnet')}
-function subCloseDetail(){const sid=subOpen;subOpen='';subOpenRow=null;const box=subEl('subDetail');box.hidden=true;box.innerHTML='';subEl('subSplit').classList.remove('open');
- subEl('subRows').querySelectorAll('tr[data-sid]').forEach(tr=>{tr.classList.remove('crm-row-open');const b=tr.querySelector('[data-open]');if(b)b.setAttribute('aria-expanded','false')});
+// Rækkernes knapper og markering følger den åbne aftale (aria-expanded, ▸/▾); en række, der kun stod for de åbne detaljer, fjernes
+function subMarkRows(){subEl('subRows').querySelectorAll('tr[data-sid]').forEach(tr=>{const on=!!subOpen&&tr.dataset.sid===subOpen;
+ if(!on&&tr.dataset.stale){tr.remove();return}
+ tr.classList.toggle('crm-row-open',on);const b=tr.querySelector('[data-open]');if(!b)return;b.setAttribute('aria-expanded',String(on));b.title=on?'Luk detaljer':'Vis detaljer';
+ if(on)b.setAttribute('aria-controls','subDetail');else b.removeAttribute('aria-controls');const c=b.querySelector('.sub-caret');if(c)c.textContent=on?'▾':'▸'})}
+function subOpenDetail(sid){const x=subLast.find(r=>r.sub_id===sid);if(!x)return;const tr=subEl('subRows').querySelector('tr[data-sid="'+CSS.escape(sid)+'"]');if(!tr)return;
+ subOpen=sid;subOpenRow=x;if(!/^Gemmer/.test(subMsgs.get(sid)||''))subMsgs.delete(sid);
+ subOpenIdx=[...subEl('subRows').querySelectorAll('tr[data-sid],tr[data-prev-sid]')].indexOf(tr);
+ subDet.innerHTML='';tr.after(subDetRowEl());subDetailRender(false);subMarkRows();
+ subDet.focus();window.CRM_UI.announce('Detaljer for '+(x.customer||sid)+' er åbnet')}
+function subCloseDetail(){const sid=subOpen;subOpen='';subOpenRow=null;subDet.innerHTML='';if(subDetRow)subDetRow.remove();subMarkRows();
  const b=subEl('subRows').querySelector('[data-open="'+CSS.escape(sid)+'"]');if(b)b.focus();else subEl('subListRegion').focus()}
 // Den sendte værdi fastholdes før await. Kladden fjernes kun, hvis den stadig er præcis den gemte værdi – ellers er der skrevet
 // mere imens, og den nyere tekst bliver stående (markeret som ikke gemt). Beskeden hører til aftalen, ikke til det åbne panel.
@@ -1692,18 +1771,18 @@ async function subEdit(el){const id=el.dataset.id,field=el.dataset.field,value=e
   const t='Kunne ikke gemme '+label.toLowerCase()+': '+e.message;subSetMsg(id,t);window.CRM_UI.announce(t);await subLoad(true)}}
 subEl('subRows').addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(!b)return;if(subOpen===b.dataset.open)subCloseDetail();else subOpenDetail(b.dataset.open)});
 subEl('subRows').addEventListener('change',e=>{const c=e.target.closest('[data-sel]');if(!c)return;c.checked?subSel.add(c.dataset.sel):subSel.delete(c.dataset.sel);subSelUI()});
-const subDet=subEl('subDetail');
 subDet.addEventListener('change',e=>{if(e.target.matches('select.sub-edit'))subEdit(e.target)});
 subDet.addEventListener('input',e=>{const t=e.target;if(!t.matches('textarea.sub-edit'))return;const k=subDK2(t.dataset.id,'notice');subDraft(k,t.value);const r=subOpenRow,st=subEl('subNoteState');if(st)st.textContent=r&&(r.notice||'')!==t.value?'Ændringer i kommentaren er ikke gemt endnu.':''});
 subDet.addEventListener('focusout',e=>{if(!subRendering&&e.target.matches('textarea.sub-edit')&&!(e.relatedTarget&&e.relatedTarget.id==='subNoteSave'))subEdit(e.target)});
 subDet.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.target.closest('details[open]')){e.preventDefault();subCloseDetail()}});
 subDet.addEventListener('click',async e=>{const t=e.target;
  if(t.id==='subDetailClose'){subCloseDetail();return}
+ if(t.id==='subNoteMore'){const ro=subEl('subNoteRO');if(ro)ro.classList.add('open');t.remove();return}
  if(t.id==='subNoteSave'){const ta=subEl('subDNotice');if(ta)await subEdit(ta);return}
- if(t.id==='subLinesBtn'){const box=subEl('subLinesBox'),open=t.getAttribute('aria-expanded')==='true';if(open){box.innerHTML='';t.setAttribute('aria-expanded','false');t.textContent='Vis licenslinjer';return}
-  const sid=subOpen;t.setAttribute('aria-expanded','true');t.textContent='Skjul licenslinjer';box.textContent='Henter licenslinjer…';
+ if(t.id==='subLinesBtn'){const box=subEl('subLinesBox'),open=t.getAttribute('aria-expanded')==='true';if(open){box.innerHTML='';t.setAttribute('aria-expanded','false');t.textContent='Vis licenslinjer ▾';return}
+  const sid=subOpen;t.setAttribute('aria-expanded','true');t.textContent='Skjul licenslinjer ▴';box.textContent='Henter licenslinjer…';
   try{const r=await fetch('/api/subscriptions/lines?id='+encodeURIComponent(sid));const d=await r.json();if(!r.ok)throw Error(d.error||'Fejl');if(subOpen!==sid)return;
-   box.innerHTML=d.lines.length?'<div class="tablewrap"><table><thead><tr><th>SKU / Item Name</th><th>Major/Minor</th><th>Antal</th><th>Beskrivelse</th><th>Enhedspris netto</th><th>Linjepris pr. måned</th><th>Valuta</th><th>Renewal</th></tr></thead><tbody>'+d.lines.map(l=>'<tr><td>'+subEsc(l.item)+'</td><td>'+subEsc(l.major_minor)+'</td><td>'+subEsc(l.quantity)+'</td><td>'+subEsc(l.description)+'</td><td>'+subEsc(l.unit_net_price||'–')+'</td><td>'+subEsc(l.line_monthly||'–')+'</td><td>'+subEsc(l.line_currency||'–')+'</td><td>'+subEsc(l.renewal)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="hint">Ingen licenslinjer importeret for denne subscription. Upload Cisco-udtræk med Include Subscription Line Details.</p>'}
+   box.innerHTML=d.lines.length?'<div class="tablewrap"><table><thead><tr><th>SKU / Item Name</th><th>Major/Minor</th><th>Antal</th><th>Beskrivelse</th><th>Enhedspris netto</th><th>Linjepris pr. måned</th><th>Valuta</th><th>Renewal</th></tr></thead><tbody>'+d.lines.map(l=>'<tr><td>'+subEsc(l.item)+'</td><td>'+subEsc(l.major_minor)+'</td><td>'+subEsc(l.quantity)+'</td><td>'+subEsc(l.description)+'</td><td>'+subEsc(l.unit_net_price||'–')+'</td><td>'+subEsc(l.line_monthly||'–')+'</td><td>'+subEsc(l.line_currency||'–')+'</td><td>'+subDate(/^\d{4}-\d\d-\d\d$/.test(l.renewal||'')?l.renewal:'',l.renewal)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="hint">Ingen licenslinjer importeret for denne subscription. Upload Cisco-udtræk med Include Subscription Line Details.</p>'}
   catch(err){box.textContent='Fejl: '+err.message}}});
 
 $('language').addEventListener('change',()=>{dirty();render()});
@@ -2965,9 +3044,10 @@ document.querySelectorAll('.nav-fold').forEach(b=>b.addEventListener('click',e=>
 apply();
 const E=id=>document.getElementById(id),H=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const S={offset:0,total:0,sort:'end',dir:'',timer:null};
+const D=(iso,raw)=>H(iso?iso.slice(8,10)+'-'+iso.slice(5,7)+'-'+iso.slice(0,4):raw);   // #161: læsbar dato (fx et Excel-serietal); ellers arkets egen værdi
 async function load(){const tb=E('ssRows');try{const r=await fetch('/api/subscriptions/sheet?'+new URLSearchParams({q:E('ssQ').value,offset:S.offset,sort:S.sort,dir:S.dir})),d=await r.json();if(!r.ok)throw Error(d.error||'Hentning fejlede');S.total=d.total;
  E('ssMeta').textContent=d.meta&&d.meta.filename?'Fil: '+d.meta.filename+' · indlæst '+String(d.meta.imported).replace('T',' ').slice(0,16)+'.':'Intet ark gemt endnu – indlæs jeres subscription-Excel under Subscriptions-overblikket.';
- tb.innerHTML=d.rows.length?d.rows.map(x=>'<tr><td>'+H(x.customer)+'</td><td>'+H(x.sub_id)+'</td><td>'+H(x.offer)+'</td><td>'+H(x.agent)+'</td><td>'+H(x.status)+'</td><td>'+H(x.notice)+'</td><td>'+H(x.renewal)+'</td><td>'+H(x.end)+'</td><td>'+H(x.monthly)+'</td><td>'+H(x.currency)+'</td><td>'+H(x.po)+'</td></tr>').join(''):'<tr><td colspan="11">Ingen rækker.</td></tr>';
+ tb.innerHTML=d.rows.length?d.rows.map(x=>'<tr><td>'+H(x.customer)+'</td><td>'+H(x.sub_id)+'</td><td>'+H(x.offer)+'</td><td>'+H(x.agent)+'</td><td>'+H(x.status)+'</td><td>'+H(x.notice)+'</td><td>'+D(x.renewal_iso,x.renewal)+'</td><td>'+D(x.end_iso,x.end)+'</td><td>'+H(x.monthly)+'</td><td>'+H(x.currency)+'</td><td>'+H(x.po)+'</td></tr>').join(''):'<tr><td colspan="11">Ingen rækker.</td></tr>';
  E('ssCount').textContent=d.total.toLocaleString('da-DK')+' rækker';E('ssPrev').disabled=S.offset<=0;E('ssNext').disabled=S.offset+50>=S.total;
  E('ssTable').querySelectorAll('th[data-sort]').forEach(th=>{th.textContent=th.textContent.replace(/ [▲▼]$/,'')+(th.dataset.sort===S.sort?(S.dir==='desc'?' ▼':' ▲'):'')})}
  catch(e){tb.innerHTML='<tr><td colspan="11">Fejl: '+H(e.message)+'</td></tr>'}}
