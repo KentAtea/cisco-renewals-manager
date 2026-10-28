@@ -380,6 +380,8 @@ CF_GET={'customer':lambda x:x.get('customer'),'sub_id':lambda x:x.get('sub_id'),
 CF_NUMERIC={'monthly'}
 # #161: kolonnerne i Subscriptions' kolonnevalg (nøglerne i index.html). Kun disse kan gemmes på en profil.
 VIEW_COLS=('sel','customer','sub_id','offer','agent','status','notice','renewal','end','monthly','currency','po','auto_renew','deadline','sources')
+# #165: kolonnerne i Subscriptions-arkets kolonnevalg (data-sort i index.html). Kun disse kan gemmes på en profil.
+SHEET_COLS=('customer','sub_id','offer','agent','status','notice','renewal','end','monthly','currency','po')
 WINDOWS=('all','counts','fyrr','pyrr','pyrr_done','later','history','nodate')
 WINDOW_LABELS={'fyrr':'Næste 12 mdr.','pyrr':'Udløbet seneste 12 mdr., ikke booket','pyrr_done':'Udløbet seneste 12 mdr., booket/fravalgt',
                'later':'Senere end 12 mdr.','history':'Historik (ældre end 12 mdr.)','nodate':'Uden dato'}

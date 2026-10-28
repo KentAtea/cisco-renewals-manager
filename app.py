@@ -1612,8 +1612,12 @@ class Handler(BaseHTTPRequestHandler):
     d=json.loads(self.rfile.read(length))
     view=str(d.get('view',''))
     with sqlite3.connect(DB) as c:
-     if view in ('renewal','subs'):users.require(c,self.profile_name(),view)   # #161: Subscriptions kræver Se på Subscriptions
-     allowed={'renewal':renewal.VIEW_COLS,'subs':subscriptions.VIEW_COLS}.get(view,())
+     # #161: Subscriptions kræver Se på Subscriptions. #165: de fem kildevisninger kræver Se på den funktion, siden hører under
+     # (PMC-ark, Cisco Service og Cisco Licenser: Fornyelsesoverblik; Cisco Subscriptions og Subscriptions-ark: Subscriptions)
+     allowed,func={'renewal':(renewal.VIEW_COLS,'renewal'),'subs':(subscriptions.VIEW_COLS,'subs'),'pmc':(pmc.VIEW_COLS,'renewal'),
+                   'ccwr_service':(ccwr_lines.VIEW_COLS['service'],'renewal'),'ccwr_license':(ccwr_lines.VIEW_COLS['license'],'renewal'),
+                   'ccwr_subscription':(ccwr_lines.VIEW_COLS['subscription'],'subs'),'subsheet':(subscriptions.SHEET_COLS,'subs')}.get(view,((),''))
+     if func:users.require(c,self.profile_name(),func)
      self.respond(200,users.set_cols(c,self.profile_name(),view,d.get('cols'),allowed,reset=bool(d.get('reset'))))
     return
    if p=='/api/me/team':

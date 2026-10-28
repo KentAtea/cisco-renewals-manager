@@ -186,8 +186,10 @@ def set_team(c, name, team):
 
 # #158 (ejerens beslutning 28-10-2026): kolonnevalg pr. medarbejderprofil og visning – Fornyelsesoverblikket.
 # #161 (28-10-2026): også Subscriptions (egen nøgle, eget udvalg). Serveren afgør profilen (aldrig et ID fra browseren).
-# Ingen række = standardudvalget (også efter "Gendan standard").
-VIEW_PREFS = {'renewal': 'cols.renewal', 'subs': 'cols.subs'}
+# #165 (28-10-2026): også de fem kildevisninger PMC-ark, Cisco Service, Cisco Licenser, Cisco Subscriptions og
+# Subscriptions-ark – hver sin nøgle. Ingen række = standardudvalget (også efter "Gendan standard").
+VIEW_PREFS = {'renewal': 'cols.renewal', 'subs': 'cols.subs', 'pmc': 'cols.pmc', 'ccwr_service': 'cols.ccwr_service',
+              'ccwr_license': 'cols.ccwr_license', 'ccwr_subscription': 'cols.ccwr_subscription', 'subsheet': 'cols.subsheet'}
 
 
 def get_cols(c, name, view):
