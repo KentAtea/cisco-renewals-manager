@@ -627,6 +627,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Fornyelsesoverblik B1: faner, opgavekort, filterpanel, handlingsbjælke og kolonnevalg (#146 Del A, v1.39.3) | `python tests/renewal_b1_test.py` · med server (tom database): `python tests/renewal_b1_ui_test.py` |
 | Subscriptions B1: faner, nøgletal = liste, filterrække, kilde, detaljepanel og handlingsbjælke (#146 Del B, v1.39.4) | `python tests/subs_b1_test.py` · med server (tom database): `python tests/subs_b1_ui_test.py` |
 | Periodestatus og fælles optælling: vindue efter Cisco-kvartal/datointerval, tidligere perioder, Booket % og Færdigbehandlet %, "Vis fravalgte" kun visning, 100/50/50, Subscriptions pr. aftale, Min side = samme tal (#153 PR A, v1.39.6) | `python tests/period_status_test.py` |
+| Kolonnevalg i Fornyelsesoverblikket: 13 standardkolonner, valg gemt pr. profil, Startdato/KAM/Service/Tilbudsbehandling (#158) | `python tests/cols_158_test.py` · med server (tom database): `python tests/cols_158_ui_test.py` |
 | Periodestatus i brugerfladen: kvartalsvalg i panel og chips (samme valg), periodekort, tidligere periode skrivebeskyttet, "Vis fravalgte" fra, Min side "Status i kvartalet", 375 px (#153 PR B, v1.39.6) | med server (tom database): `python tests/period_status_ui_test.py` |
 | Min side B1: opgavekort og chips = de tidligere KPI'er, faner Mine/Teamets tal, klik, tilstande og 375 px (#146 Del C, v1.39.5) | med server (tom database): `python tests/home_b1_ui_test.py` · regression: `python tests/home_access_test.py` · `python tests/home_speed_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
@@ -820,7 +821,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
 - **B1-design og fælles byggeklodser (#146, v1.39.3):** skærme i B1-stil bruger de fælles byggeklodser i `index.html`
   (CSS-klasserne `crm-*` og `window.CRM_UI`: faner, kort, kolonnevalg, handlingsbjælke, "x dage", statusmærker, tilstande
   og oplæsning) – ingen egne kopier pr. skærm. Statusfarver kun fra `.status--*` i `assets/atea-tokens.css`. Visningsvalg
-  (kolonner, fane) huskes kun i browseren (try/catch), aldrig i databasen. Fornyelsesoverblikkets faner, opgavekort og
+  (kolonner, fane) huskes kun i browseren (try/catch), aldrig i databasen – undtagen Fornyelsesoverblikkets kolonnevalg, som
+  fra #158 gemmes på medarbejderprofilen (se nedenfor). Fornyelsesoverblikkets faner, opgavekort og
   filtre er kun afgrænsninger i `renewal.py` (`VIEWS`, `SOON_SQL`, `UDL`, `_cat_clause`, `facets`); de ændrer ingen
   regel, status eller tal, og de tidligere tal-kasser kan stadig vælges (Mere → Kategori). "Min arbejdsliste" = linjer,
   hvor profilen er ansvarlig (`renewal.my_owners`, samme navneopslag som Min uge); navnet sættes af serveren. Søgning
@@ -836,6 +838,18 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   periodevindue (Cisco-kvartaler `quarters` eller datointerval) er derimod den nye periodestatusregel herunder: dets tal
   følger fornyelsen, der udløber i vinduet, og omfatter også tidligere perioders resultat. Det er ejerens beslutning
   27-10-2026, ikke en afgrænsning fra B1.
+- **Kolonnevalg i Fornyelsesoverblikket (#158, ejerens beslutning 28-10-2026):** erstatter for denne ene skærm reglen om, at
+  kolonnevalg kun huskes i browseren. Standardudvalget er de 13 kolonner Kunde, Produkt, Serienummer, Instansnummer, Service,
+  Startdato, Slutdato, Ansvarlig, KAM, Status på kunden, Tilbudsbehandling, Kommentar og Tilbudsnr. i den rækkefølge (`COLS` i
+  `index.html`); de øvrige kan vælges til. Fast er kun markeringsfeltet og Kunde (rækkens navn og ＋ for minor-linjer). Valget
+  gemmes pr. medarbejderprofil og visning i `user_prefs` (nøgle `cols.renewal`) via `/api/me/cols` – profilen afgøres af serveren
+  (`users.get_cols`/`users.set_cols`, kun kendte nøgler fra `renewal.VIEW_COLS`, kræver Se på Fornyelsesoverblik); uden profil
+  gælder standarden, og intet gemmes. "Gendan standard" fjerner det gemte valg. Et gammelt browservalg (`crm.cols.renewal`)
+  bruges ikke og overføres ikke til en profil. Ingen synkronisering mellem selvstændige installationer. Datakilder (kun
+  aflæsning, `renewal.line_extras`): Service = Ciscos serviceniveau (ikke Servicetilstand (E)); Startdato = start_date_iso på
+  netop linjens Cisco-række (ellers "ukendt"; tidligere perioder "ikke registreret" – ingen opfundet dato); KAM = QS ved sikkert
+  match, ellers PMC-arket (som KAM-pakken); Tilbudsbehandling = den afledte behandling (`pmc.TREATMENT_LABELS`), ikke Status på
+  kunden. Eksporten er uændret. Andre skærme følger fortsat browserreglen.
 - **Periodestatus og fælles optælling (#153, ejerens beslutninger 27-10-2026):** defineres i `period_status.py`; formlen
   kun i `statuses.measure`. Status og tal i et vindue (datointerval eller ét/flere Cisco-kvartaler, `home._quarter_bounds`)
   følger den konkrete fornyelse med udløb i vinduet – ikke bookingdatoen. En fornyelse = (art, linjens ident eller

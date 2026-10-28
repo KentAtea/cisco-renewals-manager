@@ -62,6 +62,9 @@ CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', '
            'owner': 'owner', 'owner_src': 'owner_src', 'customer_status': 'customer_status', 'comment': 'comment', 'nav': 'nav',
            'ea': 'ea', 'value': 'value', 'rule': 'rule_label'}
 CF_NUMERIC = {'value'}
+# #158: kolonnerne i Fornyelsesoverblikkets kolonnevalg (nøglerne i index.html). Kun disse kan gemmes på en profil.
+VIEW_COLS = ('sel', 'customer', 'product', 'serial', 'instance', 'service', 'start', 'category', 'end', 'cisco_status', 'in_pmc',
+             'owner', 'kam', 'status', 'treatment', 'status_cat', 'comment', 'value', 'quote', 'nav', 'tags')
 CF_DATES = {'end'}
 
 
@@ -992,16 +995,54 @@ def _connect(db):
     return c
 
 
+_ISO_DATE = re.compile(r'\d{4}-\d{2}-\d{2}')
+
+
+def line_extras(c, rows):
+    """#158: Startdato og KAM på de viste linjer – kun aflæsning, intet gemmes.
+    Startdato = start_date_iso på netop den Cisco-linje (line_key, nuværende eksport), som slutdatoen kommer fra. Linjer
+    uden Cisco-linje (Kun i PMC) eller uden dato får tom startdato – der opfindes ingen dato.
+    KAM = QS ved sikkert match (renewal_rows.qs_id, #66), ellers PMC-arkets KAM for den matchede PMC-linje (samme forrang
+    som KAM-pakken, kam.py)."""
+    keys = [r['line_key'] for r in rows if r.get('line_key') and not r.get('start_iso')]
+    start, qkam, pkam = {}, {}, {}
+    try:
+        for i in range(0, len(keys), 500):
+            part = keys[i:i + 500]
+            start.update(c.execute(f"SELECT line_key,COALESCE(start_date_iso,'') FROM ccwr_lines WHERE line_key IN ({','.join('?' * len(part))})", part).fetchall())
+    except sqlite3.OperationalError:
+        pass
+    qids = [r['qs_id'] for r in rows if r.get('qs_id')]
+    pids = [r['pmc_id'] for r in rows if r.get('pmc_id') is not None]
+    try:
+        if qids:
+            qkam = dict(c.execute(f"SELECT id,TRIM(COALESCE(kam,'')) FROM qs_lines WHERE id IN ({','.join('?' * len(qids))})", qids).fetchall())
+    except sqlite3.OperationalError:
+        pass
+    try:
+        if pids:
+            pkam = dict(c.execute(f"SELECT id,TRIM(COALESCE(kam,'')) FROM pmc_rows WHERE id IN ({','.join('?' * len(pids))})", pids).fetchall())
+    except sqlite3.OperationalError:
+        pass
+    for r in rows:
+        if not r.get('start_iso'):
+            s = start.get(r.get('line_key') or '', '')
+            r['start_iso'] = s if _ISO_DATE.fullmatch(s or '') else ''
+        r['kam'] = qkam.get(r.get('qs_id')) or pkam.get(r.get('pmc_id')) or ''
+    return rows
+
+
 def _cisco_minors(c, parent):
     """Minor lines of a main line that is not in the overview's working list – read straight from Cisco's data (read-only)."""
     p = history._norm(parent)
     rows = []
     for r in c.execute("SELECT category,end_customer_name,end_customer_gu_name,product,description,serial,instance,parent_instance,contract_id,"
-                       "status,end_date_iso,service_level FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license') "
+                       "status,end_date_iso,service_level,start_date_iso FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license') "
                        "AND lower(COALESCE(major_minor,'')) LIKE 'minor%' AND parent_instance IN (?,?) LIMIT 500", (str(parent).strip(), p)):
         rows.append({'rid': 0, 'readonly': 1, 'src': 'cisco', 'category': r[0], 'customer': r[1] or '', 'gu_name': r[2] or '', 'product': r[3] or '',
                      'description': r[4] or '', 'serial': r[5] or '', 'instance': r[6] or '', 'parent_instance': r[7] or '', 'contract': r[8] or '',
                      'cisco_status': r[9] or '', 'end_iso': r[10] or '', 'service_level': r[11] or '', 'minor': 1, 'n_minor': 0, 'rule': 'minor_part',
+                     'start_iso': r[12] if _ISO_DATE.fullmatch(r[12] or '') else '',   # #158
                      'counts': 0, 'in_pmc': '', 'owner': '', 'owner_src': '', 'customer_status': '', 'comment': '', 'value': None,
                      'value_est_amt': None, 'est_note': '', 'ea': '', 'nav': '', 'signal': '', 'inelig': '', 'dear_optout': 0})
     return rows
@@ -1147,6 +1188,7 @@ def search(db, args):
         with sqlite3.connect(db) as c2:
             info = pmc.override_info(c2, [r['pmc_id'] for r in rows if r.get('pmc_id') is not None])
             prev = periods.lookup(c2, 'line', [r.get('ident') for r in rows])  # v1.23.0: tidligere perioder
+            line_extras(c2, rows)   # #158: Startdato og KAM til kolonnevalget
         for r in rows:
             if r.get('pmc_id') in info:
                 r['ov'] = info[r['pmc_id']]

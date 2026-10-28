@@ -32,6 +32,16 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Kolonnevalg i Fornyelsesoverblikket – #158 (ejerens beslutning 28-10-2026)
+- **Besluttet:** de 13 standardkolonner (Kunde, Produkt, Serienummer, Instansnummer, Service, Startdato, Slutdato, Ansvarlig, KAM,
+  Status på kunden, Tilbudsbehandling, Kommentar, Tilbudsnr.); andre kolonner som tilvalg; valget gemmes pr. medarbejderprofil
+  på serveren. Kun denne skærm. "Varelinjer" dækkes af Produkt (ingen ekstra kolonne). Ingen nye eksportkrav.
+- **Teknisk valg:** fast er kun markeringsfeltet og Kunde (rækkens navn og ＋ for minor-linjer). Valget gemmes i `user_prefs`
+  (som teamvalget) og logges ikke i aktivitetsloggen – det er en visningsindstilling, ikke forretningsdata. Et gammelt
+  browservalg ignoreres (det kan ikke sikkert knyttes til en profil). Tilbudsbehandling står ikke længere også i cellen
+  "Status på kunden". Kan ændres, hvis ejeren ønsker det.
+- **Ikke med:** versionsnummer (koordineres med Projektlederen); kolonnevalg på andre skærme (fx Subscriptions).
+
 ## Tilbud fra gentegningskladde – #75 (v1.38.0)
 
 - PR A (bygget 25-10-2026): booking med NEW efter ejerens beslutning 25-10-2026 – rent NEW-tilbud kan bookes og er ikke

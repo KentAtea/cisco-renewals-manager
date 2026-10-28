@@ -69,7 +69,7 @@ with sync_playwright() as p:
         pg.fill('#rnQ', 'TESTKUNDE UPSILON'); pg.wait_for_timeout(1500)
     def end_cell(n):
         rid = overview()[INST(n)]['rid']
-        return pg.locator(f'#rnRows tr[data-rid="{rid}"] td').nth(6)
+        return pg.locator(f'#rnRows tr[data-rid="{rid}"] td').nth(8)   # Slutdato (#158: Service og Startdato står foran)
     print('1) Fornyelsesoverblikket viser begge datoer i Slutdato:')
     open_overview()
     txt = end_cell(1).inner_text()

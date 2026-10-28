@@ -1,5 +1,5 @@
 """v1.39.3 (#146, Del A): Fornyelsesoverblik i B1-stil i brugerfladen – faner, opgavekort, filterpanel med antal,
-handlingsbjælke kun ved markering, kolonnevalg (kun i browseren), "x dage"-mærke, tastatur, oplæsning og 375 px.
+handlingsbjælke kun ved markering, kolonnevalg (#158: gemt på profilen), "x dage"-mærke, tastatur, oplæsning og 375 px.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE DELTA B1 A/S, TESTKUNDE EPSILON B1 A/S; Anna = administrator, Bo = Renewal). Kør fra repo-roden:
 python tests/renewal_b1_ui_test.py"""
@@ -136,21 +136,22 @@ with sync_playwright() as p:
 
     print('4) Tabel, kolonnevalg og "x dage":')
     heads = pg.eval_on_selector_all('#rnTable thead th', 'x=>x.filter(e=>getComputedStyle(e).display!=="none").map(e=>e.textContent.replace("▾","").trim())')
-    check(heads == ['', 'Kunde', 'Produkt', 'Slutdato', 'Status på kunden', 'Listepris (PMC)'], f'Standardkolonner ({heads})')
+    check(heads == ['', 'Kunde', 'Produkt', 'Serienummer', 'Instansnummer', 'Service', 'Startdato', 'Slutdato', 'Ansvarlig', 'KAM', 'Status på kunden',
+                   'Tilbudsbehandling', 'Kommentar', 'Tilbudsnr.'], f'Standardkolonner (#158: de 13 aftalte) ({heads})')
     pg.fill('#rnQ', 'FOCD0001'); wait_rows(1)
     d1 = pg.inner_text('#rnRows .crm-days'); cls = pg.get_attribute('#rnRows .crm-days', 'class')
     check(d1 == '20 dage' and 'soon' in cls, f'Slutdato har "x dage"-mærke, orange under 60 dage ({d1})')
     pg.fill('#rnQ', 'FOCD0003'); wait_rows(1)
     check(pg.inner_text('#rnRows .crm-days') == '200 dage' and 'soon' not in pg.get_attribute('#rnRows .crm-days', 'class'), 'Over 60 dage: gråt mærke')
     pg.fill('#rnQ', ''); wait_rows(6)
-    pg.click('#rnCols'); pg.check('#rnColsMenu input[data-col=owner]'); pg.wait_for_timeout(200)
-    check(pg.is_visible('#rnTable thead th:nth-child(10)'), 'Kolonnen Ansvarlig kan vælges')
+    pg.click('#rnCols'); pg.check('#rnColsMenu input[data-col=value]'); pg.wait_for_timeout(400)
+    check(pg.is_visible('#rnTable thead th:nth-child(18)'), 'Kolonnen Listepris (PMC) kan vælges')
     pg.reload(); pg.click('a.nav-item[href="#renewalPanel"]'); pg.wait_for_function("document.querySelectorAll('#rnRows tr[data-rid]').length>0", timeout=30000); pg.wait_for_timeout(800)
-    check(pg.is_visible('#rnTable thead th:nth-child(10)') and pg.evaluate("JSON.parse(localStorage.getItem('crm.cols.renewal')).includes('owner')"),
-          'Kolonnevalget huskes i browseren efter genindlæsning')
+    check(pg.is_visible('#rnTable thead th:nth-child(18)') and 'value' in (call('GET', '/api/me/cols?view=renewal', profile=ADMIN)[1].get('cols') or []),
+          'Kolonnevalget huskes på profilen efter genindlæsning (#158)')
     check(pg.get_attribute('#rnTabs [aria-selected=true]', 'data-tab') == 'team', 'Den valgte fane huskes i browseren')
     pg.click('#rnCols'); pg.click('#rnColsMenu [data-cols-reset]'); pg.wait_for_timeout(200)
-    check(not pg.is_visible('#rnTable thead th:nth-child(10)'), 'Standardkolonner nulstiller valget')
+    check(not pg.is_visible('#rnTable thead th:nth-child(18)'), 'Gendan standard nulstiller valget')
     pg.keyboard.press('Escape')
 
     print('5) Handlingsbjælke:')
