@@ -2619,14 +2619,18 @@ function cards(el,{items,active,onToggle}){
  el.__onToggle=onToggle}
 // Kolonnevalg: huskes kun i browseren (Kents svar 3, 26-10-2026). cols=[{n (1-baseret), key, label, def, fixed}]
 // #158 (ejerens beslutning 28-10-2026): med remote gemmes valget på medarbejderprofilen på serveren i stedet for i browseren.
-// remote={load:()=>Promise<{profile,saved,cols}>, save:vis=>Promise, reset:()=>Promise}. Uden profil gælder standarden (gemmes ikke).
+// remote={load:()=>Promise<{profile,saved,cols}>, save:vis=>Promise, reset:()=>Promise, profile:()=>browserens valgte profil}.
+// Uden profil gælder standarden (gemmes ikke). Et gem sendes kun, mens samme profil er valgt som den, valget blev hentet for.
 function colPicker({key,table,menu,cols,remote}){
  const st=document.createElement('style');document.head.append(st);
  const defaults=cols.filter(c=>c.def||c.fixed).map(c=>c.key);
  let vis=remote?defaults.slice():store.get(key,null);if(!Array.isArray(vis))vis=defaults;
- let who='',seq=0,dirty=false,chain=Promise.resolve();
- // gem i rækkefølge (hurtige klik må ikke overhale hinanden); et ventende kald efter et profilskift sendes ikke
- const send=f=>{dirty=true;const my=seq;chain=chain.then(()=>my===seq?f():null).catch(fail)};
+ let who='',whoKey=null,seq=0,pending=null,chain=Promise.resolve();
+ // Gem i rækkefølge (hurtige klik må ikke overhale hinanden). Lige før afsendelse kontrolleres, at det stadig er den profil,
+ // valget blev hentet for (AFL-159-3): ved profilskift – også i en anden fane – sendes et ventende kald aldrig, og den nye
+ // profils valg hentes. Kontrollen og afsendelsen sker i samme trin, så profilen ikke kan nå at skifte imellem.
+ const same=()=>whoKey!==null&&remote.profile()===whoKey;
+ const send=f=>{const my=seq;chain=chain.then(()=>{if(my!==seq)return null;if(!same()){load();return null}return f()}).catch(fail)};
  const sel=table.id?'#'+CSS.escape(table.id):'.'+[...table.classList].map(c=>CSS.escape(c)).join('.');
  function apply(){const hide=cols.filter(c=>!c.fixed&&!vis.includes(c.key));
   st.textContent=hide.map(c=>sel+'>thead>tr>th:nth-child('+c.n+'),'+sel+'>tbody>tr>td:nth-child('+c.n+')').join(',')+(hide.length?'{display:none}':'');
@@ -2634,15 +2638,18 @@ function colPicker({key,table,menu,cols,remote}){
   const t=menu.querySelector('[data-cols-note]');if(t)t.textContent=!remote?'Vælg kolonner. Valget huskes kun på denne pc.':who?'Vælg kolonner. Valget gemmes på din profil ('+who+').':'Vælg din profil for at gemme valget. Indtil da vises standardkolonnerne.'}
  const c_on=k=>{const c=cols.find(x=>x.key===k);return c&&(c.fixed||vis.includes(k))};
  const fail=e=>{const m='Kolonnevalget kunne ikke gemmes: '+(e&&e.message||'ukendt fejl');announce(m);const t=menu.querySelector('[data-cols-note]');if(t)t.textContent=m};
- function persist(){if(!remote){store.set(key,vis);return}dirty=true;if(!who)return;const v=vis.slice();send(()=>remote.save(v))}
+ function persist(){if(!remote){store.set(key,vis);return}if(!who){pending='save';return}const v=vis.slice();send(()=>remote.save(v))}
  menu.innerHTML='<span class="crm-sub" data-cols-note style="margin:0 4px 4px"></span>'+cols.filter(c=>!c.fixed).map(c=>'<label class="crm-opt"><input type="checkbox" data-col="'+H(c.key)+'"> '+H(c.label)+'</label>').join('')+'<button type="button" class="secondary" data-cols-reset>'+(remote?'Gendan standard':'Standardkolonner')+'</button>';
  menu.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.col;if(!k)return;vis=e.target.checked?[...new Set([...vis,k])]:vis.filter(x=>x!==k);persist();apply()});
- function reset(){vis=defaults.slice();if(!remote)store.set(key,vis);else if(who)send(()=>remote.reset());apply()}
+ // Gendan standard under indlæsning registreres og sendes, når profilen er kendt (AFL-159-3)
+ function reset(){vis=defaults.slice();if(!remote)store.set(key,vis);else if(who)send(()=>remote.reset());else pending='reset';apply()}
  menu.addEventListener('click',e=>{if(!e.target.closest('[data-cols-reset]'))return;reset();announce('Standardkolonnerne vises')});
  // Hent profilens valg. Et svar for en tidligere profil kasseres.
- async function load(){if(!remote)return;const my=++seq;dirty=false;who='';vis=defaults.slice();apply();
-  try{const d=await remote.load();if(my!==seq)return;who=d.profile||'';
-   if(dirty){if(who){const v=vis.slice();send(()=>remote.save(v))}}   // ændret, mens valget blev hentet: brugerens ændring gælder
+ async function load(){if(!remote)return;const my=++seq,key0=remote.profile();pending=null;who='';whoKey=null;vis=defaults.slice();apply();
+  try{const d=await remote.load();if(my!==seq)return;
+   if(remote.profile()!==key0){load();return}   // profilen er skiftet under hentningen: hent igen
+   who=d.profile||'';whoKey=who?key0:null;const p=pending;pending=null;
+   if(p){if(who){if(p==='reset')send(()=>remote.reset());else{const v=vis.slice();send(()=>remote.save(v))}}}   // ændret under hentningen: brugerens handling gælder
    else if(d.saved&&Array.isArray(d.cols))vis=[...new Set([...cols.filter(c=>c.fixed).map(c=>c.key),...d.cols.filter(k=>cols.some(c=>c.key===k))])];apply()}
   catch(e){if(my===seq)announce('Kolonnevalget kunne ikke hentes – standardkolonnerne vises')}}
  apply();if(remote)load();return {visible:()=>vis.slice(),reset,reload:load}}
@@ -2937,11 +2944,13 @@ S.cf=makeColFilter({prefix:'rn',table:document.querySelector('#renewalPanel .rn-
 // v1.39.3 (#146): kolonnevalg. #158 (ejerens beslutning 28-10-2026): de 13 standardkolonner i fast rækkefølge; valget gemmes
 // på medarbejderprofilen på serveren (/api/me/cols), ikke i browseren. Fast: markeringen og Kunde (rækkens navn og ＋ for minor-linjer).
 const COLS=[['sel','Valg',1],['customer','Kunde',1],['product','Produkt',1],['serial','Serienummer',1],['instance','Instansnummer',1],['service','Service',1],['start','Startdato',1],['category','Kategori',0],['end','Slutdato',1],['cisco_status','Cisco-status',0],['in_pmc','I PMC',0],['owner','Ansvarlig',1],['kam','KAM',1],['status','Status på kunden',1],['treatment','Tilbudsbehandling',1],['status_cat','Statuskategori',0],['comment','Kommentar',1],['value','Listepris (PMC)',0],['quote','Tilbudsnr.',1],['nav','Servicetilstand (E)',0],['tags','Mærker',0]];
-try{localStorage.removeItem('crm.cols.renewal')}catch(e){}   // #158: et gammelt browservalg tilhører ingen bestemt profil og bruges ikke
+try{localStorage.removeItem('crm.cols.renewal')}catch(e){}
+const colsProfile=()=>{try{return localStorage.getItem('crm_me')||''}catch(e){return ''}};   // samme kilde som fetch-wrapperens X-CRM-Profile   // #158: et gammelt browservalg tilhører ingen bestemt profil og bruges ikke
 async function colsCall(body){const r=await fetch('/api/me/cols'+(body?'':'?view=renewal'),body?{method:'POST',body:JSON.stringify(Object.assign({view:'renewal'},body))}:{}),d=await r.json();if(!r.ok)throw Error(d.error||'Serveren svarede '+r.status);return d}
 S.cols=U.colPicker({key:'crm.cols.renewal',table:E('rnTable'),menu:E('rnColsMenu'),cols:COLS.map(([k,l,d],i)=>({n:i+1,key:k,label:l,def:!!d,fixed:k==='sel'||k==='customer'})),
- remote:{load:()=>colsCall(null),save:cols=>colsCall({cols}),reset:()=>colsCall({reset:true})}});
-window.addEventListener('crm-profile',()=>S.cols.reload());   // profilskift uden genindlæsning (Min side): hent den nye profils valg
+ remote:{load:()=>colsCall(null),save:cols=>colsCall({cols}),reset:()=>colsCall({reset:true}),profile:colsProfile}});
+window.addEventListener('crm-profile',()=>S.cols.reload());
+window.addEventListener('storage',e=>{if(e.key==='crm_me')S.cols.reload()});   // profilskift i en anden fane   // profilskift uden genindlæsning (Min side): hent den nye profils valg
 window.renewalLoad=load;
 if(location.hash==='#renewalPanel')setTimeout(load,0);
 document.querySelectorAll('.sidebar a[href="#renewalPanel"]').forEach(a=>a.addEventListener('click',()=>setTimeout(load,0)));

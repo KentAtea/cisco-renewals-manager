@@ -189,6 +189,48 @@ with sync_playwright() as p:
         check(pr[3] == 'FOCK0004' and 'ikke registreret' in pr[6] and pr[7].startswith(DK(LINES[4][1])), f'Tidligere periode: oprindelig slutdato; startdato "ikke registreret" ({pr[:8]})')
         check(pg.locator('#rnRows tr.crm-prev-row input, #rnRows tr.crm-prev-row select').count() == 0, 'Rækken kan ikke markeres eller rettes')
 
+    print('6b) Kapløb (AFL-159-3): profilskift, mens en gemning venter, og Gendan standard under indlæsning:')
+    pg.keyboard.press('Escape')
+    bo_before = cols(REN)[1]['cols']
+    held, later, n_post = [], [], [0]   # kun den første gemning holdes tilbage; en senere gemning når serveren (så fejlen kan ses)
+    def hold_post(r):
+        if r.request.method != 'POST': return r.continue_()
+        n_post[0] += 1
+        if n_post[0] == 1: held.append(r)
+        else: later.append(urllib.parse.unquote(r.request.headers.get('x-crm-profile', ''))); r.continue_()
+    pg.route('**/api/me/cols*', hold_post)
+    toggle(pg, 'kam', False)            # 1. gemning (Anna) holdes tilbage hos serveren
+    toggle(pg, 'serial', False)         # 2. gemning venter i køen bag den første
+    pg.evaluate("localStorage.setItem('crm_me','Bo')")   # hurtigt profilskift – før crm-profile er udsendt
+    for _ in range(30):
+        if held: break
+        pg.wait_for_timeout(100)
+    check(len(held) == 1, f'Kun den første gemning er sendt, mens den venter ({len(held)})')
+    held.pop(0).continue_(); pg.wait_for_timeout(1500)
+    a_now, b_now = cols(ADMIN)[1]['cols'] or [], cols(REN)[1]['cols']
+    check(not later, f'Den ventende gemning sendes ikke efter profilskiftet ({later})')
+    check(b_now == bo_before, f'Bos gemte valg er uændret af Annas ventende ændring ({b_now})')
+    check('kam' not in a_now and 'serial' in a_now, f'Annas første ændring er gemt på Anna; den ventende er ikke gemt nogen steder ({a_now})')
+    check(heads(pg) == hb, 'Siden henter den nye profils (Bos) valg')
+    pg.unroute('**/api/me/cols*', hold_post)
+    pg.evaluate("localStorage.setItem('crm_me','Anna')"); reload(pg)
+    check(cols(ADMIN)[1]['saved'] and 'KAM' not in heads(pg), 'Anna har et gemt valg før næste forløb')
+    held_get = []
+    hold_get = lambda r: held_get.append(r) if r.request.method == 'GET' else r.continue_()
+    pg.route('**/api/me/cols*', hold_get)
+    pg.reload(); pg.wait_for_timeout(1200); openp(pg)
+    for _ in range(30):
+        if held_get: break
+        pg.wait_for_timeout(100)
+    pg.click('#rnCols'); pg.click('#rnColsMenu [data-cols-reset]'); pg.wait_for_timeout(300)
+    check(len(held_get) == 1 and cols(ADMIN)[1]['saved'], 'Gendan standard trykket, mens profilens valg stadig hentes')
+    held_get.pop(0).continue_(); pg.wait_for_timeout(1500)
+    check(cols(ADMIN)[1]['saved'] is False and heads(pg) == STANDARD,
+          'Når profilen er kendt, slettes det gemte valg, og standarden bliver stående (ikke det gamle valg)')
+    pg.unroute('**/api/me/cols*', hold_get); pg.keyboard.press('Escape')
+    reload(pg)
+    check(heads(pg) == STANDARD, 'Efter genindlæsning: standarden')
+
     print('7) 375 px:')
     ctxM, pm = browser(VIEWER, width=375)
     over = pm.evaluate("document.documentElement.scrollWidth>innerWidth+1")
