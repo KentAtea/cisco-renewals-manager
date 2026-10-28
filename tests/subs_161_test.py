@@ -96,6 +96,40 @@ check(r['new_period'] == 0 and x['status'] == 'Booket' and x['notice'] == 'Rette
 with sqlite3.connect(DB) as c:
     check(c.execute("SELECT COUNT(*) FROM period_history").fetchone()[0] == 0, 'Ingen historikposter opfundet ved genimport')
 
+print('3b) Ark i 1904-datosystemet (review AFL-162-2):')
+DB4 = os.path.join('tdb', 'subs_161_1904.db')
+for x in (DB4, DB4 + '-wal', DB4 + '-shm'):
+    if os.path.exists(x): os.remove(x)
+def sheet1904():
+    b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True, 'date_1904': True}); ws = wb.add_worksheet('Subscription Details-Header')
+    fd = wb.add_format({'num_format': 'dd-mm-yyyy'}); ws.write_row(0, 0, SH)
+    # Samme dato (02-05-2027) som datocelle og som tal uden datoformat (1904-tal = 1900-tal − 1462) i samme kolonner
+    for n, (sid, cust, rn_cell) in enumerate([('SubT161201', 'TESTKUNDE LIMA A/S', True), ('SubT161202', 'TESTKUNDE MIKE A/S', False)], 1):
+        ws.write_row(n, 0, [cust, 'E3-N-AIR', sid, 'Anna', 'I gang', 'Note ' + sid, sid, 'ACTIVE', '', '', '', 'USD', '100', ''])
+        if rn_cell: ws.write_datetime(n, 10, D(2027, 5, 2), fd); ws.write_number(n, 9, 46509 - 1462 - 1)
+        else: ws.write_number(n, 10, 46509 - 1462); ws.write_datetime(n, 9, D(2027, 5, 1), fd)
+    wb.close(); return b.getvalue()
+p4 = S.parse_file(sheet1904(), 'ark1904.xlsx')
+got = {x['sub_id']: (x['renewal'], x['end']) for x in p4['items']}
+check(got == {'SubT161201': ('2027-05-02', '2027-05-01'), 'SubT161202': ('2027-05-02', '2027-05-01')} and 'date1904' not in p4,
+      f'1904-ark: datocelle og tal uden datoformat giver samme datoer ({got})')
+check(S.norm_date(str(46509 - 1462), True) == '2027-05-02' and S.norm_date(str(25569 - 1462), True) == '1970-01-01'
+      and S.norm_date(str(25569 - 1463), True) == str(25569 - 1463), 'Årgrænsen 1970–2100 gælder også i 1904-systemet')
+S.setup(DB4)
+S.save(DB4, 'ark1904.xlsx', p4)
+rows4 = {x['sub_id']: x for x in S.search(DB4, {'window': 'all', 'show_inactive': '1', 'show_declined': '1'})['rows']}
+check(all(rows4[s]['renewal_iso'] == '2027-05-02' and rows4[s]['end_iso'] == '2027-05-01' for s in rows4), 'Listen viser 02-05-2027 for begge aftaler')
+items4 = period_status.sub_items(DB4, [('2027-04-01', '2027-05-31')], None, None)
+check(sorted((x['key'], x['period']) for x in items4) == [('SubT161201', '2027-05-02'), ('SubT161202', '2027-05-02')], f'Periodeplacering i samme periode ({items4 and [x["period"] for x in items4]})')
+with sqlite3.connect(DB4) as c:
+    sp4 = dict(c.execute('SELECT sub_id,status_period FROM sub_rows'))
+r4 = S.save(DB4, 'ark1904.xlsx', S.parse_file(sheet1904(), 'ark1904.xlsx'))
+with sqlite3.connect(DB4) as c:
+    h4 = c.execute('SELECT COUNT(*) FROM period_history').fetchone()[0]
+check(sp4 == {'SubT161201': '2027-05-02', 'SubT161202': '2027-05-02'} and r4['new_period'] == 0 and h4 == 0, f'Genimport af 1904-arket: ingen ny periode ({sp4}, {r4["new_period"]}, {h4})')
+p5 = S.parse_file('Subscription ID,End Customer,Renewal Date,End Date\nSubT161203,TESTKUNDE NOVEMBER A/S,46509,02 May 2027\n'.encode(), 'x.csv')
+check(p5['items'][0]['renewal'] == '2027-05-02', 'CSV bruger fortsat 1900-systemet')
+
 print('4) Tidligere importerede serietal (database fra før #161):')
 DB2 = os.path.join('tdb', 'subs_161_old.db')
 for x in (DB2, DB2 + '-wal', DB2 + '-shm'):

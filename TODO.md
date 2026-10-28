@@ -38,6 +38,7 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
   for denne skærm. Design C · Kompakt arbejdsfelt til detaljer under rækken.
 - **Årsag til tallet i Fornyelse:** Excel-datoceller (tal med datoformat) blev læst som rå tal; kun tekstdatoer kunne læses.
   Nu læses hver celle for sig (celletype og talformat), og et rent tal i en datokolonne (1970–2100) læses som Excel-dato.
+  Arkets datosystem (1900 eller 1904) gælder for begge slags celler (review AFL-162-2). CSV og allerede gemte tal bruger 1900.
 - **Teknisk valg (eksisterende data):** gemte serietal i `sub_rows`, `sub_lines` og `sub_sheet_rows` omskrives én gang ved
   opstart. Var perioden (`status_period`) sat ud fra slutdatoen, fordi Renewal Date ikke kunne læses, flyttes den til den læste
   dato – samme fornyelse, ingen historikpost, status og kommentar bevares. Kan ændres, hvis ejeren ønsker det.

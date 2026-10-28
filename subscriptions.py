@@ -59,14 +59,18 @@ def excel_serial(v,date1904=False,lo=1,hi=2958465):
 # Et rent tal i en datokolonne (fx en celle uden datoformat eller en CSV-celle) kan kun være en seriedato. Kun 1970–2100,
 # så andre tal aldrig bliver til en opdigtet dato.
 SERIAL_LO,SERIAL_HI=25569,73415
-def norm_date(v):
- """#161: datofelt fra en import. Et Excel-serietal bliver til ISO-dato; alt andet (tekstdatoer, tomt, ugyldigt) er uændret."""
- return excel_serial(v,lo=SERIAL_LO,hi=SERIAL_HI) or v
+D1904_DAYS=1462   # 1904-datosystemet (fx ældre Mac-Excel) tæller fra 1904-01-01: samme dato har et 1.462 lavere tal
+def norm_date(v,date1904=False):
+ """#161: datofelt fra en import. Et Excel-serietal bliver til ISO-dato i arkets eget datosystem (review AFL-162-2: også
+ i et 1904-ark); alt andet (tekstdatoer, tomt, ugyldigt) er uændret. Årgrænsen 1970–2100 gælder i begge systemer."""
+ off=D1904_DAYS if date1904 else 0
+ return excel_serial(v,date1904,lo=SERIAL_LO-off,hi=SERIAL_HI-off) or v
 def _norm_item_dates(parsed):
+ d1904=bool(parsed.pop('date1904',False))   # kun fra en XLSX-fil (_sheets); CSV har intet datosystem og bruger 1900
  for x in parsed['items']:
-  for k in ('renewal','end','start'):x[k]=norm_date(x.get(k,''))
+  for k in ('renewal','end','start'):x[k]=norm_date(x.get(k,''),d1904)
  for x in parsed['lines'] or []:
-  for k in ('renewal','end'):x[k]=norm_date(x.get(k,''))
+  for k in ('renewal','end'):x[k]=norm_date(x.get(k,''),d1904)
  return parsed
 def _norm_stored_dates(c):
  """#161: tidligere importer gemte Excel-serietal som tekst (fx '46509'). De omskrives én gang til ISO-dato – samme dato,
@@ -115,7 +119,7 @@ def _sheets(blob):
      elif cell.get('t') in (None,'n') and val and str(cell.get('s','')).isdigit() and int(cell.get('s')) in dates:val=excel_serial(val,d1904) or val   # #161: datocelle
      vals[ref.group()]=str(val).strip()
     if vals:rows.append(vals)
-   yield sh.get('name',''),rows
+   yield sh.get('name',''),rows,d1904
 
 def _csv_rows(blob):
  """Decode Cisco/Atea CSV (UTF-8 BOM or Windows-1252), detect common delimiters."""
@@ -189,7 +193,7 @@ def parse_file(blob,filename):
 
 def parse(blob):
  """Accept Cisco's line-level export and Atea's existing Header workbook."""
- for name,rows in _sheets(blob):
+ for name,rows,d1904 in _sheets(blob):
   if not rows:continue
   headers=rows[0]
   def col(label,occurrence=0):
@@ -210,7 +214,7 @@ def parse(blob):
     if item:
      lines.append({'sub_id':sid,'line_key':str(index),'item':item,'major_minor':get(v,'Major/Minor'),'quantity':get(v,'Quantity'),'description':get(v,'Suite Name') or get(v,'TF Groups'),'renewal':get(v,'Renewal Date'),'end':get(v,'End Date'),'unit_net_price':get(v,'Unit Net Price'),'unit_list_price':get(v,'Unit List Price'),'line_monthly':get(v,'Monthly Charge'),'line_currency':get(v,'Currency')})
    if not items:raise ValueError('Ingen subscriptions fundet')
-   return {'source':'Cisco Line Level','items':list(items.values()),'lines':lines}
+   return {'source':'Cisco Line Level','items':list(items.values()),'lines':lines,'date1904':d1904}
   if name.casefold()=='subscription details-header':
    if not col('Subscription ID'):raise ValueError('Mangler Subscription ID')
    items={}
@@ -221,7 +225,7 @@ def parse(blob):
     x={k:get(label) for k,label in FIELDS.items()};x['cisco_status']=get('Status',1) or get('Subscription Status');x['sub_id']=sid;x['auto_renew_term']=get('Auto Renewal Term')
     items[sid]=x
    if not items:raise ValueError('Ingen subscriptions fundet')
-   return {'source':'Atea Header','items':list(items.values()),'lines':None}
+   return {'source':'Atea Header','items':list(items.values()),'lines':None,'date1904':d1904}
  raise ValueError('Ukendt Subscription Excel-format. Forventet fane: Subscription Details-Line Level (Cisco) eller Subscription Details-Header (Atea).')
 
 def _roll_period(c,sid):
