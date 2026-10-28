@@ -40,7 +40,8 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
   (som teamvalget) og logges ikke i aktivitetsloggen – det er en visningsindstilling, ikke forretningsdata. Et gammelt
   browservalg ignoreres (det kan ikke sikkert knyttes til en profil). Tilbudsbehandling står ikke længere også i cellen
   "Status på kunden". Kan ændres, hvis ejeren ønsker det.
-- **Ikke med:** versionsnummer (koordineres med Projektlederen); kolonnevalg på andre skærme (fx Subscriptions).
+- **Version:** v1.39.7 (ejeren bad om ZIP v1.39.7 28-10-2026; PR #159 lagt sammen samme dag). Udlevering til teamet er ikke godkendt.
+- **Ikke med:** kolonnevalg på andre skærme (fx Subscriptions).
 
 ## Tilbud fra gentegningskladde – #75 (v1.38.0)
 
