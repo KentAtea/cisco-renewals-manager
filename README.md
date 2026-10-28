@@ -78,9 +78,9 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# Næste version (versionsnummer ikke besluttet) – Kolonnevalg i Fornyelsesoverblikket (#158, 28-10-2026)
+# v1.39.7 – Kolonnevalg i Fornyelsesoverblikket (#158, 28-10-2026)
 **Fornyelsesoverblikket viser nu 13 faste standardkolonner, og hver medarbejder kan selv vælge kolonner, som huskes på profilen.**
-Krav og udviklingsstart er godkendt af ejeren 28-10-2026 (#158). Versionsnummeret er ikke besluttet; `VERSION` er uændret.
+Krav og udviklingsstart er godkendt af ejeren 28-10-2026 (#158). Lagt sammen i PR #159. Versionsnummeret v1.39.7 er bestilt af ejeren 28-10-2026.
 
 - **Standardkolonner** (i denne rækkefølge): Kunde, Produkt, Serienummer, Instansnummer, Service, Startdato, Slutdato,
   Ansvarlig, KAM, Status på kunden, Tilbudsbehandling, Kommentar og Tilbudsnr. De øvrige (Kategori, Cisco-status, I PMC,
