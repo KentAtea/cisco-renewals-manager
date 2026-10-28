@@ -184,6 +184,45 @@ def set_team(c, name, team):
     return team
 
 
+# #158 (ejerens beslutning 28-10-2026): kolonnevalg pr. medarbejderprofil og visning – kun Fornyelsesoverblikket.
+# Serveren afgør profilen (aldrig et ID fra browseren). Ingen række = standardudvalget (også efter "Gendan standard").
+VIEW_PREFS = {'renewal': 'cols.renewal'}
+
+
+def get_cols(c, name, view):
+    """{'profile': navn eller '', 'saved': bool, 'cols': [...] eller None} for den valgte profil."""
+    if view not in VIEW_PREFS:
+        raise ValueError('Ukendt visning')
+    p = profile(c, name)
+    if not p:
+        return {'profile': '', 'saved': False, 'cols': None}
+    r = c.execute('SELECT value FROM user_prefs WHERE employee_id=? AND key=?', (p['id'], VIEW_PREFS[view])).fetchone()
+    try:
+        cols = json.loads(r[0]) if r else None
+    except ValueError:
+        cols = None
+    ok = isinstance(cols, list) and all(isinstance(k, str) for k in cols)
+    return {'profile': p['name'], 'saved': ok, 'cols': cols if ok else None}
+
+
+def set_cols(c, name, view, cols, allowed, reset=False):
+    """Gem (eller fjern ved reset) den valgte profils kolonnevalg. Kun kendte kolonnenøgler gemmes."""
+    if view not in VIEW_PREFS:
+        raise ValueError('Ukendt visning')
+    p = profile(c, name)
+    if not p:
+        raise Forbidden('Vælg din profil først. Kolonnevalget gemmes på profilen.')
+    if reset:
+        c.execute('DELETE FROM user_prefs WHERE employee_id=? AND key=?', (p['id'], VIEW_PREFS[view]))
+    else:
+        if not isinstance(cols, list) or len(cols) > 60:
+            raise ValueError('Ugyldigt kolonnevalg')
+        keep = list(dict.fromkeys(k for k in cols if isinstance(k, str) and k in allowed))
+        c.execute('INSERT INTO user_prefs(employee_id,key,value) VALUES(?,?,?) ON CONFLICT(employee_id,key) DO UPDATE SET value=excluded.value',
+                  (p['id'], VIEW_PREFS[view], json.dumps(keep)))
+    return get_cols(c, name, view)
+
+
 def _legacy_set_access(c, actor_name, employee_id, teams, is_admin, perms=None, reset=False):
     """Administrator sætter teams og administratorret for én medarbejder. Den sidste aktive administrator kan ikke
     fjernes. Køres i én skrivetransaktion, så to samtidige ændringer ikke kan fjerne den sidste administrator."""

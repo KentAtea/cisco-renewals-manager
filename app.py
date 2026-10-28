@@ -1294,6 +1294,11 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/me':   # v1.25.0: valgt testprofil, team og flueben (testsimulering)
    with sqlite3.connect(DB) as c:self.respond(200,users.me(c,self.profile_name()))
    return
+  elif p=='/api/me/cols':   # #158: profilens kolonnevalg (serveren afgør profilen)
+   from urllib.parse import parse_qs
+   view=parse_qs(urlparse(self.path).query).get('view',[''])[0]
+   with sqlite3.connect(DB) as c:self.respond(200,users.get_cols(c,self.profile_name(),view))
+   return
   elif p=='/api/update/status':   # fejlrettelse 22-10-2026: resultatet af den seneste ZIP-opdatering (ingen kundedata)
    try:st=json.loads((ROOT/'update_status.json').read_text(encoding='utf-8'))
    except (OSError,ValueError):st={}
@@ -1601,6 +1606,15 @@ class Handler(BaseHTTPRequestHandler):
   try:
    if p.startswith('/api/portal/'):   # #95 fase B (v1.39.0): kun via "Vis som kunde" i kundekartoteket – ingen anden indgang
     self.portal_post(p);return
+   if p=='/api/me/cols':   # #158: gem/gendan profilens kolonnevalg – kun egen profil (ingen ID fra browseren)
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>5000:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length))
+    view=str(d.get('view',''))
+    with sqlite3.connect(DB) as c:
+     if view=='renewal':users.require(c,self.profile_name(),'renewal')
+     self.respond(200,users.set_cols(c,self.profile_name(),view,d.get('cols'),renewal.VIEW_COLS,reset=bool(d.get('reset'))))
+    return
    if p=='/api/me/team':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>500:raise ValueError('Ugyldig forespørgsel')

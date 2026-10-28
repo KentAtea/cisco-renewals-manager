@@ -78,6 +78,24 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# Næste version (versionsnummer ikke besluttet) – Kolonnevalg i Fornyelsesoverblikket (#158, 28-10-2026)
+**Fornyelsesoverblikket viser nu 13 faste standardkolonner, og hver medarbejder kan selv vælge kolonner, som huskes på profilen.**
+Krav og udviklingsstart er godkendt af ejeren 28-10-2026 (#158). Versionsnummeret er ikke besluttet; `VERSION` er uændret.
+
+- **Standardkolonner** (i denne rækkefølge): Kunde, Produkt, Serienummer, Instansnummer, Service, Startdato, Slutdato,
+  Ansvarlig, KAM, Status på kunden, Tilbudsbehandling, Kommentar og Tilbudsnr. De øvrige (Kategori, Cisco-status, I PMC,
+  Statuskategori, Listepris (PMC), Servicetilstand (E) og Mærker) kan vælges til under **Kolonner …**.
+- **Nye kolonner:** *Service* er Ciscos serviceniveau (fx SNT) – ikke Servicetilstand (E). *Startdato* er Ciscos startdato for
+  netop den linje; mangler den, står der "ukendt", og for en afsluttet periode "ikke registreret" (der opfindes ingen dato).
+  *KAM* kommer fra QS ved et sikkert match, ellers fra PMC-arket. *Tilbudsbehandling* er behandlingen fra tilbud og
+  gentegningskladder (fx "I tilbud") – ikke Status på kunden, og den står nu kun i sin egen kolonne.
+- **Valget huskes på din profil** – også i en anden browser på samme pc/installation – og ikke længere kun i browseren.
+  En anden profil får aldrig dit valg. Uden valgt profil vises standardkolonnerne, og intet gemmes. **Gendan standard**
+  viser standardkolonnerne igen. Et gammelt kolonnevalg fra browseren bruges ikke.
+- Markeringsfeltet og Kunde kan ikke skjules (Kunde er rækkens navn og har ＋ for minor-linjer).
+- Uændret: status, kommentarer, historik, periodetal, bookinglåse, rettigheder, søgning og Excel-eksporten. Databasen får
+  ingen nye tabeller (valget gemmes i den eksisterende `user_prefs`).
+
 # v1.39.6 – Periodestatus: status i et valgt Cisco-kvartal og fælles tal (#153, 27-10-2026)
 **Fornyelsesoverblikket, Subscriptions og Min side viser nu status for de fornyelser, der udløber i en valgt periode.**
 Krav, version og udvikling er godkendt af ejeren 27-10-2026 (#153). Del 1 (PR #156) er beregningen, del 2 er skærmene.
