@@ -74,6 +74,7 @@ with sync_playwright() as p:
     t90 = pg.inner_text('#rnCount')
     pg.click('#rnMore summary'); pg.check('#rnEaOnly'); pg.wait_for_timeout(1500)
     tea = pg.inner_text('#rnCount')
+    pg.check('#rnFilters input[name=rnUdl][value=range]'); pg.wait_for_timeout(800)   # v1.39.6 (#153): Fra/Til dato ligger under Udløb → Datointerval
     pg.fill('#rnFrom', '2099-01-01'); pg.dispatch_event('#rnFrom', 'change'); pg.wait_for_timeout(1500)
     check(pg.inner_text('#rnCount').startswith('0 linjer') or ' 0 linjer' in pg.inner_text('#rnCount') or pg.locator('#rnRows tr[data-rid]').count() == 0, 'Fra-dato filtrerer')
     pg.click('#rnReset'); pg.wait_for_timeout(1500)

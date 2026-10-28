@@ -130,7 +130,9 @@ with sync_playwright() as p:
     opts = pg.eval_on_selector_all('#rnView option', 'x=>x.map(e=>e.textContent)')
     check(any(o.startswith('Mangler i PMC') for o in opts) and any(o.startswith('Historik') for o in opts) and any(o.startswith('Kun i PMC') for o in opts) and len(opts) >= 24,
           f'Mere → Kategori: alle de tidligere tal kan stadig vælges ({len(opts)} valg)')
-    check(pg.is_visible('#rnFrom') and pg.is_visible('#rnOwner') and pg.is_visible('#rnCstat') and pg.locator('#rnCstat option').count() >= 2, 'Mere: datoer, ansvarlig, kategori og Cisco-status')
+    check(pg.is_visible('#rnOwner') and pg.is_visible('#rnCstat') and pg.locator('#rnCstat option').count() >= 2, 'Mere: ansvarlig, kategori og Cisco-status')
+    # v1.39.6 (#153, ejerens tillæg): Fra/Til dato er flyttet fra "Mere" til Udløb → Datointerval (intet er fjernet)
+    check(pg.locator('#rnMore #rnFrom').count() == 0 and pg.locator('#rnRange #rnFrom').count() == 1, 'Fra/Til dato ligger under Udløb → Datointerval')
 
     print('4) Tabel, kolonnevalg og "x dage":')
     heads = pg.eval_on_selector_all('#rnTable thead th', 'x=>x.filter(e=>getComputedStyle(e).display!=="none").map(e=>e.textContent.replace("▾","").trim())')
@@ -199,8 +201,10 @@ with sync_playwright() as p:
     dash = pg.inner_text('#rnDash')
     check(pg.is_visible('#rnDash') and 'fornyelsesdashboard' in dash and 'Booket' in dash and pg.is_hidden('#rnTaskWrap'), 'Teamets dashboard viser måleren (opgavekortene er skjult)')
     check(not pg.is_visible('#rnHowto p') and (pg.click('#rnHowto summary') or True) and pg.is_visible('#rnHowto p'), 'Forklaringen ligger bag "? Sådan regnes tallene"')
-    kp = pg.inner_text('#rnKpis')
-    check('Til fornyelse' in kp and 'I gang' in kp and 'Booket' in kp and '%' in kp, f'Toplinjen viser Til fornyelse, I gang og Booket ({kp!r})')
+    # v1.39.6 (#153, PR B): toplinjens tre nøgletal er erstattet af periodekortene (samme tal, fælles formel)
+    kp = pg.inner_text('#rnPCards')
+    check(pg.is_hidden('#rnKpis') and 'Booket' in kp and 'Færdigbehandlet' in kp and 'Mangler booking' in kp and '%' in kp and 'Grundlag' in pg.inner_text('#rnBasis'),
+          f'Periodekortene viser Booket %, Færdigbehandlet %, Fravalgt og Mangler booking ({kp!r})')
     pg.click('#rnTabs [data-tab=me]'); wait_rows(2)
     pg.fill('#rnQ', 'FOCD0003'); wait_rows(1)
     check(rows() == 1 and 'søgning i alle linjer' in showing(), 'Søgning i Min arbejdsliste finder også andres linjer – og siger det')

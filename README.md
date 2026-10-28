@@ -78,22 +78,34 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.39.6 (under udvikling) – Periodestatus og fælles optælling, del 1: beregningen (#153, PR A)
-**Kun beregningen bag tallene – skærmene er uændrede, indtil del 2 (PR B, brugerfladen) kommer.** VERSION ændres først med
-del 2. Krav, version og udvikling er godkendt af ejeren 27-10-2026 (#153).
+# v1.39.6 – Periodestatus: status i et valgt Cisco-kvartal og fælles tal (#153, 27-10-2026)
+**Fornyelsesoverblikket, Subscriptions og Min side viser nu status for de fornyelser, der udløber i en valgt periode.**
+Krav, version og udvikling er godkendt af ejeren 27-10-2026 (#153). Del 1 (PR #156) er beregningen, del 2 er skærmene.
+Intet gemmes ved visning; database, import, eksport, rettigheder, bookinglåse, annullering og historik er uændrede.
 
-- **Status følger fornyelsen i perioden:** vælger man et datointerval eller ét/flere Cisco-kvartaler, tælles den fornyelse,
-  der udløber dér – ikke den dato, bookingen blev lavet. Eksempel: udløb 03-01-2027, booket til 03-01-2028. Kvartalet med
-  03-01-2027 viser Booket og den nye dækningsdato 03-01-2028 for sig. Kvartalet med 03-01-2028 vurderer den næste fornyelse.
-- **Tidligere perioder tæller med i deres eget kvartal,** også efter Ciscos forlængelse (fra periodehistorikken – kun
-  læsning). Samme fornyelse tælles aldrig to gange, og to fornyelser blandes ikke sammen.
-- **Fælles tal:** Booket % = Booket / alle fornyelser i perioden. Færdigbehandlet % = (Booket + Fravalgt) / samme grundlag.
-  Fravalgt tæller ikke som "mangler booking". 100 fornyelser, 50 Booket og 50 Fravalgt = 50 % Booket, 100 % færdigbehandlet
-  og 0 mangler booking – i Fornyelsesoverblikket, Subscriptions og på Min side.
-- **"Vis fravalgte"** skjuler kun fravalgte linjer i listen. Tallene ændres ikke.
-- Subscriptions tælles pr. aftale. Intet gemmes eller ændres; bookinglåse, annullering, import og historik er som før.
+- **Vælg et Cisco-kvartal:** i filterpanelets "Udløb" (Fornyelsesoverblik) og i "Fornyelsesdato" (Subscriptions) kan man nu
+  vælge **Cisco-kvartal** (ét eller flere, fx "FY27 Q2 (nov–jan)") eller **Datointerval** (Fra/Til dato er flyttet hertil fra
+  "Mere"). Kvartalerne kan også vælges med knapperne ved kortene – det er det samme valg begge steder. Mindst ét kvartal er
+  altid valgt. Ved hvert kvartal står antallet af fornyelser.
+- **Status følger fornyelsen i perioden – ikke bookingdatoen.** Eksempel: udløb 03-01-2027, booket til 03-01-2028. Kvartalet
+  med 03-01-2027 viser Booket, også efter Ciscos forlængelse. Rækken står med den oprindelige dato, "Ny dækning til
+  03-01-2028" under og "Afsluttet periode" ved status. Den kan ikke markeres eller rettes. Kvartalet med 03-01-2028 vurderer
+  den næste fornyelse.
+- **Fire kort med samme tal tre steder:** Booket %, Færdigbehandlet % (Booket + Fravalgt), Fravalgt og Mangler booking
+  (Ikke behandlet + I gang). De erstatter tallene øverst i Fornyelsesoverblikket og "Aftaler i visningen · Ikke behandlet · I
+  gang · Booket" i Subscriptions. Klik på et kort viser de linjer/aftaler i listen. Kortene ændrer sig ikke, når man vælger et
+  statusfilter eller "Vis fravalgte". "? Sådan regnes tallene" forklarer formlen. 100 fornyelser, 50 Booket og 50 Fravalgt =
+  50 % Booket, 100 % færdigbehandlet og 0 mangler booking.
+- **"Vis fravalgte" er fra som standard** i begge overblik. Fravalgte skjules kun i listen – aldrig i tallene. "Viser …"-linjen
+  siger, hvor mange der er skjult ("Vis dem"). Vælger man Fravalgt (statusfilter, kort eller Dyre fravalg), vises de.
+  Subscriptions' "Skjul fravalgte" er erstattet af "Vis fravalgte" i filterrækken. En søgning viser fortsat alle linjer.
+- **Min side:** ny række "Status i kvartalet" med de samme fire kort for linjerne i det nuværende Cisco-kvartal (følger Mine
+  tal/Teamets tal) og én linje for Subscriptions (aftaler – lægges ikke sammen med linjer). Klik åbner Fornyelsesoverblikket
+  med samme kvartal og filter.
+- **Ikke med:** foreløbig næste periode (#88 del 2), beløb/bookingomsætning og nye regler for fravalgsårsager (TODO 41).
+  Kvartalsmål og Konkurrence på Min side er uændrede og lægger fortsat linjer og subscriptions sammen.
 
-Tests: `tests/period_status_test.py` (ny).
+Tests: `tests/period_status_test.py` (beregningen) og `tests/period_status_ui_test.py` (ny, skærmene).
 
 # v1.39.5 – Min side i nyt design B1 (#146 Del C, 27-10-2026)
 **Kun Min side er ændret.** Tal, regler, beregninger, database, import, eksport og rettigheder er uændrede, og siden henter

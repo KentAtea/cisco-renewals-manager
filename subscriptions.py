@@ -356,6 +356,11 @@ def period_cat(x):
  if lc=='expired' and grace_left(x) is None:return 'declined',EXPIRED_REASON
  return ('in_progress' if st=='i gang' else 'none'),''
 
+# v1.39.6 (#153, PR B): klik på et periodekort viser aftalerne i kortets kategorier (samme regel som tallet: period_cat)
+PERIOD_CARDS={'p_booked':('booked',),'p_done':('booked','declined'),'p_declined':('declined',),'p_missing':('none','in_progress')}
+# Review AFL-157-2: statusfilterets øvrige valg som kategorier for tidligere perioder (Opsagt/Udløbet/Kræver handling: ingen)
+CARD_CATS={'booked':('booked',),'declined':('declined',),'in_progress':('in_progress',),'unhandled':('none',),'cancelled':(),'expired':(),'focus':()}
+
 def current_periods(db):
  """v1.39.6 (#153, review AFL-156-2): {subscription-ID: [nuværende periode]} for ALLE aftaler – også opsagte og udløbne.
  Bruges af Min uge (work_lines) og periodeopslaget, så en tidligere periode aldrig tælles oven i samme fornyelse."""
@@ -433,7 +438,7 @@ def search(db,args,_skip=None,_raw=False):
  card=args.get('card','')
  show_declined=args.get('show_declined','')=='1'
  show_inactive=args.get('show_inactive','')=='1'
- if card not in ('','total','booked','in_progress','declined','unhandled','cancelled','expired','focus'):
+ if card not in ('','total','booked','in_progress','declined','unhandled','cancelled','expired','focus')+tuple(PERIOD_CARDS):
   card=''
  # v1.39.4 (#146 Del B): fanen "Mine aftaler" (scope=me) = aftaler, hvor profilen er ansvarlig. Navnet sættes af serveren
  # (profilen), aldrig af browseren; samme navneopslag (navn, initialer, aliaser) som ansvarlig-kolonnen. Uden profil: ingen.
@@ -520,6 +525,7 @@ def search(db,args,_skip=None,_raw=False):
  focus_due=[x for x in base if due(x)]
  focus_expired=sum(x['renewal_iso']<today for x in focus_due)
  if card=='focus':filtered=focus_due
+ elif card in PERIOD_CARDS:filtered=[x for x in base if period_cat(x)[0] in PERIOD_CARDS[card]]   # v1.39.6 (PR B): periodekortene
  elif card and card!='total':filtered=[x for x in base if status_group(x)==card]
  else:filtered=base if show_declined else [x for x in base if status_group(x)!='declined']
  if _raw:return filtered
@@ -542,14 +548,24 @@ def search(db,args,_skip=None,_raw=False):
  with sqlite3.connect(db) as c:prev=periods.lookup(c,'sub',[x['sub_id'] for x in page])
  page=[dict(x,prev=prev.get(x['sub_id'],[])) for x in page]
  period=None
+ ok=None   # periodens grundlag følger fanen "Mine aftaler"/ansvarlig og serverens kundeafgrænsning
+ if mine is not None:ok=lambda a:bool(mine) and a==mine
+ elif owner=='__unassigned__':ok=lambda a:not (a or '').strip()
+ elif owner:ok=lambda a:a==owner
+ only_set=only if isinstance(only,set) else None
  if not q and (qranges or (str(args.get('period',''))=='1' and (from_date or to_date))):   # v1.39.6 (#153): periodestatus for vinduet (nuværende + tidligere perioder)
   rs=qranges or period_status.ranges({'efrom':from_date,'eto':to_date})
-  ok=None
-  if mine is not None:ok=lambda a:bool(mine) and a==mine
-  elif owner=='__unassigned__':ok=lambda a:not (a or '').strip()
-  elif owner:ok=lambda a:a==owner
-  period=period_status.window(db,rs,'sub',ok,show_declined=show_declined,only=only if isinstance(only,set) else None) if rs else None   # review AFL-156-2: samme kundeafgrænsning
- return {'period':period,'measure':measure,'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all,'scope':'me' if mine is not None else '','me':mine or '','source':source}
+  # Review AFL-157-2: tidligere perioder følger det valgte kort/statusfilter (som listen) – målingerne gør ikke
+  pcats=PERIOD_CARDS.get(card) or CARD_CATS.get(card)
+  period=period_status.window(db,rs,'sub',ok,show_declined=show_declined or card in ('declined','p_declined','p_done'),only=only_set,cats=pcats) if rs else None   # review AFL-156-2: samme kundeafgrænsning
+ # v1.39.6 (PR B): antal ved hvert Cisco-kvartal = periodens grundlag (samme tal som kortene) – ét opslag for alle ni kvartaler.
+ # Kun når siden beder om det (qcounts=1), så andre kald (fx Min side) ikke betaler for opslaget.
+ opts=period_status.quarter_options()
+ if str(args.get('qcounts',''))=='1':
+  qitems=period_status.sub_items(db,[(opts[0]['from'],opts[-1]['to'])],ok,only_set)
+  qopts=[dict(o,n=sum(1 for x in qitems if o['from']<=x['period']<=o['to'])) for o in opts]
+ else:qopts=opts
+ return {'quarter_options':qopts,'declined_hidden':0 if (show_declined or card) else stats['declined'],'period':period,'measure':measure,'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all,'scope':'me' if mine is not None else '','me':mine or '','source':source}
 
 
 def sheet(db,args):

@@ -1042,6 +1042,7 @@ def _prep(c, args):
     """v1.39.3 (#146): kopi af argumenterne med brugerens ansvarlig-værdier til fanen "Min arbejdsliste" (scope=me)."""
     a = dict(args)
     a.pop('_mine', None)   # kun serveren sætter listen
+    a.pop('_declined_hidden', None)   # v1.39.6 (PR B): kun serveren tæller de skjulte fravalgte
     if str(a.get('scope', '')) == 'me' or 'me' in a:
         a['_mine'] = my_owners(c, a.get('me', ''))
     return a
@@ -1079,18 +1080,22 @@ def _list_clause(c, args, db=None, links=None):
             clause, params, exact = ec, ep, True
     if db is not None:
         clause, params = _cat_clause(c, db, clause, params, args, links)
-        if str(args.get('declined', '')) == 'hide' and not raw:
-            clause, params = _hide_declined(c, db, clause, params, links)
+        # v1.39.6 (PR B): et valgt statusfilter med Fravalgt viser altid de fravalgte (skærmen slår "Vis fravalgte" til)
+        if str(args.get('declined', '')) == 'hide' and not raw and statuses.DECLINED not in _cats(args):
+            clause, params = _hide_declined(c, db, clause, params, links, args)
     return clause, params, exact
 
 
-def _hide_declined(c, db, clause, params, links=None):
+def _hide_declined(c, db, clause, params, links=None, args=None):
     """v1.39.6 (#153): "Vis fravalgte" fra = linjer i kategorien Fravalgt vises ikke i listen. Kun en visning: dashboardet,
-    periodens målinger og linjens status/historik er uændrede. En søgning viser altid alle linjer."""
+    periodens målinger og linjens status/historik er uændrede. En søgning viser altid alle linjer.
+    PR B: antallet af skjulte linjer gemmes i args['_declined_hidden'] (til "· 12 fravalgte skjult · Vis dem")."""
     links = pmc.quote_links(db) if links is None else links
     rows = [dict(r) for r in c.execute(f'SELECT rid,ident,customer_status,nav,pmc_id,instance,serial,end_iso FROM renewal_rows WHERE {clause}', params)]
     offers = _offers(c, [r['pmc_id'] for r in rows])
     keep = [r['rid'] for r in rows if classify_row(r, offers, links)[0] != statuses.DECLINED]
+    if isinstance(args, dict):
+        args['_declined_hidden'] = len(rows) - len(keep)
     return f'({clause}) AND rid IN (SELECT value FROM json_each(?))', list(params) + [json.dumps(keep)]
 
 
@@ -1118,6 +1123,13 @@ def search(db, args):
         else:
             dclause, dparams = clause, params
         dash = _dashboard(c, dclause, dparams, links)
+        # v1.39.6 (PR B, designspec #153 afsnit 5): kortene øverst følger ikke statusfilteret og "Vis fravalgte" (tallet hopper
+        # ikke, når man klikker et kort) – samme grundlag som dashboardet, blot uden statusfilteret.
+        if _cats(args) and not single:
+            kclause, kparams = _where(args, dash=True)
+            kpi = _dashboard(c, kclause, kparams, links)
+        else:
+            kpi = dash
         cards = _cached(c, db, 'cards', lambda: _cards(c))
         # v1.39.3 (#146): tal til faner og opgavekort. Teamets tal (alle ansvarlige) og – med en profil – brugerens egne.
         today = datetime.date.today().isoformat()
@@ -1171,8 +1183,25 @@ def search(db, args):
     out = {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
            'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi, 'dashboard': dash,
            'vcounts': vcounts, 'vcounts_me': vcounts_me, 'me': str(args.get('me', '') or ''), 'mine': len(args.get('_mine') or [])}
+    out['kpi'] = kpi
+    out['quarter_options'] = period_status.quarter_options()   # v1.39.6 (PR B): kvartalerne i "Udløb" og chips ved kortene
+    out['declined_hidden'] = int(args.get('_declined_hidden') or 0)
     out['period'] = period_window(db, args)
     return out
+
+
+def _period_filters(args):
+    """v1.39.6 (#153): det, periodens grundlag følger ud over vinduet – fanen "Min arbejdsliste"/ansvarlig (owner_ok) og
+    (PR B) filterpanelets "Type" (types). args skal være forberedt med _prep (scope=me -> _mine)."""
+    owner = str(args.get('owner', '')).strip()
+    owner_ok = None
+    if str(args.get('scope', '')) == 'me':
+        mine = set(args.get('_mine') or [])
+        owner_ok = lambda o: (o or '') in mine
+    elif owner:
+        owner_ok = lambda o: (o or '') == owner
+    types = {x for x in str(args.get('type', '')).split(',') if x in TYPES}
+    return owner_ok, (types if types and len(types) < len(TYPES) else None)
 
 
 def period_window(db, args):
@@ -1184,14 +1213,12 @@ def period_window(db, args):
     rs = period_status.ranges(args)
     if not rs:
         return None
-    owner = str(args.get('owner', '')).strip()
-    owner_ok = None
-    if str(args.get('scope', '')) == 'me':
-        mine = set(args.get('_mine') or [])
-        owner_ok = lambda o: (o or '') in mine
-    elif owner:
-        owner_ok = lambda o: (o or '') == owner
-    return period_status.window(db, rs, 'line', owner_ok, show_declined=str(args.get('declined', '')) != 'hide')
+    owner_ok, types = _period_filters(args)
+    cats = set(_cats(args))
+    # PR B: de skrivebeskyttede rækker fra tidligere perioder følger listens statusfilter (målingerne gør ikke). Review
+    # AFL-157-2: filteret anvendes i period_status.window før visningsgrænsen, så intet match og intet antal går tabt.
+    return period_status.window(db, rs, 'line', owner_ok, show_declined=str(args.get('declined', '')) != 'hide' or statuses.DECLINED in cats,
+                                types=types, cats=cats or None)
 
 
 def view_counts(c, mine=None):
@@ -1290,6 +1317,12 @@ def facets(db, args):
         out['ea'] = c.execute(f'SELECT COUNT(*) FROM renewal_rows WHERE {ec}', ep).fetchone()[0]
         mc, mp, _ = _list_clause(c, dict(args, minor='show'), db, links)
         out['minor'] = c.execute(f'SELECT COUNT(*) FROM renewal_rows WHERE ({mc}) AND minor=1', mp).fetchone()[0]
+    # v1.39.6 (PR B, ejerens tillæg #153): antal ved hvert Cisco-kvartal i "Udløb" = periodens grundlag (nuværende og
+    # tidligere perioder, samme tal som kortene) for fanen/ansvarlig og type – ét periodeopslag for alle ni kvartaler.
+    opts = period_status.quarter_options()
+    owner_ok, types = _period_filters(args)
+    items = period_status.line_items(db, [(opts[0]['from'], opts[-1]['to'])], owner_ok, types)
+    out['quarters'] = [dict(o, n=sum(1 for x in items if o['from'] <= x['period'] <= o['to'])) for o in opts]
     return out
 
 
