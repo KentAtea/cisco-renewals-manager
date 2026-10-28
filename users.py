@@ -184,9 +184,10 @@ def set_team(c, name, team):
     return team
 
 
-# #158 (ejerens beslutning 28-10-2026): kolonnevalg pr. medarbejderprofil og visning – kun Fornyelsesoverblikket.
-# Serveren afgør profilen (aldrig et ID fra browseren). Ingen række = standardudvalget (også efter "Gendan standard").
-VIEW_PREFS = {'renewal': 'cols.renewal'}
+# #158 (ejerens beslutning 28-10-2026): kolonnevalg pr. medarbejderprofil og visning – Fornyelsesoverblikket.
+# #161 (28-10-2026): også Subscriptions (egen nøgle, eget udvalg). Serveren afgør profilen (aldrig et ID fra browseren).
+# Ingen række = standardudvalget (også efter "Gendan standard").
+VIEW_PREFS = {'renewal': 'cols.renewal', 'subs': 'cols.subs'}
 
 
 def get_cols(c, name, view):

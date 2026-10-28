@@ -60,10 +60,10 @@ check(users.get_cols(c, '', 'renewal') == {'profile': '', 'saved': False, 'cols'
 c.execute('UPDATE employees SET active=0 WHERE id=2')
 check(users.get_cols(c, 'Bo', 'renewal')['profile'] == '', 'En deaktiveret profil får ikke sit valg')
 c.execute('UPDATE employees SET active=1 WHERE id=2')
-try:
-    users.get_cols(c, 'Anna', 'subs'); check(False, 'Kun Fornyelsesoverblikket kan gemmes')
+try:   # #161: Subscriptions ('subs') har nu sin egen visning; ukendte visninger afvises stadig
+    users.get_cols(c, 'Anna', 'ukendt'); check(False, 'Kun kendte visninger kan gemmes')
 except ValueError:
-    check(True, 'Kun Fornyelsesoverblikket kan gemmes (andre visninger afvises)')
+    check(True, 'Kun kendte visninger kan gemmes (ukendte visninger afvises)')
 c.execute("INSERT OR REPLACE INTO user_prefs(employee_id,key,value) VALUES(3,'cols.renewal','{ikke json')")
 check(users.get_cols(c, 'Carl', 'renewal') == {'profile': 'Carl', 'saved': False, 'cols': None}, 'En ødelagt værdi giver standarden (ingen fejl)')
 check(c.execute("SELECT value FROM user_prefs WHERE employee_id=1 AND key='team'").fetchone() is None, 'Teamvalget (samme tabel) er uberørt')

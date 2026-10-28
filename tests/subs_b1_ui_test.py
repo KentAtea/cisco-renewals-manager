@@ -1,6 +1,6 @@
 """v1.39.4 (#146 Del B): Subscriptions i B1-stil i brugerfladen – faner (Mine/Teamets/Alle aftaler), fire nøgletalskort
 (nøgletal = liste), filterrække og "Flere filtre og kolonner", markering og fælles handlingsbjælke (nulstilles ved filterskift,
-"Markér alle" kun for viste rækker), detaljepanel (fokus tilbage til rækken, filtre bevares), kolonnevalg kun i browseren,
+"Markér alle" kun for viste rækker), detaljer (fokus tilbage til rækken, filtre bevares), kolonnevalg (fra #161 gemt på profilen),
 skrivebeskyttet visning, tastatur og 375 px uden vandret rulning af siden.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE … A/S; Anna = administrator, Bo = Renewal, Carl = kun Se på Subscriptions). Kør fra repo-roden:
@@ -234,16 +234,21 @@ with sync_playwright() as p:
           'En efterfølgende gemning gemmer A, og markeringen forsvinder')
     pg.unroute('**/api/subscriptions/edit'); pg.click('#subDetailClose'); settle(300)
 
-    print('6) Kolonnevalg (kun i browseren):')
+    # #161 (ejerens beslutning 28-10-2026): erstatter v1.39.4-reglen "kun i browseren" – valget gemmes på profilen (se også subs_161_ui_test)
+    print('6) Kolonnevalg (gemt på profilen, #161):')
     heads = lambda: pg.eval_on_selector_all('#subTable thead th', 'x=>x.filter(e=>getComputedStyle(e).display!=="none").map(e=>e.textContent.replace("▾","").trim())')
-    check(heads() == ['', 'Kunde', 'Produkt', 'Fornyelsesdato', 'Ansvarlig', 'Status'], f'Standardkolonner ({heads()})')
-    pg.evaluate("document.getElementById('subMore').open=true"); settle(200); pg.check('#subColsMenu input[data-col=po]'); settle(200)
-    check('PO' in heads() and 'po' in (pg.evaluate("localStorage.getItem('crm_cols_subs')") or ''), 'PO vises og huskes i browseren')
+    STD = ['', 'Kunde', 'Subscription ID', 'Produkt / offer', 'Service ansvarlig', 'Status', 'Notice / kommentar', 'Fornyelse', 'Slut', 'Månedspris', 'Valuta', 'PO']
+    check(heads() == STD, f'Standardkolonner ({heads()})')
+    pg.evaluate("document.getElementById('subColsPop').open=true"); settle(200); pg.uncheck('#subColsMenu input[data-col=po]'); settle(600)
+    saved = call('GET', '/api/me/cols?view=subs', profile=ADMIN)[1]
+    check('PO' not in heads() and saved['saved'] and 'po' not in saved['cols'] and pg.evaluate("localStorage.getItem('crm_cols_subs')") is None,
+          'PO skjules, og valget gemmes på profilen (ikke i browseren)')
     pg.reload(); pg.wait_for_timeout(1200); pg.click('a.nav-item[href="#subPanel"]'); pg.wait_for_function("document.querySelectorAll('#subRows tr[data-sid]').length>0", timeout=30000); settle()
-    check('PO' in heads(), 'Kolonnevalget er bevaret efter genindlæsning')
+    check('PO' not in heads(), 'Kolonnevalget er bevaret efter genindlæsning')
     check(pg.get_attribute('#subTabs [aria-selected=true]', 'data-tab') == 'team', 'Den valgte fane huskes i browseren')
-    pg.evaluate("document.getElementById('subMore').open=true"); settle(200); pg.click('#subColsMenu [data-cols-reset]'); settle(200)
-    check('PO' not in heads(), 'Standardkolonner kan gendannes')
+    pg.evaluate("document.getElementById('subColsPop').open=true"); settle(200); pg.click('#subColsMenu [data-cols-reset]'); settle(600)
+    check(heads() == STD and call('GET', '/api/me/cols?view=subs', profile=ADMIN)[1]['saved'] is False, 'Gendan standard')
+    pg.evaluate("document.getElementById('subColsPop').open=false")
     pg.screenshot(path='shots/subs_b1_desktop.png', full_page=True) if os.makedirs('shots', exist_ok=True) is None else None
 
     print('7) Skrivebeskyttet visning (Carl: kun Se):')
@@ -272,8 +277,10 @@ with sync_playwright() as p:
     cols = mp.evaluate("getComputedStyle(document.getElementById('subStats')).gridTemplateColumns.split(' ').length")
     check(cols == 2, f'Kortene står to og to ({cols} kolonner)')
     mp.click('#subRows [data-open] >> nth=0'); mp.wait_for_timeout(500)
-    box = mp.eval_on_selector('#subDetail', 'e=>e.getBoundingClientRect().width'); lst = mp.eval_on_selector('#subListRegion', 'e=>e.getBoundingClientRect().top'); dt = mp.eval_on_selector('#subDetail', 'e=>e.getBoundingClientRect().top')
-    check(box >= 300 and dt < lst and mp.evaluate('document.documentElement.scrollWidth') <= 376, f'Detaljepanelet fylder bredden og står over listen ({box:.0f} px)')
+    # #161 (design C): detaljerne foldes ud direkte under aftalens kort i listen (tidligere: panel over listen)
+    box = mp.eval_on_selector('#subDetail', 'e=>e.getBoundingClientRect().width'); row = mp.eval_on_selector('#subRows tr.crm-row-open', 'e=>e.getBoundingClientRect().bottom'); dt = mp.eval_on_selector('#subDetail', 'e=>e.getBoundingClientRect().top')
+    lw = mp.eval_on_selector('#subListRegion', 'e=>e.clientWidth')
+    check(box >= lw - 20 and dt >= row - 1 and mp.evaluate('document.documentElement.scrollWidth') <= 376, f'Detaljerne fylder bredden under aftalens kort ({box:.0f} px)')
     tgt = mp.eval_on_selector_all('#subDetailClose, #subTabs [role=tab], #subStats [data-card]', 'x=>Math.min(...x.map(e=>e.getBoundingClientRect().height))')
     check(tgt >= 44, f'Berøringsflader mindst 44 px ({tgt:.0f})')
     mp.screenshot(path='shots/subs_b1_375.png', full_page=True); m.close()

@@ -1612,8 +1612,9 @@ class Handler(BaseHTTPRequestHandler):
     d=json.loads(self.rfile.read(length))
     view=str(d.get('view',''))
     with sqlite3.connect(DB) as c:
-     if view=='renewal':users.require(c,self.profile_name(),'renewal')
-     self.respond(200,users.set_cols(c,self.profile_name(),view,d.get('cols'),renewal.VIEW_COLS,reset=bool(d.get('reset'))))
+     if view in ('renewal','subs'):users.require(c,self.profile_name(),view)   # #161: Subscriptions kræver Se på Subscriptions
+     allowed={'renewal':renewal.VIEW_COLS,'subs':subscriptions.VIEW_COLS}.get(view,())
+     self.respond(200,users.set_cols(c,self.profile_name(),view,d.get('cols'),allowed,reset=bool(d.get('reset'))))
     return
    if p=='/api/me/team':
     length=int(self.headers.get('Content-Length','0'))
