@@ -128,8 +128,13 @@ with sync_playwright() as p:
         hrefs = [h for h, _ in pg.evaluate(VISIBLE)]
         i = hrefs.index('#basketPanel') if '#basketPanel' in hrefs else -1
         check(cols == 2 and i > 0 and hrefs[i - 1] == '#managePanel', f'{w} px: menuen i to kolonner, Gentegningskladder lige efter Gemte tilbud ({cols})')
-        sw = pg.evaluate("[document.documentElement.scrollWidth,document.documentElement.clientWidth,document.querySelector('.sidebar').scrollWidth,document.querySelector('.sidebar').clientWidth]")
-        check(sw[2] <= sw[3] and sw[0] <= sw[1], f'{w} px: ingen vandret rulning ({sw})')
+        # Også med en bred reserve-skrifttype (Inter følger ikke med programmet, så GitHub-maskinen og mange pc'er bruger en anden):
+        # menuens indhold skal blive inden for sin kolonne
+        for font in ('', "'DejaVu Sans'", "'Liberation Sans'"):
+            if font: pg.add_style_tag(content=f'*{{font-family:{font}!important}}'); pg.wait_for_timeout(200)
+            sw = pg.evaluate("[document.documentElement.scrollWidth,document.documentElement.clientWidth,document.querySelector('.sidebar').scrollWidth,document.querySelector('.sidebar').clientWidth]")
+            wide = pg.evaluate("[...document.querySelectorAll('.sidebar .nav-item')].filter(a=>a.offsetParent&&a.scrollWidth>a.clientWidth+1).map(a=>a.getAttribute('href'))")
+            check(sw[2] <= sw[3] and sw[0] <= sw[1] and not wide, f'{w} px{" med " + font if font else ""}: ingen vandret rulning, og intet menupunkt er bredere end sin kolonne ({sw}, {wide})')
         if w == 375: pg.screenshot(path='shots/nav_166_375.png')
     pg.set_viewport_size({'width': 1500, 'height': 1000})
 

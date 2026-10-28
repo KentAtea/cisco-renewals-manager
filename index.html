@@ -398,6 +398,9 @@ body:not(.narrow-layout) .pmc-table td{max-width:420px}
 /* v1.10.1: venstremenuen kan scrolles, når den er højere end skærmen */
 .sidebar{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 @media(min-width:751px){.sidebar .nav-item{padding:10px 10px}.sidebar{gap:4px}}
+/* #166: smal skærm (to kolonner) – menupunkternes tekst må krympe og ombrydes inden for sin kolonne, så lange ord som
+ Gentegningskladder/Fornyelsesoverblik aldrig giver vandret rulning (uanset hvilken skrifttype pc'en har). */
+@media(max-width:750px){.sidebar>*,.nav-parent>.nav-item,.nav-item>div{min-width:0}.nav-item b{overflow-wrap:anywhere;hyphens:auto}}
 /* v1.10.0: CCW-R Licenser og Service */
 body:not([data-view="ciscolicenses"]) #ciscoLicensePanel,body:not([data-view="ciscoservices"]) #ciscoServicePanel{display:none!important}
 body[data-view="ciscolicenses"] main>section.panel:not(#ciscoLicensePanel),body[data-view="ciscoservices"] main>section.panel:not(#ciscoServicePanel){display:none!important}
