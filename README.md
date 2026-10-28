@@ -78,10 +78,11 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# Næste version (versionsnummer ikke besluttet) – Subscriptions: kolonnevalg, datoer og udfoldede detaljer (#161, 28-10-2026)
+# v1.39.8 – Subscriptions: kolonnevalg, datoer og udfoldede detaljer (#161, 28-10-2026)
 **Subscriptions viser nu de samme 11 kolonner som teamets ark, kolonnevalget huskes på profilen, Fornyelse står altid som en
 dato, og detaljerne foldes ud direkte under aftalen.** Krav, design C og udviklingsstart er godkendt af ejeren 28-10-2026 (#161).
-Versionsnummeret er ikke besluttet; `VERSION` er uændret.
+Lagt sammen i PR #162. Ejeren godkendte merge og ny udgivelse (ZIP) 28-10-2026. v1.39.8 indeholder også kolonnevalget i
+Fornyelsesoverblikket (#158, v1.39.7 herunder), fordi begge ligger i `main`.
 
 - **Standardkolonner** (i denne rækkefølge): Kunde, Subscription ID, Produkt / offer, Service ansvarlig, Status,
   Notice / kommentar, Fornyelse, Slut, Månedspris, Valuta og PO. Automatisk fornyelse, Frist for ændring/opsigelse og Kilder
@@ -99,9 +100,9 @@ Versionsnummeret er ikke besluttet; `VERSION` er uændret.
   eller Escape. På smal skærm vises aftalerne som kort.
 - Uændret: regler for status, perioder, kildeforrang, booking, rettigheder og Excel-eksport. Ingen nye tabeller.
 
-# Næste version (versionsnummer ikke besluttet) – Kolonnevalg i Fornyelsesoverblikket (#158, 28-10-2026)
+# v1.39.7 – Kolonnevalg i Fornyelsesoverblikket (#158, 28-10-2026)
 **Fornyelsesoverblikket viser nu 13 faste standardkolonner, og hver medarbejder kan selv vælge kolonner, som huskes på profilen.**
-Krav og udviklingsstart er godkendt af ejeren 28-10-2026 (#158). Versionsnummeret er ikke besluttet; `VERSION` er uændret.
+Krav og udviklingsstart er godkendt af ejeren 28-10-2026 (#158). Lagt sammen i PR #159. Versionsnummeret v1.39.7 er bestilt af ejeren 28-10-2026.
 
 - **Standardkolonner** (i denne rækkefølge): Kunde, Produkt, Serienummer, Instansnummer, Service, Startdato, Slutdato,
   Ansvarlig, KAM, Status på kunden, Tilbudsbehandling, Kommentar og Tilbudsnr. De øvrige (Kategori, Cisco-status, I PMC,

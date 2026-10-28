@@ -45,7 +45,9 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - **Teknisk valg (detaljer):** en aftale, der efter en ændring ikke længere passer til filtrene, bliver stående med sine
   detaljer, indtil de lukkes (så ikke-gemt tekst ikke forsvinder). Valgte ekstra kolonner: Automatisk fornyelse, Frist for
   ændring/opsigelse og Kilder.
-- **Ikke med:** versionsnummer; ændringer af Fornyelsesoverblikket; andre importer (fx CCW-R, EA) end Subscriptions-filen.
+- **Version:** v1.39.8 (ejeren godkendte merge af PR #162 og ny udgivelse/ZIP 28-10-2026). v1.39.7 var allerede brugt til
+  ZIP'en med #158 (PR #160), så v1.39.8 indeholder både #158 og #161. Udlevering til teamet er ikke særskilt godkendt.
+- **Ikke med:** ændringer af Fornyelsesoverblikket; andre importer (fx CCW-R, EA) end Subscriptions-filen.
 
 - **Besluttet:** de 13 standardkolonner (Kunde, Produkt, Serienummer, Instansnummer, Service, Startdato, Slutdato, Ansvarlig, KAM,
   Status på kunden, Tilbudsbehandling, Kommentar, Tilbudsnr.); andre kolonner som tilvalg; valget gemmes pr. medarbejderprofil
