@@ -65,6 +65,11 @@ with sync_playwright() as p:
     check(pg.locator('#crmMyMenu input[data-mm-name="Indstillinger"]').count() == 0, 'Indstillinger står ikke på listen (kan ikke skjules)')
     check(pg.locator('#crmMyMenu .mm-l2 input[data-mm-name="PMC-ark"]').count() == 1, 'PMC-ark står som underpunkt til Fornyelsesoverblik')
     check(pg.locator('#crmCollectionPref').is_hidden(), 'Det gamle flueben "Vis Dataindsamling og Kundekartotek" er erstattet af Min menu (ejerens beslutning)')
+    for t in ('data', 'system', 'brugere'):   # review PR #170: Min menu hører kun til fanen Min profil
+        pg.click(f'#settingsTabs [data-tab={t}]'); pg.wait_for_timeout(300)
+        check(pg.locator('#crmMyMenuBlock').is_hidden(), f'Min menu vises ikke på fanen "{t}"')
+    pg.click('#settingsTabs [data-tab=profil]'); pg.wait_for_timeout(300)
+    check(pg.locator('#crmMyMenuBlock').is_visible(), 'Min menu vises igen på fanen Min profil')
 
     print('2) Skjul hele kategorien Cisco EA Team:')
     box(pg, 'Cisco EA Team').click(); pg.wait_for_timeout(700)
@@ -115,6 +120,22 @@ with sync_playwright() as p:
     check(pgc.locator('.sidebar [data-crm-menu]').count() == 0 and shown(pgc, '#pmcPanel') == [''], 'Carl påvirkes ikke af Annas valg')
     check(hidden(OTHER) == [], 'Carl har intet gemt valg')
     ctxC.close()
+
+    print('6b) Kun den ene tilbudstype skjult (review PR #170):')
+    pg.click('.sidebar a.nav-item[href="#managePanel"][data-qkind=ea]'); pg.wait_for_timeout(800)
+    call('POST', '/api/me/menu', {'hidden': ['managePanel@ea']}, ADMIN)
+    pg.reload(); pg.wait_for_timeout(1800)
+    note = pg.locator('#crmMenuNote')
+    check(shown(pg, '#managePanel') == ['renewal'] and note.is_visible() and 'Siden Gemte EA-tilbud er skjult i din menu.' in note.inner_text(),
+          f'Skjult Gemte EA-tilbud (mens Gemte tilbud vises): siden åbnes ikke, og noten vises ({pg.url[-14:]})')
+    call('POST', '/api/me/menu', {'reset': True}, ADMIN)
+    pg.reload(); pg.wait_for_timeout(1500)
+    pg.click('.sidebar a.nav-item[href="#managePanel"][data-qkind=renewal]'); pg.wait_for_timeout(600)
+    call('POST', '/api/me/menu', {'hidden': ['managePanel@ea']}, ADMIN)
+    pg.reload(); pg.wait_for_timeout(1800)
+    check(pg.url.endswith('#managePanel') and pg.locator('#crmMenuNote').count() == 0, 'Gemte tilbud (Renewal) åbner som normalt, når kun EA-varianten er skjult')
+    call('POST', '/api/me/menu', {'reset': True}, ADMIN)
+    pg.reload(); pg.wait_for_timeout(1500)
 
     print('7) Alt skjult: Indstillinger kan altid nås, og Gendan standard:')
     settings(pg)
