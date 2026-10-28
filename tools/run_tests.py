@@ -74,6 +74,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('period_status_test', [], ()),   # #153 (v1.39.6, PR A): periodestatus og fælles optælling (Booket % / Færdigbehandlet %)
     ('cols_158_test', [], ()),   # #158: kolonnevalg pr. profil og datakilder for Startdato/KAM (serverdelen)
     ('subs_161_test', [], ()),   # #161: Excel-datoer i Subscriptions (blandede formater, gamle serietal) og kolonnevalg 'subs'
+    ('nav_166_test', [], ()),   # #166: Gentegningskladder under Renewal Tilbud efter Gemte tilbud (menuens opbygning)
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs
@@ -108,6 +109,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('period_status_ui_test', [], (S, F, B)),      # #153 PR B (v1.39.6): periodestatus i brugerfladen – egen tom database
     ('cols_158_ui_test', [], (S, F, B)),           # #158: 13 standardkolonner og kolonnevalg gemt på profilen – egen tom database
     ('subs_161_ui_test', [], (S, F, B)),           # #161: Subscriptions – 11 standardkolonner, profilgemt valg, datoer og udfoldede detaljer (design C) – egen tom database
+    ('nav_166_ui_test', [], (S, F, B)),            # #166: Gentegningskladder i menuen – placering, aktiv, direkte link, tastatur, 375 px, adgang – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
