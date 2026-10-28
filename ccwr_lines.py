@@ -40,6 +40,14 @@ MAX_MB = MAX_BYTES // 1_000_000
 MAX_ROWS = 2_500_000
 BATCH = 5000  # v1.20.1: rows are moved from staging to ccwr_lines in batches, so a big import does not fill the memory
 CATEGORIES = ('service', 'license', 'subscription', 'uncovered', 'unknown')
+# #165: kolonnerne i kolonnevalget på Cisco Service, Cisco Licenser og Cisco Subscriptions (nøglerne i index.html = kolonne-
+# filtrenes navne, CFCOLS). Kun disse kan gemmes på en profil.
+VIEW_COLS = {'subscription': ('customer', 'product', 'contract', 'licence_type', 'start', 'end', 'status', 'quantity', 'smart_account',
+                              'po', 'related_sub'),
+             'license': ('customer', 'product', 'licence_type', 'contract', 'instance', 'start', 'end', 'status', 'quantity',
+                         'smart_account', 'po', 'related_sub', 'nav'),
+             'service': ('customer', 'product', 'serial', 'instance', 'service_level', 'contract', 'start', 'end', 'ldos', 'status',
+                         'subtype', 'pmc', 'nav', 'po')}
 LABELS = {'service': 'Service', 'license': 'Licenser', 'subscription': 'Subscriptions', 'uncovered': 'Udækkede enheder', 'unknown': 'Ukendt kategori'}
 
 # Database column -> CCW-R column heading (row 6 of the export).
