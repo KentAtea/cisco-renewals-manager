@@ -78,6 +78,19 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.39.11 – Min side: statusfiltre og Subscriptions (29-10-2026)
+**En ny opdateringspakke til installationer, der allerede kører v1.39.10.** Den tidligere genbyggede v1.39.10-pakke
+indeholdt nyere funktioner, men kunne ikke installeres oven på v1.39.10, fordi opdateringen kræver et højere versionsnummer.
+
+- **Min side – Kunder at tage fat i (#178, PR #180):** to kasser til Fornyelser og Subscriptions. Vælg Ikke behandlet,
+  I gang eller begge, uafhængigt i hver kasse. Begge er valgt fra start. Der vises åbne fornyelser, som er udløbet eller
+  udløber inden for 90 dage. Subscriptions tælles én gang pr. aftale. Klik på en kunde åbner overblikket med samme kunde,
+  statusvalg og datogrænse. Mærkerne viser antal Ikke behandlet / I gang; udløbne vises orange.
+- Indeholder også de rene Cisco-visninger fra v1.39.10 og testrettelsen fra PR #181.
+- Hastighedsrettelsen i PR #179 er ikke med; den afventer sin egen gennemgang og udgivelse.
+- Ingen nye funktions- eller databaseregler i denne versions-PR. Database og eksisterende data bevares af den sædvanlige
+  opdateringsfunktion. Fælles ZIP til Windows og Mac.
+
 # v1.39.10 – Rene Cisco-visninger og alle Cisco-kolonner i kolonnevalget (#174, 29-10-2026)
 **Cisco Service, Cisco Licenser og Cisco Subscriptions viser nu Ciscos data præcis som i CCW-R-eksporten – også linjer, teamet
 har fravalgt.** Krav, design og udvikling er godkendt af ejeren 29-10-2026 (#174, Del 1 af #173). Lagt sammen i PR #176 efter
