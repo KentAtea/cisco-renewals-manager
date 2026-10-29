@@ -205,6 +205,35 @@ with sync_playwright() as p:
     check('af 60' in pg.inner_text('#ccwr_service_count'), 'Nulstil fjerner stadig alle filtre')
     check(not pg.errs, f'Ingen JS-fejl ({pg.errs[:2]})')
 
+    print('4c) Ekstra Cisco-kolonner, mens listen beregnes efter opstart (review AFL-179-5, P1):')
+    call('POST', '/api/me/cols', {'view': 'ccwr_service', 'cols': ['product', 'serial', 'raw:Site URL']}, ADMIN)
+    pend = {'on': True, 'n': 0, 'after': 0}
+    def hold(route):   # som lige efter opstart: listen over ekstra kolonner er ikke beregnet, indtil testen siger, den er klar
+        resp = route.fetch(); body = resp.json()
+        if pend['on']:
+            pend['n'] += 1; body['raw_cols'] = []; body['raw_pending'] = True
+        else:
+            pend['after'] += 1
+        route.fulfill(response=resp, json=body)
+    pg.route('**/api/ccwr?*', hold)
+    pg.reload(); pg.wait_for_timeout(1200); openv(pg, 'service')
+    check(pg.locator(M('service') + ' input[data-col="raw:Site URL"]').count() == 0 and 'Site URL' not in heads(pg, T('service')),
+          'Mens listen beregnes, findes den ekstra kolonne endnu ikke på siden')
+    menu(pg, 'service'); pg.uncheck(M('service') + ' input[data-col=serial]'); pg.wait_for_timeout(600); pg.keyboard.press('Escape')
+    saved = cols('ccwr_service')['cols']
+    check('serial' not in saved and 'raw:Site URL' in saved, f'Et flueben i mellemtiden fjerner ikke den gemte ekstra kolonne ({saved})')
+    pend['on'] = False   # listen er nu beregnet – brugeren gør ingenting
+    try:
+        pg.wait_for_function("()=>document.querySelector('#ccwr_service_colsMenu input[data-col=\"raw:Site URL\"]')", timeout=15000)
+    except Exception:
+        pass
+    pg.wait_for_timeout(800)
+    check(pend['n'] >= 1 and pend['after'] >= 1 and heads(pg, T('service')) == ['Kunde', 'Produkt', 'Site URL'],
+          f'Når listen er klar, henter siden selv igen, og det gemte valg vises med den ekstra kolonne ({heads(pg, T("service"))})')
+    pg.unroute('**/api/ccwr?*')
+    menu(pg, 'service'); pg.click(M('service') + ' [data-cols-reset]'); pg.wait_for_timeout(500); pg.keyboard.press('Escape')
+    check(not pg.errs, f'Ingen JS-fejl ({pg.errs[:2]})')
+
     print('5) Kundekartoteket:')
     pg.click('a.nav-item[href="#customerPanel"]'); pg.wait_for_timeout(1500)
     pg.fill('#kcSearch', 'TESTKONCERN OMEGA'); pg.wait_for_timeout(900); pg.click('#kcList .kc-item'); pg.wait_for_timeout(1200)

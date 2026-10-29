@@ -675,7 +675,7 @@ def search(db, args):
         offset = max(0, int(args.get('offset', '0') or 0))
     except ValueError:
         offset = 0
-    cols = ['line_key', 'category', *COLS, 'in_latest', 'last_seen', 'end_date_iso', 'last_date_of_support_iso', 'raw']
+    cols = DISPLAY_COLS
     sort = str(args.get('sort', ''))
     order_by = 'end_date_iso, end_customer_name, product'
     if sort in CF_EXPR:
@@ -716,21 +716,31 @@ def search(db, args):
         st = _cached(('side', stamp, category, scw, json.dumps(sp, default=str)), side)
         cat_total, stale_total, statuses, levels, subtypes = st['cat_total'], st['stale_total'], st['statuses'], st['levels'], st['subtypes']
         soon, ldos_passed = st['soon'], st['ldos_passed']
+    raw_cols = raw_headings(db, category, wait=False)
     for r in rows:
-        for f in DATE_FIELDS:
-            v = str(r.get(f) or '').strip()
-            if re.fullmatch(r'\d+(\.\d+)?', v):  # Excel serial date -> readable date
-                iso = iso_date(v)
-                if iso:
-                    r[f] = iso[8:10] + '-' + iso[5:7] + '-' + iso[:4]
-        r['x'] = _extra(r.pop('raw', None))   # #174: kun de Cisco-kolonner, der ikke har eget felt
+        display(r)
     return {'rows': rows, 'total': total, 'offset': offset, 'category': category,
             'stats': {'lines': cat_total, 'not_in_latest': stale_total, 'expiring_90': soon, 'ldos_passed': ldos_passed,
                       'customers': customers, 'scoped': bool(sc)},
-            'statuses': statuses, 'levels': levels, 'subtypes': subtypes, 'raw_cols': raw_headings(db, category, wait=False)}
+            'statuses': statuses, 'levels': levels, 'subtypes': subtypes, 'raw_cols': raw_cols,
+            'raw_pending': not raw_ready(db, category)}   # #175 (review AFL-179-5): listen er ikke færdig – siden henter igen
 
 
 _KNOWN = set(FIELDS.values())
+DISPLAY_COLS = ['line_key', 'category', *COLS, 'in_latest', 'last_seen', 'end_date_iso', 'last_date_of_support_iso', 'raw']
+
+
+def display(r):
+    """En linje, som Cisco-visningen viser den (r = felterne i DISPLAY_COLS): Excel-tal i datofelter som læsbar dato og x = de
+    Cisco-kolonner, der ikke har eget felt (#174). Ændrer og returnerer r. Samme regel bruges af tests/ccwr_speed_test.py."""
+    for f in DATE_FIELDS:
+        v = str(r.get(f) or '').strip()
+        if re.fullmatch(r'\d+(\.\d+)?', v):  # Excel serial date -> readable date
+            iso = iso_date(v)
+            if iso:
+                r[f] = iso[8:10] + '-' + iso[5:7] + '-' + iso[:4]
+    r['x'] = _extra(r.pop('raw', None))   # #174: kun de Cisco-kolonner, der ikke har eget felt
+    return r
 
 
 def _extra(raw):
@@ -803,6 +813,13 @@ def raw_headings(db, category, wait=True):
     _raw_calc(db, category, key)
     with _RAW_LOCK:
         return list(_RAW.get(key, []))
+
+
+def raw_ready(db, category):
+    """#175: er listen over ekstra kolonner beregnet for databasens seneste CCW-R-import?"""
+    key = _raw_key(db, category)
+    with _RAW_LOCK:
+        return key in _RAW
 
 
 def view_cols(db, category):

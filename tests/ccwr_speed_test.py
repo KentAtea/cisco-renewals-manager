@@ -66,19 +66,19 @@ def canon(x):
 def whole_group(args, col, k, page_rows):
     """Hele gruppen af linjer med sorteringsværdierne k (samme filter som visningen), slået op i databasen. Bruges for grupper ved
     sidens start og slut, der kan fortsætte på nabosiden: hvilke af dem der står på netop denne side, afhænger af rækkefølgen
-    mellem ens linjer. Gruppen gives som antal og en hash af alle linjernes identitet og værdier, og det kontrolleres, at sidens
-    linjer hører til gruppen og har databasens værdier."""
+    mellem ens linjer. Gruppen gives som antal og en hash af alle linjerne, som visningen viser dem (identitet og alle viste
+    værdier, også de ekstra Cisco-kolonner x og datoerne efter visningens omregning – ccwr_lines.display), og det kontrolleres, at
+    hver af sidens linjer er præcis sådan en linje (review AFL-179-5)."""
     import sqlite3
     clause, params = ccwr_lines._where(args, args['category'])
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
         ccwr_lines._register(c)
-        cand = [dict(x) for x in c.execute(f"SELECT * FROM ccwr_lines WHERE {clause} AND COALESCE(end_customer_name,'')=? "
-                                           "AND COALESCE(product,'')=?", params + [k[1], k[2]])]
-    shown = set(page_rows[0])   # sorteringsværdierne beregnes af de samme felter som for sidens linjer
-    members = {m['line_key']: m for m in cand if sortkey({f: v for f, v in m.items() if f in shown}, col) == k}
-    fits = all(x['line_key'] in members and all(x[f] == members[x['line_key']][f] for f in x
-                                                if f in members[x['line_key']] and f not in ccwr_lines.DATE_FIELDS) for x in page_rows)
+        cand = [ccwr_lines.display(dict(x)) for x in c.execute(
+            f"SELECT {','.join(ccwr_lines.DISPLAY_COLS)} FROM ccwr_lines WHERE {clause} AND COALESCE(end_customer_name,'')=? "
+            "AND COALESCE(product,'')=?", params + [k[1], k[2]])]
+    members = {m['line_key']: m for m in cand if sortkey(m, col) == k}   # sorteringsværdierne af de samme viste felter som sidens
+    fits = all(x.get('line_key') in members and canon(x) == canon(members[x['line_key']]) for x in page_rows)
     return [len(members), hashlib.sha256(canon(sorted(members.values(), key=lambda m: m['line_key'])).encode()).hexdigest(), fits]
 def tie_groups(args, r, col):
     """Siden som grupper af linjer med ens sorteringsværdier, i rækkefølge. En gruppe inde på siden sammenlignes med alle sine
@@ -220,6 +220,29 @@ if not a.db:
     check(mutated(edge_key) != kh(args, r0, 'status'), 'En anden linje i gruppen ved sidens start (kan fortsætte på forrige side): ændret')
     def edge_value(rows): rows[-1]['po_number'] = str(rows[-1]['po_number'] or '') + '-ændret'
     check(mutated(edge_value) != kh(args, r0, 'status'), 'En anden værdi i gruppen ved sidens slut (kan fortsætte på næste side): ændret')
+    # Review AFL-179-5: viste værdier, der ikke er et felt i databasen – de ekstra Cisco-kolonner (x) og omregnede datoer
+    first_x = next(h for h in r0['rows'][0]['x'])
+    def edge_x(rows): rows[0]['x'][first_x] = str(rows[0]['x'][first_x]) + '-ændret'
+    check(mutated(edge_x) != kh(args, r0, 'status'), f'En anden værdi i en ekstra Cisco-kolonne ({first_x}) ved sidens start: ændret')
+    def edge_x_gone(rows): rows[-1]['x'].pop(next(iter(rows[-1]['x'])))
+    check(mutated(edge_x_gone) != kh(args, r0, 'status'), 'En manglende ekstra Cisco-kolonne ved sidens slut: ændret')
+    def edge_date(rows): rows[0]['ship_date'] = '01-01-1999'
+    check(mutated(edge_date) != kh(args, r0, 'status'), 'En anden vist dato (Ship Date) ved sidens start: ændret')
+    def edge_end(rows): rows[-1]['end_date'] = '31-12-2099'
+    check(mutated(edge_end) != kh(args, r0, 'status'), 'En anden vist slutdato ved sidens slut: ændret')
+    # En linje med en dato gemt som Excel-tal vises omregnet; gruppen ved kanten bruger samme omregning (ingen falsk forskel)
+    with sqlite3.connect(db) as c:
+        lk = r0['rows'][0]['line_key']
+        old = c.execute('SELECT ship_date FROM ccwr_lines WHERE line_key=?', (lk,)).fetchone()[0]
+        c.execute("UPDATE ccwr_lines SET ship_date='45000' WHERE line_key=?", (lk,))
+    try:
+        r1 = ccwr_lines.search(db, args)
+        shown = next(x['ship_date'] for x in r1['rows'] if x['line_key'] == lk)
+        check(shown == '15-03-2023' and json.loads(kh(args, r1, 'status'))[1][0][2][2] is True,
+              f'Excel-tal i en dato vises omregnet ({shown}), og gruppen ved sidens kant genkender den viste værdi')
+    finally:
+        with sqlite3.connect(db) as c:
+            c.execute('UPDATE ccwr_lines SET ship_date=? WHERE line_key=?', (old, lk))
 if a.out:
     json.dump({'db': db, 'code': os.path.abspath(a.code), 'ops': ops}, open(a.out, 'w', encoding='utf-8'), indent=1)
     print('Gemt:', a.out)

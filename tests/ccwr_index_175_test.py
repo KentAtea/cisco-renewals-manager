@@ -137,6 +137,21 @@ ccwr_lines.SLIM_REBUILD = old
 r = imp(xlsx(10))
 check(r['ok'] and has() == idx, 'En lille import retter indekset linje for linje (bygges ikke forfra)')
 
+print('4) Listen over ekstra Cisco-kolonner, mens den beregnes (review AFL-179-5, P1):')
+import time
+imp(xlsx(30, ''))   # ny import: listen skal beregnes igen
+ccwr_lines._RAW.clear()
+with ccwr_lines._RAW_CALC:   # som lige efter opstart: beregningen er i gang i baggrunden
+    t = time.perf_counter(); d = ccwr_lines.search(db, {'category': 'service'}); s = time.perf_counter() - t
+    check(d['raw_pending'] is True and d['raw_cols'] == [] and s < 2, f'Visningen venter ikke ({s:.2f} s) og siger, at listen ikke er færdig')
+    check(d['total'] == 30, 'Linjerne vises alligevel')
+for _ in range(100):
+    if ccwr_lines.raw_ready(db, 'service'):
+        break
+    time.sleep(0.05)
+d = ccwr_lines.search(db, {'category': 'service'})
+check(d['raw_pending'] is False, 'Når baggrundsberegningen er færdig, siger visningen det (siden henter så kolonnerne igen)')
+
 print()
 if fails: print(f'{len(fails)} FEJL'); sys.exit(1)
 print('Alle kontroller bestået.')
