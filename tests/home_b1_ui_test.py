@@ -128,9 +128,10 @@ with sync_playwright() as p:
     pg.route('**/api/home?*', patched(lambda d: d.update(pmc_loaded=False)))
     pg.click('#homeRefresh'); pg.wait_for_timeout(1500)
     check('Importér PMC-arket under Indstillinger' in pg.inner_text('#homeCustomers'), 'Ingen PMC-data: samme tekst som før')
-    pg.unroute('**/api/home?*'); pg.route('**/api/home?*', patched(lambda d: d.update(customers=[])))
+    # #178: kassen tegnes af act (statusvalg); tom liste = tydelig tom tilstand
+    pg.unroute('**/api/home?*'); pg.route('**/api/home?*', patched(lambda d: d.update(customers=[]) or d['act'].update(renewal={k: {'customers': [], 'total': 0} for k in ('none', 'in_progress', 'both')})))
     pg.click('#homeRefresh'); pg.wait_for_timeout(1500)
-    check('Ingen åbne linjer' in pg.inner_text('#homeCustomers'), 'Tom liste: samme tekst som før')
+    check('Ingen kunder med de valgte statusser' in pg.inner_text('#homeCustomers'), 'Tom liste: tydelig tom tilstand (#178)')
     pg.unroute('**/api/home?*'); pg.route('**/api/home?*', patched(lambda d: d.update(access={'renewal': False, 'subs': False, 'quotes': False, 'quotes_renewal': False})))
     pg.click('#homeRefresh'); pg.wait_for_timeout(1500)
     check(pg.is_visible('#homeNoAccess') and 'ikke adgang' in pg.inner_text('#homeNoAccess') and not pg.is_visible('#homeTasks'), 'Ingen adgang: fælles besked, ingen kort')
