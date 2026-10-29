@@ -45,7 +45,8 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - **Teknisk valg (detaljer):** en aftale, der efter en ændring ikke længere passer til filtrene, bliver stående med sine
   detaljer, indtil de lukkes (så ikke-gemt tekst ikke forsvinder). Valgte ekstra kolonner: Automatisk fornyelse, Frist for
   ændring/opsigelse og Kilder.
-- **Ikke med:** versionsnummer; ændringer af Fornyelsesoverblikket; andre importer (fx CCW-R, EA) end Subscriptions-filen.
+- **Version:** testpakke v1.39.8 (versions-PR #163, også med #158) blev ikke lagt sammen; indholdet udgives samlet med v1.39.9.
+- **Ikke med:** ændringer af Fornyelsesoverblikket; andre importer (fx CCW-R, EA) end Subscriptions-filen.
 
 - **Besluttet:** de 13 standardkolonner (Kunde, Produkt, Serienummer, Instansnummer, Service, Startdato, Slutdato, Ansvarlig, KAM,
   Status på kunden, Tilbudsbehandling, Kommentar, Tilbudsnr.); andre kolonner som tilvalg; valget gemmes pr. medarbejderprofil
@@ -54,7 +55,8 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
   (som teamvalget) og logges ikke i aktivitetsloggen – det er en visningsindstilling, ikke forretningsdata. Et gammelt
   browservalg ignoreres (det kan ikke sikkert knyttes til en profil). Tilbudsbehandling står ikke længere også i cellen
   "Status på kunden". Kan ændres, hvis ejeren ønsker det.
-- **Ikke med:** versionsnummer (koordineres med Projektlederen); kolonnevalg på andre skærme (Subscriptions: se #161 ovenfor).
+- **Version:** v1.39.7 (bestilt af ejeren 28-10-2026, versions-PR #160 ikke lagt sammen); indholdet udgives samlet med v1.39.9.
+- **Ikke med:** kolonnevalg på andre skærme (Subscriptions: se #161 ovenfor; fem kildevisninger: #165, v1.39.9).
 
 ## Tilbud fra gentegningskladde – #75 (v1.38.0)
 
@@ -64,6 +66,15 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
   25-10-2026 (#75 6399355492): ingen overgangsløsning for sammenholdninger fra før v1.38.0 – sammenhold igen.
 - PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
   (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
+
+## Udgivelse v1.39.9 – #165, #166, #167 (29-10-2026)
+
+- Samlet version godkendt af ejeren 28-10-2026: Gentegningskladder under Renewal Tilbud (#166), kolonnevalg på de fem
+  kildevisninger (#165) og Min menu (#167, erstatter det gamle modulflueben ved valgt profil). Lagt sammen i PR #168, #169 og #170.
+- v1.39.9 indeholder også v1.39.7 (#158) og v1.39.8 (#161), fordi deres versions-PR'er (#160 og #163) ikke er lagt sammen.
+  Versionsnummeret rulles ikke tilbage: #160/#163 skal ikke lægges sammen efter v1.39.9 (beslutning om lukning: ejeren).
+- Testpakke til ejerens egen afprøvning bygget 29-10-2026 fra versions-PR'ens commit. Merge af versions-PR'en og udlevering
+  til teamet kræver ejerens særskilte godkendelse.
 
 ## Udgivelse v1.39.1 – #131 (26-10-2026)
 
