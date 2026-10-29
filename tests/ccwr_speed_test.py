@@ -45,6 +45,21 @@ import ccwr_lines
 if os.path.abspath(os.path.dirname(ccwr_lines.__file__)) != os.path.abspath(a.code):
     sys.exit('Forkert kodemappe')
 import ccwr_speed_data
+# Linjerne, som visningen viser dem (ccwr_lines.display). Kode fra før #175 (main ved før-målingen) har ikke funktionen; da bruges
+# en kopi af den samme regel, som search() dér brugte (Excel-tal i datoer -> læsbar dato, x = ekstra Cisco-kolonner, #174).
+import re as _re
+DISPLAY_COLS = getattr(ccwr_lines, 'DISPLAY_COLS', ['line_key', 'category', *ccwr_lines.COLS, 'in_latest', 'last_seen', 'end_date_iso',
+                                                    'last_date_of_support_iso', 'raw'])
+def _display_old(r):
+    for f in ccwr_lines.DATE_FIELDS:
+        v = str(r.get(f) or '').strip()
+        if _re.fullmatch(r'\d+(\.\d+)?', v):
+            iso = ccwr_lines.iso_date(v)
+            if iso:
+                r[f] = iso[8:10] + '-' + iso[5:7] + '-' + iso[:4]
+    r['x'] = ccwr_lines._extra(r.pop('raw', None))
+    return r
+display = getattr(ccwr_lines, 'display', _display_old)
 
 db = os.path.abspath(a.db) if a.db else None
 if not db:
@@ -74,8 +89,8 @@ def whole_group(args, col, k, page_rows):
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
         ccwr_lines._register(c)
-        cand = [ccwr_lines.display(dict(x)) for x in c.execute(
-            f"SELECT {','.join(ccwr_lines.DISPLAY_COLS)} FROM ccwr_lines WHERE {clause} AND COALESCE(end_customer_name,'')=? "
+        cand = [display(dict(x)) for x in c.execute(
+            f"SELECT {','.join(DISPLAY_COLS)} FROM ccwr_lines WHERE {clause} AND COALESCE(end_customer_name,'')=? "
             "AND COALESCE(product,'')=?", params + [k[1], k[2]])]
     members = {m['line_key']: m for m in cand if sortkey(m, col) == k}   # sorteringsværdierne af de samme viste felter som sidens
     fits = all(x.get('line_key') in members and canon(x) == canon(members[x['line_key']]) for x in page_rows)
