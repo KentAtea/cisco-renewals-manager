@@ -26,11 +26,13 @@ ADMIN, REN, BOTH = 'Anna', 'Bo', 'Carl'
 if call('GET', '/api/pmc', profile=ADMIN)[1].get('total'):
     sys.exit('Testen kræver en tom database (start serveren i en mappe uden renewals.db).')
 cols = lambda view, prof: call('GET', '/api/me/cols?view=' + view, profile=prof)[1]
-# (visning, menupunkt, tabel, knap, menu, antal kolonner i alt, en kolonne der skjules, dens overskrift)
+# (visning, menupunkt, tabel, knap, menu, antal standardkolonner, en kolonne der skjules, dens overskrift)
+# #174: Cisco-siderne har nu alle CCW-R-kolonner i grupper; standard = designspecens kolonner (Start og Slut i alle tre) –
+# den lange liste, søgning og grupper testes i tests/cols_174_ui_test.py
 PAGES = [('pmc', '#pmcPanel', '#pmcTable', '#pmcCols', '#pmcColsMenu', 18, 'serial', 'Serienummer'),
-         ('ccwr_service', '#ciscoServicePanel', '#ccwr_service_table', '#ccwr_service_cols', '#ccwr_service_colsMenu', 14, 'serial', 'Serienummer'),
-         ('ccwr_license', '#ciscoLicensePanel', '#ccwr_license_table', '#ccwr_license_cols', '#ccwr_license_colsMenu', 13, 'instance', 'Instans'),
-         ('ccwr_subscription', '#ciscoSubPanel', '#ccwr_subscription_table', '#ccwr_subscription_cols', '#ccwr_subscription_colsMenu', 11, 'po', 'PO'),
+         ('ccwr_service', '#ciscoServicePanel', '#ccwr_service_table', '#ccwr_service_cols', '#ccwr_service_colsMenu', 10, 'serial', 'Serienummer'),
+         ('ccwr_license', '#ciscoLicensePanel', '#ccwr_license_table', '#ccwr_license_cols', '#ccwr_license_colsMenu', 9, 'licence_type', 'Licenstype'),
+         ('ccwr_subscription', '#ciscoSubPanel', '#ccwr_subscription_table', '#ccwr_subscription_cols', '#ccwr_subscription_colsMenu', 8, 'quantity', 'Antal'),
          ('subsheet', '#subSheetPanel', '#ssTable', '#ssCols', '#ssColsMenu', 11, 'agent', 'Service ansvarlig')]
 
 print('0) Opdigtede data:')
@@ -87,13 +89,14 @@ with sync_playwright() as p:
         v, _, t, btn, mn, n, key, label = page
         openp(pg, page)
         h = heads(pg, t)
-        check(len(h) == n and cells(pg, t) == n, f'{v}: standard = alle {n} kolonner i sidens rækkefølge ({h[:4]} …)')
+        check(len(h) == n and cells(pg, t) == n, f'{v}: standard = sidens {n} standardkolonner i sidens rækkefølge ({h[:4]} …)')
         menu(pg, page)
         note = pg.inner_text(mn + ' [data-cols-note]')
         check('gemmes på din profil (Anna)' in note, f'{v}: hjælpelinjen siger, at valget gemmes på profilen ({note!r})')
         check(pg.locator(mn + ' input[data-col=customer]').count() == 0 and pg.locator(mn + ' input[data-col=sel]').count() == 0,
               f'{v}: Kunde (og markeringen) står ikke i menuen og kan ikke skjules')
-        labels = pg.eval_on_selector_all(mn + ' label.crm-opt', 'x=>x.map(e=>e.innerText.trim())')
+        sel = mn + (' [data-grp=std] label.crm-opt' if v.startswith('ccwr_') else ' label.crm-opt')   # #174: standardgruppen
+        labels = pg.eval_on_selector_all(sel, 'x=>x.map(e=>(e.querySelector(".crm-optname>span")||e).innerText.trim())')
         check(labels == [x for x in h if x not in ('Vælg', 'Kunde')], f'{v}: ét flueben pr. datakolonne med overskriftens navn og rækkefølge')
         toggle(pg, page, key, False)
         h2 = heads(pg, t)

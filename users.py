@@ -219,7 +219,8 @@ def set_cols(c, name, view, cols, allowed, reset=False):
     if reset:
         c.execute('DELETE FROM user_prefs WHERE employee_id=? AND key=?', (p['id'], VIEW_PREFS[view]))
     else:
-        if not isinstance(cols, list) or len(cols) > 60:
+        # #174: grænsen følger visningens antal kolonner (Cisco-visningerne har alle CCW-R-kolonner), mindst 60 som før
+        if not isinstance(cols, list) or len(cols) > max(60, len(allowed)):
             raise ValueError('Ugyldigt kolonnevalg')
         keep = list(dict.fromkeys(k for k in cols if isinstance(k, str) and k in allowed))
         c.execute('INSERT INTO user_prefs(employee_id,key,value) VALUES(?,?,?) ON CONFLICT(employee_id,key) DO UPDATE SET value=excluded.value',

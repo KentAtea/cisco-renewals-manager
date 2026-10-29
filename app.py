@@ -1608,16 +1608,18 @@ class Handler(BaseHTTPRequestHandler):
     self.portal_post(p);return
    if p=='/api/me/cols':   # #158: gem/gendan profilens kolonnevalg – kun egen profil (ingen ID fra browseren)
     length=int(self.headers.get('Content-Length','0'))
-    if length<=0 or length>5000:raise ValueError('Ugyldig forespørgsel')
+    if length<=0 or length>40000:raise ValueError('Ugyldig forespørgsel')   # #174: plads til alle Cisco-kolonner
     d=json.loads(self.rfile.read(length))
     view=str(d.get('view',''))
     with sqlite3.connect(DB) as c:
      # #161: Subscriptions kræver Se på Subscriptions. #165: de fem kildevisninger kræver Se på den funktion, siden hører under
      # (PMC-ark, Cisco Service og Cisco Licenser: Fornyelsesoverblik; Cisco Subscriptions og Subscriptions-ark: Subscriptions)
      allowed,func={'renewal':(renewal.VIEW_COLS,'renewal'),'subs':(subscriptions.VIEW_COLS,'subs'),'pmc':(pmc.VIEW_COLS,'renewal'),
-                   'ccwr_service':(ccwr_lines.VIEW_COLS['service'],'renewal'),'ccwr_license':(ccwr_lines.VIEW_COLS['license'],'renewal'),
-                   'ccwr_subscription':(ccwr_lines.VIEW_COLS['subscription'],'subs'),'subsheet':(subscriptions.SHEET_COLS,'subs')}.get(view,((),''))
+                   'ccwr_service':((),'renewal'),'ccwr_license':((),'renewal'),'ccwr_subscription':((),'subs'),
+                   'subsheet':(subscriptions.SHEET_COLS,'subs')}.get(view,((),''))
      if func:users.require(c,self.profile_name(),func)
+     # #174: Cisco-visningerne kan gemme alle CCW-R-kolonner, også overskrifter der kun findes i originalrækken (raw)
+     if view.startswith('ccwr_'):allowed=ccwr_lines.view_cols(DB,view[5:])
      self.respond(200,users.set_cols(c,self.profile_name(),view,d.get('cols'),allowed,reset=bool(d.get('reset'))))
     return
    if p=='/api/me/menu':   # #167: Min menu – skjulte menupunkter på egen profil (ingen ID fra browseren, ingen adgangsændring)
@@ -2199,4 +2201,9 @@ if __name__=='__main__':
  threading.Thread(target=_backup_loop,daemon=True).start()
  try:deadlines.sync_db(DB)   # #64: oversete varsler vises ved start (programmet kører ikke, når det er lukket)
  except Exception as exc:log_failure('notifikationer',exc)
+ def _warm_ccwr_cols():   # #174: Cisco-visningernes ekstra kolonner (raw) findes i baggrunden, så den første visning ikke venter
+  for cat in ('service','license','subscription'):
+   try:ccwr_lines.raw_headings(DB,cat)
+   except Exception as exc:log_failure('ccwr-kolonner',exc)
+ threading.Thread(target=_warm_ccwr_cols,daemon=True).start()
  print('Cisco Renewals Manager: http://127.0.0.1:8765');threading.Timer(1,lambda:webbrowser.open('http://127.0.0.1:8765')).start();ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()

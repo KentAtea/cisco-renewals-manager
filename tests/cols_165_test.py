@@ -38,8 +38,8 @@ check(all(users.get_cols(c, 'Anna', v)['cols'] == pick[v] for v in VIEWS), 'Hver
 check(all(users.get_cols(c, 'Bo', v)['saved'] is False for v in VIEWS), 'Bo overtager ikke Annas valg')
 users.set_cols(c, 'Bo', 'pmc', ['kam'], pmc.VIEW_COLS)
 check(users.get_cols(c, 'Bo', 'pmc')['cols'] == ['kam'] and users.get_cols(c, 'Anna', 'pmc')['cols'] == pick['pmc'], 'To profiler har hver sit valg')
-r = users.set_cols(c, 'Anna', 'ccwr_service', ['nav', 'kam'], ccwr_lines.VIEW_COLS['service'])
-check(r['cols'] == ['nav'], f'En kolonne fra en anden visning (KAM) kan ikke gemmes på Cisco Service ({r["cols"]})')
+r = users.set_cols(c, 'Anna', 'ccwr_service', ['po', 'kam'], ccwr_lines.VIEW_COLS['service'])
+check(r['cols'] == ['po'], f'En kolonne fra en anden visning (KAM) kan ikke gemmes på Cisco Service ({r["cols"]})')
 r = users.set_cols(c, 'Anna', 'ccwr_subscription', [], ccwr_lines.VIEW_COLS['subscription'])
 check(r['saved'] and r['cols'] == [], 'Et tomt valg (alt fravalgt) gemmes og er ikke det samme som standarden')
 
@@ -70,11 +70,15 @@ m = re.search(r"window\.pmcCF=makeColFilter\(\{prefix:'pmc',table:[^,]+,cols:\[(
 js = [x.strip().strip("'") for x in m.group(1).split(',')]
 check(['sel' if x == 'null' else x for x in js] == list(pmc.VIEW_COLS), f'PMC-ark: kolonnefiltrenes nøgler = pmc.VIEW_COLS ({len(js)})')
 check(len(th('pmcTable')) == len(pmc.VIEW_COLS), f'PMC-ark: tabellen har {len(th("pmcTable"))} kolonner (Vælg + 17 datakolonner)')
-m = re.search(r'const CFCOLS=(\{[^;]*\});', H)
-cf = json.loads(re.sub(r"(\w+):\[", r'"\1":[', m.group(1)).replace("'", '"'))
-check(all(tuple(cf[k]) == ccwr_lines.VIEW_COLS[k] for k in ('service', 'license', 'subscription')), 'Cisco-siderne: CFCOLS = ccwr_lines.VIEW_COLS')
-cfg = {k: len(re.findall(r"\['[^']+',", re.search(k + r":\{title:.*?cols:\[(.*?)\]\}", H, re.S).group(1))) for k in ('subscription', 'license', 'service')}
-check(all(cfg[k] == len(ccwr_lines.VIEW_COLS[k]) for k in cfg), f'Cisco-siderne: én nøgle pr. tabelkolonne ({cfg})')
+# #174: de tre Cisco-sider bygger kolonnerne af CFG (visningens danske kolonner) + CC_FIELDS (alle CCW-R-felter, CC_KEY = FIELD_KEY)
+base = {k: tuple(re.findall(r"\['(\w+)','[^']+',", re.search(k + r":\{title:.*?cols:\[(.*?)\]\]\}", H, re.S).group(1))) for k in ('subscription', 'license', 'service')}
+check(all(base[k] == ccwr_lines.VIEW_BASE[k] for k in base), f'Cisco-siderne: de danske kolonner = ccwr_lines.VIEW_BASE ({ {k: len(v) for k, v in base.items()} })')
+pairs = re.findall(r"\['(\w+)','([^']+)','\w+'\]", re.search(r'const CC_FIELDS=\[(.*?)\];', H, re.S).group(1))
+fields = [f for f, _ in pairs]
+check(len(fields) == len(set(fields)) and dict(pairs) == ccwr_lines.FIELDS, f'Cisco-siderne: CC_FIELDS = ccwr_lines.FIELDS med Ciscos overskrifter ({len(fields)})')
+ck = dict(re.findall(r"(\w+):'(\w+)'", re.search(r'const CC_KEY=\{(.*?)\};', H).group(1)))
+check(ck == ccwr_lines.FIELD_KEY, 'Cisco-siderne: CC_KEY = ccwr_lines.FIELD_KEY')
+check(all(set(base[k]) | {ck.get(f, f) for f in fields} == set(ccwr_lines.VIEW_COLS[k]) for k in base), 'Cisco-siderne: alle kolonnenøgler = ccwr_lines.VIEW_COLS')
 ss = re.findall(r'data-sort="(\w+)"', re.search(r'<table class="pmc-table" id="ssTable"><thead><tr>(.*?)</tr>', H).group(1))
 check(tuple(ss) == subscriptions.SHEET_COLS, f'Subscriptions-ark: data-sort = subscriptions.SHEET_COLS ({len(ss)})')
 for v in VIEWS:
