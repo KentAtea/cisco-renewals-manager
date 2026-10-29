@@ -78,10 +78,35 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# Næste version (versionsnummer ikke besluttet) – Subscriptions: kolonnevalg, datoer og udfoldede detaljer (#161, 28-10-2026)
+# v1.39.9 – Gentegningskladder i menuen, kolonnevalg på fem sider og Min menu (#166, #165, #167, 29-10-2026)
+**Tre ændringer i venstremenuen og i tabellerne. Versionen er godkendt samlet af ejeren 28-10-2026.** Alle tre er lagt sammen
+(PR #168, #169 og #170) efter uafhængigt review. v1.39.9 indeholder også v1.39.7 og v1.39.8 herunder, fordi deres
+versions-PR'er (#160 og #163) ikke er lagt sammen, mens funktionerne ligger i `main`.
+
+- **Gentegningskladder er flyttet (#166):** menupunktet står nu under **Renewal Tilbud**, lige efter Gemte tilbud, med 🧺 og
+  underteksten "Linjer samlet før CCW-R". Siden, adressen og adgangen er de samme som før. På en smal skærm ombrydes lange
+  menunavne, så menuen ikke bliver bredere end skærmen.
+- **Kolonnevalg på fem sider mere (#165):** PMC-ark, Cisco Service, Cisco Licenser, Cisco Subscriptions og Subscriptions-ark
+  har nu knappen **Kolonner …** som Fornyelsesoverblikket og Subscriptions. Valget huskes på din profil for hver side for sig;
+  **Gendan standard** gælder kun den side, du står på. Er en skjult kolonne filtreret, står der "· filter er aktivt" i menuen –
+  filteret virker stadig. Søgning, sortering, antal og eksport er uændrede. Standard er sidens hidtidige kolonner.
+- **Min menu (#167):** under **Indstillinger → Min profil → Min menu** vælger hver medarbejder – også administratoren – selv,
+  hvilke kategorier og menupunkter der vises i venstremenuen. Valget gemmes med det samme på profilen. Det ændrer aldrig, hvad
+  man har adgang til. Indstillinger kan ikke skjules, og en kategori uden synlige punkter forsvinder. Er den åbne side skjult,
+  åbnes den første synlige side med en note og "Gå til Min menu". **Gendan standard** viser hele menuen igen.
+  Min menu erstatter fluebenet "Vis Dataindsamling og Kundekartotek", når en profil er valgt (ejerens beslutning
+  28-10-2026); uden profil virker det gamle flueben som før. Skiftes profil i en anden fane, gemmes intet på den forkerte profil.
+- Uændret: status, kommentarer, perioder, booking, rettigheder, import og eksport. Ingen nye tabeller – valgene gemmes i den
+  eksisterende `user_prefs`. Opdateringen bevarer `renewals.db`.
+
+Tests: `tests/nav_166_test.py`, `tests/nav_166_ui_test.py`, `tests/cols_165_test.py`, `tests/cols_165_ui_test.py`,
+`tests/menu_167_test.py` og `tests/menu_167_ui_test.py` (alle i suiten `ci`). GitHubs testkørsel må nu tage op til 30 minutter.
+
+# v1.39.8 – Subscriptions: kolonnevalg, datoer og udfoldede detaljer (#161, 28-10-2026)
 **Subscriptions viser nu de samme 11 kolonner som teamets ark, kolonnevalget huskes på profilen, Fornyelse står altid som en
 dato, og detaljerne foldes ud direkte under aftalen.** Krav, design C og udviklingsstart er godkendt af ejeren 28-10-2026 (#161).
-Versionsnummeret er ikke besluttet; `VERSION` er uændret.
+Lagt sammen i PR #162. Testpakken v1.39.8 (versions-PR #163) indeholdt også v1.39.7. Versions-PR'en blev ikke lagt sammen;
+indholdet udgives samlet med v1.39.9.
 
 - **Standardkolonner** (i denne rækkefølge): Kunde, Subscription ID, Produkt / offer, Service ansvarlig, Status,
   Notice / kommentar, Fornyelse, Slut, Månedspris, Valuta og PO. Automatisk fornyelse, Frist for ændring/opsigelse og Kilder
@@ -99,9 +124,10 @@ Versionsnummeret er ikke besluttet; `VERSION` er uændret.
   eller Escape. På smal skærm vises aftalerne som kort.
 - Uændret: regler for status, perioder, kildeforrang, booking, rettigheder og Excel-eksport. Ingen nye tabeller.
 
-# Næste version (versionsnummer ikke besluttet) – Kolonnevalg i Fornyelsesoverblikket (#158, 28-10-2026)
+# v1.39.7 – Kolonnevalg i Fornyelsesoverblikket (#158, 28-10-2026)
 **Fornyelsesoverblikket viser nu 13 faste standardkolonner, og hver medarbejder kan selv vælge kolonner, som huskes på profilen.**
-Krav og udviklingsstart er godkendt af ejeren 28-10-2026 (#158). Versionsnummeret er ikke besluttet; `VERSION` er uændret.
+Krav og udviklingsstart er godkendt af ejeren 28-10-2026 (#158). Lagt sammen i PR #159. Versionsnummeret v1.39.7 er bestilt
+af ejeren 28-10-2026 (versions-PR #160, ikke lagt sammen); indholdet udgives samlet med v1.39.9.
 
 - **Standardkolonner** (i denne rækkefølge): Kunde, Produkt, Serienummer, Instansnummer, Service, Startdato, Slutdato,
   Ansvarlig, KAM, Status på kunden, Tilbudsbehandling, Kommentar og Tilbudsnr. De øvrige (Kategori, Cisco-status, I PMC,
