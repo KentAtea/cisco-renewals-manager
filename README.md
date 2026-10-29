@@ -78,6 +78,26 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.39.10 – Rene Cisco-visninger og alle Cisco-kolonner i kolonnevalget (#174, 29-10-2026)
+**Cisco Service, Cisco Licenser og Cisco Subscriptions viser nu Ciscos data præcis som i CCW-R-eksporten – også linjer, teamet
+har fravalgt.** Krav, design og udvikling er godkendt af ejeren 29-10-2026 (#174, Del 1 af #173). Lagt sammen i PR #176 efter
+uafhængigt review og genreview. Versionsplaceringen v1.39.10 er godkendt af ejeren 29-10-2026.
+
+- **Kun Ciscos data:** kolonnerne PMC og Navision, vælgeren "Skjul fravalgte i Navision" og kortet "Fravalgt i Navision
+  (skjult)" er fjernet. Linjer, der er fravalgt i PMC-arket, vises nu i de tre Cisco-visninger og i Kundekartotekets faner
+  Service og Licenser. Hjælpeteksten øverst siger det og har et link til Fornyelsesoverblikket (Subscriptions-overblikket).
+- **Alle Cisco-kolonner i Kolonner …:** alle CCW-R-kolonner kan vælges til, også dem, der kun står i Ciscos fil. Menuen har
+  et søgefelt (dansk navn og Ciscos navn) og grupper som Kunde og partner, Produkt, Kontrakt og ordre, Datoer og Pris.
+  Standard er en kort liste med Start og Slut i alle tre visninger (ejerens beslutning). Valget huskes på profilen som før;
+  et gammelt valg med PMC eller Navision giver ingen fejl. De ekstra kolonner, der kun står i Ciscos fil, kan vises, men
+  endnu ikke filtreres eller sorteres (det kommer med hastighedsopgaven #175).
+- **Find enhed:** et fravalg i PMC-arket vises som det røde mærke **Fravalgt via PMC**. Det skjuler og filtrerer intet.
+- **Ny import:** kommer der nye Cisco-kolonner med en ny fil, bevares søgning, filtre og sortering i den åbne visning.
+- Uændret: Fornyelsesoverblikket, booking, tilbud, gentegningskladder, periodestatus, Min side, KAM og EA bruger fortsat
+  PMC-arkets fravalg som før. Ingen ændring af database, import eller eksport. Opdateringen bevarer `renewals.db`.
+
+Tests: `tests/cisco_174_test.py` og `tests/cols_174_ui_test.py` (begge i suiten `ci`).
+
 # v1.39.9 – Gentegningskladder i menuen, kolonnevalg på fem sider og Min menu (#166, #165, #167, 29-10-2026)
 **Tre ændringer i venstremenuen og i tabellerne. Versionen er godkendt samlet af ejeren 28-10-2026.** Alle tre er lagt sammen
 (PR #168, #169 og #170) efter uafhængigt review. v1.39.9 indeholder også v1.39.7 og v1.39.8 herunder, fordi deres

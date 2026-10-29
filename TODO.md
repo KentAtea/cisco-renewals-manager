@@ -67,6 +67,18 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
   (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
 
+## Udgivelse v1.39.10 – #174 (29-10-2026)
+
+- Ejerens beslutninger 29-10-2026 (#173, #174): Cisco Service, Cisco Licenser og Cisco Subscriptions viser kun Ciscos data.
+  PMC-/Navision-kolonnerne og -filtrene (R1–R4) er fjernet; R5–R11 og PO er bevaret. Alle CCW-R-kolonner kan vælges i
+  Kolonner … pr. profil og visning. Designspec godkendt med to bindende ændringer: Start og Slut er standard i alle tre
+  visninger, og "Fravalgt via PMC" i Find enhed er rødt og hverken skjuler eller filtrerer.
+- Fornyelsesoverblikket og de øvrige moduler bruger fortsat PMC-arkets fravalg (ingen ændring).
+- Kolonner, der kun findes i Ciscos originalrække, kan kun vises i v1.39.10; filtrering og sortering af dem samt den samlede
+  hastighed tages i Del 2 (#175), som først startes efter ejerens særskilte svar.
+- Lagt sammen i PR #176. Versionsplacering v1.39.10 godkendt af ejeren 29-10-2026. Testpakke til ejerens afprøvning bygget
+  29-10-2026 fra versions-PR'ens commit. Merge af versions-PR'en og udlevering til teamet kræver ejerens særskilte godkendelse.
+
 ## Udgivelse v1.39.9 – #165, #166, #167 (29-10-2026)
 
 - Samlet version godkendt af ejeren 28-10-2026: Gentegningskladder under Renewal Tilbud (#166), kolonnevalg på de fem
