@@ -37,7 +37,8 @@ NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
 MAX_BYTES = 600_000_000
 MAX_MB = MAX_BYTES // 1_000_000
 MAX_ROWS = 2_500_000
-BATCH = 5000  # v1.20.1: rows are moved from staging to ccwr_lines in batches, so a big import does not fill the memory
+BATCH = 5000
+SLIM_REBUILD = 20000   # #175: fra så mange linjer i en import bygges det smalle indeks forfra (se confirm)  # v1.20.1: rows are moved from staging to ccwr_lines in batches, so a big import does not fill the memory
 CATEGORIES = ('service', 'license', 'subscription', 'uncovered', 'unknown')
 LABELS = {'service': 'Service', 'license': 'Licenser', 'subscription': 'Subscriptions', 'uncovered': 'Udækkede enheder', 'unknown': 'Ukendt kategori'}
 
@@ -114,6 +115,15 @@ VIEW_COLS = {cat: base + tuple(k for k in (FIELD_KEY.get(f, f) for f in FIELDS) 
 RAW_PREFIX = 'raw:'
 
 
+SLIM_LEAD = ['category', 'in_latest', 'end_date_iso', 'end_customer_name', 'product']
+
+
+def _slim_index(c):
+    """#175: det smalle indeks (se setup). Oprettes ved opstart og efter en stor import."""
+    slim = SLIM_LEAD + [k for k in COLS + [f + '_iso' for f in DATE_FIELDS] if k not in SLIM_LEAD]
+    c.execute(f'CREATE INDEX IF NOT EXISTS ccwr_slim_idx ON ccwr_lines({",".join(slim)}) WHERE category IS NOT NULL')
+
+
 def setup(db):
     cols = ','.join(f'{k} TEXT' for k in COLS) + ',' + ','.join(f'{k}_iso TEXT' for k in DATE_FIELDS)
     with sqlite3.connect(db) as c:
@@ -139,9 +149,7 @@ def setup(db):
         # "WHERE category IS NOT NULL" (gælder alle linjer) gør, at kun forespørgsler med en betingelse på kategorien – Cisco-
         # visningerne – kan bruge indekset. Andre moduler (fx koncern, ea_engine), der læser linjerne uden ORDER BY, læser dem
         # derfor i samme rækkefølge som før, så deres resultater ikke kan ændre sig.
-        lead = ['category', 'in_latest', 'end_date_iso', 'end_customer_name', 'product']
-        slim = lead + [k for k in COLS + [f + '_iso' for f in DATE_FIELDS] if k not in lead]
-        c.execute(f'CREATE INDEX IF NOT EXISTS ccwr_slim_idx ON ccwr_lines({",".join(slim)}) WHERE category IS NOT NULL')
+        _slim_index(c)
         # v1.10.3: line_key no longer contains the category ('K|service|...' -> 'K|...').
         for cat in CATEGORIES:
             prefix = f'K|{cat}|'
@@ -411,6 +419,11 @@ def confirm(db, token, filename='', report_date='', force_category=''):
         update = ','.join(f'{k}=excluded.{k}' for k in insert_cols if k not in ('line_key', 'first_seen')) + ',in_latest=1'
         upsert = (f'INSERT INTO ccwr_lines({",".join(insert_cols)}) VALUES({",".join("?" for _ in insert_cols)}) '
                   f'ON CONFLICT(line_key) DO UPDATE SET {update}')
+        # #175: ved en stor fil er det hurtigere at bygge det smalle indeks forfra end at rette det linje for linje. Det sker i
+        # samme transaktion: fejler importen, er indekset der stadig. Importens data og regler er uændrede.
+        rebuild = n > SLIM_REBUILD
+        if rebuild:
+            c.execute('DROP INDEX IF EXISTS ccwr_slim_idx')
         # v1.20.1: read and write BATCH rows at a time. Everything stays in ONE transaction (this with-block): if anything
         # fails, sqlite rolls the whole import back, and the existing data and the preview are left as they were.
         reader = c.cursor()
@@ -426,6 +439,8 @@ def confirm(db, token, filename='', report_date='', force_category=''):
                 payload.append((*[rec[k] for k in all_cols], *isos, stamp, stamp, iid))
             c.executemany(upsert, payload)
         c.execute('UPDATE ccwr_lines SET in_latest=1 WHERE last_import_id=?', (iid,))
+        if rebuild:
+            _slim_index(c)
         c.execute('DELETE FROM ccwr_stage WHERE token=?', (token,))
         imported = list(counts)
         stale = {cat: cnt for cat, cnt in c.execute(f'SELECT category,COUNT(*) FROM ccwr_lines WHERE in_latest=0 AND category IN ({",".join("?" for _ in imported)}) GROUP BY category', imported)}

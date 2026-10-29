@@ -120,6 +120,7 @@ if not a.db:
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
         every = [dict(r) for r in c.execute('SELECT * FROM ccwr_lines')]
+    by_key = {r['line_key']: r for r in every}   # de viste linjer har ikke alle felter – slå dem op i den fulde række
     for cat in ('service', 'license'):
         mine = [r for r in every if r['category'] == cat and r['in_latest'] == 1]
         val = lambda r, col: str(r[ccwr_lines.CF_EXPR[col]] if ccwr_lines.CF_EXPR[col] in r else
@@ -146,7 +147,7 @@ if not a.db:
                 for off in (0, 50, (len(mine) - 1) // 50 * 50):
                     page = ccwr_lines.search(db, {'category': cat, 'sort': col, 'dir': direction, 'offset': str(off)})['rows']
                     want = [key(r) for r in ref[off:off + 50]]
-                    if [key(r) for r in page] != want:
+                    if [key(by_key[r['line_key']]) for r in page] != want:
                         bad.append(f'{col} {direction} {off}')
         check(not bad, f'{cat}: sortering og sideskift følger samme rækkefølge {bad}')
         q = 'alfa 00'
