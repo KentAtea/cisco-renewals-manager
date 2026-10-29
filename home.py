@@ -16,6 +16,48 @@ def _cat(x):
     return x.get('cat') or statuses.category(x.get('status'))
 OPEN_QUOTE_STATES = ('Sendt til kunden', 'Afventer svar')
 
+# #178: "Kunder at tage fat i" – statusvalg Ikke behandlet / I gang (fælles beregnede kategorier, statuses.classify /
+# subscriptions.period_cat). Tallene beregnes for hvert muligt valg, FØR kunderne grupperes og listen skæres til 12, og sendes
+# alle med i samme svar – så et skift af statusvalg på siden ikke kræver et nyt datakald.
+ACT_DAYS = 90
+ACT_LIMIT = 12
+ACT_PICKS = {'none': ('none',), 'in_progress': ('in_progress',), 'both': ('none', 'in_progress')}
+
+
+def _act(items, today, unit):
+    """{valg: {'customers': højst 12 kunder, 'total': antal kunder}} for åbne fornyelser (Ikke behandlet / I gang), der er
+    udløbet eller udløber inden 90 dage. unit='lines' (Fornyelsesoverblikket: linjer og værdi) eller 'subs' (Subscriptions:
+    aftaler pr. subscription-ID – samme aftale tælles kun én gang, intet beløb). Sortering som før: udløbne først, så
+    tidligste dato, så højeste værdi."""
+    limit = today + datetime.timedelta(days=ACT_DAYS)
+    base = sorted((x for x in items if x['state'] == 'open' and _cat(x) in ('none', 'in_progress') and x['date'] and x['date'] <= limit),
+                  key=lambda x: x['date'])
+    out = {}
+    for pick, cats in ACT_PICKS.items():
+        groups, seen = collections.OrderedDict(), set()
+        for x in base:
+            cat = _cat(x)
+            if cat not in cats:
+                continue
+            if unit == 'subs':
+                key = str(x.get('sub_id') or '').strip().upper()
+                if key and key in seen:
+                    continue
+                seen.add(key)
+            g = groups.setdefault(x['customer'], {'customer': x['customer'], 'n': 0, 'none': 0, 'in_progress': 0, 'overdue': 0,
+                                                  'value': 0.0, 'first': x['date'].isoformat()})
+            g['n'] += 1
+            g[cat] += 1
+            g['overdue'] += x['date'] < today
+            g['value'] += x.get('value') or 0.0
+        rows = sorted(groups.values(), key=lambda g: (-(g['overdue'] > 0), g['first'], -g['value']))
+        for g in rows:
+            g['value'] = round(g['value'])
+            if unit == 'subs':
+                del g['value']
+        out[pick] = {'customers': rows[:ACT_LIMIT], 'total': len(rows)}
+    return out
+
 
 def setup(db):
     with sqlite3.connect(db) as c:
@@ -143,13 +185,19 @@ def overview(db, args, allow=None):
     # v1.22.0: subscriptions i tidsvinduet tæller med i prognose, kvartaler og konkurrence (som antal – intet beløb).
     # Kortene øverst og "Kunder at tage fat i" åbner Fornyelsesoverblikket og bygger derfor kun på service og licenser.
     sub_all = []
+    # #178: kassen "Kunder at tage fat i · Subscriptions" bygger på Subscriptions-overblikkets aftaler (begge kilder samlet i
+    # sub_rows) uden fradraget herunder – kassen åbner Subscriptions-overblikket, så tallene skal svare til dets liste.
+    try:
+        sub_work = [dict(x, owner=canon(x['owner'])) for x in subscriptions.work_lines(db, today)]
+    except Exception:
+        sub_work = []
+    sub_box = [x for x in sub_work if x.get('period') != 'tidligere']   # kun nuværende perioder (tidligere er booket/fravalgt)
     if use_new:
         try:
             # Ingen dobbelttælling: en subscription med indbygget support, der allerede tæller som linje i
             # Fornyelsesoverblikket (samme kontrakt-/Subscription ID), tælles ikke igen som subscription.
             counted = {str(x.get('contract') or '').strip().upper() for x in all_lines if x.get('contract')}
-            sub_all = [dict(x, owner=canon(x['owner'])) for x in subscriptions.work_lines(db, today)
-                       if str(x.get('sub_id') or '').strip().upper() not in counted]
+            sub_all = [x for x in sub_work if str(x.get('sub_id') or '').strip().upper() not in counted]
         except Exception:
             sub_all = []
         owners = sorted(set(owners) | {x['owner'] for x in sub_all if x['owner']}, key=str.casefold)
@@ -160,6 +208,7 @@ def overview(db, args, allow=None):
     subs_hidden = allow is not None and 'subs' not in allow
     if subs_hidden:
         sub_all = []
+        sub_box = []
     plines = lines + [x for x in sub_all if not me or x['owner'] == me]
 
     def bucket(lo, hi):
@@ -172,16 +221,11 @@ def overview(db, args, allow=None):
            'no_status': {'count': len(no_status), 'value': round(sum(x['value'] for x in no_status))}}
 
     # ---- Customers to act on: open lines overdue or due within 90 days ----
-    groups = collections.OrderedDict()
-    for x in sorted((x for x in lines if x['state'] == 'open' and x['date'] and (x['date'] - today).days <= 90), key=lambda x: x['date']):
-        g = groups.setdefault(x['customer'], {'customer': x['customer'], 'lines': 0, 'no_status': 0, 'overdue': 0, 'value': 0.0, 'first': x['date'].isoformat()})
-        g['lines'] += 1
-        g['value'] += x['value']
-        g['no_status'] += not x['status']
-        g['overdue'] += x['date'] < today
-    customers = sorted(groups.values(), key=lambda g: (-(g['overdue'] > 0), g['first'], -g['value']))[:12]
-    for g in customers:
-        g['value'] = round(g['value'])
+    # #178: pr. statusvalg (Ikke behandlet / I gang / begge) – tallene følger valget, før gruppering og top-12.
+    # 'customers' (begge valgt) bevares til ældre kald; samme liste som act['renewal']['both'].
+    act = {'to': (today + datetime.timedelta(days=ACT_DAYS)).isoformat(), 'days': ACT_DAYS, 'limit': ACT_LIMIT,
+           'renewal': _act(lines, today, 'lines'), 'subs': _act([x for x in sub_box if not me or x['owner'] == me], today, 'subs')}
+    customers = act['renewal']['both']['customers']
 
     # ---- Forecast per month: 2 months back, 12 ahead ----
     first = datetime.date(today.year, today.month, 1)
@@ -307,13 +351,15 @@ def overview(db, args, allow=None):
         kpi = {k: {'count': 0, 'value': 0} for k in kpi}
         customers, forecast, undated, quarters, ea_hidden, lines = [], [], 0, [], 0, []
         fun_data = {'hidden': True}
+        act['renewal'] = None   # #178: ingen oplysninger fra et modul uden adgang
     if not access['subs']:
         subs = {'total': 0, 'expired': 0, 'next30': 0, 'all': 0}
+        act['subs'] = None
     out = {'fun': fun_data, 'me': me, 'today': today.isoformat(), 'week': today.isocalendar()[1], 'owners': owners,
             'pmc_loaded': bool(imp) or (use_new and bool(all_lines)), 'source': source,
             'lic_lines': sum(x['kind'] == 'license' for x in lines),
             'pmc_import': {'filename': imp['filename'], 'imported': imp['imported']} if imp else None,
-            'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'forecast': forecast, 'undated': undated,
+            'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'act': act, 'forecast': forecast, 'undated': undated,
             'quarters': quarters, 'subscriptions': subs, 'quotes': {'waiting': waiting[:15], 'waiting_total': len(waiting), 'drafts': drafts},
             'stale': [{'source': x['source'], 'age_days': x['age_days'], 'detail': x.get('detail', '')} for x in stale],
             'access': access,

@@ -508,6 +508,10 @@ def search(db,args,_skip=None,_raw=False):
  import period_status
  qranges=period_status.ranges({'quarters':args.get('quarters')}) if str(args.get('quarters','')).strip() else None
  card=args.get('card','')
+ # #178: klik fra Min sides "Kunder at tage fat i · Subscriptions" – præcis kunde (samme navn som kassen) og de valgte
+ # fælles kategorier (period_cat: none/in_progress). Kun afgrænsning af listen; ingen regel eller status ændres.
+ customer=str(args.get('customer','')).strip()[:200]
+ go_cats={x for x in str(args.get('cats','')).split(',') if x in ('none','in_progress','booked','declined')}
  show_declined=args.get('show_declined','')=='1'
  show_inactive=args.get('show_inactive','')=='1'
  if card not in ('','total','booked','in_progress','declined','unhandled','cancelled','expired','focus')+tuple(PERIOD_CARDS):
@@ -557,6 +561,7 @@ def search(db,args,_skip=None,_raw=False):
   elif owner and owner!='__unassigned__' and x['agent']!=owner:continue
   if mine is not None and not q and (not mine or x['agent']!=mine):continue   # som Del A: en søgning gælder alle aftaler uanset fane
   if q and not any(q in str(x.get(k,'')).casefold() for k in ('customer','offer','sub_id','notice','po')):continue
+  if customer and (x.get('customer') or '(ukendt kunde)')!=customer:continue
   sid0=str(x.get('sub_id') or '').strip();x['in_cisco']=sid0 in in_cisco;x['in_sheet']=sid0 in in_sheet
   if source=='cisco' and not (x['in_cisco'] and not x['in_sheet']):continue
   if source=='sheet' and not (x['in_sheet'] and not x['in_cisco']):continue
@@ -586,6 +591,7 @@ def search(db,args,_skip=None,_raw=False):
  search_all=bool(q) and window=='counts'
  for x in pool:
   if search_all or window=='all' or x['window']==window or (window=='counts' and x['window'] in ('fyrr','pyrr')):base.append(x)
+ if go_cats:base=[x for x in base if period_cat(x)[0] in go_cats]   # #178: gælder kort, tal og liste ens
  for x in base:x['group']=status_group(x)   # v1.39.4: statuskategori pr. aftale (samme regel som kortene)
  stats={'total':len(base),'booked':sum(status_group(x)=='booked' for x in base),'declined':sum(status_group(x)=='declined' for x in base),'in_progress':sum(status_group(x)=='in_progress' for x in base),'unhandled':sum(status_group(x)=='unhandled' for x in base),'cancelled':sum(status_group(x)=='cancelled' for x in base),'expired':sum(status_group(x)=='expired' for x in base)}
  # v1.39.4 (#146 Del B): "Aftaler i visningen" = præcis de aftaler, listen viser uden statusfilter (alle kategorier, også
