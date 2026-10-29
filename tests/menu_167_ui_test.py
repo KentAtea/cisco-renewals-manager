@@ -168,6 +168,36 @@ with sync_playwright() as p:
     st, _ = call('GET', '/api/eaa/cards', profile=REN)
     check(st == 403, f'Et menuvalg giver ingen ekstra adgang (EA-kunder afvises fortsat for Bo: {st})')
 
+    print('8b) Profilskift i en anden fane – valget lander aldrig på en anden profil (review PR #170, AFL-170-4):')
+    BO_MENU = ['customerPanel']
+    call('POST', '/api/me/menu', {'reset': True}, ADMIN); call('POST', '/api/me/menu', {'hidden': BO_MENU}, REN)
+    ctxT, pgt = browser(ADMIN); settings(pgt)
+    who = lambda pg: pg.evaluate('(window.CRM_ME&&CRM_ME.profile&&CRM_ME.profile.name)||""')
+    # (a) profilen skiftes uden at fanen opdager det (ingen storage-hændelse i samme fane) – klik og Gendan standard
+    pgt.evaluate("localStorage.setItem('crm_me','Bo')"); box(pgt, 'Cisco EA Team').click(); pgt.wait_for_timeout(900)
+    check(hidden(REN) == BO_MENU and hidden(ADMIN) == [], f'Et klik i en fane, der viser Anna, ændrer hverken Bos eller Annas valg ({hidden(REN)}, {hidden(ADMIN)})')
+    check('Profilen er skiftet i en anden fane' in pgt.inner_text('#crmMyMenuBlock'), 'Fanen siger, at profilen er skiftet, og at intet er gemt')
+    check(who(pgt) == 'Bo' and not box(pgt, 'Kundekartotek').is_checked(), f'Fanen henter den aktuelle profil (Bo) og hans menu igen ({who(pgt)})')
+    pgt.evaluate("localStorage.setItem('crm_me','Anna')"); pgt.click('#crmMyMenuReset'); pgt.wait_for_timeout(900)
+    check(hidden(REN) == BO_MENU and hidden(ADMIN) == [] and who(pgt) == 'Anna', 'Gendan standard efter profilskift nulstiller ingen af profilerne')
+    # (b) profilskift i en anden fane (storage-hændelse): fanen viser straks den nye profils menu
+    pgt.reload(); pgt.wait_for_timeout(1500); settings(pgt)
+    pg2 = ctxT.new_page(); pg2.goto(B); pg2.wait_for_timeout(1200); pg2.evaluate("localStorage.setItem('crm_me','Bo')"); pgt.wait_for_timeout(1200)
+    check(who(pgt) == 'Bo' and 'Valget gemmes på din profil (Bo).' in pgt.inner_text('#crmMyMenuBlock')
+          and not box(pgt, 'Kundekartotek').is_checked(), 'Profilskift i en anden fane: Min menu viser straks Bos profil og valg')
+    pg2.close()
+    # (c) profilskift, mens et gem venter i kø: det ventende gem sendes ikke
+    pgt.evaluate("localStorage.setItem('crm_me','Anna')"); pgt.reload(); pgt.wait_for_timeout(1500); settings(pgt)
+    held = []; pgt.route('**/api/me/menu', lambda r: held.append(r))
+    box(pgt, 'PMC-ark').click(); pgt.wait_for_timeout(300); box(pgt, 'Cisco EA Team').click(); pgt.wait_for_timeout(300)
+    pgt.evaluate("localStorage.setItem('crm_me','Bo')"); held[0].continue_(); pgt.wait_for_timeout(1200)
+    check(len(held) == 1 and hidden(ADMIN) == ['pmcPanel'] and hidden(REN) == BO_MENU,
+          f'Kun gemmet fra før skiftet sendes (på Anna); det ventende sendes ikke til Bo ({len(held)}, {hidden(ADMIN)}, {hidden(REN)})')
+    check(who(pgt) == 'Bo', 'Bagefter viser fanen den aktuelle profil (Bo)')
+    pgt.unroute('**/api/me/menu')
+    check(not pgt.errs, f'Ingen JS-fejl ({pgt.errs[:2]})')
+    ctxT.close(); call('POST', '/api/me/menu', {'reset': True}, ADMIN); call('POST', '/api/me/menu', {'reset': True}, REN)
+
     print('9) Valgt rettighedsmodel uden profil og 375 px:')
     ctxN, pgn = browser(''); pgn.evaluate("localStorage.removeItem('crm_me')"); pgn.reload(); pgn.wait_for_timeout(1500); settings(pgn)
     check('Vælg din profil for at vælge din menu.' in pgn.inner_text('#crmMyMenuBlock') and pgn.locator('#crmMyMenu input:not([disabled])').count() == 0

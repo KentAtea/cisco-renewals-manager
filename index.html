@@ -3119,9 +3119,11 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
  const perm=f=>!active()?'edit':((ME.profile&&ME.profile.perms&&ME.profile.perms[f])||'');
  window.crmPerm=perm;
  window.crmHomeEa=()=>!!(ME&&ME.profile&&ME.profile.team==='ea');
- async function loadMe(){try{const r=await fetch('/api/me');ME=await r.json()}catch(e){ME=null}window.CRM_ME=ME;return ME}
+ let meWho='';   // #167: den profil (crm_me), ME er hentet for – samme kilde som fetch-wrapperens X-CRM-Profile
+ async function loadMe(){const w=(()=>{try{return localStorage.getItem('crm_me')||''}catch(e){return ''}})();try{const r=await fetch('/api/me');ME=await r.json()}catch(e){ME=null}meWho=w;window.CRM_ME=ME;return ME}
  async function loadProfiles(){try{const r=await fetch('/api/employees');const d=await r.json();window.CRM_PROFILES=(d.employees||[]).filter(x=>x.active).map(x=>x.display_name)}catch(e){}}
  window.crmRefreshMe=async()=>{await loadMe();apply();window.dispatchEvent(new Event('crm-profile'))};   // #158: fx kolonnevalg pr. profil
+ window.addEventListener('storage',e=>{if(e.key==='crm_me')window.crmRefreshMe()});   // #167: profilskift i en anden fane – vis den aktuelle profils menu
  // ---- v1.26.2 (#39): fælles profilskifter (bånd og Min profil) ----
  function profileSelect(id){const names=window.CRM_PROFILES||[],cur=(ME&&ME.profile&&ME.profile.name)||'';
   return `<label class="crm-team">Skift profil <select id="${id}" aria-label="Skift testprofil"><option value="">(vælg testprofil)</option>${names.map(n=>`<option value="${E(n)}"${n===cur?' selected':''}>${E(n)}</option>`).join('')}</select></label>`}
@@ -3174,10 +3176,14 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
    mmSave({hidden:[...H]},i.dataset.mmName+(allShown?' er skjult i menuen':' vises i menuen'))};
   $q('#crmMyMenuReset').onclick=()=>mmSave({reset:true},'Standardmenuen vises')}
  // Vises med det samme; gemmes i rækkefølge. Fejler gemningen, bliver visningen stående, og fejlen vises og læses op.
- // Et ventende gem sendes aldrig, hvis profilen imens er skiftet (fx i en anden fane) – så det ikke lander på en anden profil.
+ // Et gem sendes aldrig, hvis profilen er skiftet (fx i en anden fane), siden menuen blev hentet eller mens gemmet venter i kø –
+ // så den viste profils valg aldrig lander på en anden profil. I stedet hentes den aktuelle profil og dens menu igen.
  const mmWho=()=>{try{return localStorage.getItem('crm_me')||''}catch(e){return ''}};   // samme kilde som fetch-wrapperens X-CRM-Profile
- function mmSave(body,msg){ME.menu_hidden=body.reset?[]:body.hidden;menu();myMenu();CRM_UI.announce(msg);const who=mmWho();
-  mmChain=mmChain.then(async()=>{if(mmWho()!==who)return;const r=await fetch('/api/me/menu',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Error(d.error||'Serveren svarede '+r.status)}).catch(e=>{const m='Menuvalget kunne ikke gemmes: '+e.message;const n=$q('#crmMyMenuNote');if(n)n.textContent=m;CRM_UI.announce(m)})}
+ async function mmStale(){await window.crmRefreshMe();const m='Profilen er skiftet i en anden fane. Menuen er hentet igen for den aktuelle profil – intet er gemt.';
+  const n=$q('#crmMyMenuNote');if(n)n.textContent=m;CRM_UI.announce(m)}
+ function mmSave(body,msg){const who=mmWho();if(who!==meWho){mmStale();return}
+  ME.menu_hidden=body.reset?[]:body.hidden;menu();myMenu();CRM_UI.announce(msg);
+  mmChain=mmChain.then(async()=>{if(mmWho()!==who){await mmStale();return}const r=await fetch('/api/me/menu',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Error(d.error||'Serveren svarede '+r.status)}).catch(e=>{const m='Menuvalget kunne ikke gemmes: '+e.message;const n=$q('#crmMyMenuNote');if(n)n.textContent=m;CRM_UI.announce(m)})}
  function menu(){
   const items=$qa('.sidebar .nav-item');
   if(!active()){$qa('.sidebar [data-crm-hidden]').forEach(x=>{x.hidden=false;delete x.dataset.crmHidden});if(window.crmOrigCollection)window.crmOrigCollection();return}
