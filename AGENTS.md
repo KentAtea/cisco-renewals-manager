@@ -630,6 +630,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Kolonnevalg i Fornyelsesoverblikket: 13 standardkolonner, valg gemt pr. profil, Startdato/KAM/Service/Tilbudsbehandling (#158) | `python tests/cols_158_test.py` · med server (tom database): `python tests/cols_158_ui_test.py` |
 | Subscriptions: 11 standardkolonner, kolonnevalg pr. profil, Excel-datoer (blandede formater, gamle serietal), detaljer under rækken (design C), 375 px (#161) | `python tests/subs_161_test.py` · med server (tom database): `python tests/subs_161_ui_test.py` |
 | Kolonnevalg på PMC-ark, Cisco Service, Cisco Licenser, Cisco Subscriptions og Subscriptions-ark: gemt pr. profil og visning, Gendan standard kun for siden, "· filter er aktivt", menuhøjde, Escape, 375 px, Se-ret pr. side (#165) | `python tests/cols_165_test.py` · med server (tom database): `python tests/cols_165_ui_test.py` |
+| Rene Cisco-visninger: ingen PMC-/Navision-kolonner, -filtre eller -kort, PMC-fravalgte linjer vises, alle CCW-R-kolonner (også kun fra originalrækken) i kolonnevalget med grupper og søgning, gemt valg med pmc/nav, Kundekartotekets fane, "Fravalgt via PMC" i Find enhed, 375 px (#174) | `python tests/cisco_174_test.py` · med server (tom database): `python tests/cols_174_ui_test.py` |
 | Min menu: skjul kategori/punkt pr. profil (også administrator), delvist valgt, ingen tomme grupper, skjult åben side og direkte link med note, Indstillinger altid synlig, Gendan standard, gammelt modulflueben erstattet ved valgt profil, 375 px, ingen adgangsændring (#167) | `python tests/menu_167_test.py` · med server (tom database): `python tests/menu_167_ui_test.py` |
 | Venstremenu: Gentegningskladder under Renewal Tilbud efter Gemte tilbud – ét sted, 🧺 uden nummer, aktiv markering, direkte link, tastatur, 375 px, adgang som før (#166) | `python tests/nav_166_test.py` · med server (tom database): `python tests/nav_166_ui_test.py` |
 | Periodestatus i brugerfladen: kvartalsvalg i panel og chips (samme valg), periodekort, tidligere periode skrivebeskyttet, "Vis fravalgte" fra, Min side "Status i kvartalet", 375 px (#153 PR B, v1.39.6) | med server (tom database): `python tests/period_status_ui_test.py` |
@@ -873,6 +874,14 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `colPicker`); Kundekartotekets afgrænsede Cisco-visning har intet kolonnevalg. En skjult kolonne med aktivt kolonnefilter
   vises som "· filter er aktivt" i menuen – filteret, søgning, sortering, antal og eksport er uændrede. Der fandtes intet
   browservalg for disse sider, så intet overføres.
+- **Rene Cisco-visninger (#174, ejerens beslutninger 29-10-2026):** Cisco Service, Cisco Licenser og Cisco Subscriptions (også
+  Kundekartotekets faner) viser kun Ciscos data: ingen PMC-/Navision-kolonner, -filtre eller -tal (`ccwr_lines.search` slår ikke
+  PMC-arket op), og PMC-fravalgte linjer vises. Fravalget vises kun i Find enhed som det røde mærke "Fravalgt via PMC", der hverken
+  skjuler eller filtrerer. Kolonnevalget (#165) omfatter alle CCW-R-kolonner: visningens danske kolonner (`ccwr_lines.VIEW_BASE`) +
+  hvert felt i `FIELDS` (nøgle `FIELD_KEY` eller feltnavnet) + overskrifter, der kun findes i originalrækken, som `raw:<overskrift>`
+  (`ccwr_lines.raw_headings`, kun visning – filtreres/sorteres ikke før #175). Standard: designspecens kolonner med Start og Slut i
+  alle tre visninger. Gemte nøgler, der ikke findes mere (`pmc`, `nav`), ignoreres af brugerfladen. Fornyelsesoverblikket og de
+  øvrige moduler bruger fortsat PMC-arkets fravalg som før.
 - **Min menu (#167, ejerens beslutninger 28-10-2026):** hver profil (også administrator) kan selv skjule menupunkter og hele
   kategorier i venstremenuen under Indstillinger → Min profil → Min menu. Gemmes pr. profil i `user_prefs` (nøgle `menu.hidden`)
   via `/api/me/menu` (`users.get_menu`/`users.set_menu`, kun nøgler fra `users.MENU_KEYS` = menupunktets adresse + tilbudstype;

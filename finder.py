@@ -42,8 +42,7 @@ def find(db, q):
                 why.append('Ligger under Subscriptions i CCW-R (fx Meraki-hardware) – vises ikke i Service/Licenser, og Subscriptions-visningen søger ikke på serienummer')
             if not r['in_latest']:
                 why.append(f"Ikke med i seneste CCW-R-eksport (sidst set {str(r['last_seen'] or '')[:10]}) – vælg 'Alle linjer'")
-            if nv == navstate.FRAVALGT:
-                why.append("Fravalgt i Navision (PMC Servicetilstand) – skjult som standard; vælg 'Vis også fravalgte'")
+            # #174: et fravalg i PMC skjuler ikke længere linjen i Cisco-visningerne – det vises kun som mærket "Fravalgt via PMC"
             if qn not in _n(r['serial']) and qn not in _n(r['instance']):
                 why.append('Fundet som overordnet enhed (Parent) på denne linje')
             out['ccwr'].append({'category': r['category'], 'view': LABEL.get(r['category'], r['category']), 'product': r['product'], 'description': r['description'],

@@ -34,7 +34,7 @@ with sqlite3.connect(db) as c:
     check(c.execute("SELECT 1 FROM sqlite_master WHERE name='ccwr_view_idx'").fetchone() is not None, 'Nyt indeks til Cisco-visningerne oprettes')
 imp([line(i) for i in range(300)], 'a.xlsx')
 with sqlite3.connect(db) as c:
-    pi, ps = ccwr_lines._pmc_keys(c); ccwr_lines._register(c, pi, ps, False)
+    ccwr_lines._register(c)
     cl, pa = ccwr_lines._where({'category': 'service'}, 'service')
     plan = ' '.join(str(r[-1]) for r in c.execute(f'EXPLAIN QUERY PLAN SELECT COUNT(*),COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE {cl}', pa))
 check('COVERING INDEX ccwr_view_idx' in plan, 'Optællingen læser kun indekset (ikke hele rækkerne)')
@@ -62,13 +62,14 @@ r4 = ccwr_lines.search(db, {'category': 'service'})
 check(r4['stats']['lines'] == 320 and r4['total'] == 320, 'Efter ny Cisco-import: tallene opdateres (320 linjer)')
 check(r4['statuses'][:2] == ['ACTIVE', 'OVERDUE'], 'Efter ny Cisco-import: ny status vises i listen')
 check(ccwr_lines.search(db, {'category': 'service', 'status': 'OVERDUE'})['total'] == 40, 'Filter på den nye status: 40 linjer')
-with sqlite3.connect(db) as c:  # ny PMC-import med en linje fravalgt i Navision -> fravalgt-tallet skal ændre sig
+with sqlite3.connect(db) as c:  # #174: ny PMC-import med en linje fravalgt i Navision -> Cisco-visningen er uændret
     cols = {x[1] for x in c.execute('PRAGMA table_info(pmc_rows)')}
     iid = c.execute("INSERT INTO pmc_imports(filename,imported,row_count,mapping) VALUES('pmc.xlsx','2026-10-20',1,'{}')").lastrowid
     v = {k: x for k, x in {'import_id': iid, 'instance': '700001', 'serial': 'FOCX000001', 'selection': 'Fravalgt', 'customer': 'TESTKUNDE 1 A/S'}.items() if k in cols}
     c.execute(f'INSERT INTO pmc_rows({",".join(v)}) VALUES({",".join("?" for _ in v)})', list(v.values()))
 r5 = ccwr_lines.search(db, {'category': 'service'})
-check(r5['stats']['optout'] == 1 and r5['total'] == 319, 'Efter ny PMC-import: fravalgt-tallet og listen opdateres')
+check('optout' not in r5['stats'] and r5['total'] == 320 and r5['stats']['lines'] == 320,
+      '#174: efter ny PMC-import med et fravalg viser Cisco-visningen stadig alle Ciscos 320 linjer (intet fravalgt-tal)')
 
 print('3) Historik ved import (læser linje for linje):')
 with sqlite3.connect(db) as c:

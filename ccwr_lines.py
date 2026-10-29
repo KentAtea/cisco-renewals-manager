@@ -26,7 +26,6 @@ customers in the file are marked "ikke i seneste eksport" for 'uncovered'; cover
 only added/updated, never flagged – other customers and lines are left untouched.
 """
 import colfilter
-import navstate
 import history
 import sqlite3, zipfile, io, re, json, datetime, posixpath, uuid, os, threading
 import xml.etree.ElementTree as ET
@@ -40,14 +39,6 @@ MAX_MB = MAX_BYTES // 1_000_000
 MAX_ROWS = 2_500_000
 BATCH = 5000  # v1.20.1: rows are moved from staging to ccwr_lines in batches, so a big import does not fill the memory
 CATEGORIES = ('service', 'license', 'subscription', 'uncovered', 'unknown')
-# #165: kolonnerne i kolonnevalget på Cisco Service, Cisco Licenser og Cisco Subscriptions (nøglerne i index.html = kolonne-
-# filtrenes navne, CFCOLS). Kun disse kan gemmes på en profil.
-VIEW_COLS = {'subscription': ('customer', 'product', 'contract', 'licence_type', 'start', 'end', 'status', 'quantity', 'smart_account',
-                              'po', 'related_sub'),
-             'license': ('customer', 'product', 'licence_type', 'contract', 'instance', 'start', 'end', 'status', 'quantity',
-                         'smart_account', 'po', 'related_sub', 'nav'),
-             'service': ('customer', 'product', 'serial', 'instance', 'service_level', 'contract', 'start', 'end', 'ldos', 'status',
-                         'subtype', 'pmc', 'nav', 'po')}
 LABELS = {'service': 'Service', 'license': 'Licenser', 'subscription': 'Subscriptions', 'uncovered': 'Udækkede enheder', 'unknown': 'Ukendt kategori'}
 
 # Database column -> CCW-R column heading (row 6 of the export).
@@ -107,6 +98,20 @@ DATE_FIELDS = ('termination_date', 'end_date', 'last_date_of_sale', 'last_date_o
                'renewal_date', 'ship_date', 'start_date', 'warranty_end')
 REQUIRED = ('Product /Offer Name', 'Subscription ID/Contract Number')
 COLS = list(FIELDS)
+# #165/#174: kolonnevalget på Cisco Service, Cisco Licenser og Cisco Subscriptions (nøglerne i index.html = kolonnefiltrenes
+# navne). Først visningens danske kolonner, derefter hver øvrig CCW-R-kolonne i FIELDS (nøgle = FIELD_KEY eller databasefeltet).
+# #174 (ejerens beslutning 29-10-2026): ingen PMC-/Navision-kolonner – visningerne viser Ciscos data. Overskrifter, der kun findes
+# i den gemte originalrække (raw), har nøglen 'raw:<overskrift>' (raw_headings) og kan kun vises (ikke filtreres/sorteres, #175).
+FIELD_KEY = {'end_customer_name': 'customer', 'contract_id': 'contract', 'start_date': 'start', 'end_date': 'end',
+             'last_date_of_support': 'ldos', 'product_sub_type': 'subtype', 'po_number': 'po', 'related_sub_id': 'related_sub'}
+VIEW_BASE = {'subscription': ('customer', 'product', 'contract', 'licence_type', 'start', 'end', 'status', 'quantity', 'smart_account',
+                              'po', 'related_sub'),
+             'license': ('customer', 'product', 'licence_type', 'contract', 'instance', 'start', 'end', 'status', 'quantity',
+                         'smart_account', 'po', 'related_sub'),
+             'service': ('customer', 'product', 'serial', 'instance', 'service_level', 'contract', 'start', 'end', 'ldos', 'status',
+                         'subtype', 'po')}
+VIEW_COLS = {cat: base + tuple(k for k in (FIELD_KEY.get(f, f) for f in FIELDS) if k not in base) for cat, base in VIEW_BASE.items()}
+RAW_PREFIX = 'raw:'
 
 
 def setup(db):
@@ -509,45 +514,20 @@ def sync_subscriptions_once(db):
     return None
 
 
-def _pmc_keys(c):
-    instances, serials = set(), set()
-    try:
-        latest = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
-        if latest:
-            for inst, ser in c.execute('SELECT instance,serial FROM pmc_rows WHERE import_id=?', (latest,)):
-                if inst and str(inst).strip():
-                    instances.add(str(inst).strip().upper())
-                if ser and str(ser).strip():
-                    serials.add(str(ser).strip().upper())
-    except sqlite3.OperationalError:
-        pass
-    return instances, serials
-
-
 CF_EXPR = {'customer': 'end_customer_name', 'product': 'product', 'serial': 'serial', 'instance': 'instance',
            'service_level': 'service_level', 'licence_type': "COALESCE(NULLIF(product_sub_type,''),service_level)",
            'contract': 'contract_id', 'start': 'start_date_iso', 'end': 'end_date_iso', 'ldos': 'last_date_of_support_iso',
-           'status': 'status', 'subtype': 'product_sub_type', 'pmc': 'PMCMATCH(instance,serial)', 'quantity': 'quantity',
-           'smart_account': 'smart_account', 'po': 'po_number', 'related_sub': 'related_sub_id', 'nav': 'NAVSTATE(instance,serial)'}
+           'status': 'status', 'subtype': 'product_sub_type', 'quantity': 'quantity',
+           'smart_account': 'smart_account', 'po': 'po_number', 'related_sub': 'related_sub_id'}
+# #174: alle øvrige CCW-R-kolonner kan også filtreres og sorteres (datoer på den læsbare ISO-dato)
+CF_EXPR.update({FIELD_KEY.get(f, f): (f + '_iso' if f in DATE_FIELDS else f) for f in FIELDS if FIELD_KEY.get(f, f) not in CF_EXPR})
 CF_NUMERIC = {'quantity'}
 
 
-def _register(c, pmc_instances, pmc_serials, pmc_loaded):
+def _register(c):
     colfilter.register(c)
-
-    def pmc_match(inst, ser):
-        inst = (inst or '').strip().upper()
-        ser = (ser or '').strip().upper()
-        if inst and inst in pmc_instances:
-            return '✓ instans'
-        if ser and ser in pmc_serials:
-            return '✓ serie'
-        return 'Ikke i PMC' if pmc_loaded else 'PMC ikke importeret'
-    c.create_function('PMCMATCH', 2, pmc_match, deterministic=True)
     import customers as _cust
     c.create_function('CUSTNORM', 1, lambda v: _cust.normalize(v or ''), deterministic=True)
-    by_inst, by_ser = navstate.load(c)
-    c.create_function('NAVSTATE', 2, lambda i, s: navstate.lookup(by_inst, by_ser, i, s), deterministic=True)
 
 
 def _scope_sql(args):
@@ -612,12 +592,6 @@ def _where(args, category, skip=None):
         where.append('in_latest=0')
     elif args.get('stale') != 'all':
         where.append('in_latest=1')
-    # v1.11.9: lines deselected in Navision (PMC Servicetilstand = Fravalgt) are hidden unless asked for.
-    optout = str(args.get('optout', ''))
-    if optout == 'only':
-        where.append("NAVSTATE(instance,serial)='Fravalgt'")
-    elif optout != 'show':
-        where.append("NAVSTATE(instance,serial)<>'Fravalgt'")
     cl, pa = colfilter.sql(colfilter.parse(args.get('cf', ''), CF_EXPR), CF_EXPR, skip)
     where.extend(cl)
     params.extend(pa)
@@ -633,8 +607,7 @@ def column_values(db, args):
         raise ValueError('Ukendt kolonne')
     clause, params = _where(args, category, skip=col)
     with sqlite3.connect(db) as c:
-        inst, ser = _pmc_keys(c)
-        _register(c, inst, ser, bool(inst or ser))
+        _register(c)
         return colfilter.sql_values(c, 'FROM ccwr_lines WHERE ' + clause, params, CF_EXPR[col], str(args.get('search', '')).strip()[:200])
 
 
@@ -676,15 +649,14 @@ def search(db, args):
         offset = max(0, int(args.get('offset', '0') or 0))
     except ValueError:
         offset = 0
-    cols = ['line_key', 'category', *COLS, 'in_latest', 'last_seen', 'end_date_iso', 'last_date_of_support_iso']
+    cols = ['line_key', 'category', *COLS, 'in_latest', 'last_seen', 'end_date_iso', 'last_date_of_support_iso', 'raw']
     sort = str(args.get('sort', ''))
     order_by = 'end_date_iso, end_customer_name, product'
     if sort in CF_EXPR:
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_customer_name, product'
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
-        pmc_instances, pmc_serials = _pmc_keys(c)
-        _register(c, pmc_instances, pmc_serials, bool(pmc_instances or pmc_serials))
+        _register(c)
         stamp = f'{os.path.abspath(db)}|{_stamp(c)}'
         total, customers = _cached(('filter', stamp, clause, json.dumps(params, default=str)), lambda: tuple(c.execute(
             f'SELECT COUNT(*),COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE {clause}', params).fetchone()))
@@ -705,14 +677,10 @@ def search(db, args):
                                   [category, today.isoformat(), (today + datetime.timedelta(days=90)).isoformat()] + sp).fetchone()[0],
                 'ldos_passed': c.execute("SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND last_date_of_support_iso<>'' AND last_date_of_support_iso<?" + scw,
                                          [category, today.isoformat()] + sp).fetchone()[0],
-                'optout_total': c.execute("SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1 AND NAVSTATE(instance,serial)='Fravalgt'" + scw, cp).fetchone()[0],
             }
         st = _cached(('side', stamp, category, scw, json.dumps(sp, default=str)), side)
         cat_total, stale_total, statuses, levels, subtypes = st['cat_total'], st['stale_total'], st['statuses'], st['levels'], st['subtypes']
-        soon, ldos_passed, optout_total = st['soon'], st['ldos_passed'], st['optout_total']
-        nav_by_inst, nav_by_ser = navstate.load(c)
-        if category != 'service':
-            pmc_instances, pmc_serials = set(), set()
+        soon, ldos_passed = st['soon'], st['ldos_passed']
     for r in rows:
         for f in DATE_FIELDS:
             v = str(r.get(f) or '').strip()
@@ -720,15 +688,62 @@ def search(db, args):
                 iso = iso_date(v)
                 if iso:
                     r[f] = iso[8:10] + '-' + iso[5:7] + '-' + iso[:4]
-        r['nav'] = navstate.lookup(nav_by_inst, nav_by_ser, r.get('instance'), r.get('serial'))
-        if category == 'service':
-            inst = (r.get('instance') or '').strip().upper()
-            ser = (r.get('serial') or '').strip().upper()
-            r['in_pmc'] = 'instance' if inst and inst in pmc_instances else 'serial' if ser and ser in pmc_serials else ''
+        r['x'] = _extra(r.pop('raw', None))   # #174: kun de Cisco-kolonner, der ikke har eget felt
     return {'rows': rows, 'total': total, 'offset': offset, 'category': category,
             'stats': {'lines': cat_total, 'not_in_latest': stale_total, 'expiring_90': soon, 'ldos_passed': ldos_passed,
-                      'customers': customers, 'optout': optout_total, 'scoped': bool(sc)},
-            'statuses': statuses, 'levels': levels, 'subtypes': subtypes, 'pmc_loaded': bool(pmc_instances or pmc_serials)}
+                      'customers': customers, 'scoped': bool(sc)},
+            'statuses': statuses, 'levels': levels, 'subtypes': subtypes, 'raw_cols': raw_headings(db, category)}
+
+
+_KNOWN = set(FIELDS.values())
+
+
+def _extra(raw):
+    """#174: {Cisco-overskrift: værdi} for de kolonner i originalrækken, der ikke har eget databasefelt."""
+    try:
+        d = json.loads(raw or '{}')
+    except ValueError:
+        return {}
+    return {h: v for h, v in d.items() if isinstance(h, str) and h.strip() and h not in _KNOWN} if isinstance(d, dict) else {}
+
+
+def _raw_headings(c, category):
+    """#174: overskrifterne i originalrækkerne (raw), som ikke har eget felt, sorteret A–Å. raw gemmer kun udfyldte celler, så
+    alle linjer i kategorien gennemgås (en kolonne, der er tom i hele filen, kendes ikke)."""
+    try:
+        keys = {r[0] for r in c.execute('SELECT DISTINCT j.key FROM ccwr_lines, json_each(ccwr_lines.raw) j '
+                                         "WHERE ccwr_lines.category=? AND json_valid(ccwr_lines.raw)", (category,))}
+    except sqlite3.OperationalError:
+        return []
+    return sorted((h for h in keys if isinstance(h, str) and h.strip() and h not in _KNOWN), key=str.casefold)
+
+
+_RAW = {}
+_RAW_LOCK = threading.Lock()
+
+
+def raw_headings(db, category):
+    """Huskes pr. database og seneste CCW-R-import (ændres kun ved import). Varmes op ved programstart (app.py), så den første
+    visning ikke venter på gennemgangen; samtidige kald venter på den samme beregning."""
+    if category not in CATEGORIES:
+        raise ValueError('Ukendt kategori')
+    with _RAW_LOCK:
+        with sqlite3.connect(db) as c:
+            try:
+                last = c.execute('SELECT MAX(id) FROM ccwr_imports').fetchone()[0]
+            except sqlite3.OperationalError:
+                last = None
+            key = (os.path.abspath(db), last, category)
+            if key not in _RAW:
+                if len(_RAW) > 30:
+                    _RAW.clear()
+                _RAW[key] = _raw_headings(c, category)
+            return list(_RAW[key])
+
+
+def view_cols(db, category):
+    """#174: alle kolonnenøgler, der kan gemmes for visningen: de faste (VIEW_COLS) + 'raw:<overskrift>'."""
+    return VIEW_COLS[category] + tuple(RAW_PREFIX + h for h in raw_headings(db, category))
 
 
 def sources(db):

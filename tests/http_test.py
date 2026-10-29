@@ -66,11 +66,9 @@ d=get('/api/ccwr?category=service&ldos=passed'); check(d['total']>0 and all(r['l
 d=get('/api/ccwr?category=service&subtype=MR%20SERIES'); check(d['total']>0 and all(r['product_sub_type']=='MR SERIES' for r in d['rows']),'Filter produktgruppe')
 d=get('/api/ccwr?category=license&level=ANYSL'); check(d['total']==30,f'Filter licenstype ANYSL: {d["total"]}')
 d=get('/api/ccwr?category=service&stale=all&q=TST000000')
-m={r['serial']:r['in_pmc'] for r in get('/api/ccwr?category=service&q=tst0000000')['rows']}
-check(m.get('TST00000001')=='instance',f'PMC-match på instans: {m.get("TST00000001")}')
-d=get('/api/ccwr?category=service&q=tst00000120'); check(d['rows'] and d['rows'][0]['in_pmc']=='serial','PMC-match på serienummer (ingen instans i PMC)')
-d=get('/api/ccwr?category=service&q=tst00000200'); check(d['rows'] and d['rows'][0]['in_pmc']=='','Ikke i PMC markeres')
-check(d['pmc_loaded'] is True,'PMC registreret som importeret')
+# #174: Cisco-visningerne viser kun Ciscos data – ingen PMC-kobling, Navision-tilstand eller PMC-filtrering i svaret
+d=get('/api/ccwr?category=service&q=tst0000000'); check(d['rows'] and all('in_pmc' not in r and 'nav' not in r for r in d['rows']) and 'pmc_loaded' not in d,'Ingen PMC-/Navision-felter i Cisco-visningen')
+check(get('/api/ccwr?category=service&optout=only')['total']==get('/api/ccwr?category=service')['total'],'Det gamle fravalgsfilter har ingen virkning')
 check(sum(1 for r in get('/api/ccwr?category=service&q=tst0000004')['rows'] if r['end_date_iso'])>0,'Excel-serielle datoer omsat til ISO')
 
 print('6) Datakilder')
