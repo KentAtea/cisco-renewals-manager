@@ -8,6 +8,10 @@ Kør fra repo-roden:
 Måling på en eksisterende opdigtet database og/eller en anden kodemappe (før/efter):
   python tests/ccwr_speed_test.py --db <sti> --code <kodemappe> --out <resultat.json>
   python tests/ccwr_speed_test.py --compare <før.json> <efter.json>
+Sammenligningen (--compare) skelner mellem "helt ens", "samme linjer og værdier – kun anden rækkefølge mellem linjer med ens
+sorteringsværdier" og "ændret". Den anden gruppe kræver samme sorteringsværdier i samme rækkefølge OG samme linjer (identitet og
+alle værdier) i hver gruppe af ens linjer; en gruppe ved sidens kant sammenlignes som hele gruppen i databasen (review AFL-179-2).
+Resultatfiler fra før denne rettelse kan derfor ikke sammenlignes med nye – mål begge sider igen.
 Kun opdigtede data (tests/ccwr_speed_data.py)."""
 import os, sys, json, time, hashlib, argparse
 
@@ -57,6 +61,41 @@ def sortkey(row, col):
     e = ccwr_lines.CF_EXPR.get(col, 'end_date_iso')
     v = row.get(e) if e in row else (row.get('product_sub_type') or row.get('service_level') if col == 'licence_type' else None)
     return [str(v or '').strip(), str(row.get('end_customer_name') or ''), str(row.get('product') or '')]
+def canon(x):
+    return json.dumps(x, sort_keys=True, default=str, ensure_ascii=False)
+def whole_group(args, col, k, page_rows):
+    """Hele gruppen af linjer med sorteringsværdierne k (samme filter som visningen), slået op i databasen. Bruges for grupper ved
+    sidens start og slut, der kan fortsætte på nabosiden: hvilke af dem der står på netop denne side, afhænger af rækkefølgen
+    mellem ens linjer. Gruppen gives som antal og en hash af alle linjernes identitet og værdier, og det kontrolleres, at sidens
+    linjer hører til gruppen og har databasens værdier."""
+    import sqlite3
+    clause, params = ccwr_lines._where(args, args['category'])
+    with sqlite3.connect(db) as c:
+        c.row_factory = sqlite3.Row
+        ccwr_lines._register(c)
+        cand = [dict(x) for x in c.execute(f"SELECT * FROM ccwr_lines WHERE {clause} AND COALESCE(end_customer_name,'')=? "
+                                           "AND COALESCE(product,'')=?", params + [k[1], k[2]])]
+    shown = set(page_rows[0])   # sorteringsværdierne beregnes af de samme felter som for sidens linjer
+    members = {m['line_key']: m for m in cand if sortkey({f: v for f, v in m.items() if f in shown}, col) == k}
+    fits = all(x['line_key'] in members and all(x[f] == members[x['line_key']][f] for f in x
+                                                if f in members[x['line_key']] and f not in ccwr_lines.DATE_FIELDS) for x in page_rows)
+    return [len(members), hashlib.sha256(canon(sorted(members.values(), key=lambda m: m['line_key'])).encode()).hexdigest(), fits]
+def tie_groups(args, r, col):
+    """Siden som grupper af linjer med ens sorteringsværdier, i rækkefølge. En gruppe inde på siden sammenlignes med alle sine
+    linjer (identitet og alle værdier) uafhængigt af den indbyrdes rækkefølge. En gruppe ved sidens start eller slut, der kan
+    fortsætte på nabosiden, sammenlignes som hele gruppen i databasen (whole_group) og antallet af dens linjer på siden."""
+    rows, out, i = r['rows'], [], 0
+    while i < len(rows):
+        k, j = sortkey(rows[i], col), i
+        while j < len(rows) and sortkey(rows[j], col) == k:
+            j += 1
+        grp = rows[i:j]
+        if (i == 0 and r['offset'] > 0) or (j == len(rows) and r['offset'] + len(rows) < r['total']):
+            out.append([k, len(grp), whole_group(args, col, k, grp)])
+        else:
+            out.append([k, sorted(canon(x) for x in grp)])
+        i = j
+    return out
 def run(name, fn, col=None):
     ccwr_lines._STATS.clear()   # som første visning efter en import: intet er husket
     t = time.perf_counter(); r = fn(); s = time.perf_counter() - t
@@ -65,19 +104,23 @@ def run(name, fn, col=None):
         base = {'total': r['total'], 'stats': r['stats'], 'statuses': r['statuses'], 'levels': r['levels'], 'subtypes': r['subtypes'],
                 'raw_cols': r.get('raw_cols')}
         key = dict(base, keys=[x['line_key'] for x in r['rows']], rows=r['rows'])
-        # samme antal, tal og sorteringsværdier side for side – uafhængigt af rækkefølgen mellem linjer med ens værdier
-        khash = hashlib.sha256(json.dumps(dict(base, sortkeys=[sortkey(x, col) for x in r['rows']]), sort_keys=True, default=str,
-                                          ensure_ascii=False).encode()).hexdigest()
+        # samme antal og tal, samme sorteringsværdier i samme rækkefølge side for side, og samme linjer (identitet og alle
+        # værdier) – kun rækkefølgen mellem linjer med ens sorteringsværdier må være anderledes (review AFL-179-2)
+        khash = hashlib.sha256(canon(dict(base, sortkeys=[sortkey(x, col) for x in r['rows']],
+                                          groups=tie_groups(fn.args, r, col))).encode()).hexdigest()
     else:
         key = r
-    h = hashlib.sha256(json.dumps(key, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
+    h = hashlib.sha256(canon(key).encode()).hexdigest()
     ops[name] = {'s': round(s, 3), 'hash': h, 'khash': khash}
     print(f'  {s:7.2f}s  {name}', flush=True)
     if limit:
         check(s <= limit, f'{name}: {s:.2f} s (grænse {limit} s)')
     return r
 
-S = lambda **k: (lambda: ccwr_lines.search(db, k))
+def S(**k):
+    f = lambda: ccwr_lines.search(db, k)
+    f.args = k
+    return f
 V = lambda **k: (lambda: ccwr_lines.column_values(db, k))
 print('Måling:', db, flush=True)
 # Som programmet gør i baggrunden ved opstart og efter en import: listen over Ciscos ekstra kolonner findes på forhånd
@@ -154,6 +197,29 @@ if not a.db:
         d = ccwr_lines.search(db, {'category': cat, 'q': q})
         check(d['total'] == sum(1 for r in mine if any(q in str(r[k] or '').lower() for k in ('end_customer_name', 'end_customer_gu_name', 'product', 'description',
               'serial', 'instance', 'contract_id', 'po_number', 'smart_account', 'service_level', 'product_sub_type'))), f'{cat}: søgning "{q}" giver samme antal')
+    # Sammenligningen selv (review AFL-179-2): en anden rækkefølge mellem ens linjer giver "ens værdier", men en udskiftet linje
+    # eller en ændret værdi i en gruppe med ens sorteringsværdier giver "ændret" – også ved sidens kant
+    import copy
+    print('\nSammenligningens kontrol af ens sorteringsværdier:', flush=True)
+    def kh(args, r, col):
+        return canon([[sortkey(x, col) for x in r['rows']], tie_groups(dict(args, category='service'), r, col)])
+    args = {'category': 'service', 'sort': 'status', 'dir': 'asc', 'offset': '50'}
+    r0 = ccwr_lines.search(db, args)
+    keys = [sortkey(x, 'status') for x in r0['rows']]
+    inner = next(i for i in range(1, len(keys) - 2) if keys[i] == keys[i + 1] and keys[i] != keys[0] and keys[i] != keys[-1])
+    other = next(x for x in ccwr_lines.search(db, dict(args, offset='5000'))['rows'] if sortkey(x, 'status') != keys[inner])
+    def mutated(fn):
+        r = copy.deepcopy(r0); fn(r['rows']); return kh(args, r, 'status')
+    def swap(rows): rows[inner], rows[inner + 1] = rows[inner + 1], rows[inner]
+    check(mutated(swap) == kh(args, r0, 'status'), 'To ens linjer i omvendt rækkefølge: samme linjer og værdier (ingen falsk forskel)')
+    def other_key(rows): rows[inner]['line_key'] = other['line_key']
+    check(mutated(other_key) != kh(args, r0, 'status'), 'En anden linje (line_key) med samme sorteringsværdier: ændret')
+    def other_value(rows): rows[inner]['po_number'] = str(rows[inner]['po_number'] or '') + '-ændret'
+    check(mutated(other_value) != kh(args, r0, 'status'), 'Samme linje med en anden værdi (PO): ændret')
+    def edge_key(rows): rows[0]['line_key'] = other['line_key']
+    check(mutated(edge_key) != kh(args, r0, 'status'), 'En anden linje i gruppen ved sidens start (kan fortsætte på forrige side): ændret')
+    def edge_value(rows): rows[-1]['po_number'] = str(rows[-1]['po_number'] or '') + '-ændret'
+    check(mutated(edge_value) != kh(args, r0, 'status'), 'En anden værdi i gruppen ved sidens slut (kan fortsætte på næste side): ændret')
 if a.out:
     json.dump({'db': db, 'code': os.path.abspath(a.code), 'ops': ops}, open(a.out, 'w', encoding='utf-8'), indent=1)
     print('Gemt:', a.out)

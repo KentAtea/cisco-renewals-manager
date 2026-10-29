@@ -60,18 +60,80 @@ with sqlite3.connect(db) as c:
     n_idx = c.execute("SELECT COUNT(*) FROM ccwr_lines INDEXED BY ccwr_slim_idx WHERE category IS NOT NULL AND category='service' AND in_latest=1").fetchone()[0]
     n_tab = c.execute("SELECT COUNT(*) FROM ccwr_lines NOT INDEXED WHERE category='service' AND in_latest=1").fetchone()[0]
 check(n_idx == n_tab == 400, f'Indekset og tabellen har de samme linjer ({n_idx}/{n_tab})')
+
+# Fejl midt i en stor import (#175, review AFL-179-2): fejlen skal ske EFTER, at indekset er droppet – under upsert og under
+# genopbygningen – og både data, indeks og forhåndsvisningen skal være som før. Hvilke SQL-sætninger importen nåede at køre,
+# følges med sqlite's trace på importens egen forbindelse (kun i testen).
+SLIM = ccwr_lines.SLIM_LEAD + [k for k in ccwr_lines.COLS + [f + '_iso' for f in ccwr_lines.DATE_FIELDS] if k not in ccwr_lines.SLIM_LEAD]
+def snapshot():
+    with sqlite3.connect(db) as c:
+        data = c.execute('SELECT * FROM ccwr_lines ORDER BY line_key').fetchall()
+        in_idx = c.execute(f"SELECT rowid,{','.join(SLIM)} FROM ccwr_lines INDEXED BY ccwr_slim_idx WHERE category IS NOT NULL ORDER BY rowid").fetchall()
+        in_tab = c.execute(f"SELECT rowid,{','.join(SLIM)} FROM ccwr_lines NOT INDEXED WHERE category IS NOT NULL ORDER BY rowid").fetchall()
+        ok = c.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+    return data, in_idx, in_tab, ok
+def failing_import(name, token, arm):
+    """Kører confirm med en opdigtet fejl, som arm() sætter op. Returnerer de SQL-sætninger, importen nåede at køre."""
+    seen, real_connect, undo = [], sqlite3.connect, arm()
+    def connect(*k, **kw):
+        con = real_connect(*k, **kw); con.set_trace_callback(seen.append); return con
+    ccwr_lines.sqlite3.connect = connect
+    try:
+        ccwr_lines.confirm(db, token, 'fejl.xlsx', '', 'service'); check(False, f'{name}: den opdigtede fejl stopper importen')
+    except RuntimeError as e:
+        check('opdigtet' in str(e), f'{name}: den opdigtede fejl stopper importen')
+    finally:
+        ccwr_lines.sqlite3.connect = real_connect; undo()
+    return seen
+def after_drop(seen, what):
+    drop = next((i for i, q in enumerate(seen) if q.startswith('DROP INDEX IF EXISTS ccwr_slim_idx')), None)
+    return drop is not None and any(what(q) for q in seen[drop + 1:])
+
+before = snapshot()
+check(before[1] == before[2] and len(before[1]) == 400 and before[3], 'Udgangspunkt: indekset og tabellen har de samme 400 linjer')
 p = ccwr_lines.preview(db, xlsx(450, ' X'), 'fejl.xlsx')
-real = ccwr_lines.iso_date
-ccwr_lines.iso_date = lambda v: (_ for _ in ()).throw(RuntimeError('opdigtet fejl midt i importen'))
-try:
-    ccwr_lines.confirm(db, p['token'], 'fejl.xlsx', '', 'service'); check(False, 'Den opdigtede fejl stopper importen')
-except RuntimeError:
-    check(True, 'Den opdigtede fejl stopper importen')
-ccwr_lines.iso_date = real
-ccwr_lines.SLIM_REBUILD = old
+
+def arm_upsert():
+    # iso_date fejler først, når importen er nået til upsert (efter history.record) og har skrevet første portion af linjerne
+    real_iso, real_rec, real_batch, st = ccwr_lines.iso_date, ccwr_lines.history.record, ccwr_lines.BATCH, {'armed': False, 'n': 0}
+    def rec(*k, **kw):
+        out = real_rec(*k, **kw); st['armed'] = True; return out
+    def iso(v):
+        if st['armed']:
+            st['n'] += 1
+            if st['n'] > 100 * len(ccwr_lines.DATE_FIELDS):   # efter første portion på 100 linjer
+                raise RuntimeError('opdigtet fejl under upsert')
+        return real_iso(v)
+    ccwr_lines.iso_date, ccwr_lines.history.record, ccwr_lines.BATCH = iso, rec, 100
+    def undo():
+        ccwr_lines.iso_date, ccwr_lines.history.record, ccwr_lines.BATCH = real_iso, real_rec, real_batch
+    return undo
+seen = failing_import('Fejl under upsert', p['token'], arm_upsert)
+check(after_drop(seen, lambda q: q.startswith('INSERT INTO ccwr_lines')), 'Fejl under upsert: indekset var droppet, og linjer var skrevet, da fejlen kom')
+check(not after_drop(seen, lambda q: 'ccwr_slim_idx ON' in q), 'Fejl under upsert: indekset nåede ikke at blive bygget igen')
+check(snapshot() == before and has() == idx, 'Fejl under upsert: data og indeks er som før (alle linjer og felter, indeks = tabel, databasen hel)')
+
+def arm_rebuild():
+    # genopbygningen fejler, efter at alle linjer er skrevet (indekset er droppet)
+    real = ccwr_lines._slim_index
+    def boom(c):
+        raise RuntimeError('opdigtet fejl under genopbygning af indekset')
+    ccwr_lines._slim_index = boom
+    def undo():
+        ccwr_lines._slim_index = real
+    return undo
+seen = failing_import('Fejl under genopbygning', p['token'], arm_rebuild)
+check(after_drop(seen, lambda q: q.startswith('UPDATE ccwr_lines SET in_latest=1 WHERE last_import_id')),
+      'Fejl under genopbygning: indekset var droppet, og alle linjer var skrevet, da fejlen kom')
+check(snapshot() == before and has() == idx, 'Fejl under genopbygning: data og indeks er som før (alle linjer og felter, indeks = tabel, databasen hel)')
+
+r = ccwr_lines.confirm(db, p['token'], 'fejl.xlsx', '', 'service')
+after = snapshot()
 with sqlite3.connect(db) as c:
-    st = {r[0] for r in c.execute("SELECT DISTINCT status FROM ccwr_lines WHERE category='service'")}
-check(has() == idx and st == {'ACTIVE'}, f'Fejler importen, er data og indeks som før ({st})')
+    st = {r[0] for r in c.execute("SELECT DISTINCT status FROM ccwr_lines WHERE category='service' AND in_latest=1")}
+check(r['ok'] and has() == idx and after[1] == after[2] and len(after[1]) == 450 and after[3] and st == {'ACTIVE X'},
+      'Forhåndsvisningen er bevaret: samme import lykkes bagefter, og indekset = tabellen (450 linjer)')
+ccwr_lines.SLIM_REBUILD = old
 r = imp(xlsx(10))
 check(r['ok'] and has() == idx, 'En lille import retter indekset linje for linje (bygges ikke forfra)')
 
