@@ -67,6 +67,14 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
   (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
 
+## Udgivelse v1.39.11 – installerbar opfølgning (29-10-2026)
+
+- Ejeren bad udtrykkeligt om v1.39.11, da en ny v1.39.10-ZIP blev afvist oven på den allerede installerede v1.39.10.
+- Samler den eksisterende main med Min side-statusfiltrene og Subscriptions-kassen (#178, PR #180) samt #181.
+- Kun versionsfiler ændres. Opdateringens krav om et højere versionsnummer bevares; ingen omgåelse.
+- PR #179 er ikke med. Dets tidligere forslag om v1.39.11 må afstemmes før den særskilte hastighedsudgivelse.
+- Klargøring og ZIP godkendt af ejeren; denne nye versions-PR afventer review og særskilt mergegodkendelse.
+
 ## Udgivelse v1.39.10 – #174 (29-10-2026)
 
 - Ejerens beslutninger 29-10-2026 (#173, #174): Cisco Service, Cisco Licenser og Cisco Subscriptions viser kun Ciscos data.
