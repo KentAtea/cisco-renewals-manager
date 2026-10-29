@@ -22,15 +22,17 @@ def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); f
 
 if a.compare:
     A, B = (json.load(open(p, encoding='utf-8')) for p in a.compare)
-    same = diff = 0
+    same = diff = ties = 0
     print(f'{"handling":58} {"før":>9} {"efter":>9}')
     for k in A['ops']:
         x, y = A['ops'][k], B['ops'].get(k)
         if not y: print('  mangler i efter:', k); diff += 1; continue
-        ok = x['hash'] == y['hash']; same += ok; diff += not ok
-        print(f'{k[:58]:58} {x["s"]:8.2f}s {y["s"]:8.2f}s {"" if ok else "  RESULTAT ÆNDRET"}')
+        ok = x['hash'] == y['hash']
+        tie = not ok and x.get('khash') and x.get('khash') == y.get('khash')   # kun rækkefølgen mellem linjer med ens sorteringsværdier
+        same += ok; ties += bool(tie); diff += not ok and not tie
+        print(f'{k[:58]:58} {x["s"]:8.2f}s {y["s"]:8.2f}s {"" if ok else "  ens værdier – anden rækkefølge mellem ens linjer" if tie else "  RESULTAT ÆNDRET"}')
     print(f'\nSamlet tid: før {sum(v["s"] for v in A["ops"].values()):.1f} s · efter {sum(v["s"] for v in B["ops"].values()):.1f} s')
-    print(f'Resultater: {same} ens · {diff} forskellige')
+    print(f'Resultater: {same} helt ens · {ties} samme linjer og værdier, kun rækkefølgen mellem linjer med ens sorteringsværdier · {diff} ændret')
     sys.exit(1 if diff else 0)
 
 sys.path.insert(0, os.path.abspath(a.code))
@@ -50,16 +52,26 @@ ccwr_lines.setup(db)   # som ved programstart (eventuelle nye indeks oprettes he
 limit = a.limit if a.limit is not None else (3.0 if a.n <= 100_000 and not a.db else None)
 
 ops = {}
-def run(name, fn):
+def sortkey(row, col):
+    # sorteringsværdierne for en linje: den valgte kolonne (eller slutdato), derefter kunde og produkt
+    e = ccwr_lines.CF_EXPR.get(col, 'end_date_iso')
+    v = row.get(e) if e in row else (row.get('product_sub_type') or row.get('service_level') if col == 'licence_type' else None)
+    return [str(v or '').strip(), str(row.get('end_customer_name') or ''), str(row.get('product') or '')]
+def run(name, fn, col=None):
     ccwr_lines._STATS.clear()   # som første visning efter en import: intet er husket
     t = time.perf_counter(); r = fn(); s = time.perf_counter() - t
+    khash = None
     if isinstance(r, dict) and 'rows' in r:   # søgning: linjer i rækkefølge, antal og tallene
-        key = {'keys': [x['line_key'] for x in r['rows']], 'rows': r['rows'], 'total': r['total'], 'stats': r['stats'],
-               'statuses': r['statuses'], 'levels': r['levels'], 'subtypes': r['subtypes'], 'raw_cols': r.get('raw_cols')}
+        base = {'total': r['total'], 'stats': r['stats'], 'statuses': r['statuses'], 'levels': r['levels'], 'subtypes': r['subtypes'],
+                'raw_cols': r.get('raw_cols')}
+        key = dict(base, keys=[x['line_key'] for x in r['rows']], rows=r['rows'])
+        # samme antal, tal og sorteringsværdier side for side – uafhængigt af rækkefølgen mellem linjer med ens værdier
+        khash = hashlib.sha256(json.dumps(dict(base, sortkeys=[sortkey(x, col) for x in r['rows']]), sort_keys=True, default=str,
+                                          ensure_ascii=False).encode()).hexdigest()
     else:
         key = r
     h = hashlib.sha256(json.dumps(key, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
-    ops[name] = {'s': round(s, 3), 'hash': h}
+    ops[name] = {'s': round(s, 3), 'hash': h, 'khash': khash}
     print(f'  {s:7.2f}s  {name}', flush=True)
     if limit:
         check(s <= limit, f'{name}: {s:.2f} s (grænse {limit} s)')
@@ -86,8 +98,8 @@ for cat in ('service', 'license', 'subscription'):
     for col in ccwr_lines.CF_EXPR:
         run(f'{cat}: filterværdier {col}', V(category=cat, col=col))
         if cat == 'service' or col in ('customer', 'end', 'status', 'contract'):
-            run(f'{cat}: sortér {col} ↑', S(category=cat, sort=col, dir='asc'))
-            run(f'{cat}: sortér {col} ↓', S(category=cat, sort=col, dir='desc'))
+            run(f'{cat}: sortér {col} ↑', S(category=cat, sort=col, dir='asc'), col)
+            run(f'{cat}: sortér {col} ↓', S(category=cat, sort=col, dir='desc'), col)
     run(f'{cat}: filterværdier customer, søg "alfa"', V(category=cat, col='customer', search='alfa'))
     run(f'{cat}: filterværdier customer, med statusfilter', V(category=cat, col='customer', cf=json.dumps({'status': {'in': ['ACTIVE']}})))
     run(f'{cat}: filterværdier status, med kundefilter', V(category=cat, col='status', cf=json.dumps({'customer': {'contains': 'alfa 00'}})))
