@@ -169,6 +169,27 @@ check(H2['kpi'] == H['kpi'] and H2['quarters'] == H['quarters'] and H2['forecast
 sub_lines = sum(f['sub'] for f in H['forecast'])
 check(sub_lines >= 1, 'Prognosen tæller fortsat subscriptions (uændret regel)')
 
+print('8) Den gamle PMC-tilstand (før skiftedatoen) – review AFL-180-2:')
+renewal.set_switch_date(db, D(30).isoformat())
+HP = home.overview(db, {'me': '', 'focus': ''})
+check(HP['source'] == 'PMC-ark' and HP['act']['renewal']['both']['total'] >= 3, f"Min side læser PMC-arket ({HP['source']})")
+P = {k: {g['customer']: g for g in HP['act']['renewal'][k]['customers']} for k in ('none', 'in_progress', 'both')}
+check('TESTKUNDE BRAVO A/S' in P['in_progress'] and 'TESTKUNDE BRAVO A/S' not in P['none'], 'PMC-tilstand: tom status + tilbudsnr. = afledt I gang')
+def pmc_total(cust, cats, owner=''):
+    return pmc.search(db, {'customer': cust, 'cats': ','.join(cats), 'to': HP['act']['to'], 'owner': owner})['total']
+ok = [pmc_total(g['customer'], cats) == g['n'] for pick, cats in (('both', ['none', 'in_progress']), ('none', ['none']), ('in_progress', ['in_progress']))
+      for g in HP['act']['renewal'][pick]['customers']]
+check(all(ok) and len(ok) > 20, f'Alle {len(ok)} kunder: antal linjer i PMC-arket (kunde + statusser + datogrænse) = antal på Min side')
+check(pmc_total('TESTKUNDE ALFA A/S', ['in_progress']) == 1 and pmc_total('TESTKUNDE ALFA A/S', ['none']) == 1,
+      'Ingen bredere liste: I gang og Ikke behandlet hver for sig på ALFA')
+check(pmc_total('TESTKUNDE DELTA A/S', ['none', 'in_progress']) == 0, 'Booket og Fravalgt kommer ikke med')
+check(pmc.search(db, {'customer': 'TESTKUNDE ALFA A/S'})['total'] == 2 and pmc.search(db, {'customer': 'TESTKUNDE DELTA A/S'})['total'] == 2,
+      'Uden statusafgrænsning er PMC-arket uændret')
+HPA = home.overview(db, {'me': 'Anna', 'focus': ''})
+g = {x['customer']: x for x in HPA['act']['renewal']['both']['customers']}.get('TESTKUNDE ALFA A/S', {})
+check(g.get('n') == 2 and pmc_total('TESTKUNDE ALFA A/S', ['none', 'in_progress'], 'Anna') == 2, 'Mine tal i PMC-tilstanden: samme ansvarlig-afgrænsning')
+renewal.set_switch_date(db, T.isoformat())
+
 print()
 print('FEJL:' if fails else 'Alle tests bestået.', *fails, sep='\n  ')
 sys.exit(1 if fails else 0)

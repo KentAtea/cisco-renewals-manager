@@ -899,7 +899,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   ≤ 90 dage. `home._act` beregner antal, første dato, udløbsmærke og værdi for hvert valg FØR gruppering og top-12 og sender alle
   valg i `/api/home` (`act`), så et skift ikke henter data igen. Subscriptions tælles pr. aftale (subscription-ID én gang, begge
   kilder, intet beløb). Klik åbner overblikket med kunde + statusvalg + datogrænse (`act.to`): Fornyelsesoverblikket via
-  `customer`/`eto`/`cat`, Subscriptions via `customer`/`cats`/`to` (kun afgrænsning af listen). Kassen sendes og vises ikke uden
+  `customer`/`eto`/`cat`, Subscriptions via `customer`/`cats`/`to` og – i den gamle PMC-tilstand – PMC-arket via
+  `customer`/`cats`/`to` (`pmc._where`, SQL-funktionen `CATEGORY` = `statuses.category`) (kun afgrænsning af listen). Kassen sendes og vises ikke uden
   adgang til modulet. Kolonnen "Uden status" er erstattet af mærkerne "N Ikke behandlet"/"N I gang"; "N udløbet" er orange.
 - **Periodestatus og fælles optælling (#153, ejerens beslutninger 27-10-2026):** defineres i `period_status.py`; formlen
   kun i `statuses.measure`. Status og tal i et vindue (datointerval eller ét/flere Cisco-kvartaler, `home._quarter_bounds`)

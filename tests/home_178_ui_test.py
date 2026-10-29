@@ -178,6 +178,29 @@ with sync_playwright() as p:
     check('Ingen kunder med de valgte statusser har linjer' in pg.inner_text('#homeCustomers') and pg.inner_text('#homeActRFoot').startswith('Viser 0 af 0'), 'Tom tilstand')
     pg.unroute('**/api/home?*'); pg.click('#homeRefresh'); pg.wait_for_timeout(1500)
 
+    print('4b) Den gamle PMC-tilstand (review AFL-180-2): klik bevarer statusvalg og datogrænse:')
+    sw = call('POST', '/api/renewal/threshold', {'switch_date': D(30).isoformat()}, ADMIN)[0]
+    HP = home('')
+    pg.click('#homeTabs [data-tab=team]'); pg.wait_for_timeout(1500)
+    check(sw == 200 and HP['source'] == 'PMC-ark' and rows('homeCustomers') == names(HP, 'renewal', 'both'), f"Min side læser PMC-arket ({HP['source']})")
+    if pg.get_attribute(chip('renewal', 'none'), 'aria-pressed') == 'true': pg.click(chip('renewal', 'none'))
+    if pg.get_attribute(chip('renewal', 'in_progress'), 'aria-pressed') != 'true': pg.click(chip('renewal', 'in_progress'))
+    want = {g['customer']: g['n'] for g in HP['act']['renewal']['in_progress']['customers']}
+    pg.click('#homeCustomers [data-act-kind][data-customer="TESTKUNDE ALFA UI A/S"]'); pg.wait_for_timeout(2500)
+    cnt = pg.inner_text('#pmcCount')
+    pr = pg.eval_on_selector_all('#pmcRows tr[data-customer]', 'x=>x.length')
+    check(pg.evaluate('document.body.dataset.view') == 'pmc' and 'Fra Min side' in cnt and 'I gang' in cnt and pr == want.get('TESTKUNDE ALFA UI A/S') == 1,
+          f'Kun I gang: PMC-arket viser samme antal som Min side ({pr} / {want.get("TESTKUNDE ALFA UI A/S")}, {cnt!r})')
+    go_home()
+    pg.click(chip('renewal', 'none'))
+    pg.click('#homeCustomers [data-act-kind][data-customer="TESTKUNDE CHARLIE UI A/S"]'); pg.wait_for_timeout(2500)
+    pr = pg.eval_on_selector_all('#pmcRows tr[data-customer]', 'x=>x.length')
+    check(pr == 1, f'CHARLIE (begge valgt): kun linjen inden 90 dage – dag 91 er ikke med ({pr})')
+    pg.click('#pmcReset'); pg.wait_for_timeout(1500)
+    check('Fra Min side' not in pg.inner_text('#pmcCount') and pg.eval_on_selector_all('#pmcRows tr[data-customer]', 'x=>x.length') >= 6, 'Nulstil fjerner afgrænsningen')
+    call('POST', '/api/renewal/threshold', {'switch_date': T.isoformat()}, ADMIN)
+    go_home()
+
     print('5) 375 px:')
     pg.set_viewport_size({'width': 375, 'height': 800}); pg.wait_for_timeout(600)
     bx = [pg.eval_on_selector(s, 'e=>{const r=e.getBoundingClientRect();return [Math.round(r.top),Math.round(r.bottom)]}') for s in ('#homeActR', '#homeActS')]

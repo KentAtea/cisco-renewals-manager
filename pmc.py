@@ -571,6 +571,8 @@ def _prepare(c,db):
  ea_inst,ea_ser=eastate.load(c)
  c.create_function('EASTATE',3,lambda i,se,lvl: eastate.lookup(ea_inst,ea_ser,i,se,lvl),deterministic=True)
  c.create_function('TREATMENT',3,lambda i,s,e: TREATMENT_LABELS[link_for_row({'instance':i,'serial':s,'expiry':e},links)['treatment']],deterministic=True)
+ # #178: den fælles beregnede kategori (samme regel som dashboardet herunder og Min side i PMC-tilstanden)
+ c.create_function('CATEGORY',6,lambda st,sel,off,i,s,e: statuses.category(st,statuses.is_optout(sel),off,link_for_row({'instance':i,'serial':s,'expiry':e},links)['treatment']),deterministic=True)
  return mapping,links
 def _where(filters,imp_id,mapping,skip_col=None):
  where=['import_id=?'];params=[imp_id]
@@ -586,6 +588,10 @@ def _where(filters,imp_id,mapping,skip_col=None):
   else:where.append('owner=?');params.append(owner)
  customer=str(filters.get('customer','')).strip()[:160]
  if customer:where.append('customer=?');params.append(customer)
+ # #178: klik fra Min sides "Kunder at tage fat i" i PMC-tilstanden – kun de valgte beregnede kategorier (fx none,in_progress).
+ # Kun afgrænsning af listen; ingen status ændres.
+ cats=[x for x in str(filters.get('cats','')).split(',') if x in statuses.ORDER]
+ if cats:where.append('CATEGORY(customer_status,selection,offer,instance,serial,expiry) IN (SELECT value FROM json_each(?))');params.append(json.dumps(cats))
  expiry=str(filters.get('expiry','')).strip()
  if expiry in ('30','90','365'):
   # v1.11.9: compare normalised dates (ISO text, Excel serials and text dates like 16-Nov-2026).
