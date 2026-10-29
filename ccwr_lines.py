@@ -665,6 +665,9 @@ def search(db, args):
     order_by = 'end_date_iso, end_customer_name, product'
     if sort in CF_EXPR:
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_customer_name, product'
+    # #175: linjer med ens sorteringsværdier står i fast rækkefølge (før afhang den af, hvordan databasen læste dem), så en
+    # linje aldrig kan stå på to sider eller mangle ved sideskift
+    order_by += ', rowid'
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
         _register(c)
@@ -709,7 +712,7 @@ def search(db, args):
     return {'rows': rows, 'total': total, 'offset': offset, 'category': category,
             'stats': {'lines': cat_total, 'not_in_latest': stale_total, 'expiring_90': soon, 'ldos_passed': ldos_passed,
                       'customers': customers, 'scoped': bool(sc)},
-            'statuses': statuses, 'levels': levels, 'subtypes': subtypes, 'raw_cols': raw_headings(db, category)}
+            'statuses': statuses, 'levels': levels, 'subtypes': subtypes, 'raw_cols': raw_headings(db, category, wait=False)}
 
 
 _KNOWN = set(FIELDS.values())
@@ -736,26 +739,55 @@ def _raw_headings(c, category):
 
 
 _RAW = {}
-_RAW_LOCK = threading.Lock()
+_RAW_LOCK = threading.Lock()   # beskytter _RAW og _RAW_BUSY (holdes kun kort)
+_RAW_CALC = threading.Lock()   # én gennemgang ad gangen
+_RAW_BUSY = set()
 
 
-def raw_headings(db, category):
-    """Huskes pr. database og seneste CCW-R-import (ændres kun ved import). Varmes op ved programstart (app.py), så den første
-    visning ikke venter på gennemgangen; samtidige kald venter på den samme beregning."""
+def _raw_key(db, category):
+    with sqlite3.connect(db) as c:
+        try:
+            last = c.execute('SELECT MAX(id) FROM ccwr_imports').fetchone()[0]
+        except sqlite3.OperationalError:
+            last = None
+    return (os.path.abspath(db), last, category)
+
+
+def _raw_calc(db, category, key):
+    with _RAW_CALC:
+        with _RAW_LOCK:
+            if key in _RAW:
+                _RAW_BUSY.discard(key)
+                return
+        with sqlite3.connect(db) as c:
+            heads = _raw_headings(c, category)
+        with _RAW_LOCK:
+            if len(_RAW) > 30:
+                _RAW.clear()
+            _RAW[key] = heads
+            _RAW_BUSY.discard(key)
+
+
+def raw_headings(db, category, wait=True):
+    """Huskes pr. database og seneste CCW-R-import (ændres kun ved import). Varmes op ved programstart og efter hver CCW-R-import
+    (app.py). #175: med wait=False (Cisco-visningerne) venter visningen aldrig på gennemgangen (ca. 12 sek. ved 800.000 linjer):
+    findes listen ikke endnu, startes den i baggrunden, og visningen får den hidtidige liste for databasen (ellers ingen). Når
+    listen er klar, bygger visningen tabellen igen med søgning, filtre og sortering bevaret (#176)."""
     if category not in CATEGORIES:
         raise ValueError('Ukendt kategori')
+    key = _raw_key(db, category)
     with _RAW_LOCK:
-        with sqlite3.connect(db) as c:
-            try:
-                last = c.execute('SELECT MAX(id) FROM ccwr_imports').fetchone()[0]
-            except sqlite3.OperationalError:
-                last = None
-            key = (os.path.abspath(db), last, category)
-            if key not in _RAW:
-                if len(_RAW) > 30:
-                    _RAW.clear()
-                _RAW[key] = _raw_headings(c, category)
+        if key in _RAW:
             return list(_RAW[key])
+        if not wait:
+            if key not in _RAW_BUSY:
+                _RAW_BUSY.add(key)
+                threading.Thread(target=_raw_calc, args=(db, category, key), daemon=True).start()
+            prev = [v for k, v in _RAW.items() if k[0] == key[0] and k[2] == category]
+            return list(prev[-1]) if prev else []
+    _raw_calc(db, category, key)
+    with _RAW_LOCK:
+        return list(_RAW.get(key, []))
 
 
 def view_cols(db, category):

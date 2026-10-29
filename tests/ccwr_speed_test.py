@@ -68,6 +68,10 @@ def run(name, fn):
 S = lambda **k: (lambda: ccwr_lines.search(db, k))
 V = lambda **k: (lambda: ccwr_lines.column_values(db, k))
 print('Måling:', db, flush=True)
+# Som programmet gør i baggrunden ved opstart og efter en import: listen over Ciscos ekstra kolonner findes på forhånd
+for cat in ('service', 'license', 'subscription'):
+    t = time.perf_counter(); ccwr_lines.raw_headings(db, cat)
+    print(f'  {time.perf_counter() - t:7.2f}s  {cat}: ekstra Cisco-kolonner (baggrund ved opstart – ikke en del af visningen)', flush=True)
 first = None
 for cat in ('service', 'license', 'subscription'):
     r = run(f'{cat}: åbning (side 1)', S(category=cat))
