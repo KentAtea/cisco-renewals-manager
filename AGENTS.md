@@ -631,6 +631,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Subscriptions: 11 standardkolonner, kolonnevalg pr. profil, Excel-datoer (blandede formater, gamle serietal), detaljer under rækken (design C), 375 px (#161) | `python tests/subs_161_test.py` · med server (tom database): `python tests/subs_161_ui_test.py` |
 | Kolonnevalg på PMC-ark, Cisco Service, Cisco Licenser, Cisco Subscriptions og Subscriptions-ark: gemt pr. profil og visning, Gendan standard kun for siden, "· filter er aktivt", menuhøjde, Escape, 375 px, Se-ret pr. side (#165) | `python tests/cols_165_test.py` · med server (tom database): `python tests/cols_165_ui_test.py` |
 | Rene Cisco-visninger: ingen PMC-/Navision-kolonner, -filtre eller -kort, PMC-fravalgte linjer vises, alle CCW-R-kolonner (også kun fra originalrækken) i kolonnevalget med grupper og søgning, gemt valg med pmc/nav, Kundekartotekets fane, "Fravalgt via PMC" i Find enhed, 375 px (#174) | `python tests/cisco_174_test.py` · med server (tom database): `python tests/cols_174_ui_test.py` |
+| Hastighed i Cisco-visningerne: åbning, søgning, alle kolonnefiltre og deres værdier, Kunde-filteret, sortering, sideskift og Kundekartotekets afgrænsning – tidsgrænse og resultat-lighed mod uafhængig beregning (#175) | `python tests/ccwr_speed_test.py` (60.000 linjer) · teamets størrelse: `python tests/ccwr_speed_test.py 800000` · før/efter: `--db <sti> --code <kodemappe> --out <fil>` og `--compare <før> <efter>` |
 | Min menu: skjul kategori/punkt pr. profil (også administrator), delvist valgt, ingen tomme grupper, skjult åben side og direkte link med note, Indstillinger altid synlig, Gendan standard, gammelt modulflueben erstattet ved valgt profil, 375 px, ingen adgangsændring (#167) | `python tests/menu_167_test.py` · med server (tom database): `python tests/menu_167_ui_test.py` |
 | Venstremenu: Gentegningskladder under Renewal Tilbud efter Gemte tilbud – ét sted, 🧺 uden nummer, aktiv markering, direkte link, tastatur, 375 px, adgang som før (#166) | `python tests/nav_166_test.py` · med server (tom database): `python tests/nav_166_ui_test.py` |
 | Periodestatus i brugerfladen: kvartalsvalg i panel og chips (samme valg), periodekort, tidligere periode skrivebeskyttet, "Vis fravalgte" fra, Min side "Status i kvartalet", 375 px (#153 PR B, v1.39.6) | med server (tom database): `python tests/period_status_ui_test.py` |
@@ -882,6 +883,14 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   (`ccwr_lines.raw_headings`, kun visning – filtreres/sorteres ikke før #175). Standard: designspecens kolonner med Start og Slut i
   alle tre visninger. Gemte nøgler, der ikke findes mere (`pmc`, `nav`), ignoreres af brugerfladen. Fornyelsesoverblikket og de
   øvrige moduler bruger fortsat PMC-arkets fravalg som før.
+- **Hastighed i Cisco-visningerne (#175, ejerens godkendelse 29-10-2026):** Cisco-visningernes forespørgsler (`ccwr_lines._where`,
+  `search`, `column_values`) læser det smalle, dækkende indeks `ccwr_slim_idx` (alle felter undtagen originalrækken `raw`,
+  delvist indeks `WHERE category IS NOT NULL`; `_where` har derfor altid `category IS NOT NULL`). Kun forespørgsler med en
+  betingelse på kategorien kan bruge det, så andre moduler, der læser `ccwr_lines` uden ORDER BY, læser i samme rækkefølge som
+  før. En side hentes som 50 rowid fra indekset og derefter kun de 50 linjer fra tabellen. `colfilter.sql_values` tæller
+  forskellige værdier i samme gennemløb. Nye forespørgsler i Cisco-visningerne må ikke læse `raw` for alle linjer (kun for den
+  viste side). Resultater (antal, filterværdier, sortering, søgning, sideskift) må ikke ændres af en hastighedsrettelse –
+  kontrollér med `tests/ccwr_speed_test.py`.
 - **Min menu (#167, ejerens beslutninger 28-10-2026):** hver profil (også administrator) kan selv skjule menupunkter og hele
   kategorier i venstremenuen under Indstillinger → Min profil → Min menu. Gemmes pr. profil i `user_prefs` (nøgle `menu.hidden`)
   via `/api/me/menu` (`users.get_menu`/`users.set_menu`, kun nøgler fra `users.MENU_KEYS` = menupunktets adresse + tilbudstype;

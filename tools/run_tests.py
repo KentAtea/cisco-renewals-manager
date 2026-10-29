@@ -78,6 +78,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('cols_165_test', [], ()),   # #165: kolonnevalg pr. profil på PMC-ark, Cisco Service/Licenser/Subscriptions og Subscriptions-ark (serverdelen)
     ('menu_167_test', [], ()),   # #167: Min menu – skjulte menupunkter pr. profil (serverdelen)
     ('cisco_174_test', [], ()),   # #174: rene Cisco-visninger og alle CCW-R-kolonner i kolonnevalget (serverdelen)
+    ('ccwr_speed_test', [], ()),   # #175: hastighed og resultat-lighed i Cisco-visningerne (60.000 opdigtede linjer, egen database)
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs

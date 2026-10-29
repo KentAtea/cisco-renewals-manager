@@ -132,6 +132,16 @@ def setup(db):
         # answered from the (small) index instead of reading every wide row (all Cisco columns) of the table.
         c.execute('CREATE INDEX IF NOT EXISTS ccwr_view_idx ON ccwr_lines(category,in_latest,end_date_iso,status,service_level,'
                   'product_sub_type,last_date_of_support_iso,end_customer_id,instance,serial)')
+        # #175: et smalt, "dækkende" indeks med alle Cisco-felter (ikke den brede originalrække raw). Kolonnefiltre, deres
+        # værdier, søgning, sortering og sideskift læser så kun indekset – en fjerdedel af tabellens størrelse og i
+        # rækkefølge – i stedet for at hoppe rundt i hele tabellen (over et minut ved kold start med 800.000 linjer).
+        # Standardrækkefølgen (slutdato, kunde, produkt) ligger forrest, så første side kan læses direkte. Kun tilføjelse.
+        # "WHERE category IS NOT NULL" (gælder alle linjer) gør, at kun forespørgsler med en betingelse på kategorien – Cisco-
+        # visningerne – kan bruge indekset. Andre moduler (fx koncern, ea_engine), der læser linjerne uden ORDER BY, læser dem
+        # derfor i samme rækkefølge som før, så deres resultater ikke kan ændre sig.
+        lead = ['category', 'in_latest', 'end_date_iso', 'end_customer_name', 'product']
+        slim = lead + [k for k in COLS + [f + '_iso' for f in DATE_FIELDS] if k not in lead]
+        c.execute(f'CREATE INDEX IF NOT EXISTS ccwr_slim_idx ON ccwr_lines({",".join(slim)}) WHERE category IS NOT NULL')
         # v1.10.3: line_key no longer contains the category ('K|service|...' -> 'K|...').
         for cat in CATEGORIES:
             prefix = f'K|{cat}|'
@@ -546,7 +556,8 @@ def _scope_sql(args):
 
 
 def _where(args, category, skip=None):
-    where = ['category=?']
+    # #175: "category IS NOT NULL" er altid sand, men gør det smalle indeks ccwr_slim_idx (delvist indeks) brugbart her
+    where = ['category IS NOT NULL', 'category=?']
     params = [category]
     sc, sp = _scope_sql(args)
     if sc:
@@ -660,7 +671,13 @@ def search(db, args):
         stamp = f'{os.path.abspath(db)}|{_stamp(c)}'
         total, customers = _cached(('filter', stamp, clause, json.dumps(params, default=str)), lambda: tuple(c.execute(
             f'SELECT COUNT(*),COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE {clause}', params).fetchone()))
-        rows = [dict(r) for r in c.execute(f'SELECT {",".join(cols)} FROM ccwr_lines WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
+        # #175: først de 50 linjers rowid fra det smalle indeks (filtre og sortering kræver ikke originalrækken), derefter kun
+        # de 50 linjer fra tabellen – samme filter, sortering og side som før
+        ids = [r[0] for r in c.execute(f'SELECT rowid FROM ccwr_lines WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
+        got = {r['rowid']: dict(r) for r in c.execute(f'SELECT rowid,{",".join(cols)} FROM ccwr_lines WHERE rowid IN ({",".join("?" * len(ids))})', ids)} if ids else {}
+        rows = [got[i] for i in ids if i in got]
+        for r in rows:
+            r.pop('rowid', None)
         sc, sp = _scope_sql(args)
         scw = (' AND ' + sc) if sc else ''
         cp = [category] + sp

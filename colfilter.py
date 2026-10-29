@@ -69,10 +69,13 @@ def sql_values(c, table_sql, params, expr, search):
     """Distinct values of expr over 'FROM ... WHERE ...' (table_sql)."""
     e = wrap(expr)
     inner = 'SELECT ' + e + ' AS v ' + table_sql
-    q = 'SELECT v,COUNT(*) AS n FROM (' + inner + ')' + (' WHERE instr(UNICODE_CASEFOLD(v), ?) > 0' if search else '') + " GROUP BY v ORDER BY v='', UNICODE_CASEFOLD(v)"
+    # #175: antallet af forskellige værdier tælles i samme gennemløb (COUNT(*) OVER ()) – før blev hele forespørgslen kørt
+    # en gang til, når der var flere end 1.000 værdier. Værdierne og rækkefølgen er de samme.
+    grouped = 'SELECT v,COUNT(*) AS n FROM (' + inner + ')' + (' WHERE instr(UNICODE_CASEFOLD(v), ?) > 0' if search else '') + ' GROUP BY v'
+    q = 'SELECT v,n,COUNT(*) OVER () FROM (' + grouped + ") ORDER BY v='', UNICODE_CASEFOLD(v) LIMIT 1001"
     args = list(params) + ([search.casefold()] if search else [])
-    rows = c.execute(q + ' LIMIT 1001', args).fetchall()
-    distinct = c.execute('SELECT COUNT(*) FROM (' + q + ')', args).fetchone()[0] if len(rows) > 1000 else len(rows)
+    rows = c.execute(q, args).fetchall()
+    distinct = rows[0][2] if rows else 0
     return {'values': [{'v': r[0], 'n': r[1]} for r in rows[:1000]], 'more': len(rows) > 1000, 'distinct': distinct}
 
 

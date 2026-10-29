@@ -1,0 +1,146 @@
+"""#175: hastighed i Cisco Service, Cisco Licenser og Cisco Subscriptions ved teamets datamængde – åbning, søgning,
+alle kolonnefiltre (også filterværdierne, "Henter værdier"), Kunde-filteret, sortering, sidevisning og Kundekartotekets
+afgrænsning. Hver handling tages tid på, og resultatet gemmes, så to kørsler (fx før og efter en rettelse) kan sammenlignes.
+
+Kør fra repo-roden:
+  python tests/ccwr_speed_test.py                 lille kørsel (60.000 linjer, egen database i tdb/) med tidsgrænser
+  python tests/ccwr_speed_test.py 800000          teamets størrelse (bygger ca. 4 GB i tdb/ – tager nogle minutter)
+Måling på en eksisterende opdigtet database og/eller en anden kodemappe (før/efter):
+  python tests/ccwr_speed_test.py --db <sti> --code <kodemappe> --out <resultat.json>
+  python tests/ccwr_speed_test.py --compare <før.json> <efter.json>
+Kun opdigtede data (tests/ccwr_speed_data.py)."""
+import os, sys, json, time, hashlib, argparse
+
+ap = argparse.ArgumentParser()
+ap.add_argument('n', nargs='?', type=int, default=60000)
+ap.add_argument('--db'); ap.add_argument('--code', default='.'); ap.add_argument('--out')
+ap.add_argument('--compare', nargs=2)
+ap.add_argument('--limit', type=float, default=None, help='tidsgrænse pr. handling i sekunder (standard: 3 ved lille kørsel)')
+a = ap.parse_args()
+fails = []
+def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
+
+if a.compare:
+    A, B = (json.load(open(p, encoding='utf-8')) for p in a.compare)
+    same = diff = 0
+    print(f'{"handling":58} {"før":>9} {"efter":>9}')
+    for k in A['ops']:
+        x, y = A['ops'][k], B['ops'].get(k)
+        if not y: print('  mangler i efter:', k); diff += 1; continue
+        ok = x['hash'] == y['hash']; same += ok; diff += not ok
+        print(f'{k[:58]:58} {x["s"]:8.2f}s {y["s"]:8.2f}s {"" if ok else "  RESULTAT ÆNDRET"}')
+    print(f'\nSamlet tid: før {sum(v["s"] for v in A["ops"].values()):.1f} s · efter {sum(v["s"] for v in B["ops"].values()):.1f} s')
+    print(f'Resultater: {same} ens · {diff} forskellige')
+    sys.exit(1 if diff else 0)
+
+sys.path.insert(0, os.path.abspath(a.code))
+sys.path.insert(1, os.path.abspath('.'))
+import ccwr_lines
+if os.path.abspath(os.path.dirname(ccwr_lines.__file__)) != os.path.abspath(a.code):
+    sys.exit('Forkert kodemappe')
+import ccwr_speed_data
+
+db = os.path.abspath(a.db) if a.db else None
+if not db:
+    os.makedirs('tdb', exist_ok=True)
+    db = os.path.abspath('tdb/ccwr_speed.db')
+    print(f'Opbygning: {a.n:,} opdigtede service-linjer'.replace(',', '.'), flush=True)
+    ccwr_speed_data.build(db, a.n, max(1000, a.n // 13), max(500, a.n // 40))
+ccwr_lines.setup(db)   # som ved programstart (eventuelle nye indeks oprettes her)
+limit = a.limit if a.limit is not None else (3.0 if a.n <= 100_000 and not a.db else None)
+
+ops = {}
+def run(name, fn):
+    ccwr_lines._STATS.clear()   # som første visning efter en import: intet er husket
+    t = time.perf_counter(); r = fn(); s = time.perf_counter() - t
+    if isinstance(r, dict) and 'rows' in r:   # søgning: linjer i rækkefølge, antal og tallene
+        key = {'keys': [x['line_key'] for x in r['rows']], 'rows': r['rows'], 'total': r['total'], 'stats': r['stats'],
+               'statuses': r['statuses'], 'levels': r['levels'], 'subtypes': r['subtypes'], 'raw_cols': r.get('raw_cols')}
+    else:
+        key = r
+    h = hashlib.sha256(json.dumps(key, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
+    ops[name] = {'s': round(s, 3), 'hash': h}
+    print(f'  {s:7.2f}s  {name}', flush=True)
+    if limit:
+        check(s <= limit, f'{name}: {s:.2f} s (grænse {limit} s)')
+    return r
+
+S = lambda **k: (lambda: ccwr_lines.search(db, k))
+V = lambda **k: (lambda: ccwr_lines.column_values(db, k))
+print('Måling:', db, flush=True)
+first = None
+for cat in ('service', 'license', 'subscription'):
+    r = run(f'{cat}: åbning (side 1)', S(category=cat))
+    if cat == 'service':
+        first = r
+    run(f'{cat}: side 2', S(category=cat, offset='50'))
+    run(f'{cat}: sidste side', S(category=cat, offset=str(max(0, (r['total'] - 1) // 50 * 50))))
+    run(f'{cat}: søg kundenavn', S(category=cat, q='TESTKUNDE ALFA 01'))
+    run(f'{cat}: søg serie/instans', S(category=cat, q='10000000123'))
+    run(f'{cat}: alle linjer', S(category=cat, stale='all'))
+    run(f'{cat}: udløber inden 90 dage', S(category=cat, expiry='90'))
+    for col in ccwr_lines.CF_EXPR:
+        run(f'{cat}: filterværdier {col}', V(category=cat, col=col))
+        if cat == 'service' or col in ('customer', 'end', 'status', 'contract'):
+            run(f'{cat}: sortér {col} ↑', S(category=cat, sort=col, dir='asc'))
+            run(f'{cat}: sortér {col} ↓', S(category=cat, sort=col, dir='desc'))
+    run(f'{cat}: filterværdier customer, søg "alfa"', V(category=cat, col='customer', search='alfa'))
+    run(f'{cat}: filterværdier customer, med statusfilter', V(category=cat, col='customer', cf=json.dumps({'status': {'in': ['ACTIVE']}})))
+    run(f'{cat}: filterværdier status, med kundefilter', V(category=cat, col='status', cf=json.dumps({'customer': {'contains': 'alfa 00'}})))
+    names = [v['v'] for v in ccwr_lines.column_values(db, {'category': cat, 'col': 'customer', 'search': 'beta 02'})['values']][:3]
+    run(f'{cat}: kundefilter (3 kunder)', S(category=cat, cf=json.dumps({'customer': {'in': names}})))
+    run(f'{cat}: kundefilter indeholder', S(category=cat, cf=json.dumps({'customer': {'contains': 'gamma 03'}})))
+    run(f'{cat}: alle undtagen én status', S(category=cat, cf=json.dumps({'status': {'out': ['EXPIRED']}})))
+    ids = sorted({x['end_customer_id'] for x in r['rows']})[:3]
+    run(f'{cat}: Kundekartotek (3 selskaber)', S(category=cat, _scope={'ids': ids, 'names': []}))
+    run(f'{cat}: Kundekartotek filterværdier', V(category=cat, col='status', _scope={'ids': ids, 'names': []}))
+print(f'\nSamlet: {sum(v["s"] for v in ops.values()):.1f} s for {len(ops)} handlinger')
+
+if not a.db:
+    # Resultat-lighed: filterværdier, antal og sortering kontrolleres mod en uafhængig beregning i Python over alle linjer
+    # (samme regler: trimmet værdi, tom værdi sidst, store/små bogstaver ens). Kun ved den lille kørsel (egen database).
+    import sqlite3, collections
+    print('\nResultat-lighed (uafhængig beregning):', flush=True)
+    with sqlite3.connect(db) as c:
+        c.row_factory = sqlite3.Row
+        every = [dict(r) for r in c.execute('SELECT * FROM ccwr_lines')]
+    for cat in ('service', 'license'):
+        mine = [r for r in every if r['category'] == cat and r['in_latest'] == 1]
+        val = lambda r, col: str(r[ccwr_lines.CF_EXPR[col]] if ccwr_lines.CF_EXPR[col] in r else
+                                 (r['product_sub_type'] or r['service_level'] if col == 'licence_type' else '') or '').strip()
+        bad = []
+        for col in ccwr_lines.CF_EXPR:
+            cnt = collections.Counter(val(r, col) for r in mine)
+            ref = sorted(cnt.items(), key=lambda kv: (kv[0] == '', kv[0].casefold()))
+            got = ccwr_lines.column_values(db, {'category': cat, 'col': col})
+            if [(v['v'], v['n']) for v in got['values']] != ref[:1000] or got['distinct'] != len(ref) or got['more'] != (len(ref) > 1000):
+                bad.append(col)
+        check(not bad, f'{cat}: filterværdier og antal for alle {len(ccwr_lines.CF_EXPR)} kolonner = uafhængig beregning {bad}')
+        d = ccwr_lines.search(db, {'category': cat})
+        check(d['total'] == len(mine), f'{cat}: antal linjer = {len(mine)}')
+        bad = []
+        for col in ('customer', 'serial', 'end', 'status', 'quantity', 'ship_date'):
+            if cat == 'license' and col == 'serial':
+                continue
+            for direction in ('asc', 'desc'):
+                key = lambda r: (val(r, col) == '', (float(val(r, col).replace(',', '.') or 0) if col in ccwr_lines.CF_NUMERIC else val(r, col).casefold()))
+                ref = sorted(mine, key=key, reverse=False)
+                if direction == 'desc':   # tomme værdier står altid sidst
+                    ref = sorted([r for r in mine if val(r, col)], key=key, reverse=True) + [r for r in mine if not val(r, col)]
+                for off in (0, 50, (len(mine) - 1) // 50 * 50):
+                    page = ccwr_lines.search(db, {'category': cat, 'sort': col, 'dir': direction, 'offset': str(off)})['rows']
+                    want = [key(r) for r in ref[off:off + 50]]
+                    if [key(r) for r in page] != want:
+                        bad.append(f'{col} {direction} {off}')
+        check(not bad, f'{cat}: sortering og sideskift følger samme rækkefølge {bad}')
+        q = 'alfa 00'
+        d = ccwr_lines.search(db, {'category': cat, 'q': q})
+        check(d['total'] == sum(1 for r in mine if any(q in str(r[k] or '').lower() for k in ('end_customer_name', 'end_customer_gu_name', 'product', 'description',
+              'serial', 'instance', 'contract_id', 'po_number', 'smart_account', 'service_level', 'product_sub_type'))), f'{cat}: søgning "{q}" giver samme antal')
+if a.out:
+    json.dump({'db': db, 'code': os.path.abspath(a.code), 'ops': ops}, open(a.out, 'w', encoding='utf-8'), indent=1)
+    print('Gemt:', a.out)
+if limit:
+    print()
+    if fails: print(f'{len(fails)} FEJL'); sys.exit(1)
+    print('Alle kontroller bestået.')
