@@ -1620,6 +1620,12 @@ class Handler(BaseHTTPRequestHandler):
      if func:users.require(c,self.profile_name(),func)
      self.respond(200,users.set_cols(c,self.profile_name(),view,d.get('cols'),allowed,reset=bool(d.get('reset'))))
     return
+   if p=='/api/me/menu':   # #167: Min menu – skjulte menupunkter på egen profil (ingen ID fra browseren, ingen adgangsændring)
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>5000:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length))
+    with sqlite3.connect(DB) as c:self.respond(200,users.set_menu(c,self.profile_name(),d.get('hidden'),reset=bool(d.get('reset'))))
+    return
    if p=='/api/me/team':
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>500:raise ValueError('Ugyldig forespørgsel')

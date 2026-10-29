@@ -152,7 +152,8 @@ def me(c, name):
     """Svar til brugerfladen: profil, valgt team, og om der mangler en administrator (opstart)."""
     p = profile(c, name)
     return {'profile': p, 'admin_missing': not has_admin(c), 'teams': [{'key': t, 'label': TEAM_LABELS[t]} for t in TEAMS],
-            'functions': [{'key': f[0], 'label': f[1], 'editable': f[2], 'special': f[3]} for f in FUNCTIONS], 'simulation': True}
+            'functions': [{'key': f[0], 'label': f[1], 'editable': f[2], 'special': f[3]} for f in FUNCTIONS], 'simulation': True,
+            'menu_hidden': get_menu(c, name)['hidden']}
 
 
 def require_admin(c, name):
@@ -224,6 +225,46 @@ def set_cols(c, name, view, cols, allowed, reset=False):
         c.execute('INSERT INTO user_prefs(employee_id,key,value) VALUES(?,?,?) ON CONFLICT(employee_id,key) DO UPDATE SET value=excluded.value',
                   (p['id'], VIEW_PREFS[view], json.dumps(keep)))
     return get_cols(c, name, view)
+
+
+# #167 (ejerens beslutning 28-10-2026): Min menu – de menupunkter, profilen selv har valgt at skjule i venstremenuen. Kun et
+# visningsvalg: giver og fjerner aldrig adgang, og administratorstatus tvinger intet frem igen. Nøglen er menupunktets
+# adresse (+ tilbudstype for tilbudsskærmene) som i index.html. Indstillinger kan aldrig skjules. Serveren afgør profilen.
+MENU_KEYS = ('homePanel', 'renewalPanel', 'pmcPanel', 'ciscoServicePanel', 'ciscoLicensePanel', 'subPanel', 'subSheetPanel',
+             'ciscoSubPanel', 'eaPanel', 'customerPanel', 'createPanel@renewal', 'servicePanel@renewal', 'managePanel@renewal',
+             'basketPanel', 'eaaPanel', 'createPanel@ea', 'servicePanel@ea', 'managePanel@ea')
+MENU_PREF = 'menu.hidden'
+
+
+def get_menu(c, name):
+    """{'profile': navn eller '', 'hidden': [...]} – uden profil eller gemt valg er intet skjult (standardmenuen)."""
+    p = profile(c, name)
+    if not p:
+        return {'profile': '', 'hidden': []}
+    r = c.execute('SELECT value FROM user_prefs WHERE employee_id=? AND key=?', (p['id'], MENU_PREF)).fetchone()
+    try:
+        hidden = json.loads(r[0]) if r else []
+    except ValueError:
+        hidden = []
+    if not isinstance(hidden, list):
+        hidden = []
+    return {'profile': p['name'], 'hidden': [k for k in hidden if k in MENU_KEYS]}
+
+
+def set_menu(c, name, hidden, reset=False):
+    """Gem (eller fjern ved reset = Gendan standard) den valgte profils skjulte menupunkter. Kun kendte punkter gemmes."""
+    p = profile(c, name)
+    if not p:
+        raise Forbidden('Vælg din profil først. Menuvalget gemmes på profilen.')
+    if reset:
+        c.execute('DELETE FROM user_prefs WHERE employee_id=? AND key=?', (p['id'], MENU_PREF))
+    else:
+        if not isinstance(hidden, list) or len(hidden) > 60:
+            raise ValueError('Ugyldigt menuvalg')
+        keep = list(dict.fromkeys(k for k in hidden if isinstance(k, str) and k in MENU_KEYS))
+        c.execute('INSERT INTO user_prefs(employee_id,key,value) VALUES(?,?,?) ON CONFLICT(employee_id,key) DO UPDATE SET value=excluded.value',
+                  (p['id'], MENU_PREF, json.dumps(keep)))
+    return get_menu(c, name)
 
 
 def _legacy_set_access(c, actor_name, employee_id, teams, is_admin, perms=None, reset=False):
