@@ -1900,8 +1900,9 @@ function ccCols(cat,rawCols){
  const others=[...own.filter(c=>!c.def),...rest].sort((a,b)=>gi(a.group)-gi(b.group)||a.ord-b.ord);
  return [...own.filter(c=>c.def),...others,...raw]}
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a.ccwr-go');if(!a)return;e.preventDefault();const nav=document.querySelector('.sidebar a.nav-item[href="'+a.getAttribute('href')+'"]');if(nav)nav.click();else location.hash=a.getAttribute('href')});
+const CC_FILTERS=['q','status','level','subtype','expiry','ldos','stale'];   // filterlinjens felter
 const state={subscription:{cat:'subscription',offset:0,built:false},license:{cat:'license',offset:0,built:false},service:{cat:'service',offset:0,built:false}};
-function build(view,rawCols){
+function build(view,rawCols,keep){
  const S=state[view],cat=S.cat,panel=S.panel||document.querySelector('[data-ccwr="'+cat+'"]'),c=CFG[cat],id=x=>'ccwr_'+view+'_'+x;
  if(S.cols&&S.cols.destroy)S.cols.destroy();S.cols=null;
  // Kundekartotekets faner har intet kolonnevalg (som #165) og viser altid visningens standardkolonner
@@ -1927,7 +1928,12 @@ function build(view,rawCols){
  state[view].built=true;
  const baseArgs=()=>{const v=x=>{const el=$c(id(x));return el?el.value:''};return new URLSearchParams({category:cat,q:v('q'),status:v('status'),level:v('level'),subtype:v('subtype'),expiry:v('expiry'),ldos:v('ldos'),stale:v('stale'),...(S.scope?S.scope():{})})};
  // #174: kolonner, der kun findes i Ciscos originalrække, kan kun vises (ingen filtertragt) – hastigheden tages i #175
- state[view].cf=makeColFilter({prefix:'ccwr_'+view,table:panel.querySelector('.pmc-table'),cols:cols.map(x=>x.cf?x.key:null),dates:CC_DATES,numeric:['quantity'],
+ // Review af PR #176 (P2): genopbygges tabellen, fordi en ny import har ændret Ciscos kolonner, gendannes søgning, filtre,
+ // kolonnefiltre og sortering – en ændret kolonneliste må ikke ændre brugerens udsnit
+ if(keep){Object.entries(keep.v).forEach(([f,v])=>{const el=$c(id(f));if(!el||!v)return;if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===v))el.add(new Option(v,v));el.value=v})}
+ const cfKeep=keep?Object.fromEntries(Object.entries(keep.f).filter(([k])=>cols.some(x=>x.cf&&x.key===k))):undefined;
+ const sortKeep=keep&&cols.some(x=>x.cf&&x.key===keep.sort.col)?{...keep.sort}:undefined;
+ state[view].cf=makeColFilter({prefix:'ccwr_'+view,table:panel.querySelector('.pmc-table'),cols:cols.map(x=>x.cf?x.key:null),dates:CC_DATES,numeric:['quantity'],state:cfKeep,sort:sortKeep,
   fetchValues:async(col,search,other)=>{const q=baseArgs();q.set('col',col);q.set('search',search);q.set('cf',JSON.stringify(other));const r=await fetch('/api/ccwr/values?'+q),d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke hente værdier');return d},
   onApply:()=>{state[view].offset=0;ccwrLoad(view)}});
  // #165 (ejerens beslutning 28-10-2026): kolonnevalg gemt på medarbejderprofilen (visning "ccwr_<kategori>") – kun på de tre
@@ -1946,7 +1952,8 @@ window.ccwrLoad=async function(view){
   const r=await fetch('/api/ccwr?'+args);const d=await r.json();if(!r.ok)throw Error(d.error||'Hentning fejlede');
   // #174: tabellen bygges med visningens Cisco-kolonner, når de kendes – og igen, hvis en ny import har andre kolonner
   const sig=JSON.stringify(d.raw_cols||[]);
-  if(!S.built||S.sig!==sig){const again=S.built;S.sig=sig;build(view,d.raw_cols||[]);if(again){S.offset=0;return ccwrLoad(view)}}
+  if(!S.built||S.sig!==sig){const again=S.built,keep=again?{v:Object.fromEntries(CC_FILTERS.map(f=>[f,val(f)])),f:{...(S.cf?S.cf.f:{})},sort:{...(S.cf?S.cf.sort:{col:'',dir:''})}}:null;
+   S.sig=sig;build(view,d.raw_cols||[],keep);if(again){S.offset=0;return ccwrLoad(view)}}
   S.total=d.total;
   fillSelect($c(id('status')),d.statuses,'Alle statusser');fillSelect($c(id('level')),d.levels,CFG[cat].levelAll);fillSelect($c(id('subtype')),d.subtypes||[],'Alle produktgrupper');
   const st=d.stats,cards=[['Linjer i seneste eksport',st.lines],[S.scope?'Selskaber i visningen':'Kunder i visningen',st.customers],['Udløber inden 90 dage',st.expiring_90]];

@@ -46,15 +46,18 @@ def line(i):
             'End Customer ID': str(9100 + i % 2), 'End Customer Name': 'TESTKUNDE %s A/S' % ('OMEGA', 'SIGMA')[i % 2],
             'End Customer GU': 'GU%d' % (9100 + i % 2), 'End Customer GU Name': ('TESTKONCERN OMEGA', 'TESTKONCERN SIGMA')[i % 2],
             'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1', 'Site URL': 'https://example.com/%d' % i}
-b = io.BytesIO(); xw = xlsxwriter.Workbook(b, {'in_memory': True}); xs = xw.add_worksheet('LineDetails')
-xs.write_row(0, 0, ['Report']); xs.write_row(2, 0, ['Date', '29-Oct-2026']); xs.write_row(4, 0, HDR)
-for n in range(60): xs.write_row(5 + n, 0, [line(n).get(h, '') for h in HDR])
-xw.close()
-ok = [call('POST', '/api/pmc/import', raw=pmc_blob.getvalue(), profile=ADMIN, headers={'X-Filename': 'synth_pmc_174.xlsx'})[0]]
-for name, blob, cat in [('synth_service_174.xlsx', b.getvalue(), 'service')] + [(n, open(os.path.join('testdata', n), 'rb').read(), c) for n, c in
-                        (('synth_ccwr_licenses.xlsx', 'license'), ('synth_ccwr_subscriptions.xlsx', 'subscription'))]:
+def service_file(extra=None):
+    b = io.BytesIO(); xw = xlsxwriter.Workbook(b, {'in_memory': True}); xs = xw.add_worksheet('LineDetails')
+    xs.write_row(0, 0, ['Report']); xs.write_row(2, 0, ['Date', '29-Oct-2026']); xs.write_row(4, 0, HDR)
+    for n in range(60): xs.write_row(5 + n, 0, [{**line(n), **(extra(n) if extra else {})}.get(h, '') for h in HDR])
+    xw.close(); return b.getvalue()
+def import_ccwr(name, blob, cat):
     st, pv = call('POST', '/api/ccwr/preview', raw=blob, profile=ADMIN, headers={'X-Filename': name})
-    ok.append(call('POST', '/api/ccwr/confirm', {'token': pv.get('token'), 'filename': name, 'force_category': cat}, ADMIN)[0] if st == 200 else st)
+    return call('POST', '/api/ccwr/confirm', {'token': pv.get('token'), 'filename': name, 'force_category': cat}, ADMIN)[0] if st == 200 else st
+ok = [call('POST', '/api/pmc/import', raw=pmc_blob.getvalue(), profile=ADMIN, headers={'X-Filename': 'synth_pmc_174.xlsx'})[0]]
+for name, blob, cat in [('synth_service_174.xlsx', service_file(), 'service')] + [(n, open(os.path.join('testdata', n), 'rb').read(), c) for n, c in
+                        (('synth_ccwr_licenses.xlsx', 'license'), ('synth_ccwr_subscriptions.xlsx', 'subscription'))]:
+    ok.append(import_ccwr(name, blob, cat))
 check(ok == [200] * 4, f'PMC-ark og tre CCW-R-filer importeret ({ok})')
 svc = call('GET', '/api/ccwr?category=service', profile=ADMIN)[1]
 check(svc['total'] == 60 and 'Site URL' in svc['raw_cols'], f'Alle 60 Cisco-linjer vises – også de 5 fravalgte i PMC ({svc["total"]}); ekstra kolonner {svc["raw_cols"]}')
@@ -173,6 +176,34 @@ with sync_playwright() as p:
     check(cols('ccwr_service')['cols'] == ['product', 'serial', 'pmc', 'nav', 'po'], 'Intet andet i profilen ændres ved visningen')
     check(not pg.errs, f'Ingen JS-fejl ({pg.errs[:2]})')
     menu(pg, 'service'); pg.click(M('service') + ' [data-cols-reset]'); pg.wait_for_timeout(500); pg.keyboard.press('Escape')
+
+    print('4b) Ny import med en ekstra Cisco-kolonne bevarer søgning, filtre og sortering (review af PR #176, P2):')
+    openv(pg, 'service')
+    pg.fill('#ccwr_service_q', 'TESTKUNDE OMEGA'); pg.wait_for_timeout(1200)
+    pg.select_option('#ccwr_service_status', 'ACTIVE'); pg.wait_for_timeout(1200)
+    pg.select_option('#ccwr_service_stale', 'all'); pg.wait_for_timeout(1200)
+    pg.click('#ccwr_service_table th[data-col=contract]'); pg.wait_for_selector('.cf-pop:not([hidden]) .cf-search')
+    pg.fill('.cf-pop .cf-search', '90000002'); pg.wait_for_timeout(900); pg.click('.cf-pop .cf-ok'); pg.wait_for_timeout(1200)
+    pg.click('#ccwr_service_table th[data-col=serial]'); pg.wait_for_selector('.cf-pop:not([hidden]) [data-act=desc]')
+    pg.click('.cf-pop [data-act=desc]'); pg.wait_for_timeout(1200)
+    first = lambda: pg.evaluate("(()=>{const t=document.querySelector('#ccwr_service_table'),i=[...t.tHead.rows[0].cells].findIndex(c=>c.dataset.col==='serial');return [...t.tBodies[0].rows].map(r=>r.cells[i].textContent)})()")
+    state = lambda: [pg.input_value('#ccwr_service_q'), pg.input_value('#ccwr_service_status'), pg.input_value('#ccwr_service_stale'),
+                     pg.inner_text('#ccwr_service_count'), pg.inner_text('#ccwr_serviceColFilterBar'), first()]
+    s0 = state()
+    check(s0[3] == 'Viser 1–5 af 5' and s0[5][0] == 'TST00000028' and 'Kontrakt' in s0[4] and 'Sorteret' in s0[4], f'Udgangspunkt: 5 linjer, sorteret faldende ({s0[3]}, {s0[5][:2]})')
+    st = import_ccwr('synth_service_174_v2.xlsx', service_file(lambda n: {'Carton ID': 'CARTON-%d' % n}), 'service')
+    check(st == 200 and 'Carton ID' in call('GET', '/api/ccwr?category=service', profile=ADMIN)[1]['raw_cols'], 'Ny import med den ekstra kolonne "Carton ID"')
+    pg.click('a.nav-item[href="#ciscoLicensePanel"]'); pg.wait_for_timeout(800)
+    pg.click('a.nav-item[href="#ciscoServicePanel"]'); pg.wait_for_timeout(2500)
+    check(pg.locator(M('service') + ' input[data-col="raw:Carton ID"]').count() == 1, 'Tabellen er bygget igen med den nye kolonne i kolonnevalget')
+    s1 = state()
+    check(s1[:3] == s0[:3], f'Søgning og filtre er bevaret ({s1[:3]})')
+    check(s1[4] == s0[4], f'Kolonnefilter og sortering er bevaret ({s1[4]!r})')
+    check(s1[3] == s0[3] and s1[5] == s0[5], f'Samme udsnit og rækkefølge som før importen ({s1[3]}, {s1[5][:2]})')
+    check(pg.evaluate("document.querySelector('#ccwr_service_table th[data-col=serial] .cf-sort').textContent") == '↓', 'Sorteringspilen vises stadig')
+    pg.click('#ccwr_service_reset'); pg.wait_for_timeout(1200)
+    check('af 60' in pg.inner_text('#ccwr_service_count'), 'Nulstil fjerner stadig alle filtre')
+    check(not pg.errs, f'Ingen JS-fejl ({pg.errs[:2]})')
 
     print('5) Kundekartoteket:')
     pg.click('a.nav-item[href="#customerPanel"]'); pg.wait_for_timeout(1500)
