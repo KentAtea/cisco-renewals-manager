@@ -37,7 +37,10 @@ with sync_playwright() as p:
         w.scrollLeft=250;const r2=th.getBoundingClientRect();const td=[...t.querySelectorAll('#rnRows tr[data-rid]')].find(tr=>{const b=tr.getBoundingClientRect();return b.top>wr.top+40&&b.bottom<wr.bottom})?.children[i];
         const r3=td?td.getBoundingClientRect():null;const sb=document.querySelector('.sidebar').getBoundingClientRect();
         return {scrollTop:w.scrollTop,scrollW:w.scrollWidth>w.clientWidth,thTop:r1.top,wrapTop:wr.top,thLeft2:r2.left,tdLeft:r3&&r3.left,thW:r2.width,tdW:r3&&r3.width,
-                wrapLeft:wr.left,sideRight:sb.right,visible:r1.bottom<wr.bottom&&r1.top>=hb&&wr.bottom<=innerHeight+2}}""")
+                wrapLeft:wr.left,sideRight:sb.right,visible:r1.top>=hb&&r1.bottom<=Math.min(wr.bottom,innerHeight)}}""")
+    # PR #177: "synlig" gælder selve overskriften (under sidehovedet og inden for skærmen og tabellens ramme) – ikke at hele rammens
+    # bund kan ses. Ved 1300 px ligger sidehovedet ved en ombrydningsgrænse (102/118/144/170 px), så rammens bund afhang af
+    # versionsnummerets længde og browserens skrift
     check(geo['scrollTop'] > 0 and abs(geo['thTop'] - geo['wrapTop']) <= 2 and geo['visible'], f"Lodret scroll: overskriften bliver stående øverst ({geo['thTop']:.0f} ≈ {geo['wrapTop']:.0f})")
     check(geo['tdLeft'] is not None and abs(geo['thLeft2'] - geo['tdLeft']) <= 1 and abs(geo['thW'] - geo['tdW']) <= 1, 'Vandret scroll: overskriften følger sin kolonne (samme position og bredde)')
     check(geo['wrapLeft'] >= geo['sideRight'] - 1, 'Ingen overlap med navigationen')
