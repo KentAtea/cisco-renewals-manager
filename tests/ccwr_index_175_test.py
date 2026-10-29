@@ -22,7 +22,8 @@ def xlsx(n, tag=''):
     for i in range(n):
         r = {'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': str(90_000_000 + i // 10), 'Status': 'ACTIVE' + tag,
              'End Date': '15-Jun-2027', 'PAK/Serial Number': 'FOCX%06d' % i, 'Instance Number': str(700_000 + i), 'End Customer ID': str(100 + i % 7),
-             'End Customer Name': 'TESTKUNDE %d A/S' % (i % 7), 'Major/Minor': 'Major', 'Quantity': '1'}
+             'End Customer Name': 'TESTKUNDE %d A/S' % (i % 7), 'Major/Minor': 'Major', 'Quantity': '1',
+             'Site URL': 'https://example.com/%d' % i}
         ws.write_row(5 + n * 0 + i, 0, [r.get(h, '') for h in HDR])
     wb.close(); return b.getvalue()
 def imp(blob):
@@ -151,6 +152,47 @@ for _ in range(100):
     time.sleep(0.05)
 d = ccwr_lines.search(db, {'category': 'service'})
 check(d['raw_pending'] is False, 'Når baggrundsberegningen er færdig, siger visningen det (siden henter så kolonnerne igen)')
+full = ccwr_lines.raw_headings(db, 'service')
+check(d['raw_cols'] == full, f'... og listen er med i samme svar ({len(full)} ekstra kolonner)')
+
+print('4b) Beregningen bliver færdig midt i opslaget (review AFL-179-7, P2):')
+# Før rettelsen hentede search() listen og "færdig" i to opslag. Testen lader baggrundsberegningen blive færdig lige efter det
+# første opslag af databasens importnummer (_raw_key) – præcis dér, hvor den gamle kode kunne svare "færdig" uden listen.
+real_key = ccwr_lines._raw_key
+calls = {'n': 0}
+def key_then_finish(db_, cat_):
+    calls['n'] += 1
+    k = real_key(db_, cat_)
+    if calls['n'] == 2:   # andet opslag i samme svar: vent, til baggrundsberegningen er færdig
+        for _ in range(200):
+            with ccwr_lines._RAW_LOCK:
+                if k in ccwr_lines._RAW:
+                    break
+            time.sleep(0.02)
+    return k
+ccwr_lines._raw_key = key_then_finish
+try:
+    ccwr_lines._RAW.clear()
+    d = ccwr_lines.search(db, {'category': 'service'})
+    with ccwr_lines._RAW_CALC:   # vent på en igangværende baggrundsberegning, før den rigtige funktion sættes tilbage
+        pass
+finally:
+    ccwr_lines._raw_key = real_key
+check(d['raw_pending'] or d['raw_cols'] == full,
+      f'Svaret siger kun "færdig", når listen er med (pending={d["raw_pending"]}, {len(d["raw_cols"])} af {len(full)} kolonner)')
+for _ in range(100):
+    if ccwr_lines.raw_ready(db, 'service'):
+        break
+    time.sleep(0.05)
+d2 = ccwr_lines.search(db, {'category': 'service'})
+check(d2['raw_pending'] is False and d2['raw_cols'] == full, 'Næste hentning (som siden laver, når svaret siger "ikke færdig") har hele listen')
+checked = []
+for i in range(30):   # mange skiftende kald: hvert svar er sammenhængende
+    if i % 3 == 0:
+        ccwr_lines._RAW.clear()
+    r = ccwr_lines.search(db, {'category': 'service'})
+    checked.append(r['raw_pending'] or r['raw_cols'] == full)
+check(all(checked), f'30 kald med beregning i baggrunden: hvert svar har enten hele listen eller siger "ikke færdig" ({sum(checked)}/30)')
 
 print()
 if fails: print(f'{len(fails)} FEJL'); sys.exit(1)

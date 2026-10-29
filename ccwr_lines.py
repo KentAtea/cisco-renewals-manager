@@ -716,14 +716,14 @@ def search(db, args):
         st = _cached(('side', stamp, category, scw, json.dumps(sp, default=str)), side)
         cat_total, stale_total, statuses, levels, subtypes = st['cat_total'], st['stale_total'], st['statuses'], st['levels'], st['subtypes']
         soon, ldos_passed = st['soon'], st['ldos_passed']
-    raw_cols = raw_headings(db, category, wait=False)
+    raw_cols, raw_done = raw_state(db, category)   # samme opslag: listen og "færdig" passer altid sammen
     for r in rows:
         display(r)
     return {'rows': rows, 'total': total, 'offset': offset, 'category': category,
             'stats': {'lines': cat_total, 'not_in_latest': stale_total, 'expiring_90': soon, 'ldos_passed': ldos_passed,
                       'customers': customers, 'scoped': bool(sc)},
             'statuses': statuses, 'levels': levels, 'subtypes': subtypes, 'raw_cols': raw_cols,
-            'raw_pending': not raw_ready(db, category)}   # #175 (review AFL-179-5): listen er ikke færdig – siden henter igen
+            'raw_pending': not raw_done}   # #175 (review AFL-179-5): listen er ikke færdig – siden henter igen
 
 
 _KNOWN = set(FIELDS.values())
@@ -793,23 +793,35 @@ def _raw_calc(db, category, key):
             _RAW_BUSY.discard(key)
 
 
+def raw_state(db, category):
+    """#175 (review AFL-179-7): listen over ekstra kolonner og om den er færdig – taget i samme opslag under samme lås, så de altid
+    passer sammen. Er den ikke færdig, startes beregningen i baggrunden, og listen er den hidtidige for databasen (ellers ingen)."""
+    if category not in CATEGORIES:
+        raise ValueError('Ukendt kategori')
+    key = _raw_key(db, category)
+    with _RAW_LOCK:
+        if key in _RAW:
+            return list(_RAW[key]), True
+        if key not in _RAW_BUSY:
+            _RAW_BUSY.add(key)
+            threading.Thread(target=_raw_calc, args=(db, category, key), daemon=True).start()
+        prev = [v for k, v in _RAW.items() if k[0] == key[0] and k[2] == category]
+        return (list(prev[-1]) if prev else []), False
+
+
 def raw_headings(db, category, wait=True):
     """Huskes pr. database og seneste CCW-R-import (ændres kun ved import). Varmes op ved programstart og efter hver CCW-R-import
     (app.py). #175: med wait=False (Cisco-visningerne) venter visningen aldrig på gennemgangen (ca. 12 sek. ved 800.000 linjer):
     findes listen ikke endnu, startes den i baggrunden, og visningen får den hidtidige liste for databasen (ellers ingen). Når
     listen er klar, bygger visningen tabellen igen med søgning, filtre og sortering bevaret (#176)."""
+    if not wait:
+        return raw_state(db, category)[0]
     if category not in CATEGORIES:
         raise ValueError('Ukendt kategori')
     key = _raw_key(db, category)
     with _RAW_LOCK:
         if key in _RAW:
             return list(_RAW[key])
-        if not wait:
-            if key not in _RAW_BUSY:
-                _RAW_BUSY.add(key)
-                threading.Thread(target=_raw_calc, args=(db, category, key), daemon=True).start()
-            prev = [v for k, v in _RAW.items() if k[0] == key[0] and k[2] == category]
-            return list(prev[-1]) if prev else []
     _raw_calc(db, category, key)
     with _RAW_LOCK:
         return list(_RAW.get(key, []))
