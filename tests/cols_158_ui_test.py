@@ -4,6 +4,7 @@ anden browser, Gendan standard, gammelt browservalg, tidligere perioder (skriveb
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE KOLONNE A/S; Anna = administrator, Bo = Renewal, Carl = kun Se). Kør fra repo-roden:
 python tests/cols_158_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, io, json, re, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -14,7 +15,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, **(headers or {})}
@@ -103,7 +104,7 @@ check(st >= 400, f'Ukendte visninger kan ikke gemmes ({st})')   # #161: Subscrip
 with sync_playwright() as p:
     br = p.chromium.launch()
     def browser(prof, width=1500, old=None):
-        ctx = br.new_context(viewport={'width': width, 'height': 900})
+        ctx = crm_login.browser_context(br, viewport={'width': width, 'height': 900})
         init = "localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm.renewal.tab',JSON.stringify('team'));localStorage.setItem('crm_me',%s);" % json.dumps(prof)
         if old is not None: init += "localStorage.setItem('crm.cols.renewal',%s);" % json.dumps(json.dumps(old))
         ctx.add_init_script("if(!sessionStorage.getItem('crm158')){" + init + "sessionStorage.setItem('crm158','1')}")   # kun ved første åbning

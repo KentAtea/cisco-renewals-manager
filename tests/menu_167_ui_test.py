@@ -5,13 +5,14 @@ gemt på profilen (genåbning, anden browser, profilskift), den åbne side skjul
 profil som i dag, tastatur og 375 px. Menuvalget giver og fjerner aldrig adgang (serveren afviser fortsat det samme).
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data (Anna =
 administrator i begge teams, Bo = Renewal, Carl = Renewal). Kør fra repo-roden: python tests/menu_167_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, json, re, urllib.request, urllib.parse
 from playwright.sync_api import sync_playwright
 
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile=''):
     h = {'X-CRM-Token': TOKEN}
@@ -29,7 +30,7 @@ emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['em
 with sync_playwright() as p:
     br = p.chromium.launch()
     # Før der er en administrator: Min menu vises ikke, og det gamle modulflueben virker som i dag
-    pg0 = br.new_page(); pg0.goto(B); pg0.wait_for_timeout(1200); pg0.click('a.nav-item[href="#settingsPanel"]'); pg0.wait_for_timeout(500)
+    pg0 = crm_login.browser_page(br); pg0.goto(B); pg0.wait_for_timeout(1200); pg0.click('a.nav-item[href="#settingsPanel"]'); pg0.wait_for_timeout(500)
     check(pg0.locator('#crmMyMenuBlock').is_hidden() and pg0.locator('#showCollectionModules').is_visible(),
           'Uden rettigheder (ingen administrator): Min menu vises ikke, det gamle modulflueben er der som i dag')
     pg0.close()
@@ -43,7 +44,7 @@ with sync_playwright() as p:
     call('POST', '/api/me/menu', {'reset': True}, REN)
 
     def browser(prof, width=1400, height=1000, hash_=''):
-        ctx = br.new_context(viewport={'width': width, 'height': height})
+        ctx = crm_login.browser_context(br, viewport={'width': width, 'height': height})
         ctx.add_init_script("if(!sessionStorage.getItem('crm167')){localStorage.setItem('crm_me',%s);sessionStorage.setItem('crm167','1')}" % json.dumps(prof))
         pg = ctx.new_page(); pg.errs = []; pg.on('pageerror', lambda e: pg.errs.append(str(e))); pg.on('dialog', lambda dl: dl.accept())
         pg.goto(B + '/' + hash_); pg.wait_for_timeout(1500)

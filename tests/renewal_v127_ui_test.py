@@ -1,6 +1,7 @@
 """v1.27.0 (issue #42): Fornyelsesoverblik i brugerfladen – dashboard, filtre, faste kolonneoverskrifter, markering,
 kopiering og filtreret Excel-eksport. Kræver kørende server med testdata: kør efter tests/http_test.py (som renewal_ui).
 Kør fra repo-roden: python tests/renewal_v127_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, io, json, urllib.request
 from playwright.sync_api import sync_playwright
 import openpyxl
@@ -10,7 +11,7 @@ fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1300, 'height': 800}, accept_downloads=True)
+    b = p.chromium.launch(); ctx = crm_login.browser_context(b, viewport={'width': 1300, 'height': 800}, accept_downloads=True)
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: d.accept())
     pg.goto(B); pg.evaluate("localStorage.setItem('crm_show_collection_modules','1')")
     # v1.39.3 (#146): standard er færre kolonner; denne test kontrollerer alle kolonner, så alle vælges (kolonnevalget huskes i browseren)
@@ -64,7 +65,7 @@ with sync_playwright() as p:
     check(sorted(set((pg.evaluate('window.__rnCopied') or '').split('\n'))) == sorted(set(page_ser)), 'Kopiér serienumre: præcis de markerede')
     pg.click('#rnListMore summary'); pg.click('#rnCopyFiltered'); pg.wait_for_timeout(1200)   # v1.39.3: under Mere ▾ ved Eksportér
     allc = [x for x in (pg.evaluate('window.__rnCopied') or '').split('\n') if x]
-    api = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(B + '/api/renewal/numbers?view=counts&kind=instance').read())
+    api = json.loads(crm_login.opener().open(B + '/api/renewal/numbers?view=counts&kind=instance').read())
     check(len(allc) == len(api['values']) and len(allc) >= len(set(page_inst)) and 'alle filtrerede' in pg.inner_text('#rnSelInfo'), f'Kopiér alle filtrerede instansnumre ({len(allc)})')
     with pg.expect_download(timeout=60000) as dl:
         pg.click('#rnExport')

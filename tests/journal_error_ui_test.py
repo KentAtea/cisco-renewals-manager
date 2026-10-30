@@ -1,6 +1,7 @@
 """v1.24.2: Navision-knappen viser eksportfejl (fx servicekode uden Navision-varenummer) som besked med de berørte linjer
 i stedet for en rå fejlside, og henter filen som før, når eksporten lykkes. Kræver kørende server (python app.py) i en
 mappe uden rigtig renewals.db. Serverens svar simuleres (opdigtede data). Kør fra repo-roden: python tests/journal_error_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import json, sys
 from playwright.sync_api import sync_playwright
 
@@ -10,7 +11,7 @@ ERR = ("Eksport fejlede: Navision-varenummer mangler for 1 linje. Servicekoden s
        "eksporteres (gælder også fravalgte linjer):\nLinje 7: C9300-48P, serienr. FOCJ0007, instans 660007 (fravalgt) – Cisco-servicekode 'XYZ'")
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); ctx = b.new_context(accept_downloads=True); pg = ctx.new_page()
+    b = p.chromium.launch(); ctx = crm_login.browser_context(b, accept_downloads=True); pg = ctx.new_page()
     errs, dialogs = [], []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('dialog', lambda d: (dialogs.append((d.type, d.message)), d.accept()))
     mode = ['fejl']

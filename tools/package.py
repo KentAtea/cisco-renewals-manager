@@ -4,15 +4,18 @@ Tests, testdata, databaser, logs og backups kommer aldrig med i pakken."""
 import hashlib, json, os, sys, zipfile, shutil, time
 src,ver=sys.argv[1],sys.argv[2]; root='Cisco_Renewals_Manager_v'+ver
 SKIP_DIRS={'__pycache__','backups','.git','tests','testdata','tools','release','tdb','shots','kamtest','.github','.venv'}
+# #183 (v1.40.0): værktøjet til glemt administratorkode skal findes på brugerens pc – de øvrige værktøjer kommer ikke med
+INCLUDE_TOOLS={'tools/nulstil_admin.py'}
 SKIP_FILES={'requirements-dev.txt','renewals.db','renewals.db-wal','renewals.db-shm','manifest.json','.gitignore','.gitattributes','update_status.json','OPDATERING_FEJLEDE_LÆS_MIG.txt'}
 for junk in ('__pycache__',):
     pth=os.path.join(src,junk)
     if os.path.isdir(pth): shutil.rmtree(pth)
 files=[]
 for d,dirs,names in os.walk(src):
-    dirs[:]=[x for x in dirs if x not in SKIP_DIRS]
+    dirs[:]=[x for x in dirs if x not in SKIP_DIRS or (d==src and x=='tools')]   # #183: kun tools/nulstil_admin.py (se nedenfor)
     for n in names:
         rel=os.path.relpath(os.path.join(d,n),src).replace(os.sep,'/')
+        if rel.startswith('tools/') and rel not in INCLUDE_TOOLS: continue
         if rel in SKIP_FILES or n.endswith(('.log','.pyc','.db')) or (d==src and n.endswith('.png') and n not in ('atea-logo.png','cisco-logo.png')): continue
         files.append(rel)
 files.sort()

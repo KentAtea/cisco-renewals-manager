@@ -3,12 +3,13 @@ gem er alt-eller-intet, forældet grundlag giver 409, undtagelse uden årsag giv
 side (/api/users og /api/users/access) virker videre. Kræver kørende server (python app.py) i en mappe UDEN rigtig
 renewals.db (tom database). Kun opdigtede profiler (Anna = administrator, Bo = Renewal, Carl = EA).
 Kør fra repo-roden: python tests/access_model_http_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import json, re, sys, urllib.request, urllib.parse
 
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile=''):
     h = {'X-CRM-Token': TOKEN, 'Content-Type': 'application/json'}
@@ -30,7 +31,7 @@ check(st == 200 and next(u for u in ul['users'] if u['name'] == REN)['teams'] ==
 
 print('1) Kun administrator:')
 for path in ('/api/access',):
-    check(call('GET', path, profile=REN)[0] == 403 and call('GET', path)[0] == 403, f'{path}: afvist for Bo og uden profil (403)')
+    check(call('GET', path, profile=REN)[0] == 403 and crm_login.raw('GET', path)[0] == 401, f'{path}: afvist for Bo (403) og uden login (401)')
 st, ov = call('GET', '/api/access', profile=ADMIN)
 check(st == 200 and {'rev', 'users', 'roles', 'teams', 'not_assignable'} <= set(ov), 'Administrator får oversigten')
 RID = {r['key']: r['id'] for r in ov['roles']}

@@ -48,6 +48,17 @@ Nyttige valg: `--list` (vis indhold og rækkefølge), `--only a,b` (udvalgte tes
 `--report fil.md` (kort rapport), `--logs mappe` (logs fra fejlede tests), `--keep`.
 Bevis for at fejl opdages: `--inject-fail` (bevidst fejlende test) og `--inject-hang --timeout 10` (test der hænger).
 
+## Login i testene (#183, v1.40.0)
+
+Fra v1.40.0 kræver programmet login. Alle server- og browsertests logger ind via den fælles hjælpefunktion
+`tests/crm_login.py` – gennem programmets rigtige ruter (førstegangsopsætning, startkode, egen adgangskode og login).
+Der findes ingen genvej uden om login i programmet eller i pakken.
+- Første kald på en tom database sætter programmet op med den opdigtede **Anna** som første administrator.
+- En test vælger stadig testprofil som før (`X-CRM-Profile` i HTTP-kald, `crm_me` eller profilskifteren i browseren).
+  Hjælpefunktionen oversætter det i testen til den profils egen login-cookie; serveren bruger kun cookien.
+- Ingen profil = administratoren (svarer til den tidligere "alt er åbent uden administrator").
+- Testadgangskoden er opdigtet og står i `tests/crm_login.py`.
+
 ## Suiter
 
 | Suite | Indhold | Tid (Linux, ca.) | Hvor |
@@ -61,7 +72,7 @@ Bevis for at fejl opdages: `--inject-fail` (bevidst fejlende test) og `--inject-
 Se den præcise rækkefølge med `python tools/run_tests.py --suite <navn> --list`.
 
 **Udvalget i `ci`** (server, i denne rækkefølge – *frisk* = tom database først):
-`http_test` (frisk) → `renewal_v127_ui_test` (kræver data fra `http_test`) · `ea_test` (frisk) · `v1105_test fresh` (frisk) ·
+`auth_183_http_test` (frisk) · `http_test` (frisk) → `renewal_v127_ui_test` (kræver data fra `http_test`) · `ea_test` (frisk) · `v1105_test fresh` (frisk) ·
 `access_test` (frisk) · `quote_booking_ui_test` (frisk) · `basket_close_ui_test` (frisk) · `booking_lock_ui_test` (frisk) ·
 `cancel_booking_ui_test` (frisk) · `link_report_ui_test` (frisk) · `qs_ui_test` (frisk) · `deadline_move_ui_test` (frisk) ·
 `subs_search_ui_test cisco` (frisk) · `gk_terms_ui_test` (frisk) · `access_model_http_test` (frisk) · `access_ui_test` (frisk) · gruppen `fx_test` (frisk) →

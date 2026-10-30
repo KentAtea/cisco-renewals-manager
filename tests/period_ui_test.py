@@ -1,6 +1,7 @@
 """v1.23.0: brugerfladen viser tidligere perioders status og note (Fornyelsesoverblik og Subscriptions-overblik).
 Kræver kørende server (python app.py) i en mappe uden rigtig renewals.db. Serverens svar simuleres (opdigtede data).
 Kør fra repo-roden: python tests/period_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import json, sys
 from playwright.sync_api import sync_playwright
 
@@ -23,7 +24,7 @@ SUBS = {'rows': [SUB], 'total': 1, 'agents': ['Anna'], 'card': '', 'focus': Fals
         'show_declined': False, 'show_inactive': False, 'window': 'counts', 'window_counts': {}}
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1500, 'height': 1000})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1500, 'height': 1000})
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.route('**/api/renewal?*', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps(REN)))
     pg.route('**/api/subscriptions?*', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps(SUBS)))

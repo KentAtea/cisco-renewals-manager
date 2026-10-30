@@ -3,6 +3,7 @@ handlingsbjælke kun ved markering, kolonnevalg (#158: gemt på profilen), "x da
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE DELTA B1 A/S, TESTKUNDE EPSILON B1 A/S; Anna = administrator, Bo = Renewal). Kør fra repo-roden:
 python tests/renewal_b1_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, io, json, re, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -13,7 +14,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, **(headers or {})}
@@ -75,7 +76,7 @@ check(st == 200 and f['udl']['90'] == 2 and f['cat']['in_progress'] == 1, f'Filt
 
 with sync_playwright() as p:
     br = p.chromium.launch()
-    ctx = br.new_context(viewport={'width': 1400, 'height': 900})
+    ctx = crm_login.browser_context(br, viewport={'width': 1400, 'height': 900})
     ctx.add_init_script("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s)" % json.dumps(ADMIN))
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: d.accept('Ordre modtaget (opdigtet)'))
     pg.goto(B); pg.wait_for_timeout(1500)
@@ -178,7 +179,7 @@ with sync_playwright() as p:
     # Skrivebeskyttet med en rigtig serverprofil (Carl: kun Se): rettehandlinger skjules, kopiering bevares, og serveren afviser ændringer
     me_c = call('GET', '/api/me', profile=VIEWER)[1]
     check(stc == 200 and (me_c.get('profile') or {}).get('perms', {}).get('renewal') == 'view', f"Testforudsætning: Carl har kun Se ({stc}, {(me_c.get('profile') or {}).get('perms', {}).get('renewal')})")
-    v = br.new_context(viewport={'width': 1400, 'height': 900}); v.add_init_script("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s)" % json.dumps(VIEWER))
+    v = crm_login.browser_context(br, viewport={'width': 1400, 'height': 900}); v.add_init_script("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s)" % json.dumps(VIEWER))
     vp = v.new_page(); verr = []; vp.on('pageerror', lambda e: verr.append(str(e))); vp.goto(B); vp.wait_for_timeout(1500)
     vp.click('a.nav-item[href="#renewalPanel"]'); vp.wait_for_timeout(800)
     if vp.get_attribute('#rnTabs [aria-selected=true]', 'data-tab') != 'team': vp.click('#rnTabs [data-tab=team]')
@@ -241,7 +242,7 @@ with sync_playwright() as p:
     check(errs == [], f'Ingen JavaScript-fejl ({errs[:3]})')
 
     print('7) Smal skærm (375 px):')
-    m = br.new_context(viewport={'width': 375, 'height': 800}); m.add_init_script("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me','Anna')")
+    m = crm_login.browser_context(br, viewport={'width': 375, 'height': 800}); m.add_init_script("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me','Anna')")
     mp = m.new_page(); merr = []; mp.on('pageerror', lambda e: merr.append(str(e)))
     mp.goto(B + '/#renewalPanel'); mp.wait_for_timeout(1500)
     mp.evaluate("document.querySelector('a.nav-item[href=\"#renewalPanel\"]').click()")

@@ -1,6 +1,7 @@
 """v1.21.3: brugerfladen i Fornyelsesoverblikket – nyeste søgning vinder, massesøgning og Find enhed med flere numre.
 Kræver kørende server (python app.py) i en mappe uden rigtig renewals.db. Svarene fra serveren simuleres (opdigtede data).
 Kør fra repo-roden: python tests/speed_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import json, sys, time
 from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright
@@ -19,7 +20,7 @@ def reply(rows, multi=None):
 BUILD = ['b1']
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1400, 'height': 1000})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1400, 'height': 1000})
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     def handle(route):
         q = parse_qs(urlparse(route.request.url).query).get('q', [''])[0]

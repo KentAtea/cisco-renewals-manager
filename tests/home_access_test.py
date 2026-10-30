@@ -2,13 +2,14 @@
 Hvert kort, dets datahentning og knapper vises kun med "se"-adgang. Adgang fjernes enkeltvis og samlet.
 Kræver kørende server (python app.py) i en mappe uden rigtig renewals.db (tom database). Kun opdigtede data.
 Kør fra repo-roden: python tests/home_access_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, json, sqlite3, datetime, urllib.request, urllib.parse, re
 from playwright.sync_api import sync_playwright
 
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile=''):
     h = {'X-CRM-Token': TOKEN}
@@ -57,7 +58,7 @@ check(st == 403 and d.get('forbidden'), 'Uden "Min side" afvises siden (403)')
 access(REN, ['renewal'])
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1500, 'height': 1000})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1500, 'height': 1000})
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     reqs = []; pg.on('request', lambda r: reqs.append(r.url))
     home_reqs = lambda: [u for u in reqs if 'from=ea-home' in u]   # EA-forsidens egne hentninger

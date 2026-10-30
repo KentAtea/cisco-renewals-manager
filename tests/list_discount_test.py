@@ -9,6 +9,7 @@
 * brugerfladen: bekræftelse (Annullér = fra), markering, rabatfelt pr. linje, "Anvend rabat" og forhåndsvisning.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data.
 Kør: python tests/list_discount_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import io, json, re, sys, os, zipfile, sqlite3, urllib.request, urllib.error
 sys.path.insert(0, os.path.abspath('.'))
 import openpyxl
@@ -16,7 +17,7 @@ import openpyxl
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
 B = 'http://127.0.0.1:8765'
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 tok = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 H = {'X-CRM-Token': tok, 'Origin': B, 'Content-Type': 'application/json'}
 def req(path, body=None):
@@ -172,7 +173,7 @@ print('8) Brugerfladen:')
 try:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
-        br = p.chromium.launch(); pg = br.new_page(viewport={'width': 1600, 'height': 1000}); errs, dl = [], []
+        br = p.chromium.launch(); pg = crm_login.browser_page(br, viewport={'width': 1600, 'height': 1000}); errs, dl = [], []
         pg.on('pageerror', lambda e: errs.append(str(e)))
         ans = {'v': False}
         pg.on('dialog', lambda d: (dl.append(d.message), d.accept() if ans['v'] else d.dismiss()))
@@ -283,7 +284,7 @@ try:
     from playwright.sync_api import sync_playwright
     import tempfile
     with sync_playwright() as p:
-        br = p.chromium.launch(); pg = br.new_page(viewport={'width': 1600, 'height': 1000}); errs = []
+        br = p.chromium.launch(); pg = crm_login.browser_page(br, viewport={'width': 1600, 'height': 1000}); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: d.accept())
         def drop(data, name='ccwr_tilbud.xlsx'):
             """Træk-og-slip: en rigtig drop-hændelse med filen på slippefeltet (#dropzone)."""

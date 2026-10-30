@@ -1,6 +1,7 @@
 """v1.26.3: brugerflade for import af det rigtige Account Mapping FY27-format (Playwright). Kræver kørende server (python app.py)
 i en mappe uden rigtig renewals.db (tom database). Kun opdigtede data (ea_demo.build_mapping_fy27).
 Kør fra repo-roden: python tests/ea_fy27_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, json, re, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 import dktime, ea_demo
@@ -9,7 +10,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile=''):
     h = {'X-CRM-Token': TOKEN}
@@ -24,7 +25,7 @@ emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['em
 call('POST', '/api/users/access', {'id': emps[ADMIN], 'teams': ['renewal', 'ea'], 'is_admin': True}, ADMIN)
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1500, 'height': 1000})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1500, 'height': 1000})
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: d.accept())
     pg.goto(B)
     pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(ADMIN)});localStorage.setItem('crm_eaa_scope','real');localStorage.setItem('crm_eaa_me','team')")

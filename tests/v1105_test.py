@@ -1,5 +1,6 @@
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import urllib.request, json, sys
-op=urllib.request.build_opener(urllib.request.ProxyHandler({})); B='http://127.0.0.1:8765'; fails=[]
+op=crm_login.opener(); B='http://127.0.0.1:8765'; fails=[]
 import re as _re
 _tok=_re.search(r"'X-CRM-Token',\s*'([^']+)'|const T='([^']+)'",op.open('http://127.0.0.1:8765/').read().decode())
 op.addheaders=[('X-CRM-Token',[g for g in _tok.groups() if g][0])] if _tok else []

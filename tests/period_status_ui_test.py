@@ -6,6 +6,7 @@ skrivebeskyttet med ny dækningsdato under den oprindelige, "Vis fravalgte" fra 
 Min side "Status i kvartalet" = samme tal og klik åbner overblikket, tastatur/oplæsning og 375 px uden vandret rulning.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE PERIODE UI A/S; Anna = administrator). Kør fra repo-roden: python tests/period_status_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, io, json, re, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -16,7 +17,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, **(headers or {})}
@@ -101,7 +102,7 @@ check(h['total'] == 3 and h['declined_hidden'] == 1 and h['period']['stats'] == 
 
 with sync_playwright() as p:
     br = p.chromium.launch()
-    ctx = br.new_context(viewport={'width': 1400, 'height': 900})
+    ctx = crm_login.browser_context(br, viewport={'width': 1400, 'height': 900})
     ctx.add_init_script("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_home_scope','team');localStorage.setItem('crm_me',%s)" % json.dumps(ADMIN))
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: d.accept())
     pg.goto(B); pg.wait_for_timeout(1500)
@@ -245,7 +246,7 @@ with sync_playwright() as p:
     ctx.close()
 
     print('8) Smal skærm (375 px) og tastatur:')
-    ctx = br.new_context(viewport={'width': 375, 'height': 800})
+    ctx = crm_login.browser_context(br, viewport={'width': 375, 'height': 800})
     ctx.add_init_script("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s)" % json.dumps(ADMIN))
     mp = ctx.new_page(); merrs = []; mp.on('pageerror', lambda e: merrs.append(str(e)))
     mp.goto(B + '/#renewalPanel'); mp.wait_for_timeout(3000)

@@ -6,13 +6,14 @@ Matrix: #homePanel og #renewalPanel · direkte og genindlæsning · administrato
 "Vis datamoduler" til/fra/ikke sat · rettigheder fra/til. Kontrollerer panel, menu og JS-fejl.
 Kræver kørende server (python app.py) i en mappe uden rigtig renewals.db (tom database). Kun opdigtede brugere.
 Kør fra repo-roden: python tests/homepanel_address_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, json, re, urllib.request, urllib.parse
 from playwright.sync_api import sync_playwright
 
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile=''):
     h = {'X-CRM-Token': TOKEN}
@@ -32,7 +33,7 @@ STATE = """()=>({hash:location.hash,view:document.body.dataset.view,
 
 def open_page(b, addr, coll, profile):
     """Ny browser (tom localStorage); indstillingerne sættes før første indlæsning. Returnerer (direkte, genindlæst, JS-fejl)."""
-    ctx = b.new_context(viewport={'width': 1400, 'height': 900}); errs = []
+    ctx = crm_login.browser_context(b, viewport={'width': 1400, 'height': 900}); errs = []
     init = []
     if profile: init.append(f"localStorage.setItem('crm_me',{json.dumps(profile)})")
     if coll is not None: init.append(f"localStorage.setItem('crm_show_collection_modules',{json.dumps(coll)})")

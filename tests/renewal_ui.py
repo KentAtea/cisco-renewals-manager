@@ -1,7 +1,8 @@
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 from playwright.sync_api import sync_playwright
 import re
 with sync_playwright() as p:
-    b=p.chromium.launch();pg=b.new_page(viewport={'width':1600,'height':1000});errs=[];pg.on('pageerror',lambda e:errs.append(str(e)));pg.on('dialog',lambda d:d.accept())
+    b=p.chromium.launch();pg=crm_login.browser_page(b, viewport={'width':1600,'height':1000});errs=[];pg.on('pageerror',lambda e:errs.append(str(e)));pg.on('dialog',lambda d:d.accept())
     pg.goto('http://127.0.0.1:8765/');pg.evaluate("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm.cols.renewal',JSON.stringify(['sel','customer','product','serial','instance','category','end','cisco_status','in_pmc','owner','status','status_cat','comment','value','quote','nav','tags']))");pg.reload();pg.wait_for_timeout(900)
     print('Menu:',[t.split('\n')[1] if '\n' in t else t for t in pg.locator('.sidebar .nav-item').all_inner_texts()][:10])
     pg.click('.sidebar a[href="#renewalPanel"]');pg.wait_for_function("document.querySelectorAll('#rnRows tr[data-rid]').length>0",timeout=20000)

@@ -2,12 +2,13 @@
 i en mappe uden rigtig renewals.db. Kun opdigtede data. PDF kræver reportlab (INSTALL_PDF.bat / INSTALL_PDF_MAC.command);
 uden reportlab kontrolleres, at fejlbeskeden nævner den rigtige installationsfil for styresystemet.
 Kør fra repo-roden: python tests/export_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import io, json, re, sys, os, zipfile, urllib.request, urllib.error
 sys.path.insert(0, os.path.abspath('.'))
 
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 tok = re.search(r"const T='([^']+)'", op.open('http://127.0.0.1:8765/').read().decode()).group(1)
 H = {'X-CRM-Token': tok, 'Origin': 'http://127.0.0.1:8765', 'Content-Type': 'application/json'}
 def req(path, body=None):

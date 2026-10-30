@@ -6,13 +6,14 @@ rulning, Escape, 375 px, og at hver visning kræver Se på den funktion, siden h
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data (testdata/synth_*,
 Anna = administrator, Bo = kun Fornyelsesoverblik, Carl = Fornyelsesoverblik og Subscriptions). Kør fra repo-roden:
 python tests/cols_165_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, json, re, urllib.request, urllib.parse
 from playwright.sync_api import sync_playwright
 
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, **(headers or {})}
@@ -67,7 +68,7 @@ os.makedirs('shots', exist_ok=True)
 with sync_playwright() as p:
     br = p.chromium.launch()
     def browser(prof, width=1500, height=900):
-        ctx = br.new_context(viewport={'width': width, 'height': height})
+        ctx = crm_login.browser_context(br, viewport={'width': width, 'height': height})
         ctx.add_init_script("if(!sessionStorage.getItem('crm165')){localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s);sessionStorage.setItem('crm165','1')}" % json.dumps(prof))
         pg = ctx.new_page(); pg.errs = []; pg.on('pageerror', lambda e: pg.errs.append(str(e))); pg.on('dialog', lambda dl: dl.accept())
         pg.goto(B); pg.wait_for_timeout(1200)

@@ -4,6 +4,7 @@ bevares), administrator kun på profilen med bekræftelse, matrixcelle med dropd
 roller) → personlig undtagelse med årsag i kladden, forældet kladde efter en profilændring (409), den gamle sektion er væk,
 smal skærm. Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (Anna = administrator, Bo = Renewal, Carl = EA; nye: Dan, Hanne, "Eva Ukendt"). Kør fra repo-roden: python tests/user_admin_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import os, sys, json, datetime
 from playwright.sync_api import sync_playwright
 
@@ -14,7 +15,7 @@ os.makedirs('shots', exist_ok=True)
 T = datetime.date.today()
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1440, 'height': 1000})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1440, 'height': 1000})
     errs, alerts = [], []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('dialog', lambda d: (alerts.append(d.message), d.accept()))

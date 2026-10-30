@@ -1,10 +1,11 @@
 """v1.30.0: aktivitetslog via serveren – aktør, rettigheder og brugerflade. Kræver kørende server (python app.py) i en mappe
 uden rigtig renewals.db (tom database). Kun opdigtede profiler (Anna = administrator, Bo = Renewal, Carl = EA).
 Kør fra repo-roden: python tests/activity_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import urllib.request, urllib.parse, json, sys, re, os
 
 B = 'http://127.0.0.1:8765'
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
@@ -84,7 +85,7 @@ except ImportError:
     print('\nAPI-delen ' + ('OK' if not fails else f'{len(fails)} FEJL') + ' · brugerfladen IKKE TESTET'); sys.exit(1 if fails else 2)
 os.makedirs('shots', exist_ok=True)
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1400, 'height': 900})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1400, 'height': 900})
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.add_init_script("try{localStorage.setItem('crm_me','Anna');localStorage.setItem('crm_settings_tab','log')}catch(e){}")
     pg.goto(B + '/'); pg.wait_for_timeout(1200)

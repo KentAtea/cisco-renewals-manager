@@ -2,6 +2,7 @@
 booking, "Ny dækning" i tilbudstabellen, "Eksportér til Excel" (rigtig fil) og rettighed på serveren.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE CHI, Anna = administrator, Bo = Renewal, Carl = EA). Kør fra repo-roden: python tests/link_report_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, io, json, re, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -10,7 +11,7 @@ import openpyxl, xlsxwriter
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None, as_json=True):
     h = {'X-CRM-Token': TOKEN, **(headers or {})}
@@ -54,14 +55,15 @@ qid = q['id']
 check(st == 200 and q['sync']['new_coverage'] == [INST(4), INST(5)] and q['sync']['unmatched'] == [INST(9)], f"Gem: 2 ny dækning, 1 ikke fundet ({q.get('sync', {}).get('unmatched')})")
 
 print('1) Rettighed på Excel-eksporten:')
-st, x = call('POST', '/api/link-report/xlsx', {'rows': [{'section': 'x'}]}, 'Ukendt profil')
+st, x = call('POST', '/api/link-report/xlsx', {'rows': [{'section': 'x'}]}, EA)   # #183: en profil skal have login – Carl har ingen Renewal-tilbud
 check(st == 403, f'Profil uden adgang til Renewal-tilbud: afvist (403) ({st})')
+check(crm_login.raw('POST', '/api/link-report/xlsx', {'rows': [{'section': 'x'}]})[0] == 401, 'Uden login: afvist (401)')
 
 from playwright.sync_api import sync_playwright
 print('2) Brugerflade:')
 os.makedirs('shots', exist_ok=True)
 with sync_playwright() as p:
-    br = p.chromium.launch(); ctx = br.new_context(viewport={'width': 1500, 'height': 1000}, accept_downloads=True); pg = ctx.new_page()
+    br = p.chromium.launch(); ctx = crm_login.browser_context(br, viewport={'width': 1500, 'height': 1000}, accept_downloads=True); pg = ctx.new_page()
     errs, alerts = [], []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('dialog', lambda d: (alerts.append(d.message), d.accept()))
