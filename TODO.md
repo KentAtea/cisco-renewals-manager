@@ -67,6 +67,22 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
   (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
 
+## Udgivelse v1.39.12 – #175 (30-10-2026)
+
+- Del 2 af #173 (hastighed i Cisco-visningerne) godkendt af ejeren 29-10-2026 og lagt sammen i PR #179.
+- Versionsnummer v1.39.12 besluttet af ejeren 30-10-2026, fordi v1.39.11 allerede er leveret som testpakke.
+- Første opstart bygger indekset `ccwr_slim_idx` én gang (ca. 10 s og ca. 0,4 GB ved 880.000 linjer i testen).
+  Store importer (over `SLIM_REBUILD` linjer) bygger det forfra i samme transaktion og tager derfor længere tid.
+- Kendte grænser: søgning 4–7 s og sortering 2–3 s ved 800.000 linjer; kolonner kun fra originalrækken kan kun vises.
+- Indeholder også v1.39.11 (#178, PR #180) og testrettelserne PR #181 og PR #188.
+- Klargøring af versions-PR og testpakke godkendt; merge og udlevering afventer ejerens godkendelse.
+
+## Udgivelse v1.39.11 – installerbar opfølgning (29-10-2026)
+
+- Ejeren bad udtrykkeligt om v1.39.11, da en ny v1.39.10-ZIP blev afvist oven på den allerede installerede v1.39.10.
+- Samlede main med Min side-statusfiltrene og Subscriptions-kassen (#178, PR #180) samt #181. Uden PR #179.
+- Testpakke leveret 29-10-2026. Versions-PR #182 er ikke lagt sammen; v1.39.12 overtager dens versionshistorik.
+
 ## Udgivelse v1.39.10 – #174 (29-10-2026)
 
 - Ejerens beslutninger 29-10-2026 (#173, #174): Cisco Service, Cisco Licenser og Cisco Subscriptions viser kun Ciscos data.
