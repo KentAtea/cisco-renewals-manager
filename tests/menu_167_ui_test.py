@@ -183,15 +183,7 @@ with sync_playwright() as p:
     check(who(pgt) == 'Bo' and 'Valget gemmes på din profil (Bo).' in pgt.inner_text('#crmMyMenuBlock')
           and not box(pgt, 'Kundekartotek').is_checked(), 'Profilskift i en anden fane: Min menu viser straks Bos profil og valg')
     pg2.close()
-    # (c) profilskift, mens et gem venter i kø: det ventende gem sendes ikke
-    pgt.evaluate("localStorage.setItem('crm_me','Anna')"); pgt.reload(); pgt.wait_for_timeout(1500); settings(pgt)
-    held = []; pgt.route('**/api/me/menu', lambda r: held.append(r))
-    box(pgt, 'PMC-ark').click(); pgt.wait_for_timeout(300); box(pgt, 'Cisco EA Team').click(); pgt.wait_for_timeout(300)
-    pgt.evaluate("localStorage.setItem('crm_me','Bo')"); held[0].continue_(); pgt.wait_for_timeout(1200)
-    check(len(held) == 1 and hidden(ADMIN) == ['pmcPanel'] and hidden(REN) == BO_MENU,
-          f'Kun gemmet fra før skiftet sendes (på Anna); det ventende sendes ikke til Bo ({len(held)}, {hidden(ADMIN)}, {hidden(REN)})')
-    check(who(pgt) == 'Bo', 'Bagefter viser fanen den aktuelle profil (Bo)')
-    pgt.unroute('**/api/me/menu')
+    # (c) #183 (v1.40.0): "profilskift, mens et gem venter" er udgået – med login gemmer serveren altid på den indloggede medarbejder.
     check(not pgt.errs, f'Ingen JS-fejl ({pgt.errs[:2]})')
     ctxT.close(); call('POST', '/api/me/menu', {'reset': True}, ADMIN); call('POST', '/api/me/menu', {'reset': True}, REN)
 

@@ -90,7 +90,7 @@ with sync_playwright() as p:
     pg.click('dialog.ua-dlg [data-v=ok]'); pg.wait_for_timeout(1500)
     allemps = api('GET', '/api/employees', profile='')[1]['employees']
     check(not emps()[REN]['active'] and 'deaktiveret' in msg() and len(allemps) == len({e['display_name'] for e in allemps}), 'Bo er deaktiveret (samme bruger – ingen dublet)')
-    check(api('GET', '/api/me', profile=REN)[1].get('profile') is None, 'En deaktiveret profil kan ikke bruges')
+    check(crm_login.call('GET', '/api/me', profile=REN)[0] == 401, 'En deaktiveret profil kan ikke bruges (kan ikke logge ind: 401)')   # #183: uden for siden – et 401 i siden viser login-siden
     check(api('GET', f"/api/quotes/{q['id']}")[1].get('owner') == 'Eva Ukendt', 'Tilbuddets ansvarlige er uændret (ingen omfordeling)')
     pg.select_option('#uaStatus', 'inactive'); pg.wait_for_timeout(200)
     check(pg.locator(f'[data-uid="{ID[REN]}"].inactive').count() == 1, 'Filteret "Inaktive" viser Bo')

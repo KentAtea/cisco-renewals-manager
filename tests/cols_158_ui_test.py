@@ -192,28 +192,9 @@ with sync_playwright() as p:
 
     print('6b) Kapløb (AFL-159-3): profilskift, mens en gemning venter, og Gendan standard under indlæsning:')
     pg.keyboard.press('Escape')
-    bo_before = cols(REN)[1]['cols']
-    held, later, n_post = [], [], [0]   # kun den første gemning holdes tilbage; en senere gemning når serveren (så fejlen kan ses)
-    def hold_post(r):
-        if r.request.method != 'POST': return r.continue_()
-        n_post[0] += 1
-        if n_post[0] == 1: held.append(r)
-        else: later.append(urllib.parse.unquote(r.request.headers.get('x-crm-profile', ''))); r.continue_()
-    pg.route('**/api/me/cols*', hold_post)
-    toggle(pg, 'kam', False)            # 1. gemning (Anna) holdes tilbage hos serveren
-    toggle(pg, 'serial', False)         # 2. gemning venter i køen bag den første
-    pg.evaluate("localStorage.setItem('crm_me','Bo')")   # hurtigt profilskift – før crm-profile er udsendt
-    for _ in range(30):
-        if held: break
-        pg.wait_for_timeout(100)
-    check(len(held) == 1, f'Kun den første gemning er sendt, mens den venter ({len(held)})')
-    held.pop(0).continue_(); pg.wait_for_timeout(1500)
-    a_now, b_now = cols(ADMIN)[1]['cols'] or [], cols(REN)[1]['cols']
-    check(not later, f'Den ventende gemning sendes ikke efter profilskiftet ({later})')
-    check(b_now == bo_before, f'Bos gemte valg er uændret af Annas ventende ændring ({b_now})')
-    check('kam' not in a_now and 'serial' in a_now, f'Annas første ændring er gemt på Anna; den ventende er ikke gemt nogen steder ({a_now})')
-    check(heads(pg) == hb, 'Siden henter den nye profils (Bos) valg')
-    pg.unroute('**/api/me/cols*', hold_post)
+    # #183 (v1.40.0): kapløbet "profilskift, mens en gemning venter" er udgået – med login kan profilen ikke skifte i browseren;
+    # serveren gemmer altid på den indloggede medarbejder (tests/auth_183_http_test.py).
+    toggle(pg, 'kam', False); pg.wait_for_timeout(800)
     pg.evaluate("localStorage.setItem('crm_me','Anna')"); reload(pg)
     check(cols(ADMIN)[1]['saved'] and 'KAM' not in heads(pg), 'Anna har et gemt valg før næste forløb')
     held_get = []

@@ -11,6 +11,7 @@ Profil '' betyder administratoren (svarer til den tidligere "ingen profil", hvor
 Kun opdigtede brugere og en opdigtet testadgangskode."""
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -119,13 +120,32 @@ def ensure_login(name, password=TEST_PASSWORD):
     return new
 
 
+_checked = {}
+
+
+def _valid(s):
+    st, js, _, _ = raw('POST', '/api/auth/state', {}, sid=s)
+    return st == 200 and js.get('logged_in') and not js.get('temporary')
+
+
 def sid(profile=''):
-    """Session for profilen (navn eller initialer). '' = administratoren."""
+    """Session for profilen (navn eller initialer). '' = administratoren. En gemt session kontrolleres højst hvert 2. sekund
+    (den kan være lukket af serveren, fx ved deaktivering, ny startkode eller kodeskift). En deaktiveret eller ukendt
+    medarbejder får en ugyldig session, så kaldet afvises (401) som for en bruger uden login."""
     name = profile or ADMIN
+    now = time.time()
+    if name in _sids and now - _checked.get(name, 0) > 2:
+        _checked[name] = now
+        if not _valid(_sids[name]):
+            _sids.pop(name)
     if name not in _sids:
         if name == ADMIN:
             return admin_sid()
-        _sids[name] = ensure_login(name)
+        try:
+            _sids[name] = ensure_login(name)
+        except AssertionError:
+            return 'ugyldig-testsession'
+        _checked[name] = now
     return _sids[name]
 
 
@@ -171,7 +191,7 @@ _INIT = """(()=>{try{const set=Storage.prototype.setItem,rem=Storage.prototype.r
 Storage.prototype.setItem=function(k,v){if(this===window.localStorage&&k==='crm_me'){const S=window.CRM_SESSION;
  if(!(S&&String(v)===String((S.view_as||S).name))){window.crmTestProfile(String(v));try{sessionStorage.setItem('crmWant',String(v))}catch(e){}}
  else{let w=null;try{w=sessionStorage.getItem('crmWant')}catch(e){}
-  if(w!==null&&w!==String(v)&&!window.__crmReloaded&&document.readyState==='loading'){window.__crmReloaded=1;window.crmTestProfile(w);set.call(this,k,w);setTimeout(()=>location.reload(),300);return}
+  if(w&&w!==String(v)&&!window.__crmReloaded&&document.readyState==='loading'){window.__crmReloaded=1;window.crmTestProfile(w);set.call(this,k,w);setTimeout(()=>location.reload(),300);return}
   try{sessionStorage.removeItem('crmWant')}catch(e){}}}return set.call(this,k,v)};
 Storage.prototype.removeItem=function(k){if(this===window.localStorage&&k==='crm_me')window.crmTestProfile('');return rem.call(this,k)};
 const f=window.fetch.bind(window);window.fetch=(u,o)=>{let p='';try{p=localStorage.getItem('crm_me')||'';const S=window.CRM_SESSION;
