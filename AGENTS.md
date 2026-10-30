@@ -636,6 +636,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Venstremenu: Gentegningskladder under Renewal Tilbud efter Gemte tilbud – ét sted, 🧺 uden nummer, aktiv markering, direkte link, tastatur, 375 px, adgang som før (#166) | `python tests/nav_166_test.py` · med server (tom database): `python tests/nav_166_ui_test.py` |
 | Periodestatus i brugerfladen: kvartalsvalg i panel og chips (samme valg), periodekort, tidligere periode skrivebeskyttet, "Vis fravalgte" fra, Min side "Status i kvartalet", 375 px (#153 PR B, v1.39.6) | med server (tom database): `python tests/period_status_ui_test.py` |
 | Min side B1: opgavekort og chips = de tidligere KPI'er, faner Mine/Teamets tal, klik, tilstande og 375 px (#146 Del C, v1.39.5) | med server (tom database): `python tests/home_b1_ui_test.py` · regression: `python tests/home_access_test.py` · `python tests/home_speed_ui_test.py` |
+| Min side: "Kunder at tage fat i" for Fornyelser og Subscriptions med statusvalg Ikke behandlet / I gang, tal før top-12, klik med samme afgrænsning, adgang, 375 px (#178) | `python tests/home_178_test.py` · med server (tom database): `python tests/home_178_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
@@ -902,6 +903,16 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   den første synlige side med en note og "Gå til Min menu". Min menu erstatter det gamle browserflueben "Vis Dataindsamling og
   Kundekartotek", når en profil er valgt; uden profil (eller uden rettighedsmodel) virker det gamle flueben som før, og det
   overføres ikke til en profil. Gendan standard fjerner kun menuvalget (ikke kolonnevalg). Teamskifteren er uændret.
+- **Min side – Kunder at tage fat i (#178, ejerens beslutninger 29-10-2026, designforslag A):** to kasser side om side
+  (Fornyelser og Subscriptions), hver med uafhængige statusvalg Ikke behandlet / I gang (begge valgt som standard; valget
+  huskes kun på siden). Kategorien er den fælles beregnede (`renewal.classify_row`/`statuses.classify`,
+  `subscriptions.period_cat`) – tom "Status på kunden" er ikke det samme som Ikke behandlet. Kun åbne fornyelser udløbet eller
+  ≤ 90 dage. `home._act` beregner antal, første dato, udløbsmærke og værdi for hvert valg FØR gruppering og top-12 og sender alle
+  valg i `/api/home` (`act`), så et skift ikke henter data igen. Subscriptions tælles pr. aftale (subscription-ID én gang, begge
+  kilder, intet beløb). Klik åbner overblikket med kunde + statusvalg + datogrænse (`act.to`): Fornyelsesoverblikket via
+  `customer`/`eto`/`cat`, Subscriptions via `customer`/`cats`/`to` og – i den gamle PMC-tilstand – PMC-arket via
+  `customer`/`cats`/`to` (`pmc._where`, SQL-funktionen `CATEGORY` = `statuses.category`) (kun afgrænsning af listen). Kassen sendes og vises ikke uden
+  adgang til modulet. Kolonnen "Uden status" er erstattet af mærkerne "N Ikke behandlet"/"N I gang"; "N udløbet" er orange.
 - **Periodestatus og fælles optælling (#153, ejerens beslutninger 27-10-2026):** defineres i `period_status.py`; formlen
   kun i `statuses.measure`. Status og tal i et vindue (datointerval eller ét/flere Cisco-kvartaler, `home._quarter_bounds`)
   følger den konkrete fornyelse med udløb i vinduet – ikke bookingdatoen. En fornyelse = (art, linjens ident eller
