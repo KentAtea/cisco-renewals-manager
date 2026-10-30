@@ -154,6 +154,36 @@ s = auth.lookup(c, sa)
 check(s and s['view'] is None, 'Mister administratorretten: tilbage til sig selv')
 c.execute('UPDATE employees SET is_admin=1 WHERE id=?', (ids['Anna'],))
 
+print('10b) Samtidige loginforsøg kan ikke omgå forsøgsgrænsen (review AFL-191-2, fund 1):')
+import threading
+def burst(ini, pw, k=12):
+    bar = threading.Barrier(k); res = []
+    def one():
+        cc = sqlite3.connect(db, isolation_level=None, timeout=30)
+        bar.wait()
+        try:
+            auth.login(cc, ini, pw); res.append(200)
+        except auth.Denied as x:
+            res.append(x.status)
+        cc.close()
+    th = [threading.Thread(target=one) for _ in range(k)]
+    [t.start() for t in th]; [t.join() for t in th]
+    return sorted(res)
+c.execute('UPDATE login_accounts SET failed=0, locked_until=0'); auth._unknown.clear()
+_, codeE = auth.create_login(c, ids['Erik'], 'Anna')
+r = burst('ERMA', 'forkert forkert forkert')
+row = auth._row(c, ids['Erik'])
+check(r.count(401) == 4 and r.count(429) == 8 and row['failed'] == 5 and row['locked_until'] > clock[0],
+      f'12 samtidige forkerte forsøg: højst 5 kodekontroller, kontoen låst ({r}, failed={row["failed"]})')
+r = burst('QQQQ', 'forkert forkert forkert')
+check(r.count(401) == 4 and r.count(429) == 8, f'Samme grænse for ukendte initialer ({r})')
+c.execute('UPDATE login_accounts SET failed=0, locked_until=0 WHERE employee_id=?', (ids['Erik'],))
+r = burst('ERMA', codeE, k=3)
+check(r == [200, 200, 200] and auth._row(c, ids['Erik'])['failed'] == 0, f'Samtidige rigtige forsøg: alle lykkes, tælleren er 0 ({r})')
+c.execute('UPDATE login_accounts SET failed=3 WHERE employee_id=?', (ids['Erik'],))
+auth.login(c, 'ERMA', codeE)
+check(auth._row(c, ids['Erik'])['failed'] == 0, 'Et lykket login nulstiller tælleren')
+
 print('11) tools/nulstil_admin.py:')
 c.close()
 import importlib.util

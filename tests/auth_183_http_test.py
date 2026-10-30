@@ -39,6 +39,12 @@ print('2) Førstegangsopsætning og login:')
 emp = {e['name']: e for e in state['employees']}
 st, js, _, _ = L.raw('POST', '/api/auth/setup', {'employee_id': emp['Anna']['id'], 'password': 'kort', 'password2': 'kort'})
 check(st == 400 and 'Mindst 15 tegn' in js.get('error', ''), 'For kort kode afvises')
+for body in ({'new': {'initials': 'HANE', 'name': 'Hanne'}, 'password': 'passwordpassword', 'password2': 'passwordpassword'},
+             {'new': {'initials': 'HANE', 'name': 'Hanne'}, 'password': 'en lang opdigtet sætning', 'password2': 'en anden sætning her'}):
+    st, js, _, _ = L.raw('POST', '/api/auth/setup', body)
+    st2, state2, _, _ = L.raw('POST', '/api/auth/state', {})
+    check(st == 400 and 'findes' not in js.get('error', '') and 'HANE' not in [e['initials'] for e in state2['employees']],
+          f'Afvist opsætning med ny medarbejder: intet gemt – formularen kan prøves igen ({js.get("error")})')   # review AFL-191-2, fund 2
 adm = L.admin_sid()
 check(L.raw('POST', '/api/auth/setup', {'employee_id': emp['Bo']['id'], 'password': L.TEST_PASSWORD})[0] == 409, 'Opsætning kun én gang (409)')
 st, js, _, _ = L.raw('POST', '/api/auth/state', {})
@@ -142,6 +148,36 @@ sb = L.sid('Bo')
 st, js, cl, _ = L.raw('POST', '/api/auth/logout', {}, sid=sb)
 check(st == 200 and cl == '' and L.raw('GET', '/api/me', sid=sb)[0] == 401, 'Log ud sletter sessionen på serveren')
 L.forget('Bo')
+
+print('10) Deaktivering lukker sessionerne – også uden kald imellem (review AFL-191-2, fund 3):')
+emps = {e['display_name']: e for e in L.call('GET', '/api/employees')[1]['employees']}
+sb = L.sid('Bo')
+check(L.raw('GET', '/api/me', sid=sb)[0] == 200, 'Bo er logget ind')
+bo = emps['Bo']
+save = lambda active: L.call('POST', '/api/employees/save', {'id': bo['id'], 'display_name': 'Bo', 'initials': bo['initials'], 'aliases': [], 'active': active})[0]
+check(save(False) == 200 and save(True) == 200, 'Bo deaktiveret og genaktiveret af administratoren')
+check(L.raw('GET', '/api/me', sid=sb)[0] == 401, 'Bos gamle session virker ikke efter genaktivering (kræver nyt login)')
+L.forget('Bo')
+sb2 = L.sid('Bo')
+check(save(False) == 200 and L.raw('GET', '/api/me', sid=sb2)[0] == 401, 'Med et kald fra den deaktiverede session: 401')
+save(True); L.forget('Bo')
+
+print('11) Navne kan ikke bryde ud af sidens script (review AFL-191-2, fund 4):')
+carl = emps['Carl']
+MARK = '</script><script>globalThis.crmReviewMarker=191</script>'
+st = L.call('POST', '/api/employees/save', {'id': carl['id'], 'display_name': 'Carl' + MARK, 'initials': carl['initials'], 'aliases': [], 'active': True})[0]
+L.call('POST', '/api/auth/view-as', {'employee_id': carl['id']})
+page = L.fetch('GET', '/')[1].decode()
+head = page.split('</head>')[0]
+check(st == 200 and 'crmReviewMarker' in page and '<script>globalThis.crmReviewMarker' not in page and '\\u003c/script\\u003e' in page,
+      'Navnet under "Se som …" står som tekst i scriptet – intet nyt script-element')
+L.call('POST', '/api/auth/view-as/stop')
+an = emps['Anna']
+L.call('POST', '/api/employees/save', {'id': an['id'], 'display_name': 'Anna' + MARK, 'initials': an['initials'], 'aliases': [], 'active': True})
+page = L.fetch('GET', '/')[1].decode()
+check('<script>globalThis.crmReviewMarker' not in page, 'Også eget navn er sikkert indlejret')
+L.call('POST', '/api/employees/save', {'id': an['id'], 'display_name': 'Anna', 'initials': an['initials'], 'aliases': [], 'active': True})
+L.call('POST', '/api/employees/save', {'id': carl['id'], 'display_name': 'Carl', 'initials': carl['initials'], 'aliases': [], 'active': True})
 
 print('\nRESULTAT:', 'ALT OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

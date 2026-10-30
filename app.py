@@ -375,11 +375,19 @@ def employee_list():
   return [dict(r)|{'aliases':json.loads(r['aliases'] or '[]')} for r in c.execute('SELECT * FROM employees ORDER BY display_name COLLATE NOCASE')]
 
 def save_employee(data):
+ with sqlite3.connect(DB) as c:
+  eid=_save_employee(c,data)
+ if not data.get('active',True):auth.drop_employee(eid)   # #183: en deaktiveret medarbejder er logget ud med det samme
+ return eid
+
+def _save_employee(c,data):
+ """Gem en medarbejder på forbindelsen c (i kalderens transaktion). #183: førstegangsopsætningen gemmer medarbejder og login
+ samlet, så en afvist adgangskode ikke efterlader en medarbejder (review AFL-191-2, fund 2)."""
  name=str(data.get('display_name','')).strip();initials=str(data.get('initials','')).strip()
  if not name or len(name)>80 or len(initials)>30:raise ValueError('Angiv visningsnavn (maks. 80 tegn) og initialer (maks. 30 tegn)')
  aliases=[x.strip() for x in (data.get('aliases') or []) if isinstance(x,str) and x.strip()]
  if len(aliases)>30 or any(len(x)>100 for x in aliases):raise ValueError('For mange eller for lange aliaser')
- with sqlite3.connect(DB) as c:
+ if True:
   c.row_factory=sqlite3.Row
   eid=data.get('id')
   existing=[dict(r) for r in c.execute('SELECT * FROM employees')]
@@ -415,6 +423,10 @@ def save_employee(data):
   if changed_active:postman.active_change(c,eid,now_active,pm_this,str(data.get('_actor') or ''))
   # v1.36.1 (#99): en åben kladde under Brugere og adgang bygger på brugerlisten – en ændring her gør den forældet (409)
   if users._has_table(c,'access_users'):users._bump(c)
+  # #183 (review AFL-191-2, fund 3): deaktivering lukker login-sessionerne i samme transaktion (ny generation), så en gammel
+  # session aldrig genopstår, hvis medarbejderen genaktiveres
+  if changed_active and not now_active and users._has_table(c,'login_accounts'):c.execute('UPDATE login_accounts SET gen=gen+1 WHERE employee_id=?',(int(eid),))
+  c.row_factory=None
   return int(eid)
 
 def employee_responsibilities(eid):
@@ -1172,7 +1184,7 @@ class Handler(BaseHTTPRequestHandler):
    self.send_header('X-Content-Type-Options','nosniff');self.send_header('Cache-Control','no-cache');self.end_headers();self.wfile.write(b);return
   if p=='/':
    b=(ROOT/'index.html').read_bytes().replace(b'__CRM_TOKEN__',API_TOKEN.encode('ascii')).replace(b'__CRM_VERSION__',VERSION.encode('ascii'))
-   b=b.replace(b'__CRM_SESSION__',json.dumps(self.session_info(),ensure_ascii=True).encode('ascii'))   # #183: hvem der er logget ind (fra serveren)
+   b=b.replace(b'__CRM_SESSION__',auth.html_json(self.session_info()).encode('ascii'))   # HTML-sikker (navne kan indeholde "</script>")   # #183: hvem der er logget ind (fra serveren)
    # v1.24.0: de fælles statuskategorier (statuses.py) sendes med til siden, så brugerfladen bruger samme liste som serveren
    b=b.replace(b'__CRM_STATUS_CATEGORIES__',json.dumps({'booked':statuses.BOOKED_STATUSES,'declined':statuses.DECLINED_STATUSES,
       'in_progress':statuses.IN_PROGRESS_STATUSES,'labels':statuses.LABELS},ensure_ascii=True).encode('ascii'))
@@ -1626,14 +1638,13 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/auth/setup':
     c.execute('BEGIN IMMEDIATE')
     try:
+     if str(d.get('password',''))!=str(d.get('password2',d.get('password',''))):raise auth.Denied('De to adgangskoder er ikke ens.',400)
      eid=d.get('employee_id')
      if not eid and isinstance(d.get('new'),dict):   # "Står du ikke på listen? Opret dig som medarbejder" – kun før første konto
       if auth.has_accounts(c):raise auth.Denied('Programmet er allerede sat op. Log ind.',409)
-      c.execute('COMMIT')
-      eid=save_employee({'display_name':d['new'].get('name',''),'initials':d['new'].get('initials',''),'aliases':[]})
-      c.execute('BEGIN IMMEDIATE')
-     if str(d.get('password',''))!=str(d.get('password2',d.get('password',''))):raise auth.Denied('De to adgangskoder er ikke ens.',400)
-     e=auth.setup_first_admin(c,int(eid),d.get('password'))
+      # medarbejder og login gemmes i SAMME transaktion: afvises koden, rulles medarbejderen tilbage (review AFL-191-2, fund 2)
+      eid=_save_employee(c,{'display_name':d['new'].get('name',''),'initials':d['new'].get('initials',''),'aliases':[]})
+     e=auth.setup_first_admin(c,int(eid or 0),d.get('password'))
      users._bump(c) if users._has_table(c,'access_users') else None
      activity.set_context(e['name'],'login')
      activity.log(c,'login_setup','user',str(e['id']),ref=e['initials'],details={'administrator':'ja'})

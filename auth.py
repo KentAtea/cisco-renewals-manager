@@ -61,6 +61,7 @@ COMMON = {
 }
 
 _lock = threading.Lock()
+_attempt_lock = threading.Lock()   # reservation af loginforsøg (læs–tæl–skriv i ét trin)
 _sessions = {}            # sid -> dict(eid, gen, created, last, temp, view_as)
 _expired = {}             # sid -> 'idle'/'absolute' (kun til beskeden på login-siden; begrænset størrelse)
 _unknown = {}             # initialer uden konto -> (forsøg, låst til) – samme ventetid som for rigtige konti
@@ -286,32 +287,37 @@ def login(c, initials, password):
     dup = duplicate_initials(c)
     match = [e for e in _employees(c) if e['active'] and e['initials'] and e['initials'].casefold() == key] if key else []
     e = match[0] if len(match) == 1 and key not in dup else None
-    r = _row(c, e['id']) if e else None
+    # Forsøget reserveres (tælles) ATOMISK, før den langsomme kodekontrol: samtidige forsøg kan ikke læse samme gamle tæller
+    # (review AFL-191-2, fund 1). Når 5. forsøg reserveres, låses kontoen straks for andre; lykkes netop det forsøg, låses op.
+    with _attempt_lock:
+        r = _row(c, e['id']) if e else None
+        if r is None:
+            with _lock:
+                n, until = _unknown.get(key, (0, 0))
+                if until > t:
+                    raise Denied(WAIT_ERROR, 429, wait=int(until - t + 0.999))
+                n += 1
+                if len(_unknown) > 5000:
+                    _unknown.clear()
+                _unknown[key] = (n, t + _lock_for(n) if n >= FREE_TRIES else 0)
+        else:
+            if r['locked_until'] > t:
+                raise Denied(WAIT_ERROR, 429, wait=int(r['locked_until'] - t + 0.999))
+            n = r['failed'] + 1
+            c.execute('UPDATE login_accounts SET failed=?,locked_until=? WHERE employee_id=?',
+                      (n, t + _lock_for(n) if n >= FREE_TRIES else 0, e['id']))
     if r is None:
-        with _lock:
-            n, until = _unknown.get(key, (0, 0))
-        if until > t:
-            raise Denied(WAIT_ERROR, 429, wait=int(until - t + 0.999))
         _dummy_verify(pw)
-        n += 1
-        with _lock:
-            if len(_unknown) > 5000:
-                _unknown.clear()
-            _unknown[key] = (n, t + _lock_for(n) if n >= FREE_TRIES else 0)
         if n >= FREE_TRIES:
             raise Denied(WAIT_ERROR, 429, wait=_lock_for(n), known=False)
         raise Denied(LOGIN_ERROR, 401, known=False)
-    if r['locked_until'] > t:
-        raise Denied(WAIT_ERROR, 429, wait=int(r['locked_until'] - t + 0.999))
     ok = 0 < len(pw) <= MAX_LEN + 20 and _verify(r, _norm_code(pw) if r['temporary'] else pw)
-    if not ok or not e['active']:
-        n = r['failed'] + 1
-        until = t + _lock_for(n) if n >= FREE_TRIES else 0
-        c.execute('UPDATE login_accounts SET failed=?,locked_until=? WHERE employee_id=?', (n, until, e['id']))
+    if not ok:
         if n >= FREE_TRIES:
             raise Denied(WAIT_ERROR, 429, wait=_lock_for(n), known=True, eid=e['id'])
         raise Denied(LOGIN_ERROR, 401, known=True, eid=e['id'])
-    c.execute('UPDATE login_accounts SET failed=0,locked_until=0 WHERE employee_id=?', (e['id'],))
+    with _attempt_lock:
+        c.execute('UPDATE login_accounts SET failed=0,locked_until=0 WHERE employee_id=?', (e['id'],))
     if r['temporary'] and r['temp_expires'] and r['temp_expires'] < _iso(t):
         raise Denied(CODE_EXPIRED, 403, code_expired=True, eid=e['id'])
     return e, r
@@ -464,3 +470,12 @@ def public_state(c, sid):
 
 def to_json(obj):
     return json.dumps(obj, ensure_ascii=False)
+
+
+def html_json(obj):
+    """JSON, der trygt kan stå inde i et <script> i HTML (review AFL-191-2, fund 4): < > & og linjeskift U+2028/2029 skrives
+    som unicode-escapes, så fx et medarbejdernavn med "</script>" aldrig kan afslutte scriptet."""
+    out = json.dumps(obj, ensure_ascii=True)
+    for ch, esc in (('<', '\\u003c'), ('>', '\\u003e'), ('&', '\\u0026')):
+        out = out.replace(ch, esc)
+    return out
