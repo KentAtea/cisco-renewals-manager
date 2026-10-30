@@ -94,6 +94,28 @@ with sync_playwright() as p:
     check(st == 403, 'Et kald, der gemmer, sendes ikke (403 og samme infoboks)')
     check(pg.locator('#crmPwCard').count() == 0, 'Skift adgangskode vises ikke under skiftet')
     pg.screenshot(path='shots/auth_183_viewas.png')
+
+    print('5b) Visning virker under "Se som …": Nulstil filtre og kolonnevalg uden at gemme (review AFL-192-2, fund 2):')
+    saved = []; pg.on('request', lambda r: saved.append(r.url) if r.method == 'POST' and '/api/me/cols' in r.url else None)
+    bo_cols = L.call('GET', '/api/me/cols?view=renewal', profile='Bo')[1]
+    heads = lambda: pg.eval_on_selector_all('#rnTable thead th', 'x=>x.filter(e=>getComputedStyle(e).display!=="none").map(e=>e.textContent.replace("▾","").trim())')
+    pg.click('a.nav-item[href="#renewalPanel"]'); pg.wait_for_timeout(1800)
+    pg.fill('#rnQ', 'TESTKUNDE'); pg.wait_for_timeout(900)
+    check(pg.locator('#rnReset.crm-locked').count() == 0, 'Fornyelsesoverblik: Nulstil er ikke låst')
+    pg.click('#rnReset'); pg.wait_for_timeout(900)
+    check(pg.input_value('#rnQ') == '' and pg.locator('#renewalPanel .crm-ro-box').count() == 0, 'Nulstil rydder filtrene – ingen infoboks')
+    h0 = heads(); pg.click('#rnCols'); pg.uncheck('#rnColsMenu input[data-col=kam]'); pg.wait_for_timeout(600)
+    check('KAM' in h0 and 'KAM' not in heads(), 'Kolonnevalg ændrer skærmen')
+    pg.click('#rnColsMenu [data-cols-reset]'); pg.wait_for_timeout(600)
+    check(heads() == h0 and pg.locator('#rnColsMenu [data-cols-reset].crm-locked').count() == 0, 'Gendan standard virker på skærmen')
+    check(not saved and L.call('GET', '/api/me/cols?view=renewal', profile='Bo')[1] == bo_cols and pg.locator('#renewalPanel .crm-ro-box').count() == 0,
+          'Intet kolonnevalg sendt eller gemt på Bos profil – og ingen infoboks')
+    pg.keyboard.press('Escape')
+    pg.click('a.nav-item[href="#subPanel"]'); pg.wait_for_timeout(1800)
+    pg.fill('#subSearch', 'TESTKUNDE'); pg.wait_for_timeout(900)
+    check(pg.locator('#subReset.crm-locked').count() == 0, 'Subscriptions: "Nulstil filtre" er ikke låst')
+    pg.click('#subReset'); pg.wait_for_timeout(900)
+    check(pg.input_value('#subSearch') == '' and pg.locator('#subPanel .crm-ro-box').count() == 0, 'Subscriptions: filtrene nulstilles – ingen infoboks')
     pg.click('#crmVaBack'); pg.wait_for_timeout(2500)
     check(pg.locator('.crm-va').count() == 0 and pg.locator('#crmViewAs').count() == 1, 'Tilbage til mig: båndet er væk')
 
@@ -110,6 +132,9 @@ with sync_playwright() as p:
 
     print('7) Advarsel før udløb og automatisk log ud (1 time uden brug):')
     c3 = br.new_context(viewport={'width': 1300, 'height': 850}); L.login_context(c3, 'Bo'); b3 = c3.new_page()
+    # Serverens svar på /api/auth/state følger testens falske ur (serveren selv bruger det rigtige ur): ingen brug → 110 sek. tilbage
+    srv = {'state': '{"logged_in": true, "idle_left": 110, "absolute_left": 20000, "setup_needed": false}'}
+    b3.route('**/api/auth/state', lambda r: r.fulfill(status=200, content_type='application/json', body=srv['state']))
     b3.clock.install(); b3.goto(B + '/'); b3.wait_for_timeout(1500)
     b3.clock.run_for('57:50')
     check(not b3.locator('[role=alertdialog]').count(), 'Ingen advarsel før 58 minutter')
@@ -118,10 +143,28 @@ with sync_playwright() as p:
           and b3.evaluate('document.activeElement.id') == 'crmIdleGo', 'Advarsel efter 58 min. med fokus på Fortsæt')
     b3.keyboard.press('Escape'); b3.clock.run_for('00:02'); b3.wait_for_timeout(600)
     check(not b3.locator('[role=alertdialog]').count(), 'Escape = Fortsæt')
+    srv['state'] = '{"logged_in": false, "expired": "idle", "setup_needed": false}'   # nu udløbet på serveren
+    L.raw('POST', '/api/auth/logout', {}, sid=next(c['value'] for c in c3.cookies() if c['name'] == 'crm_session'))   # serveren afviser nu også sessionen
     b3.clock.run_for('59:59'); b3.wait_for_timeout(3000)
     check('/?ud=idle' in b3.url or 'ikke var i brug i 1 time' in b3.inner_text('body'), f'Efter 1 time uden brug: logget ud med infoboksen ({b3.url})')
     check('Du blev logget ud, fordi programmet ikke var i brug i 1 time.' in b3.inner_text('body'), 'Login-siden forklarer hvorfor')
     L.forget('Bo')
+
+    print('7b) Flere faner deler login (review AFL-192-2, fund 1):')
+    c4 = br.new_context(viewport={'width': 1300, 'height': 850}); L.login_context(c4, 'Bo')
+    ta = c4.new_page(); ta.goto(B + '/'); ta.wait_for_timeout(1200)
+    tb = c4.new_page(); tb.clock.install(); tb.goto(B + '/'); tb.wait_for_timeout(1500)
+    calls = []; tb.on('request', lambda r: calls.append(r.url.split('8765')[1]) if '/api/auth/' in r.url else None)
+    tb.clock.run_for('58:10'); tb.wait_for_timeout(1500)
+    check(not tb.locator('[role=alertdialog]').count() and '/api/auth/state' in calls, 'En ubrugt fane spørger serveren før advarslen – ingen advarsel, når sessionen er i brug')
+    tb.clock.run_for('02:10'); tb.wait_for_timeout(2000)
+    check('/api/auth/logout' not in calls and B + '/' == tb.url.split('#')[0] and ta.evaluate("fetch('/api/me').then(r=>r.status)") == 200,
+          'Ved fanens egen frist: intet log ud – den anden fane er stadig logget ind')
+    L.raw('POST', '/api/auth/logout', {}, sid=next(c['value'] for c in c4.cookies() if c['name'] == 'crm_session'))   # den fælles session udløber på serveren
+    tb.route('**/api/auth/state', lambda r: r.fulfill(status=200, content_type='application/json', body='{"logged_in": false, "expired": "idle", "setup_needed": false}'))
+    tb.clock.run_for('01:00:10'); tb.wait_for_timeout(2500)
+    check('ikke var i brug i 1 time' in tb.inner_text('body') and '/api/auth/logout' not in calls, 'Er den fælles session udløbet på serveren: login-siden med årsagen (ingen log ud fra siden)')
+    c4.close()
 
     print('8) Log ud og ventetid efter forkerte forsøg:')
     b2.click('#crmLogout'); b2.wait_for_timeout(1500)

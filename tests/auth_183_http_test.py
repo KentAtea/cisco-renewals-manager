@@ -57,6 +57,9 @@ check('HttpOnly' in ck and 'SameSite=Strict' in ck and 'Path=/' in ck and 'Expir
 st, me = L.call('GET', '/api/me')
 check(st == 200 and me['profile']['name'] == 'Anna' and me['profile']['is_admin'] and me['session']['idle'] == 3600 and me['session']['absolute'] == 28800,
       'Administratoren er logget ind med administratoradgang (1 time / 8 timer)')
+st, js, _, _ = L.raw('POST', '/api/auth/state', {}, sid=L.sid())
+check(st == 200 and js['logged_in'] and 0 < js['idle_left'] <= 3600 and 0 < js['absolute_left'] <= 28800 and 'employees' not in js,
+      'auth/state giver den fælles sessions resterende tid (til andre faner) – review AFL-192-2, fund 1')
 page = L.fetch('GET', '/')[1].decode()
 check('renewalPanel' in page and '"name": "Anna"' in page, "'/' med login: programmet med serverens identitet")
 

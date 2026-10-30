@@ -4695,7 +4695,8 @@ dialog.crm-auth-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-auth-dlg .row{di
   // Sidens overskrift får navnet, så skiftet også ses i selve indholdet
   const tag=()=>$qa('.panel h2').forEach(h=>{if(!h.querySelector('.crm-va-name')){const s=document.createElement('span');s.className='crm-va-name hint';s.style.cssText='font-weight:400;color:var(--color-grey-600);font-size:.7em';s.textContent=' · '+VA.name;h.append(s)}});
   // Knapper, der gemmer noget, vises låst (aria-disabled, kan nås med Tab og forklares). Felter bliver skrivebeskyttede.
-  const SAVE=/^\s*(gem|opret|book|annullér booking|fravælg|afslut|genåbn|importér|sæt |ophæv|forlæng|flyt|fjern|læg i|tilføj|overfør|deaktivér|genaktivér|nulstil|gendan standard|skift billede|marker|markér|slet|tildel|vis før\/efter og gem|lav ny startkode|ny startkode|opret login|bekræft|send|godkend)/i;
+  // Kun handlinger, der gemmer. Nulstil (filtre) og Gendan standard (kolonner) er visning og virker (review AFL-192-2, fund 2).
+  const SAVE=/^\s*(gem|opret|book|annullér booking|fravælg|afslut|genåbn|importér|sæt |ophæv|forlæng|flyt|fjern|læg i|tilføj|overfør|deaktivér|genaktivér|skift billede|marker|markér|slet|tildel|vis før\/efter og gem|lav ny startkode|ny startkode|opret login|bekræft|send|godkend)/i;
   const lockAll=()=>{tag();$qa('button:not(.crm-va button):not(#crmVaBack):not(#crmLogout):not(#crmAuthMe):not(#crmViewAs), input[type=submit]').forEach(b=>{
     const t=(b.textContent||b.value||'').trim();if(!SAVE.test(t)||b.classList.contains('crm-locked'))return;
     b.classList.add('crm-locked');b.setAttribute('aria-disabled','true');b.setAttribute('aria-describedby','crmRoNote')});
@@ -4707,6 +4708,9 @@ dialog.crm-auth-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-auth-dlg .row{di
   document.addEventListener('keydown',e=>{const b=e.target.closest&&e.target.closest('.crm-locked');if(b&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.stopImmediatePropagation();roBox()}},true);
   // Kald, der gemmer, sendes slet ikke (serveren ville afvise dem): samme infoboks
   const f0=window.fetch;window.fetch=(u,o)=>{const s=typeof u==='string'?u:(u&&u.url)||'';const m=((o&&o.method)||'GET').toUpperCase();
+   // Kolonnevalg må ændres på skærmen, men gemmes ikke på den viste medarbejders profil: svaret er et "ikke gemt" uden infoboks
+   if(s.split('?')[0]==='/api/me/cols'&&m==='POST'){let b={};try{b=JSON.parse(o&&o.body||'{}')}catch(e){}
+    return Promise.resolve(new Response(JSON.stringify({profile:VA.name,view:b.view||'',saved:false,cols:b.reset?null:(b.cols||null)}),{status:200,headers:{'Content-Type':'application/json'}}))}
    if(s.startsWith('/api/')&&m!=='GET'&&!VIEW_OK.some(p=>s.split('?')[0]===p)){roBox();
     return Promise.resolve(new Response(JSON.stringify({error:RO_TEXT,read_only:true,forbidden:true}),{status:403,headers:{'Content-Type':'application/json'}}))}
    return f0(u,o).then(r=>{if(r.status===403&&s.startsWith('/api/'))r.clone().json().then(d=>{if(d&&d.read_only)roBox()}).catch(()=>{});return r})};
@@ -4723,11 +4727,21 @@ dialog.crm-auth-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-auth-dlg .row{di
  const WARN=(S0.warn||120)*1000;
  ['keydown','mousedown','touchstart','wheel'].forEach(ev=>document.addEventListener(ev,e=>{if(dlg&&dlg.contains(e.target))return;active=true},{passive:true,capture:true}));
  async function touch(){active=false;lastTouch=Date.now();try{const r=await post('/api/auth/touch');if(r.ok){const d=await r.json();idleEnd=Date.now()+d.idle_left*1000;absEnd=Date.now()+d.absolute_left*1000}}catch(e){}}
+ // Login deles af alle faner (samme cookie). En fanes egen frist må derfor aldrig alene logge ud eller advare: før advarsel og
+ // ved fristen spørges serveren om den fælles sessions resterende tid (uden at forlænge den). Er sessionen udløbet på serveren,
+ // vises login-siden med årsagen – siden kalder aldrig selv log ud ved udløb (review AFL-192-2, fund 1).
+ let syncing=false,lastSync=0;
+ async function sync(){if(syncing)return;syncing=true;lastSync=Date.now();
+  try{const r=await post('/api/auth/state');const d=await r.json();
+   if(!d.logged_in){location.replace('/?ud='+(d.expired||'idle'));return}
+   idleEnd=Date.now()+d.idle_left*1000;absEnd=Date.now()+d.absolute_left*1000;
+   if(dlg&&idleEnd-Date.now()>WARN){dlg.remove();dlg=null;said30=false}}   // en anden fane er i brug: advarslen lukkes
+  catch(e){}finally{syncing=false}}
  function schedule(){clearInterval(tick);tick=setInterval(()=>{const now=Date.now();
-   if(now>=absEnd){location.replace('/?ud=absolute');return}
-   if(active&&!dlg&&(now-lastTouch>=60000||idleEnd-now<=WARN))touch();
-   if(now>=idleEnd){logout('idle');return}
-   if(!dlg&&idleEnd-now<=WARN&&absEnd-now>WARN)showIdle();
+   if(active&&!dlg&&(now-lastTouch>=60000||idleEnd-now<=WARN)){touch();return}
+   const due=now>=absEnd||idleEnd-now<=WARN;
+   if(due&&!syncing&&now-lastSync>=(dlg?10000:5000)){sync().then(()=>{const t=Date.now();
+     if(!dlg&&idleEnd-t<=WARN&&idleEnd>t&&absEnd-t>WARN)showIdle()});return}
    if(dlg)drawIdle()},1000)}
  const mmss=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
  function showIdle(){const prev=document.activeElement;dlg=document.createElement('div');dlg.className='crm-idle-bg';
