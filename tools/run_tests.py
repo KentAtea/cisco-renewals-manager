@@ -78,6 +78,8 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('cols_165_test', [], ()),   # #165: kolonnevalg pr. profil på PMC-ark, Cisco Service/Licenser/Subscriptions og Subscriptions-ark (serverdelen)
     ('menu_167_test', [], ()),   # #167: Min menu – skjulte menupunkter pr. profil (serverdelen)
     ('cisco_174_test', [], ()),   # #174: rene Cisco-visninger og alle CCW-R-kolonner i kolonnevalget (serverdelen)
+    ('ccwr_index_175_test', [], ()),   # #175: det smalle indeks – opstart, hvem bruger det, stor import og fejlet import
+    ('ccwr_speed_test', [], ()),   # #175: hastighed og resultat-lighed i Cisco-visningerne (60.000 opdigtede linjer, egen database)
     ('home_178_test', [], ()),   # #178: Min side – statusvalg i "Kunder at tage fat i" og ny Subscriptions-kasse (serverdelen)
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]

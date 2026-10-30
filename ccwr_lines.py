@@ -37,7 +37,8 @@ NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
 MAX_BYTES = 600_000_000
 MAX_MB = MAX_BYTES // 1_000_000
 MAX_ROWS = 2_500_000
-BATCH = 5000  # v1.20.1: rows are moved from staging to ccwr_lines in batches, so a big import does not fill the memory
+BATCH = 5000
+SLIM_REBUILD = 20000   # #175: fra så mange linjer i en import bygges det smalle indeks forfra (se confirm)  # v1.20.1: rows are moved from staging to ccwr_lines in batches, so a big import does not fill the memory
 CATEGORIES = ('service', 'license', 'subscription', 'uncovered', 'unknown')
 LABELS = {'service': 'Service', 'license': 'Licenser', 'subscription': 'Subscriptions', 'uncovered': 'Udækkede enheder', 'unknown': 'Ukendt kategori'}
 
@@ -114,6 +115,15 @@ VIEW_COLS = {cat: base + tuple(k for k in (FIELD_KEY.get(f, f) for f in FIELDS) 
 RAW_PREFIX = 'raw:'
 
 
+SLIM_LEAD = ['category', 'in_latest', 'end_date_iso', 'end_customer_name', 'product']
+
+
+def _slim_index(c):
+    """#175: det smalle indeks (se setup). Oprettes ved opstart og efter en stor import."""
+    slim = SLIM_LEAD + [k for k in COLS + [f + '_iso' for f in DATE_FIELDS] if k not in SLIM_LEAD]
+    c.execute(f'CREATE INDEX IF NOT EXISTS ccwr_slim_idx ON ccwr_lines({",".join(slim)}) WHERE category IS NOT NULL')
+
+
 def setup(db):
     cols = ','.join(f'{k} TEXT' for k in COLS) + ',' + ','.join(f'{k}_iso TEXT' for k in DATE_FIELDS)
     with sqlite3.connect(db) as c:
@@ -132,6 +142,14 @@ def setup(db):
         # answered from the (small) index instead of reading every wide row (all Cisco columns) of the table.
         c.execute('CREATE INDEX IF NOT EXISTS ccwr_view_idx ON ccwr_lines(category,in_latest,end_date_iso,status,service_level,'
                   'product_sub_type,last_date_of_support_iso,end_customer_id,instance,serial)')
+        # #175: et smalt, "dækkende" indeks med alle Cisco-felter (ikke den brede originalrække raw). Kolonnefiltre, deres
+        # værdier, søgning, sortering og sideskift læser så kun indekset – en fjerdedel af tabellens størrelse og i
+        # rækkefølge – i stedet for at hoppe rundt i hele tabellen (over et minut ved kold start med 800.000 linjer).
+        # Standardrækkefølgen (slutdato, kunde, produkt) ligger forrest, så første side kan læses direkte. Kun tilføjelse.
+        # "WHERE category IS NOT NULL" (gælder alle linjer) gør, at kun forespørgsler med en betingelse på kategorien – Cisco-
+        # visningerne – kan bruge indekset. Andre moduler (fx koncern, ea_engine), der læser linjerne uden ORDER BY, læser dem
+        # derfor i samme rækkefølge som før, så deres resultater ikke kan ændre sig.
+        _slim_index(c)
         # v1.10.3: line_key no longer contains the category ('K|service|...' -> 'K|...').
         for cat in CATEGORIES:
             prefix = f'K|{cat}|'
@@ -401,6 +419,11 @@ def confirm(db, token, filename='', report_date='', force_category=''):
         update = ','.join(f'{k}=excluded.{k}' for k in insert_cols if k not in ('line_key', 'first_seen')) + ',in_latest=1'
         upsert = (f'INSERT INTO ccwr_lines({",".join(insert_cols)}) VALUES({",".join("?" for _ in insert_cols)}) '
                   f'ON CONFLICT(line_key) DO UPDATE SET {update}')
+        # #175: ved en stor fil er det hurtigere at bygge det smalle indeks forfra end at rette det linje for linje. Det sker i
+        # samme transaktion: fejler importen, er indekset der stadig. Importens data og regler er uændrede.
+        rebuild = n > SLIM_REBUILD
+        if rebuild:
+            c.execute('DROP INDEX IF EXISTS ccwr_slim_idx')
         # v1.20.1: read and write BATCH rows at a time. Everything stays in ONE transaction (this with-block): if anything
         # fails, sqlite rolls the whole import back, and the existing data and the preview are left as they were.
         reader = c.cursor()
@@ -416,6 +439,8 @@ def confirm(db, token, filename='', report_date='', force_category=''):
                 payload.append((*[rec[k] for k in all_cols], *isos, stamp, stamp, iid))
             c.executemany(upsert, payload)
         c.execute('UPDATE ccwr_lines SET in_latest=1 WHERE last_import_id=?', (iid,))
+        if rebuild:
+            _slim_index(c)
         c.execute('DELETE FROM ccwr_stage WHERE token=?', (token,))
         imported = list(counts)
         stale = {cat: cnt for cat, cnt in c.execute(f'SELECT category,COUNT(*) FROM ccwr_lines WHERE in_latest=0 AND category IN ({",".join("?" for _ in imported)}) GROUP BY category', imported)}
@@ -546,7 +571,8 @@ def _scope_sql(args):
 
 
 def _where(args, category, skip=None):
-    where = ['category=?']
+    # #175: "category IS NOT NULL" er altid sand, men gør det smalle indeks ccwr_slim_idx (delvist indeks) brugbart her
+    where = ['category IS NOT NULL', 'category=?']
     params = [category]
     sc, sp = _scope_sql(args)
     if sc:
@@ -649,18 +675,27 @@ def search(db, args):
         offset = max(0, int(args.get('offset', '0') or 0))
     except ValueError:
         offset = 0
-    cols = ['line_key', 'category', *COLS, 'in_latest', 'last_seen', 'end_date_iso', 'last_date_of_support_iso', 'raw']
+    cols = DISPLAY_COLS
     sort = str(args.get('sort', ''))
     order_by = 'end_date_iso, end_customer_name, product'
     if sort in CF_EXPR:
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_customer_name, product'
+    # #175: linjer med ens sorteringsværdier står i fast rækkefølge (før afhang den af, hvordan databasen læste dem), så en
+    # linje aldrig kan stå på to sider eller mangle ved sideskift
+    order_by += ', rowid'
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
         _register(c)
         stamp = f'{os.path.abspath(db)}|{_stamp(c)}'
         total, customers = _cached(('filter', stamp, clause, json.dumps(params, default=str)), lambda: tuple(c.execute(
             f'SELECT COUNT(*),COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE {clause}', params).fetchone()))
-        rows = [dict(r) for r in c.execute(f'SELECT {",".join(cols)} FROM ccwr_lines WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
+        # #175: først de 50 linjers rowid fra det smalle indeks (filtre og sortering kræver ikke originalrækken), derefter kun
+        # de 50 linjer fra tabellen – samme filter, sortering og side som før
+        ids = [r[0] for r in c.execute(f'SELECT rowid FROM ccwr_lines WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
+        got = {r['rowid']: dict(r) for r in c.execute(f'SELECT rowid,{",".join(cols)} FROM ccwr_lines WHERE rowid IN ({",".join("?" * len(ids))})', ids)} if ids else {}
+        rows = [got[i] for i in ids if i in got]
+        for r in rows:
+            r.pop('rowid', None)
         sc, sp = _scope_sql(args)
         scw = (' AND ' + sc) if sc else ''
         cp = [category] + sp
@@ -681,21 +716,31 @@ def search(db, args):
         st = _cached(('side', stamp, category, scw, json.dumps(sp, default=str)), side)
         cat_total, stale_total, statuses, levels, subtypes = st['cat_total'], st['stale_total'], st['statuses'], st['levels'], st['subtypes']
         soon, ldos_passed = st['soon'], st['ldos_passed']
+    raw_cols, raw_done = raw_state(db, category)   # samme opslag: listen og "færdig" passer altid sammen
     for r in rows:
-        for f in DATE_FIELDS:
-            v = str(r.get(f) or '').strip()
-            if re.fullmatch(r'\d+(\.\d+)?', v):  # Excel serial date -> readable date
-                iso = iso_date(v)
-                if iso:
-                    r[f] = iso[8:10] + '-' + iso[5:7] + '-' + iso[:4]
-        r['x'] = _extra(r.pop('raw', None))   # #174: kun de Cisco-kolonner, der ikke har eget felt
+        display(r)
     return {'rows': rows, 'total': total, 'offset': offset, 'category': category,
             'stats': {'lines': cat_total, 'not_in_latest': stale_total, 'expiring_90': soon, 'ldos_passed': ldos_passed,
                       'customers': customers, 'scoped': bool(sc)},
-            'statuses': statuses, 'levels': levels, 'subtypes': subtypes, 'raw_cols': raw_headings(db, category)}
+            'statuses': statuses, 'levels': levels, 'subtypes': subtypes, 'raw_cols': raw_cols,
+            'raw_pending': not raw_done}   # #175 (review AFL-179-5): listen er ikke færdig – siden henter igen
 
 
 _KNOWN = set(FIELDS.values())
+DISPLAY_COLS = ['line_key', 'category', *COLS, 'in_latest', 'last_seen', 'end_date_iso', 'last_date_of_support_iso', 'raw']
+
+
+def display(r):
+    """En linje, som Cisco-visningen viser den (r = felterne i DISPLAY_COLS): Excel-tal i datofelter som læsbar dato og x = de
+    Cisco-kolonner, der ikke har eget felt (#174). Ændrer og returnerer r. Samme regel bruges af tests/ccwr_speed_test.py."""
+    for f in DATE_FIELDS:
+        v = str(r.get(f) or '').strip()
+        if re.fullmatch(r'\d+(\.\d+)?', v):  # Excel serial date -> readable date
+            iso = iso_date(v)
+            if iso:
+                r[f] = iso[8:10] + '-' + iso[5:7] + '-' + iso[:4]
+    r['x'] = _extra(r.pop('raw', None))   # #174: kun de Cisco-kolonner, der ikke har eget felt
+    return r
 
 
 def _extra(raw):
@@ -719,26 +764,74 @@ def _raw_headings(c, category):
 
 
 _RAW = {}
-_RAW_LOCK = threading.Lock()
+_RAW_LOCK = threading.Lock()   # beskytter _RAW og _RAW_BUSY (holdes kun kort)
+_RAW_CALC = threading.Lock()   # én gennemgang ad gangen
+_RAW_BUSY = set()
 
 
-def raw_headings(db, category):
-    """Huskes pr. database og seneste CCW-R-import (ændres kun ved import). Varmes op ved programstart (app.py), så den første
-    visning ikke venter på gennemgangen; samtidige kald venter på den samme beregning."""
+def _raw_key(db, category):
+    with sqlite3.connect(db) as c:
+        try:
+            last = c.execute('SELECT MAX(id) FROM ccwr_imports').fetchone()[0]
+        except sqlite3.OperationalError:
+            last = None
+    return (os.path.abspath(db), last, category)
+
+
+def _raw_calc(db, category, key):
+    with _RAW_CALC:
+        with _RAW_LOCK:
+            if key in _RAW:
+                _RAW_BUSY.discard(key)
+                return
+        with sqlite3.connect(db) as c:
+            heads = _raw_headings(c, category)
+        with _RAW_LOCK:
+            if len(_RAW) > 30:
+                _RAW.clear()
+            _RAW[key] = heads
+            _RAW_BUSY.discard(key)
+
+
+def raw_state(db, category):
+    """#175 (review AFL-179-7): listen over ekstra kolonner og om den er færdig – taget i samme opslag under samme lås, så de altid
+    passer sammen. Er den ikke færdig, startes beregningen i baggrunden, og listen er den hidtidige for databasen (ellers ingen)."""
     if category not in CATEGORIES:
         raise ValueError('Ukendt kategori')
+    key = _raw_key(db, category)
     with _RAW_LOCK:
-        with sqlite3.connect(db) as c:
-            try:
-                last = c.execute('SELECT MAX(id) FROM ccwr_imports').fetchone()[0]
-            except sqlite3.OperationalError:
-                last = None
-            key = (os.path.abspath(db), last, category)
-            if key not in _RAW:
-                if len(_RAW) > 30:
-                    _RAW.clear()
-                _RAW[key] = _raw_headings(c, category)
+        if key in _RAW:
+            return list(_RAW[key]), True
+        if key not in _RAW_BUSY:
+            _RAW_BUSY.add(key)
+            threading.Thread(target=_raw_calc, args=(db, category, key), daemon=True).start()
+        prev = [v for k, v in _RAW.items() if k[0] == key[0] and k[2] == category]
+        return (list(prev[-1]) if prev else []), False
+
+
+def raw_headings(db, category, wait=True):
+    """Huskes pr. database og seneste CCW-R-import (ændres kun ved import). Varmes op ved programstart og efter hver CCW-R-import
+    (app.py). #175: med wait=False (Cisco-visningerne) venter visningen aldrig på gennemgangen (ca. 12 sek. ved 800.000 linjer):
+    findes listen ikke endnu, startes den i baggrunden, og visningen får den hidtidige liste for databasen (ellers ingen). Når
+    listen er klar, bygger visningen tabellen igen med søgning, filtre og sortering bevaret (#176)."""
+    if not wait:
+        return raw_state(db, category)[0]
+    if category not in CATEGORIES:
+        raise ValueError('Ukendt kategori')
+    key = _raw_key(db, category)
+    with _RAW_LOCK:
+        if key in _RAW:
             return list(_RAW[key])
+    _raw_calc(db, category, key)
+    with _RAW_LOCK:
+        return list(_RAW.get(key, []))
+
+
+def raw_ready(db, category):
+    """#175: er listen over ekstra kolonner beregnet for databasens seneste CCW-R-import?"""
+    key = _raw_key(db, category)
+    with _RAW_LOCK:
+        return key in _RAW
 
 
 def view_cols(db, category):

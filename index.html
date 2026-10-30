@@ -1975,7 +1975,7 @@ window.ccwrLoad=async function(view){
   // #174: tabellen bygges med visningens Cisco-kolonner, når de kendes – og igen, hvis en ny import har andre kolonner
   const sig=JSON.stringify(d.raw_cols||[]);
   if(!S.built||S.sig!==sig){const again=S.built,keep=again?{v:Object.fromEntries(CC_FILTERS.map(f=>[f,val(f)])),f:{...(S.cf?S.cf.f:{})},sort:{...(S.cf?S.cf.sort:{col:'',dir:''})}}:null;
-   S.sig=sig;build(view,d.raw_cols||[],keep);if(again){S.offset=0;return ccwrLoad(view)}}
+   S.sig=sig;build(view,d.raw_cols||[],keep);if(again)return ccwrLoad(view)}   // samme linjer – siden bevares
   S.total=d.total;
   fillSelect($c(id('status')),d.statuses,'Alle statusser');fillSelect($c(id('level')),d.levels,CFG[cat].levelAll);fillSelect($c(id('subtype')),d.subtypes||[],'Alle produktgrupper');
   const st=d.stats,cards=[['Linjer i seneste eksport',st.lines],[S.scope?'Selskaber i visningen':'Kunder i visningen',st.customers],['Udløber inden 90 dage',st.expiring_90]];
@@ -1985,6 +1985,10 @@ window.ccwrLoad=async function(view){
   $c(id('rows')).innerHTML=d.rows.length?d.rows.map(row=>'<tr>'+cols.map(x=>'<td>'+x.render(row)+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'">'+(st.lines||st.not_in_latest?'Ingen linjer matcher filtrene.':'Ingen data endnu. Importér CCW-R-eksporten under Indstillinger.')+'</td></tr>';
   $c(id('count')).textContent=d.total?('Viser '+num(d.offset+1)+'–'+num(Math.min(d.offset+50,d.total))+' af '+num(d.total)):'0 linjer';
   if(S.cols)S.cols.refresh();   // #165: "· filter er aktivt" følger kolonnefiltrene
+  // #175 (review AFL-179-5): er listen over Ciscos ekstra kolonner endnu ikke beregnet (lige efter opstart), hentes visningen
+  // igen om lidt, så kolonnerne kommer i kolonnevalget af sig selv – så længe visningen er åben
+  clearTimeout(S.rawTimer);S.rawTimer=null;
+  if(d.raw_pending)S.rawTimer=setTimeout(()=>{S.rawTimer=null;const p=S.panel||document.querySelector('[data-ccwr="'+cat+'"]');if(p&&document.body.contains(p)&&p.offsetParent!==null)ccwrLoad(view)},2500);
  }catch(err){const rows=$c(id('rows'));if(rows)rows.innerHTML='<tr><td colspan="'+(S.list||[]).length+'">Fejl: '+esc(err.message)+'</td></tr>';else{const panel=S.panel||document.querySelector('[data-ccwr="'+cat+'"]');if(panel)panel.innerHTML='<p class="hint">Fejl: '+esc(err.message)+'</p>'}}
 };
 /* v1.15.0: samme visning i Kundekartoteket, afgrænset til én koncern/ét selskab */
@@ -2835,7 +2839,7 @@ function colPicker({key,table,menu,cols,remote,filterOn,groups}){
  const st=document.createElement('style');document.head.append(st);let dead=false;
  const defaults=cols.filter(c=>c.def||c.fixed).map(c=>c.key);
  let vis=remote?defaults.slice():store.get(key,null);if(!Array.isArray(vis))vis=defaults;
- let who='',whoKey=null,seq=0,pending=null,chain=Promise.resolve();
+ let who='',whoKey=null,seq=0,pending=null,chain=Promise.resolve(),extra=[];
  // Gem i rækkefølge (hurtige klik må ikke overhale hinanden). Lige før afsendelse kontrolleres, at det stadig er den profil,
  // valget blev hentet for (AFL-159-3): ved profilskift – også i en anden fane – sendes et ventende kald aldrig, og den nye
  // profils valg hentes. Kontrollen og afsendelsen sker i samme trin, så profilen ikke kan nå at skifte imellem.
@@ -2849,7 +2853,10 @@ function colPicker({key,table,menu,cols,remote,filterOn,groups}){
   const t=menu.querySelector('[data-cols-note]');if(t)t.textContent=!remote?'Vælg kolonner. Valget huskes kun på denne pc.':who?'Vælg kolonner. Valget gemmes på din profil ('+who+').':'Vælg din profil for at gemme valget. Indtil da vises standardkolonnerne.'}
  const c_on=k=>{const c=cols.find(x=>x.key===k);return c&&(c.fixed||vis.includes(k))};
  const fail=e=>{const m='Kolonnevalget kunne ikke gemmes: '+(e&&e.message||'ukendt fejl');announce(m);const t=menu.querySelector('[data-cols-note]');if(t)t.textContent=m};
- function persist(){if(dead)return;if(!remote){store.set(key,vis);return}if(!who){pending='save';return}const v=vis.slice();send(()=>remote.save(v))}
+ // #175 (review AFL-179-5): gemte nøgler, som siden endnu ikke kender (fx Ciscos ekstra kolonner, mens listen beregnes efter
+ // opstart), bevares og sendes med ved hver gemning – et flueben kan aldrig fjerne dem. Serveren gemmer kun kendte nøgler.
+ const toSave=()=>[...new Set([...vis,...extra])];
+ function persist(){if(dead)return;if(!remote){store.set(key,vis);return}if(!who){pending='save';return}const v=toSave();send(()=>remote.save(v))}
  const optHtml=c=>'<label class="crm-opt"><input type="checkbox" data-col="'+H(c.key)+'"> '+(groups?'<span class="crm-optname"><span>'+H(c.label)+'</span>'+(c.cisco&&c.cisco!==c.label?'<small class="crm-cisco">'+H(c.cisco)+'</small>':'')+'</span>':H(c.label))+(filterOn?'<span class="crm-colflt" data-col-flt="'+H(c.key)+'" hidden>· filter er aktivt</span>':'')+'</label>';
  const pick=cols.filter(c=>!c.fixed),grpId=g=>H(menu.id+'_g_'+g);
  menu.innerHTML='<span class="crm-sub" data-cols-note style="margin:0 4px 4px"></span>'+(groups?
@@ -2880,14 +2887,15 @@ function colPicker({key,table,menu,cols,remote,filterOn,groups}){
  menu.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.col;if(!k)return;vis=e.target.checked?[...new Set([...vis,k])]:vis.filter(x=>x!==k);persist();apply();
   const c=cols.find(x=>x.key===k);if(c)announce('Kolonnen '+c.label+(e.target.checked?' vises':' er skjult'))});
  // Gendan standard under indlæsning registreres og sendes, når profilen er kendt (AFL-159-3)
- function reset(){vis=defaults.slice();if(!remote)store.set(key,vis);else if(who)send(()=>remote.reset());else pending='reset';apply()}
+ function reset(){vis=defaults.slice();extra=[];if(!remote)store.set(key,vis);else if(who)send(()=>remote.reset());else pending='reset';apply()}
  menu.addEventListener('click',e=>{if(!e.target.closest('[data-cols-reset]'))return;reset();announce('Standardkolonnerne vises')});
  // Hent profilens valg. Et svar for en tidligere profil kasseres.
- async function load(){if(!remote)return;const my=++seq,key0=remote.profile();pending=null;who='';whoKey=null;vis=defaults.slice();apply();
+ async function load(){if(!remote)return;const my=++seq,key0=remote.profile();pending=null;who='';whoKey=null;vis=defaults.slice();extra=[];apply();
   try{const d=await remote.load();if(my!==seq)return;
    if(remote.profile()!==key0){load();return}   // profilen er skiftet under hentningen: hent igen
    who=d.profile||'';whoKey=who?key0:null;const p=pending;pending=null;
-   if(p){if(who){if(p==='reset')send(()=>remote.reset());else{const v=vis.slice();send(()=>remote.save(v))}}}   // ændret under hentningen: brugerens handling gælder
+   extra=d.saved&&Array.isArray(d.cols)?d.cols.filter(k=>typeof k==='string'&&!cols.some(c=>c.key===k)):[];
+   if(p){if(who){if(p==='reset'){extra=[];send(()=>remote.reset())}else{const v=toSave();send(()=>remote.save(v))}}}   // ændret under hentningen: brugerens handling gælder
    else if(d.saved&&Array.isArray(d.cols))vis=[...new Set([...cols.filter(c=>c.fixed).map(c=>c.key),...d.cols.filter(k=>cols.some(c=>c.key===k))])];apply()}
   catch(e){if(my===seq)announce('Kolonnevalget kunne ikke hentes – standardkolonnerne vises')}}
  apply();if(remote)load();return {visible:()=>vis.slice(),reset,reload:()=>{if(!dead)load()},refresh:()=>{if(!dead)apply()},destroy:()=>{dead=true;seq++;st.remove()}}}

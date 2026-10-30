@@ -1822,6 +1822,10 @@ class Handler(BaseHTTPRequestHandler):
     data=json.loads(self.rfile.read(length))
     if p=='/api/ccwr/cancel':self.respond(200,ccwr_lines.cancel(DB,data.get('token','')));return
     res=ccwr_lines.confirm(DB,data.get('token',''),data.get('filename',''),data.get('report_date',''),data.get('force_category',''))
+    for cat in (res.get('counts') or {}) if isinstance(res,dict) else ():   # #175: de ekstra Cisco-kolonner findes nu, ikke ved første visning
+     if cat in ('service','license','subscription'):
+      try:ccwr_lines.raw_headings(DB,cat)
+      except Exception as exc:log_failure('ccwr-kolonner',exc)
     self.alog('import_ccwr','import',str(data.get('filename',''))[:160],source='import',ref=str(data.get('filename',''))[:160],
               details={k:res.get(k) for k in ('category','count','new','changed','report_date','import_id') if isinstance(res,dict) and k in res})
     self.respond(200,res);return
