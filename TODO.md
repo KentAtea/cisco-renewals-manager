@@ -67,6 +67,17 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
   (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
 
+## Lokal login – #183 (v1.40.0, ejerens beslutninger 30-10-2026)
+
+- Login med initialer og adgangskode før al adgang. Første konto = administrator (ingen standardadgangskode).
+- Mindst 15 tegn (højst 128). Udløb efter 1 time uden brug (advarsel 2 min. før) og højst efter 8 timer.
+- Startkode fra administratoren gælder i 7 dage. Ny startkode kræver administratorens egen kode.
+- "Se som …" kun for administrator og kun visning, med "Tilbage til mig". Eksport er tilladt (bekræftet 30-10-2026).
+- Design B (delt skærm med mørk Atea-flade) med Cisco-logo på login-siderne.
+- Version v1.40.0 (rækkefølgen v1.40.0 login → v1.41.0 stil B (#190) → v1.42.0 EA-sletning (#54)).
+- Ikke med: kryptering af databasen, "Se" på den enkelte funktion i lister og søgninger (#27), Entra ID (#31).
+- Merge, release og udlevering kræver ejerens særskilte godkendelse.
+
 ## Udgivelse v1.39.12 – #175 (30-10-2026)
 
 - Del 2 af #173 (hastighed i Cisco-visningerne) godkendt af ejeren 29-10-2026 og lagt sammen i PR #179.

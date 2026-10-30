@@ -78,6 +78,28 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.40.0 – Lokal login (#183, 30-10-2026)
+**Programmet kræver nu login med initialer og adgangskode, før man kan se eller ændre data.** Ejerens krav på #183. Version,
+design B og reglerne er godkendt af ejeren 30-10-2026. Bygget i PR #191 (server) og PR B (skærmene) og leveres samlet.
+
+- **Første start efter opdateringen:** findes der ingen login, vælger man sig selv blandt teamets medarbejdere (eller opretter
+  sig) og vælger sin adgangskode. Man bliver administrator. Der findes ingen standardadgangskode.
+- **De andre i teamet:** administratoren trykker "Opret login" under Indstillinger → Brugere og adgang. Programmet viser en
+  startkode én gang. Giv den personligt eller i en direkte Teams-besked. Den udløber om 7 dage, og ved første login vælger
+  brugeren sin egen adgangskode.
+- **Adgangskoder:** mindst 15 tegn (højst 128). En sætning på flere ord er fin, og man må indsætte fra et adgangskodeprogram.
+  Koderne gemmes aldrig i klar tekst. Efter 5 forkerte forsøg skal man vente, først 1 minut og op til 15 minutter.
+- **Log ud:** knappen Log ud står i toplinjen. Man logges selv ud efter 1 time uden brug (med advarsel 2 minutter før) og
+  senest efter 8 timer. Genstart af programmet betyder, at man skal logge ind igen.
+- **Skift adgangskode:** under Indstillinger → Min profil. Man bliver logget ud alle andre steder.
+- **"Se som …" (kun administrator):** administratoren kan se programmet, som en kollega ser det. Det er kun visning, så intet
+  kan ændres, mens det er aktivt, men eksport er tilladt. "Tilbage til mig" står i det blå bånd øverst.
+- **Profilskifteren (testsimulering) er fjernet.** Hvem man er, afgøres nu af login.
+- **Glemt adgangskode:** bed en administrator om en ny startkode. Har den eneste administrator glemt sin, køres
+  `python tools/nulstil_admin.py <initialer>` på selve pc'en. Det kræver adgang til pc'ens filer.
+- **Bemærk:** login beskytter ikke selve databasefilen, backups eller eksporterede filer mod en person, der kan læse pc'ens
+  filer. Det kræver diskkryptering (BitLocker/FileVault).
+
 # v1.39.12 – Hurtigere Cisco-visninger (#175, 30-10-2026)
 **Cisco Service, Cisco Licenser og Cisco Subscriptions åbner, filtrerer og bladrer langt hurtigere – også med teamets
 mængde data.** Del 2 af #173 er godkendt af ejeren 29-10-2026 og lagt sammen i PR #179 efter uafhængigt review og genreview.

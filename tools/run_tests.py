@@ -85,7 +85,8 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs
-    ('auth_183_http_test', [], (S, F)),            # #183 (v1.40.0): ingen /api/-rute uden login, identitet kun fra session, Se som = kun visning
+    ('auth_183_http_test', [], (S, F)),
+    ('auth_183_ui_test', [], (S, F, B)),            # #183 (v1.40.0, PR B): login-skærmene, Se som, udløb, Skift adgangskode, Login i Brugeradministration – egen tom database            # #183 (v1.40.0): ingen /api/-rute uden login, identitet kun fra session, Se som = kun visning
     ('http_test', [], (S, F)),
     ('renewal_v127_ui_test', [], (S, B, 'after:http_test')),
     ('ea_test', [], (S, F)),

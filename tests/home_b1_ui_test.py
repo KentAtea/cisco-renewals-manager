@@ -151,9 +151,9 @@ with sync_playwright() as p:
     os.makedirs('shots', exist_ok=True); pg.screenshot(path='shots/home_b1_desktop.png', full_page=True)
 
     print('5) Toplinje og Ugens postmand er uændrede:')
-    check(pg.locator('#homePanel .home-head #homeHello').count() == 1 and pg.locator('#homePanel .home-head #homeMe').count() == 1 and pg.is_visible('#homeRefresh'),
-          'Sidehoved med Min uge, testprofil og Opdatér')
-    check('TESTSIMULERING' in pg.inner_text('body'), 'Testsimuleringsbåndet vises fortsat')
+    check(pg.locator('#homePanel .home-head #homeHello').count() == 1 and not pg.is_visible('#homeMe') and pg.is_visible('#homeRefresh'),
+          'Sidehoved med Min uge og Opdatér (#183: testprofilen er fjernet)')
+    check('TESTSIMULERING' not in pg.inner_text('body') and 'Log ud' in pg.inner_text('#crmProfileBar'), '#183: toplinjen viser login (Log ud) – ingen testsimulering')
 
     print('6) Smal skærm (375 px):')
     m = crm_login.browser_context(br, viewport={'width': 375, 'height': 800}, is_mobile=True, has_touch=True)
@@ -187,7 +187,7 @@ with sync_playwright() as p:
     e.close()
     pg.set_viewport_size({'width': 1400, 'height': 900}); go_home()
     check(sel(pg) == 'me' and pg.is_visible('#homeKpis'), 'Renewal (Anna): fanerne og kortene vises')
-    pg.select_option('#homeMe', EA); pg.wait_for_timeout(2000)
+    pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(EA)})"); pg.reload(); pg.wait_for_timeout(2000); go_home()   # #183: en anden bruger = nyt login (profilskifteren er fjernet)
     check(pg.is_visible('#crmEaHome') and not pg.is_visible('#homeKpis') and pg.is_visible('#homeTabs'), 'Skift til EA-profil: EA-forsiden med fanerne')
     pg.click('#homeTabs [data-tab=team]'); pg.wait_for_timeout(1500)
     check(sel(pg) == 'team' and pg.evaluate("localStorage.getItem('crm_home_scope')") == 'team' and pg.is_visible('#crmEaHome'),
@@ -195,7 +195,7 @@ with sync_playwright() as p:
     pg.focus('#homeTabs [data-tab=team]'); pg.keyboard.press('ArrowLeft'); pg.wait_for_timeout(1500)
     check(sel(pg) == 'me' and pg.evaluate('document.activeElement.dataset.tab') == 'me' and pg.evaluate("localStorage.getItem('crm_home_scope')") == 'me',
           'Piletast på EA-forsiden: markering, fokus og gemt indstilling følges ad')
-    pg.select_option('#homeMe', ADMIN); pg.wait_for_timeout(2000)
+    pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(ADMIN)})"); pg.reload(); pg.wait_for_timeout(2000); go_home()   # #183: en anden bruger = nyt login (profilskifteren er fjernet)
     check(pg.is_visible('#homeKpis') and not pg.is_visible('#crmEaHome') and sel(pg) == 'me' and shown() == expected(H_ME), 'Tilbage til Renewal: kortene og tallene vises igen')
     check(not errs, f'Ingen JavaScript-fejl ({errs[:2]})')
     br.close()

@@ -22,7 +22,7 @@ with sync_playwright() as p:
 
     pg.goto('http://127.0.0.1:8765/'); pg.wait_for_timeout(1500)
     print('1) Før der findes en administrator:')
-    check('ingen administrator' in pg.inner_text('#crmProfileBar').lower(), 'Båndet viser, at rettighederne ikke er slået til')
+    # #183 (v1.40.0): "ingen administrator" findes ikke længere – førstegangsopsætningen af login gør Anna til administrator
     emps = {e['display_name']: e['id'] for e in api('GET', '/api/employees')[1]['employees']}
 
     print('2) Brugeradministration med flueben:')
@@ -38,17 +38,13 @@ with sync_playwright() as p:
     pg.click('#settingsTabs [data-tab="system"]'); pg.wait_for_timeout(300)
     check(pg.is_visible('#fxSettings') and pg.is_visible('#backupSettings') and not pg.is_visible('#pmcDrop'), 'System og opdatering viser valutakurs, backup og opdatering')
     pg.click('#settingsTabs [data-tab="brugere"]'); pg.wait_for_timeout(1200)
-    row = f'#crmAccess tr[data-id="{emps[ADMIN]}"]'
-    check(pg.is_visible(row), 'Brugeradministrationen viser medarbejderne med flueben')
-    pg.check(row + ' input[data-admin]'); pg.click(row + ' [data-save]'); pg.wait_for_timeout(1200)
-    check('Gemt' in pg.inner_text('#crmAccessMsg'), 'Den første administrator gemmes med et flueben')
     api('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'reset': True}, ADMIN)
     api('POST', '/api/users/access', {'id': emps[EA], 'teams': ['ea'], 'is_admin': False, 'reset': True}, ADMIN)
 
     print('3) EA-testprofil:')
     use(EA)
     bar = pg.inner_text('#crmProfileBar')
-    check('TESTSIMULERING' in bar and EA in bar, f'Båndet viser TESTSIMULERING og den valgte profil ({bar!r})')
+    check('Carl (CAMO)' in bar and 'Log ud' in bar and 'TESTSIMULERING' not in bar, f'#183: toplinjen viser den indloggede og Log ud ({bar!r})')
     nv = nav_visible()
     check('#renewalPanel' not in nv and 'ea#createPanel' in nv and 'renewal#managePanel' in nv and '#eaPanel' in nv and '#customerPanel' in nv,
           f'Menuen følger EA-forvalget: ingen Fornyelsesoverblik; EA-tilbud, Renewal-tilbud (se), EA Finder og Kundekartotek ({nv})')
@@ -58,9 +54,8 @@ with sync_playwright() as p:
           "EA's Min side viser EA-tilbud og et udsnit af EA Finder")
     check(not pg.is_visible('#homeKpis'), 'Renewal-tallene vises ikke på EA-teamets Min side')
     check(pg.locator('#homePanel .crm-readonly').count() == 0, 'Intet "Kun visning"-banner på Min side, som ikke kan rettes (#38)')
-    check(pg.input_value('#homeMe') == EA, 'Testprofilen står også i skifteren på EA-teamets Min side')
-    check(pg.is_visible('#crmProfileBar .crm-who') and pg.evaluate("getComputedStyle(document.querySelector('#crmProfileBar .crm-who')).color") != 'rgb(255, 255, 255)',
-          'Profilnavnet i båndet er læsbart (ikke hvid tekst)')
+    check(pg.is_visible('#crmProfileBar .crm-auth-me') and pg.evaluate("getComputedStyle(document.querySelector('#crmProfileBar .crm-auth-me')).color") != 'rgb(255, 255, 255)',
+          'Navnet i toplinjen er læsbart (ikke hvid tekst)')
     pg.click('a.nav-item[href="#managePanel"][data-qkind="renewal"]'); pg.wait_for_timeout(600)
     check(pg.is_visible('.crm-readonly') and 'Kun visning' in pg.inner_text('.crm-readonly'), 'Renewal-tilbud: tydelig "Kun visning" for EA-profilen')
     pg.click('a.nav-item[href="#settingsPanel"]'); pg.wait_for_timeout(500)
@@ -78,9 +73,9 @@ with sync_playwright() as p:
     pg.click('a.nav-item[href="#managePanel"][data-qkind="ea"]'); pg.wait_for_timeout(600)
     check(pg.is_visible('.crm-readonly') and 'Kun visning' in pg.inner_text('.crm-readonly'), 'Banneret vises fortsat, hvor profilen kun må se (EA-tilbud for Renewal-profil)')
     pg.click('a.nav-item[href="#homePanel"]'); pg.wait_for_timeout(1200)
-    check(pg.input_value('#homeMe') == REN and pg.is_visible('#homeKpis'), 'Testprofilen vælges med den eksisterende skifter på Min side (ingen ny profilvælger)')
+    check(pg.is_visible('#homeKpis') and not pg.is_visible('#homeMe'), 'Min side for Bo – ingen testprofil-skifter (#183)')
     pg.click('#homeTabs [data-tab=team]'); pg.wait_for_timeout(1000)   # v1.39.5 (#146 Del C): fanen Teamets tal erstatter vælgeren
-    check('Teamets' in pg.inner_text('#homeDate') and pg.input_value('#homeMe') == REN, '"Hele teamet" kan vælges, og profilen bevares')
+    check('Teamets' in pg.inner_text('#homeDate') and 'Bo (BOHE)' in pg.inner_text('#crmProfileBar'), '"Hele teamet" kan vælges, og brugeren er den samme')
 
     print('5) Teamskifter (bruger i begge teams):')
     api('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal', 'ea'], 'is_admin': False, 'reset': True}, ADMIN)
@@ -93,32 +88,14 @@ with sync_playwright() as p:
     check(pg.input_value('#crmTeam') == 'ea', 'Seneste valg huskes efter genindlæsning')
     api('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'reset': True}, ADMIN)
 
-    print('6) Profil uden adgang til noget – man kan altid skifte tilbage (#39):')
+    print('6) Profil uden adgang til noget – man kan altid logge ud (#39, #183):')
     api('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'perms': {}}, ADMIN)
     use(REN)
-    check(not pg.is_visible('a.nav-item[href="#homePanel"]') and pg.is_visible('#crmProfileBar #crmProfileSel'),
-          'Profil uden adgang: Min side er skjult, men profilskifteren står i båndet')
-    with pg.expect_navigation():
-        pg.select_option('#crmProfileBar #crmProfileSel', ADMIN)
-    pg.wait_for_timeout(1500)
-    bar = pg.inner_text('#crmProfileBar')
-    check(ADMIN in bar and 'administrator' in bar and pg.is_visible('a.nav-item[href="#homePanel"]'), f'Skift tilbage til administratoren via båndet ({bar!r})')
-    use(REN)
-    pg.click('a.nav-item[href="#settingsPanel"]'); pg.wait_for_timeout(500)
-    check(pg.is_visible('#crmMyProfile #crmProfileSel2'), 'Indstillinger → Min profil har også profilskifteren')
-    with pg.expect_navigation():
-        pg.select_option('#crmMyProfile #crmProfileSel2', ADMIN)
-    pg.wait_for_timeout(1500)
-    check(ADMIN in pg.inner_text('#crmProfileBar') and 'administrator' in pg.inner_text('#crmProfileBar'), 'Skift tilbage til administratoren via Min profil')
+    check(not pg.is_visible('a.nav-item[href="#homePanel"]') and pg.is_visible('#crmLogout'),
+          'Profil uden adgang: Min side er skjult, men man kan altid logge ud (#183: profilskifteren er fjernet)')
     api('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'reset': True}, ADMIN)
 
-    print('7) Uden profil:')
-    use('')
-    check('Vælg testprofil' in pg.inner_text('#crmProfileBar'), 'Uden valgt profil beder båndet om at vælge en testprofil')
-    with pg.expect_navigation():
-        pg.select_option('#crmProfileBar #crmProfileSel', ADMIN)
-    pg.wait_for_timeout(1500)
-    check(ADMIN in pg.inner_text('#crmProfileBar'), 'Uden valgt profil kan en profil vælges direkte i båndet')
+    # #183: afsnit 7 (uden profil) er udgået – uden login vises login-siden.
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     b.close()
 

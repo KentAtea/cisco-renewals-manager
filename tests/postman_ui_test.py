@@ -67,7 +67,7 @@ with sync_playwright() as p:
     print('3) Toplinje og Min profil – kun eget billede:')
     use(REN)
     bar = pg.inner_text('#crmProfileBar')
-    check('TESTSIMULERING – ikke login' in bar, 'Toplinjen siger "TESTSIMULERING – ikke login"')
+    check('Bo (BOHE)' in bar and 'Log ud' in bar and 'TESTSIMULERING' not in bar, '#183: toplinjen viser den indloggede og Log ud')
     check(pg.locator('#crmAvatar img').count() == 0 and pg.inner_text('#crmAvatar').strip() == 'B', 'Uden billede viser profilknappen initialer')
     pg.click('#crmAvatar'); pg.wait_for_timeout(700)
     check(pg.is_visible('#crmMyProfile') and pg.locator('#settingsTabs [data-tab="profil"][aria-selected="true"]').count() == 1, 'Klik på profilbilledet åbner Min profil')

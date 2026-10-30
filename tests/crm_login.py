@@ -189,7 +189,7 @@ def login_context(ctx, profile=''):
 # --------------------------------------------------------------------------------------------------- Playwright
 _INIT = """(()=>{try{const set=Storage.prototype.setItem,rem=Storage.prototype.removeItem;
 Storage.prototype.setItem=function(k,v){if(this===window.localStorage&&k==='crm_me'){const S=window.CRM_SESSION;
- if(!(S&&String(v)===String((S.view_as||S).name))){window.crmTestProfile(String(v));try{sessionStorage.setItem('crmWant',String(v))}catch(e){}}
+ if(!(S&&String(v)===String((S.view_as||S).name)&&document.readyState==='loading')){window.crmTestProfile(String(v));try{sessionStorage.setItem('crmWant',String(v))}catch(e){}}
  else{let w=null;try{w=sessionStorage.getItem('crmWant')}catch(e){}
   if(w&&w!==String(v)&&!window.__crmReloaded&&document.readyState==='loading'){window.__crmReloaded=1;window.crmTestProfile(w);set.call(this,k,w);setTimeout(()=>location.reload(),300);return}
   try{sessionStorage.removeItem('crmWant')}catch(e){}}}return set.call(this,k,v)};
