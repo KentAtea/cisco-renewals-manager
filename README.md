@@ -78,6 +78,41 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.39.12 – Hurtigere Cisco-visninger (#175, 30-10-2026)
+**Cisco Service, Cisco Licenser og Cisco Subscriptions åbner, filtrerer og bladrer langt hurtigere – også med teamets
+mængde data.** Del 2 af #173 er godkendt af ejeren 29-10-2026 og lagt sammen i PR #179 efter uafhængigt review og genreview.
+Versionsnummeret v1.39.12 er besluttet af ejeren 30-10-2026, fordi v1.39.11 allerede er leveret som testpakke.
+
+- **Hurtigere visninger:** at åbne siden, bladre, bruge kolonnefiltrene og deres værdier, Kunde-filteret og Kundekartotekets
+  Cisco-faner går hurtigere. Med 800.000 opdigtede linjer tog den samlede måling 314 s mod 848 s før. Kunde-filteret ved
+  første åbning tog 0,9 s mod 52,5 s før.
+- **Samme resultater:** antal, filterværdier, sortering, søgning og sider er de samme som før. Linjer med helt ens
+  sorteringsværdier står nu altid i samme rækkefølge, også ved sideskift.
+- **Ekstra Cisco-kolonner:** listen over kolonner, der kun findes i Ciscos fil, beregnes i baggrunden ved opstart og efter
+  import. Siden venter ikke på den, men henter selv igen, når listen er klar. Et gemt kolonnevalg bevares imens.
+- **Første opstart efter opdateringen** bygger en ny genvej (et indeks) i databasen én gang. Med 880.000 linjer tog det ca.
+  10 sekunder i testen, og det kan tage længere på en ældre pc. Databasen bliver ca. 0,4 GB større ved den mængde.
+- **Import af Cisco-filer:** en stor import tager længere tid end før, fordi genvejen bygges med. 200.000 linjer tog 86 s
+  mod 39 s før. Selve importens data og regler er uændrede.
+- **Kendte grænser:** søgning tager stadig 4–7 s og sortering 2–3 s ved 800.000 linjer. Kolonner, der kun findes i Ciscos
+  fil, kan stadig kun vises og ikke filtreres eller sorteres.
+- **Indeholder også v1.39.11:** Min side med statusvalg og Subscriptions-kassen (#178, PR #180). Desuden er to tests gjort
+  stabile: den faste kolonneoverskrift (PR #181) og datoerne omkring kvartalsskift (PR #188).
+- Ingen ændring af data, eksport eller rettigheder. Opdateringen bevarer `renewals.db`. Fælles ZIP til Windows og Mac.
+
+Tests: `tests/ccwr_index_175_test.py` og `tests/ccwr_speed_test.py` (begge i suiten `ci`).
+
+# v1.39.11 – Min side: statusfiltre og Subscriptions (29-10-2026)
+**En opdateringspakke til installationer, der allerede kørte v1.39.10.** Den er leveret som testpakke 29-10-2026. Dens
+versions-PR (#182) er ikke lagt sammen; v1.39.12 indeholder det samme indhold.
+
+- **Min side – Kunder at tage fat i (#178, PR #180):** to kasser til Fornyelser og Subscriptions. Vælg Ikke behandlet,
+  I gang eller begge, uafhængigt i hver kasse. Begge er valgt fra start. Der vises åbne fornyelser, som er udløbet eller
+  udløber inden for 90 dage. Subscriptions tælles én gang pr. aftale. Klik på en kunde åbner overblikket med samme kunde,
+  statusvalg og datogrænse. Mærkerne viser antal Ikke behandlet / I gang; udløbne vises orange.
+- Indeholdt også de rene Cisco-visninger fra v1.39.10 og testrettelsen fra PR #181. Hastighedsrettelsen (PR #179) var
+  ikke med.
+
 # v1.39.10 – Rene Cisco-visninger og alle Cisco-kolonner i kolonnevalget (#174, 29-10-2026)
 **Cisco Service, Cisco Licenser og Cisco Subscriptions viser nu Ciscos data præcis som i CCW-R-eksporten – også linjer, teamet
 har fravalgt.** Krav, design og udvikling er godkendt af ejeren 29-10-2026 (#174, Del 1 af #173). Lagt sammen i PR #176 efter
