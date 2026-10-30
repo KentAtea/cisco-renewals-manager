@@ -63,7 +63,7 @@ else: import_sheet(); import_cisco()
 with sync_playwright() as pw:
     br = pw.chromium.launch(); pg = crm_login.browser_page(br, viewport={'width': 1500, 'height': 900})
     errors = []; pg.on('pageerror', lambda e: errors.append(str(e)))
-    pg.goto(B + '/'); pg.evaluate("localStorage.setItem('crm_show_collection_modules','1')"); pg.reload(); pg.wait_for_timeout(800)
+    pg.goto(B + '/'); pg.evaluate("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm.subs.tab',JSON.stringify('team'))"); pg.reload()   # #183: logget ind som Anna – hele teamets aftaler (før: ingen profil); pg.wait_for_timeout(800)
     pg.click('a.nav-item[href="#subPanel"]'); pg.wait_for_timeout(1200)
     rows = lambda: pg.inner_text('#subRows')
     # v1.39.4 (#146 Del B): fire nøgletalskort (Aftaler i visningen · Ikke behandlet · I gang · Booket). De øvrige tal

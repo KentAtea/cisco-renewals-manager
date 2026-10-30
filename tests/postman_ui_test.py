@@ -60,8 +60,8 @@ with sync_playwright() as p:
     check(st == 403 and r.get('forbidden'), 'En almindelig profil kan ikke ændre deltagelse eller rækkefølge (403)')
     st, r = call('POST', '/api/postman/photo', {'id': emps[ADMIN], 'remove': True}, EA)
     check(st == 403, 'En almindelig profil kan ikke ændre andres billeder (403)')
-    st, r = call('POST', '/api/me/photo', {'id': emps[ADMIN], 'remove': True}, '')
-    check(st == 403, 'Uden valgt profil kan man ikke ændre et billede')
+    st = crm_login.raw('POST', '/api/me/photo', {'id': emps[ADMIN], 'remove': True})[0]
+    check(st == 401, 'Uden login kan man ikke ændre et billede')   # #183
     check(call('GET', '/api/postman/config', profile=EA)[0] == 403, 'Opsætningen kan kun ses af administratoren')
 
     print('3) Toplinje og Min profil – kun eget billede:')

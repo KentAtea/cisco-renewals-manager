@@ -53,8 +53,8 @@ check(ok == [200] * 5, f'PMC-ark, subscription-ark og tre CCW-R-eksporter indlæ
 print('1) /api/me/cols for de fem visninger:')
 for v, *_ in PAGES:
     check(cols(v, ADMIN) == {'profile': 'Anna', 'saved': False, 'cols': None}, f'{v}: intet gemt for Anna = standarden')
-st, _ = call('POST', '/api/me/cols', {'view': 'pmc', 'cols': ['sel', 'customer']}, '')
-check(st == 403, f'Uden profil kan intet gemmes ({st})')
+st = crm_login.raw('POST', '/api/me/cols', {'view': 'pmc', 'cols': ['sel', 'customer']})[0]
+check(st == 401, f'Uden login kan intet gemmes ({st})')   # #183
 st, d = call('POST', '/api/me/cols', {'view': 'pmc', 'cols': ['customer', 'kam'], 'profile': BOTH, 'employee_id': emps[BOTH]}, REN)
 check(st == 200 and d['profile'] == 'Bo' and cols('pmc', BOTH)['saved'] is False, 'Et navn/ID fra browseren ignoreres – valget gemmes på den valgte profil')
 call('POST', '/api/me/cols', {'view': 'pmc', 'reset': True}, REN)

@@ -1424,9 +1424,11 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/home':
    from urllib.parse import parse_qs
    try:
-    with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,users.profile_name(self.headers))   # v1.25.0: kun kort, profilen må se
+    with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,self.profile_name())   # v1.25.0: kun kort, profilen må se · #183: profilen fra login
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
-   self.respond(200,home.overview(DB,{k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()},allow=allow));return
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   if args.get('me'):args['me']=self.profile_name()   # #183: "Mine tal" er altid den indloggede (eller viste) medarbejder – aldrig et navn fra browseren
+   self.respond(200,home.overview(DB,args,allow=allow));return
   elif p=='/api/datasources':
    self.respond(200,ccwr_lines.sources(DB));return
   elif p=='/api/pmc/values':

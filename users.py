@@ -14,7 +14,6 @@ Regler (ejerens beslutninger 20.–21-10-2026):
 import json
 import sqlite3
 import threading
-import urllib.parse
 
 TEAMS = ('renewal', 'ea')
 TEAM_LABELS = {'renewal': 'Renewal', 'ea': 'EA'}
@@ -91,14 +90,8 @@ def _teams(raw):
     return [t for t in TEAMS if t in v]
 
 
-def profile_name(headers):
-    """Navnet fra profilskifteren (URL-kodet, så æ/ø/å kan sendes i en header). #183 (v1.40.0): bruges ikke længere af
-    serveren – identiteten kommer kun fra login-sessionen (app.Handler.profile_name). Bevares til ældre værktøjer."""
-    raw = headers.get('X-CRM-Profile') or ''
-    try:
-        return urllib.parse.unquote(raw).strip()[:120]
-    except Exception:
-        return ''
+# #183 (v1.40.0): profile_name(headers) – navnet fra profilskifteren (X-CRM-Profile) – er fjernet. Identiteten kommer kun fra
+# login-sessionen (app.Handler.profile_name); intet i serveren må læse et profilnavn fra browseren.
 
 
 _bound = threading.local()

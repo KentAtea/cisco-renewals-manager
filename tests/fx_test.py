@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener()
+op = crm_login.opener()
 tok = re.search(r"'X-CRM-Token',\s*'([^']+)'|const T='([^']+)'", op.open('http://127.0.0.1:8765/').read().decode())
 op.addheaders = [('X-CRM-Token', [g for g in tok.groups() if g][0]), ('Origin', 'http://127.0.0.1:8765'), ('Content-Type', 'application/json')]
 def call(path, body=None):

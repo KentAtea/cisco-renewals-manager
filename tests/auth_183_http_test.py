@@ -57,6 +57,8 @@ check('renewalPanel' in page and '"name": "Anna"' in page, "'/' med login: progr
 print('3) Identiteten kommer kun fra sessionen:')
 st, me = L.call('GET', '/api/me', profile='Bo', headers={'X-CRM-Profile': urllib.parse.quote('Anna')})
 check(st == 200 and me['profile']['name'] == 'Bo', 'X-CRM-Profile ignoreres – Bo forbliver Bo')
+st, hm = L.call('GET', '/api/home?me=Anna', profile='Bo', headers={'X-CRM-Profile': 'Anna'})
+check(st == 200 and 'kpi' in hm, 'Min side bruger profilen fra login (regression: /api/home læste før profilnavnet fra browseren)')
 st, js = L.call('POST', '/api/access/save', {'rev': 0, 'changes': []}, profile='Bo', headers={'X-CRM-Profile': 'Anna'})
 check(st == 403, 'Bo kan ikke bruge administratorruter ved at sende et andet profilnavn')
 st, js = L.call('POST', '/api/auth/accounts/create', {'employee_id': emp['Carl']['id']}, profile='Bo')

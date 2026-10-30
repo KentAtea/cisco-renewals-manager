@@ -29,16 +29,12 @@ print('0) Opdigtede data og serveren:')
 emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['employees']}
 with sync_playwright() as p:
     br = p.chromium.launch()
-    # Før der er en administrator: Min menu vises ikke, og det gamle modulflueben virker som i dag
-    pg0 = crm_login.browser_page(br); pg0.goto(B); pg0.wait_for_timeout(1200); pg0.click('a.nav-item[href="#settingsPanel"]'); pg0.wait_for_timeout(500)
-    check(pg0.locator('#crmMyMenuBlock').is_hidden() and pg0.locator('#showCollectionModules').is_visible(),
-          'Uden rettigheder (ingen administrator): Min menu vises ikke, det gamle modulflueben er der som i dag')
-    pg0.close()
+    # #183 (v1.40.0): "ingen administrator" findes ikke længere – førstegangsopsætningen af login gør Anna til administrator.
     call('POST', '/api/users/access', {'id': emps[ADMIN], 'teams': ['renewal', 'ea'], 'is_admin': True}, ADMIN)
     call('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'reset': True}, ADMIN)
     call('POST', '/api/users/access', {'id': emps[OTHER], 'teams': ['renewal'], 'is_admin': False, 'reset': True}, ADMIN)
-    st, d = call('POST', '/api/me/menu', {'hidden': ['pmcPanel']}, '')
-    check(st == 403, f'Uden profil kan intet gemmes ({st})')
+    st = crm_login.raw('POST', '/api/me/menu', {'hidden': ['pmcPanel']})[0]
+    check(st == 401, f'Uden login kan intet gemmes ({st})')   # #183
     st, d = call('POST', '/api/me/menu', {'hidden': ['pmcPanel'], 'profile': OTHER, 'employee_id': emps[OTHER]}, REN)
     check(st == 200 and d['profile'] == 'Bo' and hidden(OTHER) == [], 'Et navn/ID fra browseren ignoreres – valget gemmes på den valgte profil')
     call('POST', '/api/me/menu', {'reset': True}, REN)
@@ -199,12 +195,8 @@ with sync_playwright() as p:
     check(not pgt.errs, f'Ingen JS-fejl ({pgt.errs[:2]})')
     ctxT.close(); call('POST', '/api/me/menu', {'reset': True}, ADMIN); call('POST', '/api/me/menu', {'reset': True}, REN)
 
-    print('9) Valgt rettighedsmodel uden profil og 375 px:')
-    ctxN, pgn = browser(''); pgn.evaluate("localStorage.removeItem('crm_me')"); pgn.reload(); pgn.wait_for_timeout(1500); settings(pgn)
-    check('Vælg din profil for at vælge din menu.' in pgn.inner_text('#crmMyMenuBlock') and pgn.locator('#crmMyMenu input:not([disabled])').count() == 0
-          and pgn.locator('#showCollectionModules').count() == 1 and not pgn.locator('#crmCollectionPref').is_hidden(),
-          'Uden profil: fluebenene er ikke aktive, og det gamle flueben vises som i dag')
-    ctxN.close()
+    print('9) 375 px:')
+    # #183: "uden profil" findes ikke længere (uden login vises login-siden) – den del af afsnittet er udgået.
     ctxS, pgs = browser(ADMIN, width=375, height=800); settings(pgs)
     hs = pgs.eval_on_selector_all('#crmMyMenu .crm-opt', 'x=>x.map(e=>Math.round(e.getBoundingClientRect().height))')
     ind = pgs.eval_on_selector_all('#crmMyMenu .mm-l0,#crmMyMenu .mm-l1,#crmMyMenu .mm-l2', 'x=>[...new Set(x.map(e=>getComputedStyle(e).paddingLeft))]')

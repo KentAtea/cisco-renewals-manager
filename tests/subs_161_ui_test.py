@@ -168,8 +168,8 @@ with sync_playwright() as p:
     check(pg.is_visible('#subNoteMore') or len(pg.inner_text('#subNoteRO')) > 100, 'Lang kommentar: de første linjer + "Vis hele kommentaren" (når den er længere end 6 linjer)')
     st, _ = call('POST', '/api/me/cols', {'view': 'subs', 'cols': ['sel', 'customer']}, VIEWER)
     check(st == 200, f'Carl (kun Se) må gemme sit eget kolonnevalg ({st})')
-    st, _ = call('POST', '/api/me/cols', {'view': 'subs', 'cols': ['sel', 'customer']}, '')
-    check(st == 403, f'Uden profil gemmes intet ({st})')
+    st = crm_login.raw('POST', '/api/me/cols', {'view': 'subs', 'cols': ['sel', 'customer']})[0]
+    check(st == 401, f'Uden login gemmes intet ({st})')   # #183
     pg.evaluate("localStorage.setItem('crm_me','%s')" % ADMIN)
 
     print('6) Smal skærm (375 px):')

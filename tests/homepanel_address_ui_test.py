@@ -60,19 +60,8 @@ coll_cases = (('1', 'til'), ('0', 'fra'), (None, 'ikke sat'))
 with sync_playwright() as p:
     b = p.chromium.launch()
 
-    print('1) Rettigheder ikke slået til (ingen administrator) – den gamle opførsel bevares:')
-    st, me = call('GET', '/api/me')
-    check(st == 200 and me.get('admin_missing'), 'Forudsætning: ingen administrator i den tomme database')
-    for addr in VIEW:
-        for coll, cl in coll_cases:
-            for i, s in enumerate(open_page(b, addr, coll, '')[:2]):
-                tag = f'uden rettigheder · Vis datamoduler {cl} · {addr} · {"direkte" if i == 0 else "genindlæst"}'
-                if coll == '1':
-                    expect_page(s, addr, tag)
-                else:
-                    check(s['view'] == 'quotes' and addr[1:] not in s['visible'] and addr not in s['nav'],
-                          f'{tag}: tilbudssiden, datamenuen er skjult (tilsigtet) ({s})')
-
+    # #183 (v1.40.0): afsnit 1 (rettigheder ikke slået til, ingen administrator) er udgået – med login er der altid en
+    # administrator (førstegangsopsætningen), og uden login vises login-siden.
     print('2) Rettigheder slået til – adressen åbner sin egen side, når profilen har adgang:')
     emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['employees']}
     st, r = call('POST', '/api/users/access', {'id': emps['Anna'], 'teams': ['renewal'], 'is_admin': True}, 'Anna'); assert st == 200, r

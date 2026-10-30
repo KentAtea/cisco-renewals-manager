@@ -67,7 +67,7 @@ api = lambda prof='', **a: call('GET', '/api/subscriptions?' + urllib.parse.urle
 check(api(ADMIN, scope='me', window='counts', show_declined='1')['total'] == 1 and api(REN, scope='me', window='counts', show_declined='1')['total'] == 1,
       'Serveren afgør "Mine aftaler" ud fra profilen (Anna: A, Bo: C)')
 check(api(REN, scope='me', me='Anna', window='counts', show_declined='1')['rows'][0]['sub_id'] == 'SubC0000001', 'Et navn sendt fra browseren ignoreres – profilen gælder')
-check(api('', scope='me', window='counts')['total'] == 0, 'Uden profil: ingen aftaler i "Mine aftaler"')
+check(crm_login.raw('GET', '/api/subscriptions?scope=me&window=counts')[0] == 401, 'Uden login: ingen aftaler (401)')   # #183
 sub = lambda sid: next(x for x in api(ADMIN, q=sid, window='all', show_inactive='1', show_declined='1')['rows'] if x['sub_id'] == sid)
 
 with sync_playwright() as p:

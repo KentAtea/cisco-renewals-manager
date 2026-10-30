@@ -69,7 +69,7 @@ st3, _ = call('POST', '/api/pmc/import', raw=PMC, profile=ADMIN, headers={'X-Fil
 check(st == 200 and st2 == 200 and st3 == 200, f'CCW-R-eksport og PMC-ark indlæst ({st}/{st2}/{st3})')
 api = lambda prof='', **a: call('GET', '/api/renewal?' + urllib.parse.urlencode(a), profile=prof)[1]
 check(api(ADMIN, scope='me')['total'] == 2 and api(REN, scope='me')['total'] == 3, 'Serveren afgør "Min arbejdsliste" ud fra profilen (Anna 2, Bo 3)')
-check(api('', scope='me')['total'] == 0, 'Uden profil: ingen linjer i Min arbejdsliste')
+check(crm_login.raw('GET', '/api/renewal?scope=me')[0] == 401, 'Uden login: ingen linjer (401)')   # #183
 check(api(REN, scope='me', me='Anna')['total'] == 3, 'Et navn sendt fra browseren ignoreres – profilen gælder')
 st, f = call('GET', '/api/renewal/facets?' + urllib.parse.urlencode({'scope': 'me'}), profile=ADMIN)
 check(st == 200 and f['udl']['90'] == 2 and f['cat']['in_progress'] == 1, f'Filterpanelets antal for Annas linjer ({st})')

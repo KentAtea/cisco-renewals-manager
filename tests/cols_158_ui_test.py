@@ -91,8 +91,8 @@ check(all('treatment' in r for r in by.values()), 'Tilbudsbehandling følger med
 
 print('1) /api/me/cols – serveren afgør profilen:')
 check(cols(ADMIN) == (200, {'profile': 'Anna', 'saved': False, 'cols': None}), 'Intet gemt for Anna: standarden')
-st, d = call('POST', '/api/me/cols', {'view': 'renewal', 'cols': ['sel', 'customer', 'kam']}, '')
-check(st == 403, f'Uden profil kan intet gemmes ({st})')
+st, d, _, _ = crm_login.raw('POST', '/api/me/cols', {'view': 'renewal', 'cols': ['sel', 'customer', 'kam']})
+check(st == 401, f'Uden login kan intet gemmes ({st})')   # #183: "uden profil" findes ikke længere – uden login 401
 st, d = call('POST', '/api/me/cols', {'view': 'renewal', 'cols': ['kam'], 'id': emps[REN], 'employee_id': emps[REN], 'profile': REN}, VIEWER)
 check(st == 200 and d['profile'] == 'Carl' and cols(REN)[1]['saved'] is False and cols(VIEWER)[1]['cols'] == ['kam'],
       'Et ID/navn fra browseren ignoreres – valget gemmes på den valgte profil; Carl (kun Se) må gemme sit eget')
