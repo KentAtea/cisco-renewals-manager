@@ -33,9 +33,10 @@ emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['em
 call('POST', '/api/users/access', {'id': emps['Anna'], 'teams': ['renewal'], 'is_admin': True}, 'Anna')
 st_bo = call('POST', '/api/users/access', {'id': emps['Bo'], 'teams': ['renewal'], 'is_admin': False,
                                             'perms': {'home': 'view', 'renewal': 'view', 'quotes_renewal': '', 'quotes_ea': ''}}, 'Anna')[0]
+LDOS = ['2029-01-31', '2029-01-31', '2029-05-31', '2029-05-31', '2030-06-30', '2030-06-30', '2030-06-30', '2030-06-30']
 def line(i, service, list_usd, net, end, **kw):
     x = {'product': f'TEST-PROD-{i}', 'serial': f'FOCT18700{i}', 'instance': f'18700{i}', 'qty': '1', 'service': service, 'major_minor': 'Major',
-         'start': '46000', 'end': end, 'net_usd': net, 'list_usd': list_usd, 'description': f'Opdigtet linje {i}', 'excluded': False, 'tier': 'Basic', 'line_dg': '20'}
+         'start': str(int(end) - 365), 'end': end, 'last_support': LDOS[i], 'net_usd': net, 'list_usd': list_usd, 'description': f'Opdigtet linje {i}', 'excluded': False, 'tier': 'Basic', 'line_dg': '20'}
     x.update(kw); return x
 L = [line(0, 'PSRT', '300.00', '100.00', '46365'),
      line(1, 'C4P', '500.00', '200.00', '46300', discount='10'),
@@ -135,6 +136,44 @@ with sync_playwright() as p:
     check(pg.inner_text('#summary') == sum0 and pg.inner_text('#preview') == pv0, 'Totaler og forhåndsvisning omfatter fortsat alle linjer')
     colmenu('service'); pg.fill('.cf-pop:not([hidden]) .cf-search', 'atea'); pg.wait_for_timeout(500); pg.click('.cf-pop:not([hidden]) .cf-ok'); pg.wait_for_timeout(700)
     check(rows() == [0, 2, 5], f'Valgt service indeholder "atea": kun PSRT-linjerne (Basic og Premium) ({rows()})')
+
+    print('4b) Datofiltre med dansk dato kan åbnes og justeres igen (review AFL-198-2):')
+    import datetime
+    def dk(v):
+        d = datetime.date.fromisoformat(v) if '-' in v else datetime.date(1899, 12, 30) + datetime.timedelta(int(v))
+        return d.strftime('%d-%m-%Y')
+    colmenu('status'); act('clear'); colmenu('service'); act('clear')
+    for col, field in (('ldos', 'last_support'), ('start', 'start'), ('end', 'end')):
+        lab = [dk(x[field]) for x in L]
+        def apply_search(term):
+            colmenu(col); pg.fill('.cf-pop:not([hidden]) .cf-search', term); pg.wait_for_timeout(500)
+            pg.click('.cf-pop:not([hidden]) .cf-ok'); pg.wait_for_timeout(700)
+        def reopen():
+            colmenu(col); pg.wait_for_timeout(300)
+            return (pg.locator('.cf-pop:not([hidden]) .cf-list input[data-i]').count(), pg.locator('.cf-pop:not([hidden]) .cf-list input[data-i]:checked').count(),
+                    pg.is_enabled('.cf-pop:not([hidden]) .cf-ok'))
+        apply_search(lab[0])
+        want = [i for i in range(8) if lab[i] == lab[0]]
+        check(rows() == want, f'{col}: søgning på {lab[0]} viser de matchende linjer ({rows()})')
+        n, k, ok = reopen()
+        check(n == 1 and k == 1 and ok, f'{col}: genåbnet – den matchende dato er markeret, og OK er aktiv ({n} værdier, {k} markeret, OK {ok})')
+        pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+        check(rows() == want, f'{col}: Escape ændrer ikke filteret')
+        years = {}
+        for v in set(lab): years.setdefault(v[-4:], set()).add(v)
+        year = max(years, key=lambda y: len(years[y]))
+        apply_search('-' + year)
+        inyear = [i for i in range(8) if lab[i].endswith(year)]
+        n, k, ok = reopen()
+        check(rows() == inyear and n == len(years[year]) >= 2 and k == n and ok, f'{col}: "-{year}" – alle {n} datoer markeret ved genåbning, OK aktiv')
+        first = min(years[year], key=lambda v: v[6:] + v[3:5] + v[:2])
+        pg.click('.cf-pop:not([hidden]) .cf-list input[data-i="0"]'); pg.click('.cf-pop:not([hidden]) .cf-ok'); pg.wait_for_timeout(700)
+        check(rows() == [i for i in inyear if lab[i] != first], f'{col}: justeret – {first} fravalgt, de øvrige datoer i {year} vises ({rows()})')
+        colmenu(col); act('clear')
+    check(rows() == list(range(8)), 'Datofiltrene er ryddet igen')
+    colmenu('status'); pg.click('.cf-pop:not([hidden]) .cf-list label:has-text("Fravalgt") input'); pg.click('.cf-pop:not([hidden]) .cf-ok'); pg.wait_for_timeout(700)
+    colmenu('service'); pg.fill('.cf-pop:not([hidden]) .cf-search', 'atea'); pg.wait_for_timeout(500); pg.click('.cf-pop:not([hidden]) .cf-ok'); pg.wait_for_timeout(700)
+    check(rows() == [0, 2, 5], 'Status- og servicefilteret er sat igen')
 
     print('5) Valgte linjer og massehandlinger:')
     pg.check('#selectAll'); pg.wait_for_timeout(500)

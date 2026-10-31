@@ -1319,7 +1319,7 @@ function sync(){const all=st.list.querySelector('[data-all]');if(!all)return;all
 async function fetchValues(){const id=++req,s=st,I=s.inst;s.list.innerHTML='<div class="hint">Henter værdier…</div>';
  try{const other={...I.f};delete other[s.col];const term=s.search.value.trim();const d=await I.o.fetchValues(s.col,term,other);if(id!==req||st!==s)return;
  s.values=d.values.map(x=>x.v);s.more=d.more;const f=I.f[s.col];
- s.checked=new Set(s.values.filter(v=>term&&!s.keepChecks?true:!f?true:f.in?f.in.includes(v):f.out?!f.out.includes(v):v.toLocaleLowerCase('da').includes(f.contains.toLocaleLowerCase('da'))));s.keepChecks=false;
+ s.checked=new Set(s.values.filter(v=>term&&!s.keepChecks?true:!f?true:f.in?f.in.includes(v):f.out?!f.out.includes(v):I.o.containsMatch?I.o.containsMatch(s.col,v,f.contains):v.toLocaleLowerCase('da').includes(f.contains.toLocaleLowerCase('da'))));s.keepChecks=false;   // #187: o.containsMatch = sidens eget "indeholder"-match
  s.list.innerHTML=`<label class="cf-all"><input type="checkbox" data-all> (Markér alle${term?' søgeresultater':''})</label>`+(d.values.length?d.values.map((x,i)=>`<label><input type="checkbox" data-i="${i}" ${s.checked.has(x.v)?'checked':''}> <span>${esc(I.label(s.col,x.v))}</span><small>${x.n.toLocaleString('da-DK')}</small></label>`).join(''):'<div class="hint">Ingen værdier</div>');
  s.note.textContent=d.more?`Viser de første 1.000 af ${d.distinct.toLocaleString('da-DK')} værdier. Brug søgefeltet for at finde flere.`:'';sync()}catch(e){if(id===req)s.list.innerHTML='<div class="hint">'+esc(e.message)+'</div>'}}
 return function(o){
@@ -5454,8 +5454,10 @@ window.Q187=(()=>{
  const rows=()=>calcRows&&calcRows.length===source.length?calcRows:source;
  const term=()=>$('search').value.trim().toLowerCase();
  const bySearch=(x,q)=>!q||[x.product,x.description,x.serial,x.service,x.instance].some(v=>String(v||'').toLowerCase().includes(q));
- const match=(col,f,x)=>{const v=val(col,x).v;if(f.in)return f.in.includes(v);if(f.out)return !f.out.includes(v);
-  const t=String(f.contains||'').toLocaleLowerCase('da');return v.toLocaleLowerCase('da').includes(t)||(DATES.includes(col)&&dlabel(v).toLocaleLowerCase('da').includes(t))};
+ // "indeholder": den gemte værdi eller (for datoer) den viste danske dato – samme match ved filtrering, søgning i værdierne
+ // og genskabelse af markeringerne, når filteret åbnes igen (review AFL-198-2)
+ const contains=(col,v,term)=>{const t=String(term||'').toLocaleLowerCase('da');return String(v).toLocaleLowerCase('da').includes(t)||(DATES.includes(col)&&dlabel(String(v)).toLocaleLowerCase('da').includes(t))};
+ const match=(col,f,x)=>{const v=val(col,x).v;if(f.in)return f.in.includes(v);if(f.out)return !f.out.includes(v);return contains(col,v,f.contains)};
  const passes=(x,filters,q)=>bySearch(x,q)&&Object.entries(filters).every(([c,f])=>match(c,f,x));
  const state={},sort={col:'',dir:''};
  function compute(list){const q=term();let ids=list.map((x,i)=>i).filter(i=>passes(list[i],state,q));
@@ -5465,11 +5467,10 @@ window.Q187=(()=>{
     return c?c*d:a[0]-b[0]}).map(a=>a[0])}
   return ids}
  const active=()=>!!(Object.keys(state).length||sort.col||term());
- const cf=makeColFilter({prefix:'q',table,cols:QCOLS.map(c=>c.fixed?null:c.key),clearIn:-1,dates:DATES,numeric:NUMS,state,sort,unsort:true,refocus:true,
+ const cf=makeColFilter({prefix:'q',table,cols:QCOLS.map(c=>c.fixed?null:c.key),clearIn:-1,dates:DATES,numeric:NUMS,state,sort,unsort:true,refocus:true,containsMatch:(col,v,t)=>contains(col,v,t),
   fetchValues:async(col,search,other)=>{const list=rows(),q=term(),cnt=new Map(),keys=new Map();
    list.forEach(x=>{if(!passes(x,other,q))return;const r=val(col,x);cnt.set(r.v,(cnt.get(r.v)||0)+1);if(!keys.has(r.v))keys.set(r.v,r.k!==undefined?r.k:r.v)});
-   const t=String(search||'').toLocaleLowerCase('da');
-   let vals=[...cnt.keys()].filter(v=>!t||v.toLocaleLowerCase('da').includes(t)||(DATES.includes(col)&&dlabel(v).toLocaleLowerCase('da').includes(t)));
+   let vals=[...cnt.keys()].filter(v=>!search||contains(col,v,search));
    vals.sort((a,b)=>{const x=keys.get(a),y=keys.get(b);if(x==null&&y==null)return String(a).localeCompare(String(b),'da');if(x==null)return 1;if(y==null)return -1;
     return typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),'da',{numeric:true})});
    return {values:vals.map(v=>({v,n:cnt.get(v)})),more:false,distinct:vals.length}},
