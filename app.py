@@ -1316,6 +1316,15 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/me':   # v1.25.0: profil, team og flueben · #183: profilen kommer fra login-sessionen
    with sqlite3.connect(DB) as c:self.respond(200,users.me(c,self.profile_name())|{'session':self.session_info(),'simulation':False})
    return
+  elif p=='/api/me/layout':   # #186: profilens layout på Min side (serveren afgør profilen og hvilke kort, den har adgang til)
+   from urllib.parse import parse_qs
+   page=parse_qs(urlparse(self.path).query).get('page',[''])[0]
+   try:
+    with sqlite3.connect(DB) as c:
+     users.require(c,self.profile_name(),'home');self.respond(200,users.get_layout(c,self.profile_name(),page))
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True})
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
   elif p=='/api/me/cols':   # #158: profilens kolonnevalg (serveren afgør profilen)
    from urllib.parse import parse_qs
    view=parse_qs(urlparse(self.path).query).get('view',[''])[0]
@@ -1808,6 +1817,15 @@ class Handler(BaseHTTPRequestHandler):
      # #174: Cisco-visningerne kan gemme alle CCW-R-kolonner, også overskrifter der kun findes i originalrækken (raw)
      if view.startswith('ccwr_'):allowed=ccwr_lines.view_cols(DB,view[5:])
      self.respond(200,users.set_cols(c,self.profile_name(),view,d.get('cols'),allowed,reset=bool(d.get('reset'))))
+    return
+   if p=='/api/me/layout':   # #186: Færdig (rækkefølge + skjulte) eller "beskeden om nye kort er vist" – kun egen profil, kun visning
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>5000:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length));page=str(d.get('page',''))
+    with sqlite3.connect(DB) as c:
+     users.require(c,self.profile_name(),'home')
+     if d.get('notice'):self.respond(200,users.note_new_cards(c,self.profile_name(),page))
+     else:self.respond(200,users.set_layout(c,self.profile_name(),page,d.get('order'),d.get('hidden'),reset=bool(d.get('reset'))))
     return
    if p=='/api/me/menu':   # #167: Min menu – skjulte menupunkter på egen profil (ingen ID fra browseren, ingen adgangsændring)
     length=int(self.headers.get('Content-Length','0'))

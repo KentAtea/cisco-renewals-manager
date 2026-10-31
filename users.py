@@ -272,6 +272,161 @@ def set_menu(c, name, hidden, reset=False):
     return get_menu(c, name)
 
 
+# #186 (ejerens beslutninger 31-10-2026, designspec forslag A): personligt layout på Min side – rækkefølge og skjulte kort
+# pr. profil og side (Min uge = 'home', EA – Min side = 'ea'). Kun et visningsvalg: rører aldrig tal, regler eller adgang.
+# Kort uden adgang findes hverken i svaret eller tæller med; deres gemte plads bevares, så de kommer tilbage på samme sted.
+# Et kort, der ikke står i den gemte rækkefølge (et nyt kort), lægges nederst og synligt med mærket "Nyt" (14 dage).
+# Uden gemt layout (eller efter Gendan standard) gælder standardrækkefølgen. Serveren afgør profilen.
+# (nøgle, navn, bredde, funktioner – adgang til mindst én; tom = alle med adgang til Min side). Rækkefølgen = standard.
+LAYOUT_CARDS = {
+    'home': (('tasks', 'Dine opgaver', 'full', ('renewal', 'subs')),
+             ('period', 'Status i kvartalet', 'full', ('renewal',)),
+             ('act_r', 'Kunder at tage fat i · Fornyelser', 'half', ('renewal',)),
+             ('act_s', 'Kunder at tage fat i · Subscriptions', 'half', ('subs',)),
+             ('quotes', 'Tilbud der afventer kunden', 'full', ('quotes_renewal', 'quotes_ea')),
+             ('forecast', 'Prognose', 'half', ('renewal',)),
+             ('targets', 'Kvartalsmål', 'half', ('renewal',)),
+             ('fun', 'Konkurrence og dagens joke', 'full', ())),
+    'ea': (('ea_quotes', 'EA-tilbud', 'half', ('quotes_ea',)),
+           ('ea_finder', 'EA Opportunity Finder – udsnit', 'half', ('ea_finder',)),
+           ('ea_joke', 'Dagens joke', 'full', ())),
+}
+# Kort med fast plads: kan skjules, men ikke flyttes (Ugens postmand i sidehovedet – kun Min uge).
+LAYOUT_FIXED = {'home': (('postman', 'Ugens postmand'),), 'ea': ()}
+LAYOUT_PAGE_NAMES = {'home': 'Min uge', 'ea': 'EA – Min side'}
+LAYOUT_NEW_DAYS = 14
+
+
+def _layout_page(page):
+    if page not in LAYOUT_CARDS:
+        raise ValueError('Ukendt side')
+    return page
+
+
+def _layout_allowed(c, name, page):
+    """Kortnøgler (flytbare + faste), profilen har adgang til, i standardrækkefølge."""
+    ok = lambda funcs: not funcs or any(can(c, name, f) for f in funcs)
+    return [k for k, _l, _w, funcs in LAYOUT_CARDS[page] if ok(funcs)], [k for k, _l in LAYOUT_FIXED[page]]
+
+
+def _layout_stored(c, emp_id, page):
+    r = c.execute('SELECT value FROM user_prefs WHERE employee_id=? AND key=?', (emp_id, 'layout.' + page)).fetchone()
+    try:
+        v = json.loads(r[0]) if r else None
+    except ValueError:
+        v = None
+    if not isinstance(v, dict) or not isinstance(v.get('order'), list):
+        return None
+    known = {k for k, *_x in LAYOUT_CARDS[page]}
+    fixed = {k for k, _l in LAYOUT_FIXED[page]}
+    order = list(dict.fromkeys(k for k in v['order'] if isinstance(k, str) and k in known))
+    hidden = [k for k in (v.get('hidden') or []) if isinstance(k, str) and (k in known or k in fixed)]
+    since = v.get('new_since') if isinstance(v.get('new_since'), dict) else {}
+    since = {k: d for k, d in since.items() if k in known and isinstance(d, str) and len(d) == 10}
+    return {'order': order, 'hidden': list(dict.fromkeys(hidden)), 'new_since': since}
+
+
+def _today(today=None):
+    import datetime as _dt
+    import os as _os
+    if today:
+        return today
+    t = _os.environ.get('CRM_TEST_TODAY', '')   # kun til test (som behandlingsfristen #64)
+    try:
+        return _dt.date.fromisoformat(t) if t else _dt.date.today()
+    except ValueError:
+        return _dt.date.today()
+
+
+def get_layout(c, name, page, today=None):
+    """{'profile','page','saved','cards':[{key,label,width}],'fixed':[{key,label}],'order','hidden','new','notice','default'}.
+    order = de flytbare kort, profilen har adgang til, i profilens rækkefølge (nye kort nederst). new = kort med mærket "Nyt";
+    notice = nye kort, hvis besked ikke er vist endnu (vises én gang)."""
+    import datetime as _dt
+    _layout_page(page)
+    allowed, fixed = _layout_allowed(c, name, page)
+    labels = {k: (lbl, w) for k, lbl, w, _f in LAYOUT_CARDS[page]}
+    out = {'page': page, 'page_name': LAYOUT_PAGE_NAMES[page], 'profile': '', 'saved': False,
+           'cards': [{'key': k, 'label': labels[k][0], 'width': labels[k][1]} for k in allowed],
+           'fixed': [{'key': k, 'label': lbl} for k, lbl in LAYOUT_FIXED[page]],
+           'default': list(allowed), 'order': list(allowed), 'hidden': [], 'new': [], 'notice': []}
+    p = profile(c, name)
+    if not p:
+        return out
+    out['profile'] = p['name']
+    st = _layout_stored(c, p['id'], page)
+    if not st:
+        return out
+    t = _today(today)
+    order = [k for k in st['order'] if k in allowed]
+    fresh = [k for k in allowed if k not in st['order']]
+    new = []
+    for k in fresh:
+        d = st['new_since'].get(k)
+        try:
+            age = (t - _dt.date.fromisoformat(d)).days if d else 0
+        except ValueError:
+            age = 0
+        if age < LAYOUT_NEW_DAYS:
+            new.append(k)
+    out.update(saved=True, order=order + fresh, hidden=[k for k in st['hidden'] if k in allowed or k in fixed],
+               new=new, notice=[k for k in fresh if k not in st['new_since']])
+    return out
+
+
+def _layout_write(c, emp_id, page, order, hidden, since):
+    c.execute('INSERT INTO user_prefs(employee_id,key,value) VALUES(?,?,?) ON CONFLICT(employee_id,key) DO UPDATE SET value=excluded.value',
+              (emp_id, 'layout.' + page, json.dumps({'order': order, 'hidden': hidden, 'new_since': since})))
+
+
+def set_layout(c, name, page, order, hidden, reset=False):
+    """Gem profilens layout (Færdig). Kun kendte kort med adgang tages fra browseren; kort uden adgang beholder deres gemte
+    plads og skjult-markering. Svarer layoutet til standarden (Gendan standard + Færdig), fjernes det gemte valg."""
+    _layout_page(page)
+    p = profile(c, name)
+    if not p:
+        raise Forbidden('Vælg din profil først. Layoutet gemmes på profilen.')
+    if reset:
+        c.execute('DELETE FROM user_prefs WHERE employee_id=? AND key=?', (p['id'], 'layout.' + page))
+        return get_layout(c, name, page)
+    if not isinstance(order, list) or not isinstance(hidden, list) or len(order) > 50 or len(hidden) > 50:
+        raise ValueError('Ugyldigt layout')
+    allowed, fixed = _layout_allowed(c, name, page)
+    new_order = list(dict.fromkeys(k for k in order if isinstance(k, str) and k in allowed))
+    new_order += [k for k in allowed if k not in new_order]   # et kort med adgang, som browseren ikke sendte, står nederst
+    new_hidden = [k for k in dict.fromkeys(hidden) if isinstance(k, str) and (k in allowed or k in fixed)]
+    st = _layout_stored(c, p['id'], page) or {'order': [], 'hidden': [], 'new_since': {}}
+    # kort uden adgang: samme plads efter det nærmeste kort foran dem i den gamle rækkefølge
+    prev = None
+    for k in st['order']:
+        if k not in allowed:
+            new_order.insert(new_order.index(prev) + 1 if prev in new_order else 0, k)
+        prev = k
+    new_hidden += [k for k in st['hidden'] if k not in allowed and k not in fixed and k not in new_hidden]
+    since = {k: d for k, d in st['new_since'].items() if k not in new_order}
+    if [k for k in new_order if k in allowed] == allowed and not new_hidden:   # = standard for profilen
+        c.execute('DELETE FROM user_prefs WHERE employee_id=? AND key=?', (p['id'], 'layout.' + page))
+    else:
+        _layout_write(c, p['id'], page, new_order, new_hidden, since)
+    return get_layout(c, name, page)
+
+
+def note_new_cards(c, name, page, today=None):
+    """Beskeden om nye kort er vist: husk datoen (mærket "Nyt" forsvinder efter 14 dage). Ændrer ikke rækkefølgen."""
+    _layout_page(page)
+    p = profile(c, name)
+    if not p:
+        raise Forbidden('Vælg din profil først. Layoutet gemmes på profilen.')
+    st = _layout_stored(c, p['id'], page)
+    lay = get_layout(c, name, page, today)
+    if st and lay['notice']:
+        since = dict(st['new_since'])
+        for k in lay['notice']:
+            since[k] = _today(today).isoformat()
+        _layout_write(c, p['id'], page, st['order'], st['hidden'], since)
+    return get_layout(c, name, page, today)
+
+
 def _legacy_set_access(c, actor_name, employee_id, teams, is_admin, perms=None, reset=False):
     """Administrator sætter teams og administratorret for én medarbejder. Den sidste aktive administrator kan ikke
     fjernes. Køres i én skrivetransaktion, så to samtidige ændringer ikke kan fjerne den sidste administrator."""
