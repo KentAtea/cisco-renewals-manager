@@ -97,6 +97,37 @@ with sync_playwright() as p:
     check(st == 200, 'Profilen er uændret efter brug af vejledningen')
     check(not errs, f'Ingen JS-fejl ({errs[:2]})')
     ctx.close()
+
+    print('5) PR B – tilbudssiderne og Indstillinger (kun udseende):')
+    for w in (1440, 375):
+        ctx = crm_login.browser_context(br, viewport={'width': w, 'height': 900})
+        pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+        pg.goto(B + '/'); pg.wait_for_timeout(1500)
+        crm_login.nav(pg, '#createPanel', 'renewal'); pg.wait_for_timeout(1000)
+        lab = pg.evaluate("[...document.querySelectorAll('.crm-steplabel')].map(e=>e.innerText.trim())")
+        check(lab == ['RENEWAL TILBUD · TRIN 1 AF 3', 'RENEWAL TILBUD · TRIN 2 AF 3', 'RENEWAL TILBUD · TRIN 3 AF 3'], f'{w} px: trin som label over Opret tilbud, Servicelinjer og Gemte tilbud ({lab})')
+        check(pg.inner_text('#quoteCustomerHeading') == 'Opret tilbud', 'Overskriften er "Opret tilbud" uden trinnummer')
+        tv = pg.locator('#createPanel > .crm-testver')
+        check(tv.count() == 1 and tv.is_visible() and 'TESTVERSION:' in tv.inner_text() and pg.evaluate("document.querySelector('#createPanel').firstElementChild.classList.contains('crm-testver')"),
+              'TESTVERSION står øverst på tilbudssiden med samme tekst')
+        check(all(pg.locator(s).count() == 1 for s in ('#dropzone', '#file', '#createQuote', '#save', '#showPreview', '#downloadPdf', '#downloadCustomer', '#downloadJournal', '#lineTable')),
+              'Træk-fil-feltet, Opret tilbud, Gem og eksportknapperne findes uændret')
+        check(pg.evaluate('document.documentElement.scrollWidth') <= w, f'{w} px: ingen vandret rulning på tilbudssiden')
+        crm_login.nav(pg, '#createPanel', 'ea'); pg.wait_for_timeout(1000)
+        lab = pg.evaluate("[...document.querySelectorAll('.crm-steplabel')].map(e=>e.innerText.trim())")
+        check(lab and all(l.startswith('CISCO EA TEAM · TRIN') for l in lab), f'EA-tilbud: label "Cisco EA Team · Trin …" ({lab[:1]})')
+        crm_login.nav(pg, '#renewalPanel'); pg.wait_for_timeout(1200)
+        check(not pg.locator('.crm-testver').is_visible(), 'TESTVERSION vises ikke på de andre sider')
+        crm_login.nav(pg, '#settingsPanel'); pg.wait_for_timeout(800)
+        for t in ('data', 'profil'):
+            pg.click(f'#settingsTabs [data-tab={t}]'); pg.wait_for_timeout(600)
+            sel = pg.get_attribute(f'#settingsTabs [data-tab={t}]', 'aria-selected')
+            bb = pg.evaluate(f"getComputedStyle(document.querySelector('#settingsTabs [data-tab={t}]')).borderBottomWidth")
+            sw = pg.evaluate('document.documentElement.scrollWidth')
+            check(sel == 'true' and bb == '3px' and sw <= w, f'{w} px: fanen {t} vælges, er understreget og uden vandret rulning ({sel}, {bb}, {sw})')
+        check(not errs, f'Ingen JS-fejl ({errs[:2]})')
+        if w == 375: pg.screenshot(path='shots/stilb_190_settings_375.png')
+        ctx.close()
     br.close()
 
 print()

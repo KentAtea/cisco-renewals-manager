@@ -78,6 +78,28 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.41.0 – Hele programmet i stil B (#190, 31-10-2026)
+**Programmet har fået et samlet, roligt udseende: mørk menu til venstre, hvid toplinje og de samme byggeklodser på alle
+sider.** Designspec og tillæg 1 er godkendt af ejeren 30-10-2026, version og udviklingsstart 30–31-10-2026. Bygget i PR #193
+(ramme og byggeklodser) og PR B (tilbudssiderne og Indstillinger). Intet ændrer, hvad en side eller knap gør.
+
+- **Menuen:** mørk, med Atea- og Cisco-logo øverst. Samme punkter, kategorier og rækkefølge som før. Min menu og
+  Gentegningskladder virker som før. Ikonerne er fjernet; underteksten står, når musen holdes over, og under sidens overskrift.
+  Indstillinger og versionen står nederst.
+- **Toplinjen:** Find enhed, klokken, **Hjælp (?)** (ny kort vejledning med de vigtigste områder), Se som … (kun
+  administrator), navn og Log ud.
+- **Smal skærm (fx telefon):** menuen ligger bag knappen **Menu** og åbner fra venstre. Navn, Se som … og Log ud står nederst
+  i menuen. Søgeikonet åbner Find enhed.
+- **Knapper:** de fleste er hvide. Kun hovedhandlinger som Gem, Opret og Bekræft er grønne; farlige handlinger som Annullér
+  booking er røde. Deaktiverede knapper er grå.
+- **Tilbudssiderne:** "Renewal tilbud · Trin 1 af 3" står over overskriften, trinnene står i hver sin kasse, og
+  TESTVERSION-beskeden står øverst på tilbudssiderne (ikke længere nederst på alle sider).
+- **Indstillinger:** fanerne er understregede, og afsnittene står i hvide kasser.
+- **Tastatur:** "Gå til indhold" er første tryk på Tab. Fokus er tydeligt også i den mørke menu.
+- Uændret: data, tal, kolonner, filtre, rettigheder, statusregler, import, eksport og arbejdsgange.
+
+Tests: `tests/stilb_190_ui_test.py` (ny) og de eksisterende brugerfladetests (tilpasset menuen som skuffe på smal skærm).
+
 # v1.40.0 – Lokal login (#183, 30-10-2026)
 **Programmet kræver nu login med initialer og adgangskode, før man kan se eller ændre data.** Ejerens krav på #183. Version,
 design B og reglerne er godkendt af ejeren 30-10-2026. Bygget i PR #191 (server) og PR B (skærmene) og leveres samlet.
