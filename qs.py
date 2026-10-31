@@ -58,6 +58,9 @@ HEADERS = collections.OrderedDict([
     ('otrr_adjusted', 'OTRR Adjusted Renewed'),
     ('lookup_customer', 'Look-Up Customer Name'),
     ('debitor_name', 'Debitor Navn'),
+    # #185 (v1.44.0): nyere QS-filer har også debitornummeret. Gemmes kun som særskilt QS-kildefelt pr. linje – bruges
+    # aldrig til match eller kundekobling, og det er ikke et krævet felt (gamle filer uden kolonnen læses som før).
+    ('debitor_no', 'Debitor Nummer'),
     ('owner', 'Service Ansvarlig'),
     ('kam', 'KAM'),
     ('offer', 'Tilbuds nr.'),
@@ -129,6 +132,12 @@ def _setup(c):
     # Én række pr. QS-linje (instans/serie+produkt og fornyelse). Felterne er de seneste IKKE-tomme værdier fra QS.
     c.execute(f'CREATE TABLE IF NOT EXISTS qs_lines (id INTEGER PRIMARY KEY, uid TEXT UNIQUE, ident TEXT, end_iso TEXT, {cols}, '
               'row_number INTEGER, first_import INTEGER, last_import INTEGER, match_state TEXT, match_ident TEXT, match_note TEXT)')
+    # #185: en database fra før et nyt QS-felt får kolonnen tilføjet (kun tilføjelse – intet slettes eller omskrives;
+    # eksisterende linjer får en tom værdi, indtil en QS-fil med feltet importeres).
+    have = {r[1] for r in c.execute('PRAGMA table_info(qs_lines)')}
+    for f in FIELDS:
+        if f not in have:
+            c.execute(f'ALTER TABLE qs_lines ADD COLUMN {f} TEXT')
     c.execute('CREATE INDEX IF NOT EXISTS qs_lines_ident ON qs_lines(ident)')
     # Feltændringer mellem importer – kan kun tilføjes til (fx tidligere QS-tilbudsnumre kan spores)
     c.execute('CREATE TABLE IF NOT EXISTS qs_field_log (id INTEGER PRIMARY KEY, line_id INTEGER, import_id INTEGER, field TEXT, '
@@ -623,6 +632,9 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
             raise Stale(STALE_MSG)
         data = json.loads(payload)
         records = data['records']
+        for rec in records:   # #185: en forhåndsvisning fra før et nyt felt – det manglende felt er tomt (overskriver intet)
+            for f in FIELDS:
+                rec.setdefault(f, '')
         canon = canon or renewal._employees(c)
         plan, counts, _, _ = _plan(c, records, canon)
         now = datetime.datetime.now().isoformat(timespec='seconds')
