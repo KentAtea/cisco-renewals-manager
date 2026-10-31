@@ -81,6 +81,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('ccwr_index_175_test', [], ()),   # #175: det smalle indeks – opstart, hvem bruger det, stor import og fejlet import
     ('ccwr_speed_test', [], ()),   # #175: hastighed og resultat-lighed i Cisco-visningerne (60.000 opdigtede linjer, egen database)
     ('home_178_test', [], ()),   # #178: Min side – statusvalg i "Kunder at tage fat i" og ny Subscriptions-kasse (serverdelen)
+    ('home_186_test', [], ()),   # #186: Min side – personligt layout pr. profil og side (serverdelen)
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
@@ -124,6 +125,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('stilb_190_ui_test', [], (S, F, B)),          # #190: stil B – Gå til indhold, skuffe, Se som … fra skuffen (tastatur), Hjælp (?) – egen tom database
     ('cols_174_ui_test', [], (S, F, B)),           # #174: rene Cisco-visninger, lang kolonneliste, Find enhed, 375 px – egen tom database
     ('home_178_ui_test', [], (S, F, B)),           # #178: Min side – to kasser med statusvalg, klik videre, 375 px – egen tom database
+    ('home_186_ui_test', [], (S, F, B)),           # #186: Min side – Tilpas siden (træk, pile, tastatur, skjul/vis, Nyt, forlad-dialog, Se som, 375 px) – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra

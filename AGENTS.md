@@ -638,6 +638,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Periodestatus i brugerfladen: kvartalsvalg i panel og chips (samme valg), periodekort, tidligere periode skrivebeskyttet, "Vis fravalgte" fra, Min side "Status i kvartalet", 375 px (#153 PR B, v1.39.6) | med server (tom database): `python tests/period_status_ui_test.py` |
 | Min side B1: opgavekort og chips = de tidligere KPI'er, faner Mine/Teamets tal, klik, tilstande og 375 px (#146 Del C, v1.39.5) | med server (tom database): `python tests/home_b1_ui_test.py` · regression: `python tests/home_access_test.py` · `python tests/home_speed_ui_test.py` |
 | Min side: "Kunder at tage fat i" for Fornyelser og Subscriptions med statusvalg Ikke behandlet / I gang, tal før top-12, klik med samme afgrænsning, adgang, 375 px (#178) | `python tests/home_178_test.py` · med server (tom database): `python tests/home_178_ui_test.py` |
+| Min side – personligt layout (#186): rækkefølge og skjulte kort pr. profil og side (Min uge / EA – Min side), kort uden adgang, nye kort nederst med "Nyt", Tilpas siden (træk, pile, tastatur, Skjulte kort, Gendan standard, Annullér, Færdig, forlad-dialog, tom tilstand), "Se som …" låst, 375 px | `python tests/home_186_test.py` · med server (tom database): `python tests/home_186_ui_test.py` · regression: `python tests/home_b1_ui_test.py` · `python tests/home_178_ui_test.py` · `python tests/postman_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
@@ -915,6 +916,15 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `customer`/`eto`/`cat`, Subscriptions via `customer`/`cats`/`to` og – i den gamle PMC-tilstand – PMC-arket via
   `customer`/`cats`/`to` (`pmc._where`, SQL-funktionen `CATEGORY` = `statuses.category`) (kun afgrænsning af listen). Kassen sendes og vises ikke uden
   adgang til modulet. Kolonnen "Uden status" er erstattet af mærkerne "N Ikke behandlet"/"N I gang"; "N udløbet" er orange.
+- **Min side – personligt layout (#186, ejerens beslutninger 31-10-2026, designspec forslag A):** defineres i `users.py`
+  (`LAYOUT_CARDS`, `LAYOUT_FIXED`, `get_layout`/`set_layout`/`note_new_cards`; nøglerne `layout.home` og `layout.ea` i
+  `user_prefs`) og `/api/me/layout` (GET/POST, kræver Se på Min side; serveren afgør profilen – spærret under "Se som …").
+  Kun visning: rækkefølge og skjulte kort ændrer aldrig tal, klik, statusvalg eller adgang. Kort uden adgang findes hverken i
+  svaret eller på siden, men beholder deres gemte plads. Et kort, der ikke står i det gemte layout (et nyt kort), lægges
+  nederst og synligt med "Nyt" (besked én gang, mærket i 14 dage eller til Færdig); uden gemt layout gælder standarden.
+  Gendan standard + Færdig fjerner det gemte valg. Ugens postmand har fast plads (kan kun skjules). Brugerfladen: kortene er
+  `data-hcard` i `#homeLayout` / `#crmEaLayout` og styres kun af scriptet `#186` sidst i `index.html`. Et nyt kort tilføjes
+  i `LAYOUT_CARDS` og som `data-hcard` på siden. Knappen "Vis konkurrence og dagens joke" og browservalget `crm_fun` er udgået.
 - **Periodestatus og fælles optælling (#153, ejerens beslutninger 27-10-2026):** defineres i `period_status.py`; formlen
   kun i `statuses.measure`. Status og tal i et vindue (datointerval eller ét/flere Cisco-kvartaler, `home._quarter_bounds`)
   følger den konkrete fornyelse med udløb i vinduet – ikke bookingdatoen. En fornyelse = (art, linjens ident eller
