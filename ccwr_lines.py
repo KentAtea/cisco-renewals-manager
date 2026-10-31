@@ -8,6 +8,9 @@ Local only. The export from CCW-R -> Subscriptions & Services -> Assets -> Expor
 2. confirm(): the staged lines are merged into ccwr_lines. Lines are never deleted;
    lines missing from a new export of the same category are only marked
    "ikke i seneste eksport" (in_latest=0).
+   Eneste undtagelse (#200, ejerens beslutning 31-10-2026): i Services (kategorien 'service') indlæses minor-linjer
+   uden Service SKU ikke, og allerede gemte sådanne nul-linjer slettes ved en Services-upload – undtagen linjer med
+   brugerdata (se minor_plan/_protected). Licenser, Subscriptions og Udækkede enheder er ikke omfattet.
 
 Category rules (confirmed against the three real exports, 17.10.2026):
 - Service SKU starting with CON-                      -> service
@@ -25,6 +28,7 @@ any category where the file holds less than half of the customers already known,
 customers in the file are marked "ikke i seneste eksport" for 'uncovered'; covered lines in a partial file are
 only added/updated, never flagged – other customers and lines are left untouched.
 """
+import activity
 import colfilter
 import history
 import sqlite3, zipfile, io, re, json, datetime, posixpath, uuid, os, threading
@@ -216,6 +220,106 @@ def classify(row):
     return 'unknown'
 
 
+# #200 (ejerens beslutning 31-10-2026): en minor-linje uden Service SKU i Services er en nul-linje. Den indlæses ikke, og
+# allerede gemte slettes ved en Services-upload. Gælder også med kontraktnummer eller serviceniveau. Kun kategorien 'service'.
+EMPTY_SKU = ('', '-', '--')
+NULL_MINOR_SQL = ("lower(trim(COALESCE(major_minor,''))) LIKE 'minor%' "
+                  "AND trim(COALESCE(service_sku,'')) IN ('','-','--')")
+PROTECT_SHOW = 200   # så mange beskyttede linjer vises; antallet er altid det fulde
+
+
+def is_null_minor(row):
+    """Minor-linje (kolonnen Major/Minor) uden Service SKU."""
+    return (str(row.get('major_minor') or '').strip().casefold().startswith('minor')
+            and str(row.get('service_sku') or '').strip() in EMPTY_SKU)
+
+
+def _protected(c, rows):
+    """{line_key: [årsager]} for gemte nul-linjer, som en bruger har lavet noget på – de slettes aldrig (#200).
+    Kun aflæsning. Kobles som resten af programmet på instans-/serienummer (aldrig kundenavn). Mangler en tabel
+    (ny database), er der intet at beskytte fra den."""
+    def keys(sql, args=()):
+        try:
+            return {str(r[0]) for r in c.execute(sql, args) if r[0]}
+        except sqlite3.OperationalError:
+            return set()
+    edits = keys("SELECT ident FROM renewal_edits WHERE trim(COALESCE(customer_status,''))<>'' OR trim(COALESCE(comment,''))<>''")
+    hist = keys("SELECT key FROM period_history WHERE kind='line'")
+    basket = keys('SELECT ident FROM basket_lines') | keys('SELECT ident FROM basket_compare_lines')
+    booking = keys('SELECT ident FROM quote_line_sync')
+    pmc_i, pmc_s = set(), set()
+    try:
+        imp = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
+        for inst, ser in c.execute("SELECT instance,serial FROM pmc_rows WHERE import_id=? AND (trim(COALESCE(customer_status,''))<>'' "
+                                   "OR trim(COALESCE(comment,''))<>'')", (imp,)):
+            if history._norm(inst):
+                pmc_i.add(history._norm(inst))
+            if history._norm(ser):
+                pmc_s.add(history._norm(ser))
+    except sqlite3.OperationalError:
+        pass
+    quote = set()
+    try:
+        for (lines,) in c.execute('SELECT lines FROM quotes'):
+            try:
+                items = json.loads(lines or '[]')
+            except (ValueError, TypeError):
+                continue
+            for ln in items if isinstance(items, list) else ():
+                if isinstance(ln, dict):
+                    if history._norm(ln.get('instance')):
+                        quote.add('I:' + history._norm(ln.get('instance')))
+                    elif history._norm(ln.get('serial')):
+                        quote.add('S:' + history._norm(ln.get('serial')))
+    except sqlite3.OperationalError:
+        pass
+    out = {}
+    for line_key, inst, ser, prod in rows:
+        ident = history.ident(inst, ser, prod)
+        i, s = history._norm(inst), history._norm(ser)
+        why = []
+        if ident in edits or (i and i in pmc_i) or (s and s in pmc_s):
+            why.append('Status/kommentar')
+        if ident in hist:
+            why.append('Tidligere periode')
+        if ident in basket:
+            why.append('Gentegningskladde')
+        if (i and 'I:' + i in quote) or (s and 'S:' + s in quote):
+            why.append('Tilbud')
+        if ident in booking:
+            why.append('Booking')
+        if why:
+            out[line_key] = why
+    return out
+
+
+def minor_plan(c):
+    """Gemte nul-linjer i Services: (line_keys der må slettes, beskyttede linjer [{...}]). Kun aflæsning (#200)."""
+    rows = c.execute(f"SELECT line_key,instance,serial,product,end_customer_name FROM ccwr_lines WHERE category='service' AND {NULL_MINOR_SQL}").fetchall()
+    prot = _protected(c, [r[:4] for r in rows]) if rows else {}
+    delete = [r[0] for r in rows if r[0] not in prot]
+    protected = [{'customer': r[4] or '', 'product': r[3] or '', 'serial': r[2] or '', 'instance': r[1] or '', 'reasons': prot[r[0]]}
+                 for r in rows if r[0] in prot]
+    protected.sort(key=lambda x: (x['customer'].casefold(), x['product'], x['serial'], x['instance']))
+    return delete, protected
+
+
+def purge_pending(db, token, force_category=''):
+    """Sletter en bekræftelse af denne forhåndsvisning gemte nul-linjer? Bruges til sikkerhedskopien før (#200)."""
+    with sqlite3.connect(db) as c:
+        if not _services_upload(c, str(token or ''), force_category):
+            return False
+        return bool(minor_plan(c)[0])
+
+
+def _services_upload(c, token, force_category):
+    """Indeholder importen Services-linjer (efter brugerens valg af Line Category)?"""
+    if force_category in ('license', 'subscription'):
+        return False
+    cond = "category<>'uncovered'" if force_category == 'service' else "category='service'"
+    return c.execute(f'SELECT 1 FROM ccwr_stage WHERE token=? AND {cond} LIMIT 1', (token,)).fetchone() is not None
+
+
 def _col_index(ref):
     letters = re.match(r'[A-Z]+', ref or '')
     if not letters:
@@ -299,6 +403,7 @@ def preview(db, blob, filename):
     counts = {k: 0 for k in CATEGORIES}
     statuses = {}
     diag = {}
+    null_auto = null_service = 0   # #200: nul-linjer, hvis Line Category er automatisk / Services
     batch = []
     seen = {}
     total = 0
@@ -330,6 +435,9 @@ def preview(db, blob, filename):
                 raise ValueError(f'Filen har for mange rækker (maks. {MAX_ROWS:,}'.replace(',', '.') + '). Del eksporten i to i CCW-R, fx efter slutdato.')
             cat = classify(row)
             counts[cat] += 1
+            if cat != 'uncovered' and is_null_minor(row):
+                null_service += 1
+                null_auto += cat == 'service'
             st = row['status'] or '(tom)'
             statuses[st] = statuses.get(st, 0) + 1
             if True:
@@ -354,6 +462,11 @@ def preview(db, blob, filename):
             raise ValueError('Ingen linjer fundet i filen')
     with sqlite3.connect(db) as c:
         partial = _partial(c, token)
+        delete, protected = minor_plan(c)
+    # #200: hvad en bekræftelse gør med minor-linjer uden Service SKU – pr. valg af Line Category. Intet er ændret endnu.
+    minor = {'skip': {'auto': null_auto, 'service': null_service, 'license': 0, 'subscription': 0},
+             'applies': {'auto': counts['service'] > 0, 'service': total > counts['uncovered'], 'license': False, 'subscription': False},
+             'delete': len(delete), 'protected_count': len(protected), 'protected': protected[:PROTECT_SHOW]}
     missing = [label for label in FIELDS.values() if label not in header.values()]
     top = max(('service', 'license', 'subscription'), key=lambda k: counts[k])
     suggested = top if counts[top] >= 0.8 * total and counts['uncovered'] == 0 else 'auto'
@@ -363,7 +476,7 @@ def preview(db, blob, filename):
     return {'suggested': suggested, 'diagnostics': diag_rows, 'token': token, 'filename': filename, 'rows': total, 'counts': counts,
             'labels': LABELS, 'statuses': statuses, 'report_date': meta.get('date', ''),
             'columns': len(header), 'missing_columns': missing,
-            'standard_report': len(header) < 20, 'partial': partial}
+            'standard_report': len(header) < 20, 'partial': partial, 'minor_no_sku': minor}
 
 
 def _partial(c, token):
@@ -394,8 +507,31 @@ def confirm(db, token, filename='', report_date='', force_category=''):
                 raise ValueError('Ukendt kategori')
             # The user states which Line Category filter was used in CCW-R; that is Cisco's own category.
             c.execute("UPDATE ccwr_stage SET category=? WHERE token=? AND category<>'uncovered'", (force_category, token))
-        partial = _partial(c, token)
+        # #200: en Services-upload. Nul-linjerne (minor uden Service SKU) indlæses ikke …
+        services = _services_upload(c, token, force_category)
+        skipped = c.execute(f"DELETE FROM ccwr_stage WHERE token=? AND category='service' AND {NULL_MINOR_SQL}", (token,)).rowcount
+        n -= skipped
         c.execute("UPDATE ccwr_stage SET line_key=category||'|'||line_key WHERE token=?", (token,))
+        # … og allerede gemte slettes – i denne transaktion, før historikken og indlæsningen, og aldrig linjer med brugerdata.
+        # En gemt linje med samme nøgle som en linje i filen (som nu har Service SKU) bliver opdateret i stedet.
+        deleted, protected = 0, []
+        if services:
+            delete, protected = minor_plan(c)
+            staged_keys = {r[0] for r in c.execute("SELECT line_key FROM ccwr_stage WHERE token=? AND category='service'", (token,))}
+            delete = [k for k in delete if k not in staged_keys]
+            for i in range(0, len(delete), 500):
+                part = delete[i:i + 500]
+                deleted += c.execute(f'DELETE FROM ccwr_lines WHERE line_key IN ({",".join("?" for _ in part)})', part).rowcount
+            if skipped or deleted or protected:
+                activity.setup(c)
+                activity.log(c, 'ccwr_minor_purged', 'import', str(filename)[:160], source='import', ref=str(filename)[:160],
+                             details={'frasorteret': skipped, 'slettet': deleted, 'beskyttet': len(protected)})
+        minor = {'skipped': skipped, 'deleted': deleted, 'protected_count': len(protected), 'protected': protected[:PROTECT_SHOW]}
+        if not n:   # filen havde kun nul-linjer: intet at indlæse, men oprydningen er gemt
+            c.execute('DELETE FROM ccwr_stage WHERE token=?', (token,))
+            return {'ok': True, 'import_id': None, 'rows': 0, 'counts': {}, 'not_in_latest': {}, 'subscriptions_synced': None,
+                    'partial': {}, 'history': {}, 'minor_no_sku': minor}
+        partial = _partial(c, token)
         counts = {cat: cnt for cat, cnt in c.execute('SELECT category,COUNT(*) FROM ccwr_stage WHERE token=? GROUP BY category', (token,))}
         meta_date = str(report_date or '')[:40]
         cur = c.execute('INSERT INTO ccwr_imports(filename,imported,report_date,row_count,counts) VALUES(?,?,?,?,?)',
@@ -445,7 +581,8 @@ def confirm(db, token, filename='', report_date='', force_category=''):
         imported = list(counts)
         stale = {cat: cnt for cat, cnt in c.execute(f'SELECT category,COUNT(*) FROM ccwr_lines WHERE in_latest=0 AND category IN ({",".join("?" for _ in imported)}) GROUP BY category', imported)}
     synced = sync_subscriptions(db, filename) if 'subscription' in counts else None
-    return {'ok': True, 'import_id': iid, 'rows': n, 'counts': counts, 'not_in_latest': stale, 'subscriptions_synced': synced, 'partial': partial, 'history': hist}
+    return {'ok': True, 'import_id': iid, 'rows': n, 'counts': counts, 'not_in_latest': stale, 'subscriptions_synced': synced, 'partial': partial, 'history': hist,
+            'minor_no_sku': minor}
 
 
 STATUS_RANK = ['ACTIVE', 'OVERDUE', 'SIGNED', 'RENEWED', 'EXPIRED', 'CANCELLED', 'CANCELED']
