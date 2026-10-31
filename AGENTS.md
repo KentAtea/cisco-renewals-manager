@@ -665,7 +665,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
 | Forsidens hastighed (#84, v1.35.3) | `python tests/home_speed_test.py` (stor: `python tests/home_speed_test.py 300000`) · med server: `python tests/home_speed_ui_test.py` |
-| Lokal login (#183, v1.40.0): hash, regler, startkoder, låsning, 1 t / 8 t, identitet fra session, "Se som …" kun visning, alle /api/-ruter kræver login, `tools/nulstil_admin.py`. Alle server- og browsertests logger ind via `tests/crm_login.py` (rigtige login-ruter, ingen genvej i programmet) | `python tests/auth_183_test.py` · med server (tom database): `python tests/auth_183_http_test.py` |
+| Lokal login (#183, v1.40.0): hash, regler, startkoder, låsning, 1 t / 8 t, identitet fra session, "Se som …" kun visning, alle /api/-ruter kræver login, `tools/nulstil_admin.py`. Alle server- og browsertests logger ind via `tests/crm_login.py` (rigtige login-ruter, ingen genvej i programmet) | `python tests/auth_183_test.py` · med server (tom database): `python tests/auth_183_http_test.py` · `python tests/auth_183_ui_test.py` (skærmene: opsætning, login, startkode, Se som, udløb, Skift adgangskode, Login i Brugeradministration) |
 | Timekontrol-workflowet: højst én kommentar pr. mærkeperiode, alle sider, API-fejl giver fejlet kørsel (#139, review af PR #140) | `python tests/timekontrol_test.py` (kræver bash og jq; falsk `gh`, intet sendes til GitHub; ikke i suiten `ci`, fordi jq ikke findes på alle pc'er) |
 | Brugerflade (Playwright) | `python tests/ui_test.py`, `tests/renewal_ui.py`, `tests/recon_ui.py`, `tests/sidebar_test.py`, `tests/kam_ui_test.py`, `tests/cf_ui_test2.py` |
 
@@ -694,7 +694,7 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   Booket); tom status + tilbudsnr. giver afledt "Tilbud sendt" (I gang) uden at overskrive kildestatus.
 - **Teams og rettigheder (v1.25.0):** defineres kun i `users.py` (funktioner, se/rette, teamenes forvalg). Nye
   handlinger, der ændrer data, skal have en rettighedskontrol på serveren (`ADMIN_POST`/`FUNC_POST` eller `need()` i
-  `app.py`). Profilen fra profilskifteren er en testsimulering – ikke et login.
+  `app.py`). Fra v1.40.0 (#183) kommer profilen kun fra login-sessionen (se "Lokal login" nedenfor); profilskifteren er fjernet.
   **v1.36.0 (#55):** team, rolle og undtagelse er adskilt (`access_teams`, `access_roles`, `access_members`,
   `access_user_roles`, `access_exceptions`; ændringsnummer `access_rev` i `app_settings`). Medlemskab giver ingen adgang.
   Effektiv adgang beregnes kun i `users.effective`/`users._compute`: administrator → højeste niveau fra rollerne →
@@ -938,6 +938,15 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   statusfilter, "Vis fravalgte" eller opgavekort. Tidligere perioder vises skrivebeskyttet øverst på første side. "Vis
   fravalgte" er fra som standard (`declined=hide` / `show_declined`), kun i listen. Min sides "Status i kvartalet" bruger
   `quarters[0].measure_lines`/`measure_subs` fra `/api/home` (ingen nye datakald). Antal ved kvartalerne = periodens grundlag.
+- **Lokal login (#183, v1.40.0, ejerens beslutninger 30-10-2026):** defineres i `auth.py` (tabellen `login_accounts`; sessioner kun i
+  hukommelsen) og den fælles kontrol i `app.py` (`Handler.session`/`need_session` lige efter nøglekontrollen, `auth_post` for
+  `/api/auth/*`). Alle `/api/`-kald og `/` kræver login; uden login 401 og login-siden (`login.html`). Identiteten kommer KUN fra
+  sessionen (`Handler.profile_name`, `users.bind` = opslag på id) – aldrig fra browseren. Adgangskoder kun som PBKDF2-hash; mindst
+  15/højst 128 tegn; 1 time uden brug / højst 8 timer; ventetid efter 5 forkerte forsøg (reserveret atomisk); startkode 7 dage;
+  deaktivering og ny startkode tæller `gen` op (lukker sessioner). "Se som …" kun for administrator og kun visning
+  (`VIEW_POST_OK`; eksport tilladt). Nye ruter, der ændrer data, er automatisk spærret under "Se som …"; en ny rute, der kun læser
+  med POST, skal tilføjes `VIEW_POST_OK` (server) og `VIEW_OK` (index.html). Tests logger ind via `tests/crm_login.py` – byg
+  aldrig en genvej uden om login i programmet. Navne fra databasen indlejres i HTML med `auth.html_json`.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

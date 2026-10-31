@@ -163,9 +163,9 @@ with sync_playwright() as p:
     pg.evaluate("localStorage.setItem('crm_me','Bo')"); reload(pg)
     check(heads(pg) == hb, 'Profilskift i samme browser (bånd → genindlæsning): Bos valg')
     pg.click('a.nav-item[href="#homePanel"]'); pg.wait_for_timeout(1200)
-    pg.select_option('#homeMe', ADMIN); pg.wait_for_timeout(1500)
+    pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(ADMIN)})"); pg.reload(); pg.wait_for_timeout(1500)   # #183: profilskifteren på Min side er fjernet – en anden bruger = nyt login
     openp(pg)
-    check(heads(pg) == h, 'Profilskift på Min side uden genindlæsning: Annas valg hentes igen')
+    check(heads(pg) == h, 'Anden bruger (Anna) logget ind: Annas valg hentes')
 
     print('5) Gendan standard og senere åbning:')
     pg.click('#rnCols'); pg.click('#rnColsMenu [data-cols-reset]'); pg.wait_for_timeout(500)

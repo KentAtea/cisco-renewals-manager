@@ -72,7 +72,7 @@ Der findes ingen genvej uden om login i programmet eller i pakken.
 Se den præcise rækkefølge med `python tools/run_tests.py --suite <navn> --list`.
 
 **Udvalget i `ci`** (server, i denne rækkefølge – *frisk* = tom database først):
-`auth_183_http_test` (frisk) · `http_test` (frisk) → `renewal_v127_ui_test` (kræver data fra `http_test`) · `ea_test` (frisk) · `v1105_test fresh` (frisk) ·
+`auth_183_http_test` (frisk) · `auth_183_ui_test` (frisk) · `http_test` (frisk) → `renewal_v127_ui_test` (kræver data fra `http_test`) · `ea_test` (frisk) · `v1105_test fresh` (frisk) ·
 `access_test` (frisk) · `quote_booking_ui_test` (frisk) · `basket_close_ui_test` (frisk) · `booking_lock_ui_test` (frisk) ·
 `cancel_booking_ui_test` (frisk) · `link_report_ui_test` (frisk) · `qs_ui_test` (frisk) · `deadline_move_ui_test` (frisk) ·
 `subs_search_ui_test cisco` (frisk) · `gk_terms_ui_test` (frisk) · `access_model_http_test` (frisk) · `access_ui_test` (frisk) · gruppen `fx_test` (frisk) →

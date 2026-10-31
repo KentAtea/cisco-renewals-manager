@@ -457,7 +457,9 @@ def public_state(c, sid):
            'idle': IDLE, 'absolute': ABSOLUTE}
     s = lookup(c, sid) if not setup_needed else None
     if s:
-        out.update(logged_in=True, temporary=s['temp'], name=s['name'], initials=s['initials'])
+        # Resterende tid for den fælles session (uden at forlænge den): andre faner bruger den, før de viser advarsel eller
+        # logger ud (review AFL-192-2, fund 1)
+        out.update(logged_in=True, temporary=s['temp'], name=s['name'], initials=s['initials'], **{k: v for k, v in times(s).items() if k.endswith('_left')})
     elif sid:
         out['expired'] = expired_reason(sid)
     if setup_needed:
