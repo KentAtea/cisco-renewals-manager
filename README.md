@@ -78,6 +78,19 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.44.0 – Debitornummer fra QS-filen gemmes (#185, 31-10-2026)
+**Nyere QS-filer har kolonnen "Debitor Nummer". Programmet læser og gemmer nu nummeret på hver QS-linje.** Krav,
+udviklingsstart og versionen er godkendt af ejeren 31-10-2026.
+
+- Kolonnen **Debitor Nummer** genkendes på overskriften (ikke på placeringen) og gemmes som et særskilt QS-felt. Den står
+  ikke længere under "Ukendte kolonner bliver ikke læst".
+- Nummeret bruges **ikke** til at koble linjer eller kunder. Matchningen er den samme som før (instansnummer, ellers
+  serienummer + produkt, og samme fornyelse). **Debitor Navn** læses som før.
+- Gamle QS-filer uden kolonnen kan stadig importeres; forhåndsvisningen viser blot "Debitor Nummer" som manglende kolonne.
+- En tom celle eller en fil uden kolonnen sletter aldrig et gemt nummer. Et ændret nummer gemmes i QS-historikken.
+- Databasen får en ny kolonne ved første start. Intet slettes, og gamle QS-linjer beholder deres værdier.
+- Ingen ændring i brugerfladen, eksport, status, kommentarer, bookinger eller rettigheder.
+
 # v1.43.0 – Min side efter eget ønske og bedre tilbudsliste (#186, #187, 31-10-2026)
 **Hver medarbejder kan selv ordne kortene på Min side, og tilbudslisten kan nu sorteres, filtreres og vise de kolonner, man
 selv vælger.** Krav, designspecs, versionen og udviklingsstart er godkendt af ejeren 31-10-2026. Bygget i PR #197 (#186) og

@@ -16,7 +16,9 @@ overskrifter og ingen datarækker, så der er ikke læst kundedata.
   - Programmet læser Excel-datoer (tal) og tekstdatoer som `19-10-2026`, `19/10/2026` og `2026-10-19`, ligesom
     PMC-importen.
   - Ugyldige datoer markeres som fejl i linjen.
-- **Debitornummer:** findes ikke i filen. Det kræves ikke, og der bygges ingen debitorkobling (afventer #58).
+- **Debitornummer:** findes ikke i filen fra 22-10-2026. Nyere QS-filer (ejerens tomme kopi 30-10-2026) har kolonnen
+  `Debitor Nummer`. Fra v1.44.0 (#185) gemmes den som særskilt QS-felt, når den findes. Den kræves ikke, og der bygges
+  ingen debitorkobling (afventer #58).
 
 ### Genkendelse
 
@@ -62,6 +64,7 @@ som QS-fil. Det forhindrer, at en QS-fil, der er gemt med fanenavnet Data, ersta
 | OTRR Adjusted Renewed | otrr_adjusted | nej | |
 | Look-Up Customer Name | lookup_customer | nej | Kun visning |
 | Debitor Navn | debitor_name | nej | Kun visning. Bruges aldrig til match |
+| Debitor Nummer | debitor_no | nej | #185 (v1.44.0): særskilt QS-kildefelt pr. linje. Kræves ikke. Bruges aldrig til match eller kundekobling. Tom celle sletter ikke et gemt nummer; ændringer står i `qs_field_log` |
 | Service Ansvarlig | owner | **ja** | Serviceansvarlig på sikkert matchede linjer |
 | KAM | kam | **ja** | KAM-pakke og EA Finder på sikkert matchede linjer |
 | Tilbuds nr. | offer | reference | Særskilt QS-reference med historik. Oprindelsen (Navision) er ikke verificeret |
@@ -185,7 +188,7 @@ Indtil da er PMC-arket det eneste, der kan gøre en linje Fravalgt.
    instans kan stå flere gange, er derfor testet med opdigtede rækker i samme format som PMC-arket.
 2. **Ubrugte kolonner:** betydningen af kolonnerne `Status` og `TableName` i QS er ikke verificeret. De gemmes,
    men bruges ikke.
-3. **Ingen debitorkobling** (#58).
+3. **Ingen debitorkobling** (#58). Debitornummeret gemmes fra v1.44.0 (#185), men bruges ikke til kobling.
 4. **Ingen automatisk sammenkobling af licenser** med nyt instansnummer.
 5. **Afklaring af Servicetilstand:** arbejdsgangen i afsnit 4 er beskrevet, men ikke bygget.
 6. **Ordet "listepris":** programmet kalder i dag PMC-arkets `[Adjusted Opportunity]` "listepris" (værdi,

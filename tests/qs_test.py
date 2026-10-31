@@ -129,10 +129,10 @@ try:
     qs.parse(qs_file([])); check(False, 'Fil med kun overskrifter afvises')
 except ValueError as e: check('kun overskrifter' in str(e), 'Fil med kun overskrifter afvises: ' + str(e))
 recs, meta = qs.parse(BLOB)
-check(len(recs) == len(ROWS) and meta['missing_columns'] == [] and meta['extra_columns'] == [], 'Alle 14 rækker og alle 29 kolonner læses')
+check(len(recs) == len(ROWS) and meta['missing_columns'] == [] and meta['extra_columns'] == [], 'Alle 14 rækker og alle kolonner læses')
 check(recs[0]['end_iso'] == END[1].isoformat() and recs[1]['end_iso'] == END[2].isoformat(), 'Excel-dato (tal) og tekstdato (dd-mm-åååå) læses ens')
 check(recs[11]['errors'] and 'Ugyldig dato' in recs[11]['errors'][0], 'Ugyldig dato markeres som fejl i linjen')
-check(all(r['debitor_name'] for r in recs) and 'debitor_no' not in qs.HEADERS, 'Debitornummer kræves ikke (findes ikke i QS-filen)')
+check(all(r['debitor_name'] for r in recs) and 'debitor_no' not in qs.REQUIRED, 'Debitornummer kræves ikke (#185: læses og gemmes, når kolonnen findes)')
 
 print('2) Forhåndsvisning – intet gemmes:')
 # eksisterende arbejde, der skal bevares: en kurv og en manuel status
