@@ -5248,7 +5248,7 @@ dialog.crm-hl-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-hl-dlg .row{displa
   hb.innerHTML=`<h3 id="crmHlHidH-${pg}">Skjulte kort (${hid.length})</h3>`+(hid.length?`<p class="hint">Vises ikke på din side. Tryk Vis for at sætte kortet nederst.</p><ul>${hid.map(k=>`<li><span>${E(label(L,k))}</span><button type="button" data-hc-show="${E(k)}" aria-label="Vis ${E(label(L,k))}">Vis</button></li>`).join('')}</ul>`:'<p class="hint">Ingen skjulte kort.</p>');
   // Ugens postmand: fast plads i sidehovedet – kan skjules, ikke flyttes
   if(pg==='home'){const pm=$q('#crmPostman');let t=$q('#crmHlPm');
-   if(pm&&!t){t=document.createElement('button');t.type='button';t.id='crmHlPm';t.className='secondary';pm.after(t)}
+   if(pm&&!t){t=document.createElement('button');t.type='button';t.id='crmHlPm';t.className='secondary';t.tabIndex=-1;pm.after(t)}   // tab-rækkefølge: se "Tab" herunder
    if(t){const h=cust.draft.hidden.has('postman');t.textContent=h?'Vis Ugens postmand':'Skjul Ugens postmand';t.setAttribute('aria-pressed',String(h))}}}
  function enter(){if(VA()||cust)return;const pg=page(),L=cache[pg],g=grid(pg);if(!L||!g)return;
   cust={page:pg,start:JSON.stringify([L.order,[...L.hidden].sort()]),draft:{order:[...L.order],hidden:new Set(L.hidden)},picked:null};
@@ -5297,6 +5297,17 @@ dialog.crm-hl-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-hl-dlg .row{displa
   cust.picked=null;
   if(hb.dataset.hc==='hide'){hide(k);return}
   const j=move(k,hb.dataset.hc==='up'?-1:1);if(j<0)return;focusIn(k,`[data-hc="${hb.dataset.hc}"]`);say(`Flyttet til plads ${j+1} af ${cur().v.length}.`)});
+
+ // ---------- Tab: beskedens knapper → Ugens postmand → kortenes knapper (designspec afsnit 10; review AFL-197-2, P3) ----------
+ // Knappen står i sidehovedet (før beskeden i dokumentet). Den er taget ud af den almindelige Tab-rækkefølge og sættes ind her.
+ const tabbable=r=>r?$qa('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])',r).filter(x=>!x.disabled&&x.tabIndex>=0&&x.offsetParent!==null&&!x.closest('[inert]')):[];
+ document.addEventListener('keydown',e=>{if(e.key!=='Tab'||!cust||cust.page!=='home'||e.altKey||e.ctrlKey||e.metaKey)return;
+  const pm=$q('#crmHlPm'),g=grid('home');if(!pm||!g||pm.offsetParent===null)return;const a=document.activeElement;
+  const nb=tabbable(notes(g)),gb=tabbable(g);let to=null;
+  if(a===pm)to=e.shiftKey?nb[nb.length-1]:gb[0];
+  else if(!e.shiftKey&&nb.length&&a===nb[nb.length-1])to=pm;
+  else if(e.shiftKey&&gb.length&&a===gb[0])to=pm;
+  if(to){e.preventDefault();to.focus()}},true);
 
  // ---------- tastatur på håndtaget ----------
  document.addEventListener('keydown',e=>{

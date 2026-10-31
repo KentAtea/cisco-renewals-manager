@@ -404,7 +404,10 @@ def set_layout(c, name, page, order, hidden, reset=False):
         prev = k
     new_hidden += [k for k in st['hidden'] if k not in allowed and k not in fixed and k not in new_hidden]
     since = {k: d for k, d in st['new_since'].items() if k not in new_order}
-    if [k for k in new_order if k in allowed] == allowed and not new_hidden:   # = standard for profilen
+    # = standard: HELE rækkefølgen (også kort uden adgang med en bevaret plads) står som standard, og intet er skjult.
+    # Review AFL-197-2 (P2): et kort uden adgang med en personlig plads må ikke miste den, fordi de synlige står som standard.
+    default = [k for k, *_x in LAYOUT_CARDS[page] if k in new_order]
+    if new_order == default and not new_hidden:
         c.execute('DELETE FROM user_prefs WHERE employee_id=? AND key=?', (p['id'], 'layout.' + page))
     else:
         _layout_write(c, p['id'], page, new_order, new_hidden, since)

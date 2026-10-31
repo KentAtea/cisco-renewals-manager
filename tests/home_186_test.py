@@ -100,6 +100,34 @@ c.commit()
 L = users.get_layout(c, 'Carl', 'home')
 check(L['order'] == ['tasks', 'fun', 'act_s', 'act_r', 'quotes', 'period', 'forecast', 'targets'] and sorted(L['hidden']) == ['act_s', 'forecast'] and L['new'] == [],
       f'Adgang igen: kortet kommer tilbage på sin gemte plads, også skjult ({L["order"]}, {L["hidden"]})')
+# Review AFL-197-2 (P2): personlig plads for et kort uden adgang må ikke gå tabt, når de synlige kort står som standard
+FULL = {'home': 'view', 'renewal': 'edit', 'subs': 'view', 'quotes_renewal': 'view'}
+NOSUBS = {'home': 'view', 'renewal': 'edit', 'quotes_renewal': 'view'}
+users.set_access(c, 'Anna', ids['Carl'], ['renewal'], False, perms=FULL); c.commit()
+mine_c = ['act_s'] + [k for k in HOME if k != 'act_s']
+users.set_layout(c, 'Carl', 'home', mine_c, [])
+check(users.get_layout(c, 'Carl', 'home')['order'] == mine_c, 'P2-forløb: Subscriptions-kortet gemt øverst')
+users.set_access(c, 'Anna', ids['Carl'], ['renewal'], False, perms=NOSUBS); c.commit()
+vis_c = [k for k in HOME if k != 'act_s']
+L = users.get_layout(c, 'Carl', 'home')
+check(L['order'] == vis_c and L['saved'], 'Adgang mistet: de synlige kort står i standardrækkefølge')
+L = users.set_layout(c, 'Carl', 'home', L['order'], [])   # Tilpas siden → Færdig uden ændringer
+raw = c.execute("SELECT value FROM user_prefs WHERE employee_id=? AND key='layout.home'", (ids['Carl'],)).fetchone()
+check(L['saved'] and raw and raw[0].startswith('{"order": ["act_s"'), f'Færdig sletter ikke layoutet, når et kort uden adgang har en personlig plads ({raw})')
+users.set_layout(c, 'Carl', 'home', list(reversed(vis_c)), ['fun'])
+users.set_layout(c, 'Carl', 'home', vis_c, [])
+check(users.get_layout(c, 'Carl', 'home')['saved'], 'Også efter flere gemninger uden adgang')
+users.set_access(c, 'Anna', ids['Carl'], ['renewal'], False, perms=FULL); c.commit()
+L = users.get_layout(c, 'Carl', 'home')
+check(L['order'] == mine_c and L['hidden'] == [] and L['new'] == [], f'Adgang igen: Subscriptions-kortet står på sin gemte plads øverst ({L["order"]})')
+users.set_layout(c, 'Carl', 'home', HOME, [])
+check(not users.get_layout(c, 'Carl', 'home')['saved'], 'Står alt (også med adgang) som standard, fjernes det gemte valg stadig')
+users.set_layout(c, 'Carl', 'home', HOME, ['act_r'])
+users.set_access(c, 'Anna', ids['Carl'], ['renewal'], False, perms=NOSUBS); c.commit()
+users.set_layout(c, 'Carl', 'home', vis_c, [])
+check(not users.get_layout(c, 'Carl', 'home')['saved'], 'Kort uden adgang på standardpladsen: et layout = standard fjernes som før')
+users.set_access(c, 'Anna', ids['Carl'], ['renewal'], False, perms=FULL); c.commit()   # tilbage til Carls layout fra før (bruges i 4)
+users.set_layout(c, 'Carl', 'home', ['tasks', 'fun', 'act_s', 'act_r', 'quotes', 'period', 'forecast', 'targets'], ['act_s', 'forecast'])
 before = {n: users.profile(c, n) for n in ('Anna', 'Bo', 'Carl')}
 users.set_layout(c, 'Anna', 'home', list(reversed(HOME)), HOME + ['postman'])
 users.set_layout(c, 'Bo', 'ea', EA, EA)

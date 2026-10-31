@@ -78,6 +78,19 @@ with sync_playwright() as p:
           and pg.get_attribute(bar('act_r', '[data-hc=hide]'), 'aria-label') == 'Skjul Kunder at tage fat i · Fornyelser', 'Knapperne har navne (Flyt … / Skjul …)')
     check('Skjulte kort (0)' in pg.inner_text('.crm-hl-hidden') and 'Ingen skjulte kort.' in pg.inner_text('.crm-hl-hidden'), 'Skjulte kort (0): "Ingen skjulte kort."')
     check(pg.is_visible('#crmHlPm') and pg.inner_text('#crmHlPm') == 'Skjul Ugens postmand', 'Ugens postmand har sin egen Skjul-knap i sidehovedet')
+    # Review AFL-197-2 (P3): Tab-rækkefølge = beskedens knapper → Ugens postmand → kortenes knapper (specens afsnit 10)
+    seq = []
+    pg.focus('.crm-hl-msg [data-hl=reset]')
+    for _ in range(5):
+        pg.keyboard.press('Tab'); seq.append(focused(pg))
+    check(seq[:5] == [['', 'cancel'], ['', 'done'], ['', 'crmHlPm'], ['tasks', 'drag'], ['tasks', 'up']] or seq[:5] == [['', 'cancel'], ['', 'done'], ['', 'crmHlPm'], ['tasks', 'drag'], ['tasks', 'down']],
+          f'Tab: Gendan standard → Annullér → Færdig → Ugens postmand → første korts håndtag ({seq})')
+    back = []
+    for _ in range(3):
+        pg.keyboard.press('Shift+Tab'); back.append(focused(pg))
+    check(back[-2:] == [['', 'crmHlPm'], ['', 'done']], f'Skift+Tab går samme vej tilbage ({back})')
+    pg.focus('#homeTabs [role=tab]'); pg.keyboard.press('Tab'); pg.wait_for_timeout(50)
+    check(focused(pg)[1] != 'crmHlPm', f'Ugens postmand springes over i sidehovedets rækkefølge ({focused(pg)})')
 
     print('3) Flyt med pile og tastatur:')
     pg.click(bar('tasks', '[data-hc=down]')); pg.wait_for_timeout(200)
