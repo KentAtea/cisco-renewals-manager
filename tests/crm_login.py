@@ -259,3 +259,13 @@ def browser_context(br, profile='', **kw):
     ctx = br.new_context(**kw)
     browser(ctx, profile)
     return ctx
+
+
+# --------------------------------------------------------------------------------------------------- menu (#190)
+def nav(page, href, kind=None):
+    """Klik et menupunkt som en bruger. #190 (stil B): under 768 px står menuen i en skuffe bag knappen Menu, som åbnes først."""
+    sel = f'.sidebar a.nav-item[href="{href}"]' + (f'[data-qkind="{kind}"]' if kind else '')
+    if page.is_visible('#crmMenuBtn') and not page.is_visible(sel):
+        page.click('#crmMenuBtn')
+        page.wait_for_selector(sel, state='visible', timeout=5000)
+    page.click(sel)

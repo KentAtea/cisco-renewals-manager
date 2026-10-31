@@ -121,6 +121,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('nav_166_ui_test', [], (S, F, B)),            # #166: Gentegningskladder i menuen – placering, aktiv, direkte link, tastatur, 375 px, adgang – egen tom database
     ('cols_165_ui_test', [], (S, F, B)),           # #165: kolonnevalg på de fem kildevisninger – egen tom database
     ('menu_167_ui_test', [], (S, F, B)),           # #167: Min menu i brugerfladen – egen tom database
+    ('stilb_190_ui_test', [], (S, F, B)),          # #190: stil B – Gå til indhold, skuffe, Se som … fra skuffen (tastatur), Hjælp (?) – egen tom database
     ('cols_174_ui_test', [], (S, F, B)),           # #174: rene Cisco-visninger, lang kolonneliste, Find enhed, 375 px – egen tom database
     ('home_178_ui_test', [], (S, F, B)),           # #178: Min side – to kasser med statusvalg, klik videre, 375 px – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database

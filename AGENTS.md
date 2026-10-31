@@ -633,7 +633,8 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Rene Cisco-visninger: ingen PMC-/Navision-kolonner, -filtre eller -kort, PMC-fravalgte linjer vises, alle CCW-R-kolonner (også kun fra originalrækken) i kolonnevalget med grupper og søgning, gemt valg med pmc/nav, Kundekartotekets fane, "Fravalgt via PMC" i Find enhed, 375 px (#174) | `python tests/cisco_174_test.py` · med server (tom database): `python tests/cols_174_ui_test.py` |
 | Hastighed i Cisco-visningerne: åbning, søgning, alle kolonnefiltre og deres værdier, Kunde-filteret, sortering, sideskift og Kundekartotekets afgrænsning – tidsgrænse og resultat-lighed mod uafhængig beregning (#175) | `python tests/ccwr_index_175_test.py` · `python tests/ccwr_speed_test.py` (60.000 linjer) · teamets størrelse: `python tests/ccwr_speed_test.py 800000` · før/efter: `--db <sti> --code <kodemappe> --out <fil>` og `--compare <før> <efter>` |
 | Min menu: skjul kategori/punkt pr. profil (også administrator), delvist valgt, ingen tomme grupper, skjult åben side og direkte link med note, Indstillinger altid synlig, Gendan standard, gammelt modulflueben erstattet ved valgt profil, 375 px, ingen adgangsændring (#167) | `python tests/menu_167_test.py` · med server (tom database): `python tests/menu_167_ui_test.py` |
-| Venstremenu: Gentegningskladder under Renewal Tilbud efter Gemte tilbud – ét sted, 🧺 uden nummer, aktiv markering, direkte link, tastatur, 375 px, adgang som før (#166) | `python tests/nav_166_test.py` · med server (tom database): `python tests/nav_166_ui_test.py` |
+| Venstremenu: Gentegningskladder under Renewal Tilbud efter Gemte tilbud – ét sted, uden ikon og nummer (#190), aktiv markering, direkte link, tastatur, 375 px, adgang som før (#166) | `python tests/nav_166_test.py` · med server (tom database): `python tests/nav_166_ui_test.py` |
+| Stil B (#190): "Gå til indhold", skuffe på 375 px, "Se som …" fra skuffen med tastatur (fokus bliver i dialogen, Escape lukker kun dialogen), Hjælp (?) med tastatur, fokus og kun synlige områder | med server (tom database): `python tests/stilb_190_ui_test.py` · regression: `python tests/nav_166_ui_test.py` · `python tests/menu_167_ui_test.py` |
 | Periodestatus i brugerfladen: kvartalsvalg i panel og chips (samme valg), periodekort, tidligere periode skrivebeskyttet, "Vis fravalgte" fra, Min side "Status i kvartalet", 375 px (#153 PR B, v1.39.6) | med server (tom database): `python tests/period_status_ui_test.py` |
 | Min side B1: opgavekort og chips = de tidligere KPI'er, faner Mine/Teamets tal, klik, tilstande og 375 px (#146 Del C, v1.39.5) | med server (tom database): `python tests/home_b1_ui_test.py` · regression: `python tests/home_access_test.py` · `python tests/home_speed_ui_test.py` |
 | Min side: "Kunder at tage fat i" for Fornyelser og Subscriptions med statusvalg Ikke behandlet / I gang, tal før top-12, klik med samme afgrænsning, adgang, 375 px (#178) | `python tests/home_178_test.py` · med server (tom database): `python tests/home_178_ui_test.py` |
@@ -947,6 +948,15 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   (`VIEW_POST_OK`; eksport tilladt). Nye ruter, der ændrer data, er automatisk spærret under "Se som …"; en ny rute, der kun læser
   med POST, skal tilføjes `VIEW_POST_OK` (server) og `VIEW_OK` (index.html). Tests logger ind via `tests/crm_login.py` – byg
   aldrig en genvej uden om login i programmet. Navne fra databasen indlejres i HTML med `auth.html_json`.
+- **Stil B (#190, v1.41.0, designspec og tillæg 1 godkendt 30-10-2026):** rammen (mørk venstremenu med Atea | Cisco-logo,
+  hvid toplinje, skuffe under 768 px, "Gå til indhold") og de fælles byggeklodser står ét sted: `<style id="stil-b-v141">` og
+  scriptet lige efter, sidst i `index.html` – ingen egne kopier pr. side. Knapper: uden klasse = hvid (sekundær); `primary` =
+  grøn, højst én pr. område (Gem, Opret, Bekræft, Anvend …); `danger` = rød; deaktiveret = grå. Menupunkter har ingen ikoner;
+  underteksten (`<small>`) bliver værktøjstip og sidens undertitel; underpunkter markeres `data-crm-sub`. Profilbilledet,
+  navnet, Se som … og Log ud er de samme elementer i toplinjen og i skuffen (flyttes, kopieres ikke). Kun udseende.
+  Skuffens fokusfælde gælder ikke, mens en dialog står ovenpå (Se som …, `<dialog>`). Hjælp (?) i toplinjen (ejerens beslutning
+  31-10-2026) er en kort vejledning (`HELP` i samme script), der kun viser områder med et synligt menupunkt og kun fører videre
+  ved at klikke det eksisterende menupunkt – ingen egne ruter, data eller rettigheder.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

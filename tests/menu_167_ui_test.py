@@ -46,7 +46,7 @@ with sync_playwright() as p:
         pg.goto(B + '/' + hash_); pg.wait_for_timeout(1500)
         return ctx, pg
     def settings(pg):
-        pg.click('a.nav-item[href="#settingsPanel"]'); pg.wait_for_timeout(500)
+        crm_login.nav(pg, '#settingsPanel'); pg.wait_for_timeout(500)   # #190: på smal skærm via Menu
         if pg.get_attribute('#settingsTabs [data-tab=profil]', 'aria-selected') != 'true': pg.click('#settingsTabs [data-tab=profil]'); pg.wait_for_timeout(300)
     box = lambda pg, name: pg.locator(f'#crmMyMenu input[data-mm-name="{name}"]')
     shown = lambda pg, href: pg.locator(f'.sidebar a.nav-item[href="{href}"]').evaluate_all('x=>x.filter(a=>a.offsetParent!==null).map(a=>a.dataset.qkind||"")')

@@ -1,6 +1,6 @@
 """#166: Gentegningskladder under Renewal Tilbud i brugerfladen (designspec afsnit B og D): ét synligt punkt lige efter
 Gemte tilbud, aktiv markering, direkte link/genindlæsning (regression #34), "Flyt til gentegningskladde" og kladden åbnes,
-tastatur (Tab fra Gemte tilbud, Enter åbner), to kolonner under 750 px og 375 px uden vandret rulning, og en profil uden
+tastatur (Tab fra Gemte tilbud, Enter åbner), menuen som skuffe under 768 px (#190 stil B) og 375 px uden vandret rulning, og en profil uden
 adgang til Fornyelsesoverblik ser ikke punktet (som før). Flytningen ændrer ingen kladde, linje eller status.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE MENU A/S; Anna = administrator, Bo = Renewal, Carl = EA). Kør fra repo-roden: python tests/nav_166_ui_test.py"""
@@ -76,9 +76,9 @@ with sync_playwright() as p:
     x = pg.evaluate(f"(()=>{{const a=document.querySelector('{BK}'),g=document.querySelector('a.nav-item[href=\"#managePanel\"]');"
                     "return [a.getBoundingClientRect().left,g.getBoundingClientRect().left,getComputedStyle(a).paddingLeft,getComputedStyle(g).paddingLeft]})()")
     check(x[0] == x[1] and x[2] == x[3], f'Samme niveau og indrykning som Gemte tilbud ({x})')
-    txt = pg.locator(BK).inner_text()
-    check(txt.startswith('🧺') and 'Gentegningskladder' in txt and 'Linjer samlet før CCW-R' in txt and '4' not in txt,
-          f'🧺 uden nummer, navn og undertekst ({txt!r})')
+    txt = pg.locator(BK).inner_text().strip(); tip = pg.get_attribute(BK, 'title')
+    check(txt == 'Gentegningskladder' and tip == 'Linjer samlet før CCW-R',
+          f'#190: navn uden ikon og nummer, underteksten som værktøjstip ({txt!r}, {tip!r})')
 
     print('2) Aktiv markering og direkte link:')
     pg.click(BK); pg.wait_for_timeout(1200)
@@ -122,21 +122,24 @@ with sync_playwright() as p:
     ol = pg.evaluate(f"getComputedStyle(document.querySelector('{BK}')).outlineStyle")
     check(ol != 'none', f'Fokus vises på punktet ({ol})')
 
-    print('5) Smal skærm:')
+    print('5) Smal skærm (#190: menuen er en skuffe under 768 px):')
     for w in (700, 375):
         pg.set_viewport_size({'width': w, 'height': 900}); pg.reload(); pg.wait_for_timeout(1500)
-        cols = pg.evaluate("getComputedStyle(document.querySelector('.sidebar')).gridTemplateColumns.split(' ').length")
+        check(pg.is_hidden(BK) and pg.get_attribute('#crmMenuBtn', 'aria-expanded') == 'false', f'{w} px: skuffen er lukket, punktet er skjult bag Menu')
+        pg.click('#crmMenuBtn'); pg.wait_for_timeout(400)
         hrefs = [h for h, _ in pg.evaluate(VISIBLE)]
         i = hrefs.index('#basketPanel') if '#basketPanel' in hrefs else -1
-        check(cols == 2 and i > 0 and hrefs[i - 1] == '#managePanel', f'{w} px: menuen i to kolonner, Gentegningskladder lige efter Gemte tilbud ({cols})')
-        # Også med en bred reserve-skrifttype (Inter følger ikke med programmet, så GitHub-maskinen og mange pc'er bruger en anden):
-        # menuens indhold skal blive inden for sin kolonne
+        check(pg.is_visible(BK) and i > 0 and hrefs[i - 1] == '#managePanel', f'{w} px: skuffen åbner, Gentegningskladder lige efter Gemte tilbud')
+        # Også med en bred reserve-skrifttype: menuens indhold skal blive inden for skuffen
         for font in ('', "'DejaVu Sans'", "'Liberation Sans'"):
             if font: pg.add_style_tag(content=f'*{{font-family:{font}!important}}'); pg.wait_for_timeout(200)
             sw = pg.evaluate("[document.documentElement.scrollWidth,document.documentElement.clientWidth,document.querySelector('.sidebar').scrollWidth,document.querySelector('.sidebar').clientWidth]")
             wide = pg.evaluate("[...document.querySelectorAll('.sidebar .nav-item')].filter(a=>a.offsetParent&&a.scrollWidth>a.clientWidth+1).map(a=>a.getAttribute('href'))")
-            check(sw[2] <= sw[3] and sw[0] <= sw[1] and not wide, f'{w} px{" med " + font if font else ""}: ingen vandret rulning, og intet menupunkt er bredere end sin kolonne ({sw}, {wide})')
+            check(sw[2] <= sw[3] and sw[0] <= sw[1] and not wide, f'{w} px{" med " + font if font else ""}: ingen vandret rulning, og intet menupunkt er bredere end skuffen ({sw}, {wide})')
         if w == 375: pg.screenshot(path='shots/nav_166_375.png')
+        pg.click(BK); pg.wait_for_timeout(1200)
+        check(shown() and active() == ['#basketPanel'] and pg.is_hidden(BK), f'{w} px: klik åbner siden og lukker skuffen')
+        check(pg.evaluate("document.activeElement&&document.activeElement.id") == 'crmMenuBtn', f'{w} px: fokus går tilbage til Menu')
     pg.set_viewport_size({'width': 1500, 'height': 1000})
 
     print('6) Adgang som før:')

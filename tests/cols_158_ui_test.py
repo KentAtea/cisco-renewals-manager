@@ -112,7 +112,7 @@ with sync_playwright() as p:
         pg.goto(B); pg.wait_for_timeout(1200); openp(pg)
         return ctx, pg
     def openp(pg):
-        pg.click('a.nav-item[href="#renewalPanel"]')
+        crm_login.nav(pg, '#renewalPanel')   # #190: på smal skærm via Menu
         pg.wait_for_function("document.querySelectorAll('#rnTabs [data-tab=team]').length>0", timeout=30000)
         if pg.get_attribute('#rnTabs [aria-selected=true]', 'data-tab') != 'team': pg.click('#rnTabs [data-tab=team]')
         pg.wait_for_function("document.querySelectorAll('#rnRows tr[data-rid]').length>0", timeout=30000); pg.wait_for_timeout(900)
