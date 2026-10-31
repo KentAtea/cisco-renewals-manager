@@ -32,7 +32,7 @@ import baskets   # v1.31.0 (#59): fornyelseskurve
 import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.41.0'
+VERSION='1.43.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -1813,6 +1813,11 @@ class Handler(BaseHTTPRequestHandler):
      allowed,func={'renewal':(renewal.VIEW_COLS,'renewal'),'subs':(subscriptions.VIEW_COLS,'subs'),'pmc':(pmc.VIEW_COLS,'renewal'),
                    'ccwr_service':((),'renewal'),'ccwr_license':((),'renewal'),'ccwr_subscription':((),'subs'),
                    'subsheet':(subscriptions.SHEET_COLS,'subs')}.get(view,((),''))
+     # #187: tilbudslisten (Renewal og EA deler tabellen) kræver Se på Renewal tilbud eller EA-team-tilbud
+     if view=='quote':
+      allowed,func=users.QUOTE_COLS,''
+      if not (users.can(c,self.profile_name(),'quotes_renewal') or users.can(c,self.profile_name(),'quotes_ea')):
+       raise users.Forbidden('Du har ikke adgang til tilbud.')
      if func:users.require(c,self.profile_name(),func)
      # #174: Cisco-visningerne kan gemme alle CCW-R-kolonner, også overskrifter der kun findes i originalrækken (raw)
      if view.startswith('ccwr_'):allowed=ccwr_lines.view_cols(DB,view[5:])

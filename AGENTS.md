@@ -639,6 +639,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Min side B1: opgavekort og chips = de tidligere KPI'er, faner Mine/Teamets tal, klik, tilstande og 375 px (#146 Del C, v1.39.5) | med server (tom database): `python tests/home_b1_ui_test.py` · regression: `python tests/home_access_test.py` · `python tests/home_speed_ui_test.py` |
 | Min side: "Kunder at tage fat i" for Fornyelser og Subscriptions med statusvalg Ikke behandlet / I gang, tal før top-12, klik med samme afgrænsning, adgang, 375 px (#178) | `python tests/home_178_test.py` · med server (tom database): `python tests/home_178_ui_test.py` |
 | Min side – personligt layout (#186): rækkefølge og skjulte kort pr. profil og side (Min uge / EA – Min side), kort uden adgang, nye kort nederst med "Nyt", Tilpas siden (træk, pile, tastatur, Skjulte kort, Gendan standard, Annullér, Færdig, forlad-dialog, tom tilstand), "Se som …" låst, 375 px | `python tests/home_186_test.py` · med server (tom database): `python tests/home_186_ui_test.py` · regression: `python tests/home_b1_ui_test.py` · `python tests/home_178_ui_test.py` · `python tests/postman_ui_test.py` |
+| Tilbudslisten (#187, v1.43.0): Kolonner … pr. profil (Rabat % skjult som standard, "Rabat <r> %"-mærke), sortering, kolonnefiltre (vælg værdier / indeholder) i stedet for servicetype/linjestatus, "Viser x af y", valg bevares ved filterskift, massehandlinger kun på viste linjer med advarsel, rettelse holder rækkefølgen + Sortér igen, nulstilles ved luk, tastatur, 375 px, kun med tilbudsadgang | `python tests/quote_187_test.py` · med server (tom database): `python tests/quote_187_ui_test.py` · regression: `python tests/list_price_test.py` · `python tests/list_discount_test.py` · `python tests/quote_booking_ui_test.py` · `python tests/new_booking_ui_test.py` · `python tests/stilb_190_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
@@ -859,8 +860,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   aflæsning, `renewal.line_extras`): Service = Ciscos serviceniveau (ikke Servicetilstand (E)); Startdato = start_date_iso på
   netop linjens Cisco-række (ellers "ukendt"; tidligere perioder "ikke registreret" – ingen opfundet dato); KAM = QS ved sikkert
   match, ellers PMC-arket (som KAM-pakken); Tilbudsbehandling = den afledte behandling (`pmc.TREATMENT_LABELS`), ikke Status på
-  kunden. Eksporten er uændret. Andre skærme følger fortsat browserreglen – undtagen Subscriptions (#161) og de fem
-  kildevisninger (#165, herunder).
+  kunden. Eksporten er uændret. Andre skærme følger fortsat browserreglen – undtagen Subscriptions (#161), de fem
+  kildevisninger (#165, herunder) og tilbudslisten (#187).
 - **Subscriptions: kolonnevalg og datoer (#161, ejerens beslutning 28-10-2026):** kolonnevalget gemmes som #158 pr. profil og
   visning (`/api/me/cols` med visning `subs`, nøgle `cols.subs`, kun nøgler fra `subscriptions.VIEW_COLS`, kræver Se på
   Subscriptions); de 11 standardkolonner er Kunde, Subscription ID, Produkt / offer, Service ansvarlig, Status, Notice /
@@ -925,6 +926,15 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   Gendan standard + Færdig fjerner det gemte valg. Ugens postmand har fast plads (kan kun skjules). Brugerfladen: kortene er
   `data-hcard` i `#homeLayout` / `#crmEaLayout` og styres kun af scriptet `#186` sidst i `index.html`. Et nyt kort tilføjes
   i `LAYOUT_CARDS` og som `data-hcard` på siden. Knappen "Vis konkurrence og dagens joke" og browservalget `crm_fun` er udgået.
+- **Tilbudslisten (#187, v1.43.0, ejerens beslutninger 31-10-2026, designspec 6542981705):** søgning, kolonnefiltre, sortering
+  og kolonnevalg i tilbudsgeneratorens linjetabel er KUN visning (scriptet `#187`/`window.Q187` sidst i `index.html`). `source`,
+  beregning, totaler, gem, forhåndsvisning, PDF, Excel og Navision bruger altid alle linjer. Kolonnevalget gemmes pr. profil som
+  #158/#165 (`/api/me/cols` visning `quote`, nøgle `cols.quote`, kun nøgler fra `users.QUOTE_COLS` = `QCOLS` i `index.html`;
+  kræver Se på Renewal tilbud eller EA-team-tilbud). Standard = alle kolonner undtagen Rabat %; ✓ står fast; et nyt felt tilføjes
+  i begge lister med `def:false`. Filtrene er de fælles `makeColFilter` (klientside, tilvalg `unsort`/`refocus`) og erstatter
+  servicetype/linjestatus. Massehandlinger rammer kun valgte linjer, der vises (`qTargets`); skjulte linjer ændres aldrig.
+  En rettelse i en sorteret/filtreret liste holder rækkefølgen (`Q187.freeze`) til "Sortér igen". Filter, sortering, søgning og
+  valg nulstilles, når tilbuddet lukkes (`Q187.reset` ved nyt/åbnet/gendannet tilbud og import).
 - **Periodestatus og fælles optælling (#153, ejerens beslutninger 27-10-2026):** defineres i `period_status.py`; formlen
   kun i `statuses.measure`. Status og tal i et vindue (datointerval eller ét/flere Cisco-kvartaler, `home._quarter_bounds`)
   følger den konkrete fornyelse med udløb i vinduet – ikke bookingdatoen. En fornyelse = (art, linjens ident eller

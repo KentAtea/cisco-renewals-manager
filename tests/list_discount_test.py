@@ -190,6 +190,8 @@ try:
         check(any('Listepris og rabat bliver synlige i tilbuddet' in m for m in dl) and not pg.is_checked('#showList') and not pg.is_visible('#listWarn'), 'Annullér i bekræftelsen: valget forbliver fra')
         ans['v'] = True; pg.click('#showList'); pg.wait_for_timeout(300)
         check(pg.is_checked('#showList') and pg.is_visible('#listWarn'), 'OK i bekræftelsen: valget er til, og markeringen vises')
+        # #187: Rabat % er skjult som standard i tilbudslisten – vælges til under Kolonner … (gemmes på profilen)
+        pg.click('#qCols'); pg.wait_for_timeout(500); pg.check('#qColsMenu input[data-col="disc"]'); pg.wait_for_timeout(500); pg.click('#qCols')
         pg.fill('[data-disc="0"]', '50'); pg.dispatch_event('[data-disc="0"]', 'change'); pg.wait_for_timeout(800)
         cells = pg.locator('#lines tr').first.locator('td').all_inner_texts()
         check(any('249,16' in c or '249.16' in c for c in cells), f'Rabat 50 % i tabellen: salgspris 249,16 ({cells[-1]})')

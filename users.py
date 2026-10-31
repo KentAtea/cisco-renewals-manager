@@ -194,7 +194,13 @@ def set_team(c, name, team):
 # #165 (28-10-2026): også de fem kildevisninger PMC-ark, Cisco Service, Cisco Licenser, Cisco Subscriptions og
 # Subscriptions-ark – hver sin nøgle. Ingen række = standardudvalget (også efter "Gendan standard").
 VIEW_PREFS = {'renewal': 'cols.renewal', 'subs': 'cols.subs', 'pmc': 'cols.pmc', 'ccwr_service': 'cols.ccwr_service',
-              'ccwr_license': 'cols.ccwr_license', 'ccwr_subscription': 'cols.ccwr_subscription', 'subsheet': 'cols.subsheet'}
+              'ccwr_license': 'cols.ccwr_license', 'ccwr_subscription': 'cols.ccwr_subscription', 'subsheet': 'cols.subsheet',
+              'quote': 'cols.quote'}
+# #187 (ejerens beslutninger 31-10-2026): tilbudsgeneratorens linjetabel (arbejdslisten). Kun visning – ændrer aldrig
+# kundetilbud, forhåndsvisning, PDF, Excel eller Navision. Nøglerne svarer til QCOLS i index.html; ✓ står fast og gemmes ikke.
+# Et nyt felt tilføjes her og i QCOLS (slået fra som standard), så det automatisk kan vælges i kolonnelisten.
+QUOTE_COLS = ('status', 'product', 'serial', 'instance', 'desc', 'ldos', 'address', 'city', 'qty', 'mm', 'level', 'start',
+              'end', 'service', 'list', 'disc', 'dg', 'cost', 'sales')
 
 
 def get_cols(c, name, view):
