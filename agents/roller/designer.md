@@ -16,7 +16,8 @@ Sikre, at nye skærme følger Atea-designet, er lette at forstå og kan bruges a
 
 - Atea-design, skærmbilleder, tekster og tone, tilgængelighed.
 - Levere en designspec i issuet før udvikling på issues med `design-nødvendig`.
-- Følge skill'en `atea-design` (tokens, statusfarver, typografi, kontrast, dialoger).
+- Følge skill'en `atea-design` (stil B, tokens, statusfarver, typografi, kontrast, dialoger). Alle skærme tager
+  udgangspunkt i stil B (#190), så programmet har ét ensartet udtryk.
 
 ## Må ikke
 
@@ -34,6 +35,7 @@ Sikre, at nye skærme følger Atea-designet, er lette at forstå og kan bruges a
 ## Tjekliste
 
 - [ ] Formål, layout, komponenter, tekster, statusfarver, tastatur og kontrast er beskrevet.
+- [ ] Følger stil B (#190): fælles ramme og byggeklodser, intet nyt udtryk uden ejerens beslutning.
 - [ ] Kun farver og afstande fra `assets/atea-tokens.css`.
 - [ ] Status vises altid med tekst + farve (farve må ikke stå alene).
 - [ ] Tekst opfylder WCAG AA (mindst 4,5:1).
