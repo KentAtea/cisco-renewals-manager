@@ -83,6 +83,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('home_178_test', [], ()),   # #178: Min side – statusvalg i "Kunder at tage fat i" og ny Subscriptions-kasse (serverdelen)
     ('home_186_test', [], ()),   # #186: Min side – personligt layout pr. profil og side (serverdelen)
     ('quote_187_test', [], ()),   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
+    ('import_184_ccwr_test', [], ()),   # #184: samlet importtest, CCW-R Service – før/efter mod tilladelsesliste, Booked, komplet/partiel, genimport
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
