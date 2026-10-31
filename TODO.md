@@ -67,6 +67,17 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
   (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
 
+## Tilbudslisten: sortering, filtre og kolonnevalg – #187 (v1.43.0, ejerens beslutninger 31-10-2026)
+
+- Kolonner: alle kan skjules; standard = de nuværende i nuværende rækkefølge undtagen Rabat % (skjult). Nye felter kommer i
+  listen, slået fra. Kolonnevalget gemmes pr. profil og gælder alle tilbud; filter og sortering kun mens tilbuddet er åbent.
+- Sortering på alle viste kolonner; samme kolonnefiltre som de andre lister (vælg værdier / indeholder). "Fra–til" er ikke med.
+- "Markér alle" og massehandlinger rammer kun viste linjer; "X linjer skjult af filter" og advarsel ved skjulte valgte linjer.
+- Designspec (6542981705) godkendt med begge anbefalinger: "Rabat <r> %"-mærke i DG-feltet, når Rabat % er skjult, og
+  servicetype/linjestatus erstattes af kolonnefiltre. Valget af linjer bevares ved filterskift.
+- Version v1.43.0 samlet med #186 (efter v1.42.0, #54). Udviklingsstart 31-10-2026. Merge, release og udlevering kræver
+  ejerens særskilte godkendelse.
+
 ## Hele programmet i stil B – #190 (v1.41.0, ejerens beslutninger 30–31-10-2026)
 
 - Designspec (6529747852) og tillæg 1 (Atea | Cisco-logo øverst i menuen, placering A) godkendt 30-10-2026.

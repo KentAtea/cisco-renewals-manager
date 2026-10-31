@@ -78,6 +78,43 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.43.0 – Min side efter eget ønske og bedre tilbudsliste (#186, #187, 31-10-2026)
+**Hver medarbejder kan selv ordne kortene på Min side, og tilbudslisten kan nu sorteres, filtreres og vise de kolonner, man
+selv vælger.** Krav, designspecs, versionen og udviklingsstart er godkendt af ejeren 31-10-2026. Bygget i PR #197 (#186) og
+PR B (#187) og leveres samlet. Kræver v1.42.0 (#54) først.
+
+**Min side – Tilpas siden (#186)**
+- Knappen **Tilpas siden** på Min uge og EA – Min side: flyt kortene (træk i håndtaget, pile eller tastatur), skjul dem og
+  vis dem igen under **Skjulte kort**. Ugens postmand har fast plads, men kan skjules.
+- **Færdig** gemmer, **Annullér** fortryder, **Gendan standard** giver den oprindelige side. Forlader man siden midt i en
+  ændring, spørger programmet først.
+- Layoutet gemmes på din profil og gælder kun dig. Nye kort lægges nederst med mærket **Nyt**.
+- Kun visning: tal, klik, statusvalg og adgang er de samme. Kort, man ikke har adgang til, vises aldrig.
+- Knappen "Vis konkurrence og dagens joke" er udgået.
+
+**Tilbudslisten (#187)**
+- **Sortering:** klik på en kolonneoverskrift og vælg op eller ned (fx Listepris eller Slutdato). "Fjern sortering" giver
+  tilbuddets egen rækkefølge igen.
+- **Kolonnefiltre:** samme menu som i Cisco-visningerne – vælg værdier eller søg ("indeholder"). Søgefeltet er bevaret.
+  Valgene **"Alle servicetyper"** og **"Alle linjer / Kun aktive / Kun fravalgte"** er erstattet af filtrene på kolonnerne
+  **Valgt service / Navision** og **Status**. Aktive filtre står som mærker over tabellen; **Nulstil filtre og sortering**
+  fjerner dem.
+- **Kolonner …:** vælg selv, hvilke kolonner der vises. Valget gemmes på din profil og gælder alle tilbud. **Rabat %** er
+  skjult som standard; en linje med kunderabat viser da mærket **"Rabat 12 %"** i DG-feltet. Gendan standard findes i menuen.
+- **Viser x af y linjer** og "n linjer skjult af filter" står over tabellen. Tabellens overskrifter står fast ved rulning.
+- **Valgte linjer:** afkrydsningen i ✓-overskriften markerer alle viste linjer. Valget bevares, når filteret ændres.
+  Handlingerne (Anvend service, Anvend DG, Anvend rabat, **Fravælg valgte**, Gendan valgte) står i en grøn bjælke, når mindst
+  én linje er valgt, og rammer **kun de valgte linjer, der vises**. Er nogle valgte linjer skjult af filteret, står det i
+  bjælken, før man trykker – de skjulte ændres ikke.
+- **Rettelser i en sorteret eller filtreret liste:** linjen bliver stående, så den ikke flytter sig, mens man arbejder.
+  **Sortér igen** ordner listen på ny.
+- Søgning, filtre og sortering nulstilles, når tilbuddet lukkes (nyt tilbud, andet tilbud, ny import). Kolonnevalget bevares.
+- **Kun visning:** beregninger, priser, valuta, rabat, DG, totaler, Gem/Opdater/Gem som ny version, forhåndsvisning, PDF,
+  Excel og Navision omfatter altid alle linjer og er uændrede. Kolonnevalget kommer aldrig med i kundetilbuddet.
+
+Tests: `tests/home_186_test.py`, `tests/home_186_ui_test.py`, `tests/quote_187_test.py` og `tests/quote_187_ui_test.py` (nye)
+og de eksisterende tilbudstests (`tests/list_discount_test.py` slår nu Rabat % til under Kolonner …).
+
 # v1.41.0 – Hele programmet i stil B (#190, 31-10-2026)
 **Programmet har fået et samlet, roligt udseende: mørk menu til venstre, hvid toplinje og de samme byggeklodser på alle
 sider.** Designspec og tillæg 1 er godkendt af ejeren 30-10-2026, version og udviklingsstart 30–31-10-2026. Bygget i PR #193
