@@ -67,6 +67,16 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - PR C (bygget 25-10-2026, krav 8): tilbud oprettet direkte fra CCW-R vises på kladden, når de entydigt har de samme linjer
   (instans/serie, aldrig kundenavn). Kun aflæsning – intet gemmes, tilbuddet ændres ikke. Visning på tilbudsskærmen er ikke med (mulig opfølgning).
 
+## Hele programmet i stil B – #190 (v1.41.0, ejerens beslutninger 30–31-10-2026)
+
+- Designspec (6529747852) og tillæg 1 (Atea | Cisco-logo øverst i menuen, placering A) godkendt 30-10-2026.
+- Standardknappen er hvid; kun primære handlinger er grønne. Menuens undertekster bliver værktøjstip og sidens undertitel.
+- Version v1.41.0 godkendt 30-10-2026. Udviklingsstart 31-10-2026. Bygget i to PR'er: PR #193 (ramme og byggeklodser, lagt
+  sammen) og PR B (tilbudssiderne og Indstillinger + versionsnummer).
+- Hjælp (?) i toplinjen er en kort vejledning, der kun bruger den eksisterende navigation (ejerens beslutning 31-10-2026).
+- TESTVERSION-beskeden står nu kun øverst på tilbudssiderne (designspec afsnit 3), med samme tekst.
+- Ikke med: flytbare og skjulbare kort på Min side (#186). Merge, release og udlevering kræver ejerens særskilte godkendelse.
+
 ## Lokal login – #183 (v1.40.0, ejerens beslutninger 30-10-2026)
 
 - Login med initialer og adgangskode før al adgang. Første konto = administrator (ingen standardadgangskode).
