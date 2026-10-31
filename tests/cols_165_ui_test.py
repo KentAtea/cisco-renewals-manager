@@ -74,7 +74,7 @@ with sync_playwright() as p:
         pg.goto(B); pg.wait_for_timeout(1200)
         return ctx, pg
     def openp(pg, page):
-        pg.click(f'a.nav-item[href="{page[1]}"]')
+        crm_login.nav(pg, page[1])   # #190: på smal skærm via Menu
         pg.wait_for_function("t=>{const r=document.querySelectorAll(t+'>tbody>tr');return r.length>1||(r.length===1&&!/Henter/.test(r[0].innerText))}", arg=page[2], timeout=30000)
         pg.wait_for_timeout(700)
     heads = lambda pg, t: pg.eval_on_selector_all(t + '>thead>tr>th', 'x=>x.filter(e=>getComputedStyle(e).display!=="none").map(e=>(e.querySelector(".cf-head>span")||e.querySelector(":scope>span")||e).textContent.replace(/ [▲▼]$/,"").trim())')

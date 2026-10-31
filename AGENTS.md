@@ -947,6 +947,12 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   (`VIEW_POST_OK`; eksport tilladt). Nye ruter, der ændrer data, er automatisk spærret under "Se som …"; en ny rute, der kun læser
   med POST, skal tilføjes `VIEW_POST_OK` (server) og `VIEW_OK` (index.html). Tests logger ind via `tests/crm_login.py` – byg
   aldrig en genvej uden om login i programmet. Navne fra databasen indlejres i HTML med `auth.html_json`.
+- **Stil B (#190, v1.41.0, designspec og tillæg 1 godkendt 30-10-2026):** rammen (mørk venstremenu med Atea | Cisco-logo,
+  hvid toplinje, skuffe under 768 px, "Gå til indhold") og de fælles byggeklodser står ét sted: `<style id="stil-b-v141">` og
+  scriptet lige efter, sidst i `index.html` – ingen egne kopier pr. side. Knapper: uden klasse = hvid (sekundær); `primary` =
+  grøn, højst én pr. område (Gem, Opret, Bekræft, Anvend …); `danger` = rød; deaktiveret = grå. Menupunkter har ingen ikoner;
+  underteksten (`<small>`) bliver værktøjstip og sidens undertitel; underpunkter markeres `data-crm-sub`. Profilbilledet,
+  navnet, Se som … og Log ud er de samme elementer i toplinjen og i skuffen (flyttes, kopieres ikke). Kun udseende.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

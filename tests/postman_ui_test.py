@@ -144,8 +144,11 @@ with sync_playwright() as p:
     over = pg.evaluate('document.documentElement.scrollWidth>window.innerWidth+1')
     bx = pg.locator('#crmPostman').bounding_box()
     check(not over and bx['width'] > 300, f'375 px: kortet fylder bredden uden vandret rulning ({int(bx["width"])} px)')
-    check(pg.is_visible('#crmBell') and pg.is_visible('#crmAvatar'), '375 px: klokke og profilbillede kan stadig nås')
-    pg.set_viewport_size({'width': 1500, 'height': 1000})
+    # #190 stil B: klokken står i det mørke bånd; profilbilledet står i skuffens fod (Menu)
+    bell = pg.is_visible('#crmBell'); pg.click('#crmMenuBtn'); pg.wait_for_timeout(400)
+    check(bell and pg.is_visible('#crmAvatar'), '375 px: klokke og profilbillede kan stadig nås (profilbilledet via Menu)')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    pg.set_viewport_size({'width': 1500, 'height': 1000}); pg.wait_for_timeout(300)
 
     print('8) Profilskift: billede og klokke følger profilen; EA og dagens joke:')
     use(EA); home()

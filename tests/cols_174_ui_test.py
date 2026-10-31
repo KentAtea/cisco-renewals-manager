@@ -79,7 +79,7 @@ with sync_playwright() as p:
     T = lambda cat: '#ccwr_%s_table' % cat
     M = lambda cat: '#ccwr_%s_colsMenu' % cat
     def openv(pg, cat):
-        pg.click(f'a.nav-item[href="{NAV[cat]}"]')
+        crm_login.nav(pg, NAV[cat])   # #190: på smal skærm via Menu
         pg.wait_for_function("t=>{const r=document.querySelectorAll(t+'>tbody>tr');return r.length>1||(r.length===1&&!/Henter/.test(r[0].innerText))}", arg=T(cat), timeout=30000)
         pg.wait_for_timeout(700)
     heads = lambda pg, t: pg.eval_on_selector_all(t + '>thead>tr>th', 'x=>x.filter(e=>getComputedStyle(e).display!=="none").map(e=>(e.querySelector(".cf-head>span")||e).textContent.trim())')
