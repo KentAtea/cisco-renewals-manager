@@ -1,10 +1,11 @@
 """v1.25.0 (issue #6): rettigheder pr. funktion kontrolleres på serveren (testsimulering via profilskifteren).
 Kræver kørende server (python app.py) i en mappe uden rigtig renewals.db (tom database).
 Kun opdigtede profiler. Kør fra repo-roden: python tests/access_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import urllib.request, urllib.parse, json, sys, re
 
 B = 'http://127.0.0.1:8765'
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 tok = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode())
 TOKEN = tok.group(1) if tok else ''
 fails = []
@@ -20,11 +21,11 @@ def call(method, path, data=None, profile=''):
 emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['employees']}
 ADMIN, REN, EA = 'Anna', 'Bo', 'Carl'   # kun to testprofiler (Bo = Renewal, Carl = EA) + administrator
 
-print('1) Før der findes en administrator:')
+print('1) Login (#183, v1.40.0): førstegangsopsætningen gør Anna til administrator – programmet er aldrig åbent uden login:')
 st, me = call('GET', '/api/me', profile=REN)
-check(st == 200 and me['admin_missing'] and me['simulation'], 'Programmet melder, at der mangler en administrator, og at profilen er en testsimulering')
-st, _ = call('POST', '/api/renewal/threshold', {'value': '1000'}, profile=EA)
-check(st == 200, 'Uden administrator er programmet åbent som hidtil (ingen ændring for eksisterende installationer)')
+check(st == 200 and not me['admin_missing'] and not me['simulation'] and me['profile']['name'] == REN, 'Bo er logget ind; der findes en administrator, og profilen er ikke en testsimulering')
+st, _, _, _ = crm_login.raw('POST', '/api/renewal/threshold', {'value': '1000'})
+check(st == 401, 'Uden login afvises en handling (401) – den tidligere regel "alt er åbent uden administrator" er fjernet')
 
 print('2) Første administrator og testprofiler:')
 st, r = call('POST', '/api/users/access', {'id': emps[ADMIN], 'teams': ['renewal'], 'is_admin': True}, profile=ADMIN)
@@ -73,8 +74,8 @@ st, r = call('POST', '/api/users/access', {'id': emps[ADMIN], 'teams': ['renewal
 check(st == 400 and 'sidste aktive administrator' in r['error'], 'Den sidste aktive administrator kan ikke fjernes')
 st, r = call('POST', '/api/employees/save', {'id': emps[ADMIN], 'display_name': ADMIN, 'initials': 'ANDA', 'aliases': [], 'active': False}, profile=ADMIN)
 check(st == 400 and 'sidste aktive administrator' in r['error'], '... og kan ikke deaktiveres')
-st, r = call('POST', '/api/renewal/edit', {'rids': [1], 'field': 'comment', 'value': 'x', 'build': 'x'})
-check(st == 403, 'Uden valgt profil afvises en handling, når rettighederne er slået til')
+st, r, _, _ = crm_login.raw('POST', '/api/renewal/edit', {'rids': [1], 'field': 'comment', 'value': 'x', 'build': 'x'})
+check(st == 401, 'Uden login afvises en handling (401)')
 
 print('RESULTAT:', 'ALLE OK' if not fails else fails)
 sys.exit(1 if fails else 0)

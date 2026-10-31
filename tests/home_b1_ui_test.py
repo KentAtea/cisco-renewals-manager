@@ -5,6 +5,7 @@ og antallet ved "Tilbud der afventer kunden" er præcis de samme som /api/home (
 rulning. Ingen nye datakald: én hentning af /api/home pr. visning.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE … B1 A/S; Anna = administrator, Bo = Renewal). Kør fra repo-roden: python tests/home_b1_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, io, json, re, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -15,7 +16,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, **(headers or {})}
@@ -74,7 +75,7 @@ def expected(h):
 
 with sync_playwright() as p:
     br = p.chromium.launch()
-    ctx = br.new_context(viewport={'width': 1400, 'height': 900})
+    ctx = crm_login.browser_context(br, viewport={'width': 1400, 'height': 900})
     ctx.add_init_script("if(!sessionStorage.getItem('t')){sessionStorage.setItem('t','1');localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s);localStorage.setItem('crm_home_scope','me')}" % json.dumps(ADMIN))
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     calls = []; pg.on('request', lambda r: calls.append(r.url) if '/api/home?' in r.url else None)
@@ -155,7 +156,7 @@ with sync_playwright() as p:
     check('TESTSIMULERING' in pg.inner_text('body'), 'Testsimuleringsbåndet vises fortsat')
 
     print('6) Smal skærm (375 px):')
-    m = br.new_context(viewport={'width': 375, 'height': 800}, is_mobile=True, has_touch=True)
+    m = crm_login.browser_context(br, viewport={'width': 375, 'height': 800}, is_mobile=True, has_touch=True)
     m.add_init_script("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s)" % json.dumps(ADMIN))
     mp = m.new_page(); mp.on('pageerror', lambda e: errs.append(str(e))); mp.goto(B + '/#homePanel')
     mp.wait_for_function("document.querySelectorAll('#homeKpis [data-go]').length==4", timeout=30000); mp.wait_for_timeout(800)
@@ -173,7 +174,7 @@ with sync_playwright() as p:
     print('7) EA-forsiden har også fanerne (review AFL-150-2):')
     stc, _ = call('POST', '/api/users/access', {'id': emps[EA], 'teams': ['ea'], 'is_admin': False, 'reset': True}, ADMIN)
     check(stc == 200, f'Carl er i EA-teamet ({stc})')
-    e = br.new_context(viewport={'width': 1400, 'height': 900})
+    e = crm_login.browser_context(br, viewport={'width': 1400, 'height': 900})
     e.add_init_script("if(!sessionStorage.getItem('t')){sessionStorage.setItem('t','1');localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s);localStorage.setItem('crm_home_scope','team')}" % json.dumps(EA))
     ep = e.new_page(); ep.on('pageerror', lambda x: errs.append(str(x)))
     ep.goto(B + '/#managePanel'); ep.wait_for_timeout(1800)

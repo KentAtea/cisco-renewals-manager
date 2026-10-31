@@ -4,6 +4,7 @@ serveren.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Testen genstarter selv serveren
 med en simuleret dato (miljøvariablen CRM_TEST_TODAY – kun til test) og stopper den til sidst.
 Kun opdigtede data (TESTKUNDE MY, Anna = administrator, Bo = Renewal, Carl = EA). Kør fra repo-roden: python tests/deadline_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, io, json, re, time, datetime, subprocess, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -13,7 +14,7 @@ import deadlines
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = ''
 def token():
     global TOKEN
@@ -113,7 +114,7 @@ from playwright.sync_api import sync_playwright
 print('3) Brugerflade:')
 os.makedirs('shots', exist_ok=True)
 with sync_playwright() as p:
-    br = p.chromium.launch(); pg = br.new_page(viewport={'width': 1500, 'height': 1000})
+    br = p.chromium.launch(); pg = crm_login.browser_page(br, viewport={'width': 1500, 'height': 1000})
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     def use(profile):

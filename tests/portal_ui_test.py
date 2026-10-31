@@ -5,6 +5,7 @@ Kontrollerer: fanen Kundeportal findes kun i kundekartoteket og kun med retten; 
 (vis ændringen → årsag → gem, 409 ved forældet kladde), tilbagekald, fælles kontakt; "Vis som kunde" viser præcis
 serverens kundesvar (enheder, filtre, enhedsopslag, EA, kontakt) uden interne data; tastatur og smal skærm (375 px).
 Kør fra repo-roden: python tests/portal_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import io, os, sys, json, re, sqlite3, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('tests'))
@@ -21,7 +22,7 @@ DB = os.path.abspath('renewals.db')
 if not os.path.exists(DB):
     sys.exit('Fandt ikke renewals.db i testmappen – start programmet (python app.py) fra repo-roden først.')
 os.makedirs('shots', exist_ok=True)
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, 'Content-Type': 'application/json', **(headers or {})}
@@ -69,7 +70,7 @@ if not (carl_me.get('profile') or {}).get('perms', {}).get('customers'):
 check(call('POST', '/api/access/save', {'rev': ov['rev'], 'changes': ch}, ADMIN)[0] == 200, 'Bo: "se" på kundeportalen; Bo og Carl kan se kundekartoteket')
 
 with sync_playwright() as p:
-    br = p.chromium.launch(); pg = br.new_page(viewport={'width': 1440, 'height': 1000})
+    br = p.chromium.launch(); pg = crm_login.browser_page(br, viewport={'width': 1440, 'height': 1000})
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     def as_profile(name):
         pg.goto(B + '/'); pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(name)})")

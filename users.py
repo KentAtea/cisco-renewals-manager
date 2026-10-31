@@ -13,7 +13,7 @@ Regler (ejerens beslutninger 20.–21-10-2026):
 """
 import json
 import sqlite3
-import urllib.parse
+import threading
 
 TEAMS = ('renewal', 'ea')
 TEAM_LABELS = {'renewal': 'Renewal', 'ea': 'EA'}
@@ -90,13 +90,17 @@ def _teams(raw):
     return [t for t in TEAMS if t in v]
 
 
-def profile_name(headers):
-    """Navnet fra profilskifteren (URL-kodet, så æ/ø/å kan sendes i en header)."""
-    raw = headers.get('X-CRM-Profile') or ''
-    try:
-        return urllib.parse.unquote(raw).strip()[:120]
-    except Exception:
-        return ''
+# #183 (v1.40.0): profile_name(headers) – navnet fra profilskifteren (X-CRM-Profile) – er fjernet. Identiteten kommer kun fra
+# login-sessionen (app.Handler.profile_name); intet i serveren må læse et profilnavn fra browseren.
+
+
+_bound = threading.local()
+
+
+def bind(eid=None, name=''):
+    """#183: forespørgslens medarbejder fra login-sessionen. Når navnet slås op (profile), findes præcis denne medarbejder ud
+    fra id – aldrig en anden med samme navn, initialer eller alias. Kaldes af serveren ved starten af hver forespørgsel."""
+    _bound.v = (int(eid), str(name or '').strip().casefold()) if eid is not None else None
 
 
 def has_admin(c):
@@ -715,7 +719,10 @@ def profile(c, name):
     key = str(name or '').strip().casefold()
     if not key:
         return None
-    for r in c.execute('SELECT id,display_name,initials,aliases,is_admin FROM employees WHERE active=1'):
+    b = getattr(_bound, 'v', None)
+    by_id = b is not None and b[1] == key   # #183: sessionens medarbejder slås op på id
+    for r in c.execute('SELECT id,display_name,initials,aliases,is_admin FROM employees WHERE active=1' + (' AND id=?' if by_id else ''),
+                       (b[0],) if by_id else ()):
         tokens = [r[1], r[2], *(json.loads(r[3] or '[]') if r[3] else [])]
         if not any(str(t or '').strip().casefold() == key for t in tokens):
             continue

@@ -2,6 +2,7 @@
 Indstillinger i undersider, Brugeradministration med flueben og EA's Min side. Kræver kørende server (python app.py) i en
 mappe uden rigtig renewals.db (tom database). Kun opdigtede profiler (to testprofiler + administrator).
 Kør fra repo-roden: python tests/teams_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, json
 from playwright.sync_api import sync_playwright
 
@@ -10,7 +11,7 @@ def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); f
 ADMIN, REN, EA = 'Anna', 'Bo', 'Carl'
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1500, 'height': 1000})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1500, 'height': 1000})
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: d.accept())
     def api(method, path, body=None, profile=''):
         return pg.evaluate("""async([m,p,b,pr])=>{try{localStorage.setItem('crm_me',pr)}catch(e){}const r=await fetch(p,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});return [r.status,await r.json()]}""", [method, path, body, profile])

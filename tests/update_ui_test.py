@@ -1,5 +1,6 @@
 """Fejlrettelse 22-10-2026: programmet viser resultatet af den seneste ZIP-opdatering forståeligt. Kræver kørende server
 (python app.py) startet fra repo-roden i en mappe uden rigtig renewals.db. Kør: python tests/update_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, json, urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -7,7 +8,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 ST, HELP = Path('update_status.json'), Path('OPDATERING_FEJLEDE_LÆS_MIG.txt')
 def status(d): ST.write_text(json.dumps(d, ensure_ascii=False), encoding='utf-8')
 try:
@@ -16,7 +17,7 @@ try:
     d = json.loads(op.open(B + '/api/update/status').read())
     check(d['status'] == {} and d['version'] and d['help_file'] is False, 'Ingen opdatering endnu: tom status')
     with sync_playwright() as p:
-        b = p.chromium.launch(); pg = b.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+        b = p.chromium.launch(); pg = crm_login.browser_page(b); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         print('2) Fejlet opdatering – gendannet:')
         status({'time': '2026-10-22 07:40:00', 'from': '1.25.1', 'to': '1.26.0', 'state': 'rolled_back', 'backup': 'C:/x_backup',
                 'message': 'Opdateringen fejlede, og den tidligere version er lagt tilbage. Dine data er ikke rørt. Windows nægtede adgang til "assets/fonts/Inter.woff2".',

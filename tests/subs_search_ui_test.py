@@ -3,6 +3,7 @@ der ligger uden for standardvinduet. Tal og statuskort følger søgningen (præc
 Kræver en kørende server med TOM database (python app.py). Rækkefølge: python tests/subs_search_ui_test.py [cisco|ark]
 (standard: cisco = Cisco-eksport før teamets ark; ark = teamets ark først). Kør hver rækkefølge mod sin egen tomme database.
 Kun opdigtede data."""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import os, sys, io, re, json, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -12,7 +13,7 @@ from playwright.sync_api import sync_playwright
 ORDER = (sys.argv[1] if len(sys.argv) > 1 else 'cisco').lower()
 if ORDER not in ('cisco', 'ark'): sys.exit('Brug: python tests/subs_search_ui_test.py [cisco|ark]')
 B = 'http://127.0.0.1:8765'
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 tok = re.search(r"'X-CRM-Token',\s*'([^']+)'|const T='([^']+)'", op.open(B + '/').read().decode())
 op.addheaders = [('X-CRM-Token', [g for g in tok.groups() if g][0])]
 fails = []
@@ -60,9 +61,9 @@ if ORDER == 'cisco': import_cisco(); import_sheet()
 else: import_sheet(); import_cisco()
 
 with sync_playwright() as pw:
-    br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 1500, 'height': 900})
+    br = pw.chromium.launch(); pg = crm_login.browser_page(br, viewport={'width': 1500, 'height': 900})
     errors = []; pg.on('pageerror', lambda e: errors.append(str(e)))
-    pg.goto(B + '/'); pg.evaluate("localStorage.setItem('crm_show_collection_modules','1')"); pg.reload(); pg.wait_for_timeout(800)
+    pg.goto(B + '/'); pg.evaluate("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm.subs.tab',JSON.stringify('team'))"); pg.reload()   # #183: logget ind som Anna – hele teamets aftaler (før: ingen profil); pg.wait_for_timeout(800)
     pg.click('a.nav-item[href="#subPanel"]'); pg.wait_for_timeout(1200)
     rows = lambda: pg.inner_text('#subRows')
     # v1.39.4 (#146 Del B): fire nøgletalskort (Aftaler i visningen · Ikke behandlet · I gang · Booket). De øvrige tal

@@ -1,6 +1,7 @@
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
-    b=p.chromium.launch();pg=b.new_page(viewport={'width':1500,'height':1000});errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
+    b=p.chromium.launch();pg=crm_login.browser_page(b, viewport={'width':1500,'height':1000});errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
     pg.goto('http://127.0.0.1:8765/');pg.evaluate("localStorage.setItem('crm_show_collection_modules','1')");pg.reload();pg.wait_for_timeout(1000)
     print('Menu:',[t.replace('\n',' · ') for t in pg.locator('.sidebar .nav-item').all_inner_texts()][:9])
     pg.click('.sidebar a[href="#renewalPanel"]');pg.wait_for_timeout(400)

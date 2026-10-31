@@ -4,6 +4,7 @@ bevares), administrator kun på profilen med bekræftelse, matrixcelle med dropd
 roller) → personlig undtagelse med årsag i kladden, forældet kladde efter en profilændring (409), den gamle sektion er væk,
 smal skærm. Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (Anna = administrator, Bo = Renewal, Carl = EA; nye: Dan, Hanne, "Eva Ukendt"). Kør fra repo-roden: python tests/user_admin_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import os, sys, json, datetime
 from playwright.sync_api import sync_playwright
 
@@ -14,7 +15,7 @@ os.makedirs('shots', exist_ok=True)
 T = datetime.date.today()
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1440, 'height': 1000})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1440, 'height': 1000})
     errs, alerts = [], []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('dialog', lambda d: (alerts.append(d.message), d.accept()))
@@ -36,11 +37,10 @@ with sync_playwright() as p:
     print('0) Før den første administrator: tabellen og "Opret bruger" (den gamle sektion er væk):')
     open_page()
     check('Brugere / medarbejdere' not in pg.inner_text('#settingsPanel') and pg.locator('#settingsAgents').count() == 0, 'Den gamle sektion "Brugere / medarbejdere" findes ikke længere')
-    check(pg.is_visible('#crmFirstAdd'), 'Uden administrator kan en bruger oprettes under Brugere og adgang')
-    pg.fill('#crmFirstName', 'Dan'); pg.fill('#crmFirstIni', 'DAN'); pg.click('#crmFirstAdd'); pg.wait_for_timeout(1500)
+    # #183 (v1.40.0): Anna er administrator fra førstegangsopsætningen af login – den første administrator vælges ikke længere i tabellen
+    api('POST', '/api/employees/save', {'display_name': 'Dan', 'initials': 'DAN', 'aliases': [], 'active': True})
     E = emps()
-    check('Dan' in E and E['Dan']['active'] and pg.is_visible(f'#crmAccess tr[data-id="{E["Dan"]["id"]}"]'), 'Dan er oprettet og står i tabellen')
-    pg.check(f'#crmAccess tr[data-id="{E[ADMIN]["id"]}"] input[data-admin]'); pg.click(f'#crmAccess tr[data-id="{E[ADMIN]["id"]}"] [data-save]'); pg.wait_for_timeout(1500)
+    check('Dan' in E and E['Dan']['active'], 'Dan er oprettet')
     api('POST', '/api/users/access', {'id': E[REN]['id'], 'teams': ['renewal'], 'is_admin': False, 'reset': True})
     api('POST', '/api/users/access', {'id': E[EA]['id'], 'teams': ['ea'], 'is_admin': False, 'reset': True})
     pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(ADMIN)})"); pg.reload(); pg.wait_for_timeout(1200)
@@ -90,7 +90,7 @@ with sync_playwright() as p:
     pg.click('dialog.ua-dlg [data-v=ok]'); pg.wait_for_timeout(1500)
     allemps = api('GET', '/api/employees', profile='')[1]['employees']
     check(not emps()[REN]['active'] and 'deaktiveret' in msg() and len(allemps) == len({e['display_name'] for e in allemps}), 'Bo er deaktiveret (samme bruger – ingen dublet)')
-    check(api('GET', '/api/me', profile=REN)[1].get('profile') is None, 'En deaktiveret profil kan ikke bruges')
+    check(crm_login.call('GET', '/api/me', profile=REN)[0] == 401, 'En deaktiveret profil kan ikke bruges (kan ikke logge ind: 401)')   # #183: uden for siden – et 401 i siden viser login-siden
     check(api('GET', f"/api/quotes/{q['id']}")[1].get('owner') == 'Eva Ukendt', 'Tilbuddets ansvarlige er uændret (ingen omfordeling)')
     pg.select_option('#uaStatus', 'inactive'); pg.wait_for_timeout(200)
     check(pg.locator(f'[data-uid="{ID[REN]}"].inactive').count() == 1, 'Filteret "Inaktive" viser Bo')

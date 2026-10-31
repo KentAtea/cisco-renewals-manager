@@ -1,0 +1,191 @@
+<!doctype html><html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- #183 (v1.40.0): lokal login. Lille selvstændig side uden programmets kode og data (designspec B + tillæg 1 og 2). -->
+<link rel="stylesheet" href="/assets/atea-tokens.css"><title>Log ind · Cisco Renewals Manager</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font-family:var(--font-family,'Inter',system-ui,sans-serif);color:var(--color-grey-800);background:#fff;display:flex;min-height:100vh}
+.flade{width:40%;max-width:560px;min-width:320px;background:#1F2325;color:#fff;padding:56px;display:flex;flex-direction:column}
+@media(min-width:1100px){.flade{width:560px;flex:0 0 560px}}
+.logos{display:flex;align-items:center;gap:16px}.logos .atea{height:32px}.logos .streg{width:1px;height:28px;background:var(--color-grey-500)}
+.logos .cisco{height:36px;filter:brightness(0) invert(1)}
+.flade .midt{margin-top:auto}.accent{width:48px;height:4px;background:var(--color-green-400);margin-bottom:24px}
+.flade h1{font-size:40px;line-height:48px;font-weight:700;margin:0 0 16px}.flade p{font-size:18px;line-height:28px;color:var(--color-grey-100);margin:0}
+.flade .fod{margin-top:auto;padding-top:48px;font-size:14px;color:var(--color-grey-100)}
+.flade .fod a,.flade .fod button{color:#fff;background:none;border:0;font:inherit;text-decoration:underline;cursor:pointer;padding:0;min-height:44px}
+.flade .fod a:focus-visible,.flade .fod button:focus-visible{outline:2.5px solid #fff;outline-offset:2px}
+.label-lille{font-size:14px;font-weight:600;color:var(--color-green-200);margin:0 0 8px}
+.trin{list-style:none;padding:0;margin:32px 0 0;counter-reset:t}.trin li{display:flex;gap:12px;align-items:center;margin:0 0 14px;color:var(--color-grey-100);font-size:16px}
+.trin li .nr{width:28px;height:28px;border-radius:50%;border:2px solid var(--color-grey-400);display:inline-flex;align-items:center;justify-content:center;font-weight:600;font-size:14px;flex:0 0 28px}
+.trin li[aria-current=step]{color:#fff;font-weight:600}.trin li[aria-current=step] .nr{border-color:#fff}
+.trin li.ok .nr{background:var(--color-green-400);border-color:var(--color-green-400);color:#fff}.trin small{display:block;font-weight:400;color:var(--color-grey-100)}
+main{flex:1;display:flex;align-items:center;padding:48px 120px;min-width:0}
+.form{width:100%;max-width:440px;min-width:0}
+.form h2{font-size:28px;line-height:36px;margin:0 0 24px}.trinnr{font-size:14px;color:var(--color-grey-600);margin:0 0 6px}
+label.lbl{display:block;font-size:14px;font-weight:600;margin:0 0 6px}.felt{margin:0 0 20px}
+.inp{position:relative}.inp input,select.inp-s{width:100%;height:48px;border:1px solid var(--color-grey-400);border-radius:var(--radius-sm,4px);font:inherit;font-size:16px;padding:0 12px;background:#fff;color:inherit}
+.inp input.pw{padding-right:88px}.inp input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:var(--focus-outline,2.5px solid #000);outline-offset:2px}
+.vis{position:absolute;right:4px;top:2px;height:44px;min-width:44px;border:0;background:none;color:var(--color-teal-600);font:inherit;font-size:14px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px;padding:0 8px}
+.btn{width:100%;height:48px;border-radius:var(--radius-sm,4px);font:inherit;font-size:16px;font-weight:600;cursor:pointer;border:0;background:var(--color-green-500);color:#fff}
+.btn:hover{background:var(--color-green-600)}.btn[disabled]{background:var(--color-grey-100);color:var(--color-grey-600);cursor:default}
+.btn2{height:48px;padding:0 20px;border-radius:var(--radius-sm,4px);font:inherit;font-size:16px;font-weight:600;cursor:pointer;background:#fff;color:var(--color-grey-800);border:1px solid var(--color-grey-500)}
+.knapper{display:flex;gap:12px}.knapper .btn{flex:1}
+.boks{display:flex;gap:10px;align-items:flex-start;border-radius:var(--radius-sm,4px);padding:12px 14px;margin:0 0 16px;font-size:15px;line-height:22px;border:1px solid}
+.boks.fejl{background:var(--status-lost-bg);color:var(--status-lost-fg);border-color:currentColor}
+.boks.vent{background:var(--status-risk-bg);color:var(--status-risk-fg);border-color:currentColor}
+.boks.info{background:var(--status-info-bg);color:var(--status-info-fg);border-color:currentColor}
+.boks svg{flex:0 0 20px;margin-top:1px}
+.hjaelp{font-size:14px;color:var(--color-grey-600);margin:20px 0 0;line-height:20px}
+.regler{list-style:none;padding:0;margin:0 0 20px;font-size:14px}.regler li{display:flex;gap:8px;align-items:center;margin:0 0 6px;color:var(--color-grey-600)}
+.regler li.ok{color:var(--color-green-700)}.regler .ik{width:16px;height:16px;border-radius:50%;border:1.5px solid currentColor;display:inline-flex;align-items:center;justify-content:center;font-size:11px;flex:0 0 16px}
+.valgt{background:var(--color-grey-25);border:1px solid var(--color-grey-100);border-radius:var(--radius-sm,4px);padding:12px 14px;margin:0 0 20px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.valgt small{display:block;color:var(--color-grey-600);font-size:13px}
+.link{color:var(--color-teal-600);background:none;border:0;font:inherit;font-size:14px;text-decoration:underline;cursor:pointer;padding:0;min-height:44px}
+.dup{font-size:13px;color:var(--color-grey-600)}.skjult{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.bandnavn{display:none}
+@media(max-width:767px){body{flex-direction:column}.flade{width:auto;min-width:0;max-width:none;padding:24px 16px}
+ .logos .atea{height:24px}.logos .cisco{height:28px}.flade .midt,.flade .fod,.flade .trin,.flade .label-lille{display:none}.bandnavn{display:block;font-size:20px;font-weight:700;margin:12px 0 0}
+ main{padding:24px 16px;align-items:flex-start}.form h2{font-size:24px}}
+</style></head><body>
+<aside class="flade" aria-label="Cisco Renewals Manager">
+ <div class="logos"><img class="atea" src="/assets/atea-logo-white.svg" alt="Atea"><span class="streg" aria-hidden="true"></span><img class="cisco" src="/cisco-logo.png" alt="Cisco"></div>
+ <div class="bandnavn">Cisco Renewals Manager</div>
+ <div class="midt" id="fladeTekst"></div>
+ <div class="fod" id="fladeFod">Kun for medarbejdere i Ateas Cisco-team.</div>
+</aside>
+<main><div class="form" id="form" aria-live="off"></div></main>
+<div class="sr" id="oplaes" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const T='__CRM_TOKEN__';
+const $=id=>document.getElementById(id);
+const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ICON={fejl:'<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 5.5v5.5M10 13.5v1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+ vent:'<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 5.5V10l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+ info:'<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v5.5M10 5.5v1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+ oje:'<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10S4.5 4.5 10 4.5 18.5 10 18.5 10 15.5 15.5 10 15.5 1.5 10 1.5 10z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>'};
+async function api(path,body){
+ try{const r=await fetch(path,{method:'POST',headers:{'X-CRM-Token':T,'Content-Type':'application/json'},body:JSON.stringify(body||{}),credentials:'same-origin'});
+  let d={};try{d=await r.json()}catch(e){}return {status:r.status,d}}
+ catch(e){return {status:0,d:{}}}
+}
+const say=t=>{const o=$('oplaes');o.textContent='';setTimeout(()=>{o.textContent=t},30)};
+const boks=(kind,html,role)=>`<div class="boks ${kind}" role="${role||(kind==='fejl'?'alert':'status')}">${ICON[kind]}<div>${html}</div></div>`;
+const pwFelt=(id,label,ac)=>`<div class="felt"><label class="lbl" for="${id}">${label}</label><div class="inp"><input class="pw" id="${id}" type="password" autocomplete="${ac}" maxlength="200" spellcheck="false"><button type="button" class="vis" data-for="${id}" aria-pressed="false" aria-label="Vis adgangskode">${ICON.oje}<span>Vis</span></button></div></div>`;
+function bindVis(){document.querySelectorAll('.vis').forEach(b=>b.onclick=()=>{const i=$(b.dataset.for),on=i.type==='password';i.type=on?'text':'password';b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-label',on?'Skjul adgangskode':'Vis adgangskode');b.querySelector('span').textContent=on?'Skjul':'Vis'})}
+let ST={min_len:15,max_len:128};
+function fladeLogin(){$('fladeTekst').innerHTML='<div class="accent"></div><h1>Cisco Renewals Manager</h1><p>Fornyelser, kunder og tilbud for Ateas Cisco-team – samlet ét sted.</p>';$('fladeFod').textContent='Kun for medarbejdere i Ateas Cisco-team.'}
+
+// ---------------------------------------------------------------- regler for ny adgangskode (designspec afsnit 7)
+const COMMON_HINT=s=>{const n=s.replace(/\s+/g,'').toLowerCase();return n.length>0&&new Set(n).size<=1};
+function regler(p1,p2,ini){
+ const a=p1.value,b=p2.value,n=a.replace(/\s+/g,'').toLowerCase(),i=String(ini||'').toLowerCase();
+ return [{ok:a.length>=ST.min_len&&a.length<=ST.max_len,t:a.length>ST.max_len?`Højst ${ST.max_len} tegn.`:`Mindst ${ST.min_len} tegn (du har ${a.length})`},
+  {ok:a.length>0&&!COMMON_HINT(a)&&!(i&&n.split(i).join('')===''),t:'Ikke en almindelig adgangskode og ikke dine initialer'},
+  {ok:a.length>0&&a===b,t:'De to felter er ens'}];
+}
+function reglerHtml(r){return '<ul class="regler" id="regler" aria-live="polite">'+r.map(x=>`<li class="${x.ok?'ok':''}"><span class="ik" aria-hidden="true">${x.ok?'✓':''}</span><span>${E(x.t)}</span><span class="sr">${x.ok?' – opfyldt':' – ikke opfyldt'}</span></li>`).join('')+'</ul>'}
+function liveRegler(p1,p2,ini){const up=()=>{$('regler').outerHTML=reglerHtml(regler(p1,p2,ini))};p1.addEventListener('input',up);p2.addEventListener('input',up)}
+function forsteFejl(p1,p2,ini){const r=regler(p1,p2,ini),i=r.findIndex(x=>!x.ok);if(i<0)return false;(i===2?p2:p1).focus();say(r[i].t);return true}
+
+// ---------------------------------------------------------------- login
+let ventTimer=null;
+function visLogin(info,ini){
+ fladeLogin();
+ $('form').innerHTML=`<h2>Log ind</h2><form id="lf" novalidate>
+ <div class="felt"><label class="lbl" for="ini">Initialer</label><div class="inp"><input id="ini" autocomplete="username" autocapitalize="characters" spellcheck="false" maxlength="30"></div></div>
+ ${pwFelt('pw','Adgangskode','current-password')}<div id="msg">${info||''}</div>
+ <button class="btn" id="lb" type="submit">Log ind</button></form>
+ <p class="hjaelp">Glemt din adgangskode? Bed en administrator i teamet om en ny startkode.</p>`;
+ bindVis();if(ini)$('ini').value=ini;(ini?$('pw'):$('ini')).focus();
+ $('lf').onsubmit=async ev=>{ev.preventDefault();if($('lb').disabled)return;
+  const r=await api('/api/auth/login',{initials:$('ini').value,password:$('pw').value});
+  if(r.status===200){location.replace('/');return}
+  $('pw').value='';
+  if(r.status===429)return vent(r.d.wait||60);
+  $('msg').innerHTML=boks('fejl',E(r.status===0||r.status>=500?'Programmet svarer ikke. Prøv igen om lidt.':r.d.error||'Initialerne eller adgangskoden passer ikke. Prøv igen.'));
+  ($('ini').value?$('pw'):$('ini')).focus()};
+}
+function vent(sek){
+ clearInterval(ventTimer);const b=$('lb'),end=Date.now()+sek*1000,mmss=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+ const tick=()=>{const s=Math.max(0,Math.ceil((end-Date.now())/1000));
+  if(s<=0){clearInterval(ventTimer);b.disabled=false;b.textContent='Log ind';$('msg').innerHTML='';say('Du kan prøve igen nu.');$('pw').focus();return}
+  b.disabled=true;b.textContent='Vent '+mmss(s);const t=$('ventTid');if(t)t.textContent=mmss(s)};
+ $('msg').innerHTML=`<div class="boks vent">${ICON.vent}<div><b>For mange forkerte forsøg.</b> Vent lidt, og prøv igen. Du kan prøve igen om <span id="ventTid"></span>.</div></div>`;
+ say('For mange forkerte forsøg. Vent '+mmss(sek)+', og prøv igen.');tick();ventTimer=setInterval(tick,1000);
+}
+
+// ---------------------------------------------------------------- vælg din egen adgangskode (startkode)
+function visSkift(){
+ const fornavn=String(ST.name||'').split(' ')[0];
+ $('fladeTekst').innerHTML=`<div class="accent"></div><h1>Velkommen, ${E(fornavn)}</h1><p>Du er logget ind med en startkode fra en administrator. Den virker kun, indtil du har valgt din egen.</p>`;
+ $('fladeFod').innerHTML=`Logget ind som ${E(ST.initials)} · <button type="button" id="ud">Log ud</button>`;
+ $('ud').onclick=async()=>{await api('/api/auth/logout');location.replace('/?ud=1')};
+ $('form').innerHTML=`<h2>Vælg din egen adgangskode</h2><form id="sf" novalidate>${pwFelt('n1','Ny adgangskode','new-password')}${pwFelt('n2','Gentag ny adgangskode','new-password')}
+ <div id="rg">${reglerHtml(regler({value:''},{value:''},ST.initials))}</div><div id="msg"></div><button class="btn" type="submit">Gem og gå til Min side</button></form>`;
+ bindVis();const p1=$('n1'),p2=$('n2');liveRegler(p1,p2,ST.initials);p1.focus();
+ $('sf').onsubmit=async ev=>{ev.preventDefault();if(forsteFejl(p1,p2,ST.initials))return;
+  const r=await api('/api/auth/password',{new:p1.value,new2:p2.value});
+  if(r.status===200){location.replace('/');return}
+  $('msg').innerHTML=boks('fejl',E(r.status===0?'Programmet svarer ikke. Prøv igen om lidt.':r.d.error||'Adgangskoden kunne ikke gemmes.'));p1.focus()};
+}
+
+// ---------------------------------------------------------------- opsæt første administrator (kun uden konti)
+let valgt=null;
+function fladeGuide(step){
+ const li=(n,t,sub)=>`<li${step===n?' aria-current="step"':''} class="${step>n?'ok':''}"><span class="nr">${step>n?'✓':n}</span><span>${t}${step>n?' <small>Færdig</small>':sub?` <small>${sub}</small>`:''}</span></li>`;
+ $('fladeTekst').innerHTML=`<p class="label-lille">Første opsætning</p><h1>Gør programmet klar til teamet</h1><p>Ingen har login endnu. Du bliver administrator og kan bagefter give resten af teamet adgang.</p>
+ <ol class="trin">${li(1,'Vælg dig selv')}${li(2,'Vælg din adgangskode')}${li(3,'Giv de andre adgang','Bagefter, i Brugeradministration')}</ol>`;
+ $('fladeFod').textContent='Kun for medarbejdere i Ateas Cisco-team.';
+}
+function visTrin1(){
+ fladeGuide(1);const emps=ST.employees||[];
+ $('form').innerHTML=`<p class="trinnr">Trin 1 af 3</p><h2>Hvem er du?</h2><form id="t1" novalidate>
+ <div class="felt"><label class="lbl" for="emp">Vælg dig selv blandt teamets medarbejdere</label><select class="inp-s" id="emp"><option value="">Vælg …</option>${emps.map(e=>`<option value="${e.id}"${e.duplicate||!e.initials?' disabled':''}>${E(e.initials||'(ingen initialer)')} – ${E(e.name)}${e.duplicate?' (Initialerne bruges to gange – ret dem først)':''}</option>`).join('')}</select></div>
+ ${emps.some(e=>e.duplicate)?'<p class="dup">Initialerne bruges to gange – ret dem først.</p>':''}
+ <p><button type="button" class="link" id="nyEmp" aria-expanded="false">Står du ikke på listen? Opret dig som medarbejder</button></p>
+ <div id="nyBox" class="skjult"><div class="felt"><label class="lbl" for="nyIni">Initialer</label><div class="inp"><input id="nyIni" autocapitalize="characters" maxlength="30"></div></div>
+ <div class="felt"><label class="lbl" for="nyNavn">Navn</label><div class="inp"><input id="nyNavn" maxlength="80"></div></div></div>
+ <div id="msg"></div><button class="btn" type="submit">Næste</button></form>`;
+ $('emp').focus();
+ $('nyEmp').onclick=()=>{const b=$('nyBox'),open=b.classList.toggle('skjult');$('nyEmp').setAttribute('aria-expanded',String(!open));if(!open)$('nyIni').focus()};
+ $('t1').onsubmit=ev=>{ev.preventDefault();
+  const ny=!$('nyBox').classList.contains('skjult')&&($('nyIni').value.trim()||$('nyNavn').value.trim());
+  if(ny){if(!$('nyIni').value.trim()||!$('nyNavn').value.trim()){$('msg').innerHTML=boks('fejl','Udfyld både initialer og navn.');return}
+   valgt={new:{initials:$('nyIni').value.trim(),name:$('nyNavn').value.trim()},initials:$('nyIni').value.trim(),name:$('nyNavn').value.trim()}}
+  else{const e=emps.find(x=>String(x.id)===$('emp').value);if(!e){$('msg').innerHTML=boks('fejl','Vælg dig selv på listen.');$('emp').focus();return}
+   valgt={employee_id:e.id,initials:e.initials,name:e.name}}
+  visTrin2()};
+}
+function visTrin2(){
+ fladeGuide(2);
+ $('form').innerHTML=`<p class="trinnr">Trin 2 af 3</p><h2>Vælg din adgangskode</h2><form id="t2" novalidate>
+ <div class="valgt"><div><small>Administrator</small><b>${E(valgt.initials)} – ${E(valgt.name)}</b></div><button type="button" class="link" id="skift">Skift</button></div>
+ ${pwFelt('a1','Adgangskode','new-password')}${pwFelt('a2','Gentag adgangskode','new-password')}
+ <div id="rg">${reglerHtml(regler({value:''},{value:''},valgt.initials))}</div>
+ <p class="hjaelp" style="margin:0 0 20px">Brug en sætning på flere ord. Du må gerne indsætte fra et adgangskodeprogram. Der findes ingen standardadgangskode.</p>
+ <div id="msg"></div><div class="knapper"><button type="button" class="btn2" id="tilbage">Tilbage</button><button class="btn" type="submit">Opret administrator</button></div></form>`;
+ bindVis();const p1=$('a1'),p2=$('a2');liveRegler(p1,p2,valgt.initials);p1.focus();
+ $('skift').onclick=$('tilbage').onclick=()=>visTrin1();
+ $('t2').onsubmit=async ev=>{ev.preventDefault();if(forsteFejl(p1,p2,valgt.initials))return;
+  const body={password:p1.value,password2:p2.value};if(valgt.new)body.new=valgt.new;else body.employee_id=valgt.employee_id;
+  const r=await api('/api/auth/setup',body);
+  if(r.status===200){location.replace('/?admin=1');return}
+  $('msg').innerHTML=boks('fejl',E(r.status===0?'Programmet svarer ikke. Prøv igen om lidt.':r.d.error||'Administratoren kunne ikke oprettes.'));p1.focus()};
+}
+
+// ---------------------------------------------------------------- start
+(async()=>{
+ const r=await api('/api/auth/state');
+ if(r.status!==200){fladeLogin();visLogin(boks('fejl','Programmet svarer ikke. Prøv igen om lidt.'));return}
+ ST=r.d;
+ if(ST.setup_needed)return visTrin1();
+ if(ST.logged_in&&ST.temporary)return visSkift();
+ if(ST.logged_in){location.replace('/');return}
+ const q=new URLSearchParams(location.search);
+ const info=ST.expired==='idle'||q.get('ud')==='idle'?boks('info','Du blev logget ud, fordi programmet ikke var i brug i 1 time.')
+  :ST.expired==='absolute'||q.get('ud')==='absolute'?boks('info','Du blev logget ud, fordi du har været logget ind i 8 timer.')
+  :q.get('ud')==='1'?boks('info','Du er logget ud.'):'';
+ visLogin(info);
+ if(q.has('ud'))history.replaceState(null,'','/');
+})();
+</script></body></html>

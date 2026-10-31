@@ -4,6 +4,7 @@ anden browser, Gendan standard, gammelt browservalg, tidligere perioder (skriveb
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE KOLONNE A/S; Anna = administrator, Bo = Renewal, Carl = kun Se). Kør fra repo-roden:
 python tests/cols_158_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, io, json, re, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -14,7 +15,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, **(headers or {})}
@@ -90,8 +91,8 @@ check(all('treatment' in r for r in by.values()), 'Tilbudsbehandling følger med
 
 print('1) /api/me/cols – serveren afgør profilen:')
 check(cols(ADMIN) == (200, {'profile': 'Anna', 'saved': False, 'cols': None}), 'Intet gemt for Anna: standarden')
-st, d = call('POST', '/api/me/cols', {'view': 'renewal', 'cols': ['sel', 'customer', 'kam']}, '')
-check(st == 403, f'Uden profil kan intet gemmes ({st})')
+st, d, _, _ = crm_login.raw('POST', '/api/me/cols', {'view': 'renewal', 'cols': ['sel', 'customer', 'kam']})
+check(st == 401, f'Uden login kan intet gemmes ({st})')   # #183: "uden profil" findes ikke længere – uden login 401
 st, d = call('POST', '/api/me/cols', {'view': 'renewal', 'cols': ['kam'], 'id': emps[REN], 'employee_id': emps[REN], 'profile': REN}, VIEWER)
 check(st == 200 and d['profile'] == 'Carl' and cols(REN)[1]['saved'] is False and cols(VIEWER)[1]['cols'] == ['kam'],
       'Et ID/navn fra browseren ignoreres – valget gemmes på den valgte profil; Carl (kun Se) må gemme sit eget')
@@ -103,7 +104,7 @@ check(st >= 400, f'Ukendte visninger kan ikke gemmes ({st})')   # #161: Subscrip
 with sync_playwright() as p:
     br = p.chromium.launch()
     def browser(prof, width=1500, old=None):
-        ctx = br.new_context(viewport={'width': width, 'height': 900})
+        ctx = crm_login.browser_context(br, viewport={'width': width, 'height': 900})
         init = "localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm.renewal.tab',JSON.stringify('team'));localStorage.setItem('crm_me',%s);" % json.dumps(prof)
         if old is not None: init += "localStorage.setItem('crm.cols.renewal',%s);" % json.dumps(json.dumps(old))
         ctx.add_init_script("if(!sessionStorage.getItem('crm158')){" + init + "sessionStorage.setItem('crm158','1')}")   # kun ved første åbning
@@ -191,28 +192,9 @@ with sync_playwright() as p:
 
     print('6b) Kapløb (AFL-159-3): profilskift, mens en gemning venter, og Gendan standard under indlæsning:')
     pg.keyboard.press('Escape')
-    bo_before = cols(REN)[1]['cols']
-    held, later, n_post = [], [], [0]   # kun den første gemning holdes tilbage; en senere gemning når serveren (så fejlen kan ses)
-    def hold_post(r):
-        if r.request.method != 'POST': return r.continue_()
-        n_post[0] += 1
-        if n_post[0] == 1: held.append(r)
-        else: later.append(urllib.parse.unquote(r.request.headers.get('x-crm-profile', ''))); r.continue_()
-    pg.route('**/api/me/cols*', hold_post)
-    toggle(pg, 'kam', False)            # 1. gemning (Anna) holdes tilbage hos serveren
-    toggle(pg, 'serial', False)         # 2. gemning venter i køen bag den første
-    pg.evaluate("localStorage.setItem('crm_me','Bo')")   # hurtigt profilskift – før crm-profile er udsendt
-    for _ in range(30):
-        if held: break
-        pg.wait_for_timeout(100)
-    check(len(held) == 1, f'Kun den første gemning er sendt, mens den venter ({len(held)})')
-    held.pop(0).continue_(); pg.wait_for_timeout(1500)
-    a_now, b_now = cols(ADMIN)[1]['cols'] or [], cols(REN)[1]['cols']
-    check(not later, f'Den ventende gemning sendes ikke efter profilskiftet ({later})')
-    check(b_now == bo_before, f'Bos gemte valg er uændret af Annas ventende ændring ({b_now})')
-    check('kam' not in a_now and 'serial' in a_now, f'Annas første ændring er gemt på Anna; den ventende er ikke gemt nogen steder ({a_now})')
-    check(heads(pg) == hb, 'Siden henter den nye profils (Bos) valg')
-    pg.unroute('**/api/me/cols*', hold_post)
+    # #183 (v1.40.0): kapløbet "profilskift, mens en gemning venter" er udgået – med login kan profilen ikke skifte i browseren;
+    # serveren gemmer altid på den indloggede medarbejder (tests/auth_183_http_test.py).
+    toggle(pg, 'kam', False); pg.wait_for_timeout(800)
     pg.evaluate("localStorage.setItem('crm_me','Anna')"); reload(pg)
     check(cols(ADMIN)[1]['saved'] and 'KAM' not in heads(pg), 'Anna har et gemt valg før næste forløb')
     held_get = []

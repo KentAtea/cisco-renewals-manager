@@ -5,6 +5,7 @@ skrivebeskyttet visning, tastatur og 375 px uden vandret rulning af siden.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE … A/S; Anna = administrator, Bo = Renewal, Carl = kun Se på Subscriptions). Kør fra repo-roden:
 python tests/subs_b1_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import os, sys, io, re, json, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -14,7 +15,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, **(headers or {})}
@@ -66,12 +67,12 @@ api = lambda prof='', **a: call('GET', '/api/subscriptions?' + urllib.parse.urle
 check(api(ADMIN, scope='me', window='counts', show_declined='1')['total'] == 1 and api(REN, scope='me', window='counts', show_declined='1')['total'] == 1,
       'Serveren afgør "Mine aftaler" ud fra profilen (Anna: A, Bo: C)')
 check(api(REN, scope='me', me='Anna', window='counts', show_declined='1')['rows'][0]['sub_id'] == 'SubC0000001', 'Et navn sendt fra browseren ignoreres – profilen gælder')
-check(api('', scope='me', window='counts')['total'] == 0, 'Uden profil: ingen aftaler i "Mine aftaler"')
+check(crm_login.raw('GET', '/api/subscriptions?scope=me&window=counts')[0] == 401, 'Uden login: ingen aftaler (401)')   # #183
 sub = lambda sid: next(x for x in api(ADMIN, q=sid, window='all', show_inactive='1', show_declined='1')['rows'] if x['sub_id'] == sid)
 
 with sync_playwright() as p:
     br = p.chromium.launch()
-    ctx = br.new_context(viewport={'width': 1400, 'height': 900})
+    ctx = crm_login.browser_context(br, viewport={'width': 1400, 'height': 900})
     ctx.add_init_script("localStorage.setItem('crm_show_collection_modules','1');if(!sessionStorage.getItem('crm_t_init')){sessionStorage.setItem('crm_t_init','1');localStorage.setItem('crm_me',%s)}" % json.dumps(ADMIN))
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda dl: dl.accept())
     pg.goto(B); pg.wait_for_timeout(1500)
@@ -263,7 +264,7 @@ with sync_playwright() as p:
     pg.evaluate("localStorage.setItem('crm_me','%s')" % ADMIN)
 
     print('8) Smal skærm (375 px):')
-    m = br.new_context(viewport={'width': 375, 'height': 800}, is_mobile=True, has_touch=True)
+    m = crm_login.browser_context(br, viewport={'width': 375, 'height': 800}, is_mobile=True, has_touch=True)
     m.add_init_script("localStorage.setItem('crm_show_collection_modules','1');localStorage.setItem('crm_me',%s)" % json.dumps(ADMIN))
     mp = m.new_page(); mp.on('pageerror', lambda e: errs.append(str(e))); mp.goto(B + '/#subPanel'); mp.wait_for_timeout(1800)
     if not mp.is_visible('#subPanel'):

@@ -2,6 +2,7 @@
 Dækker: pakken (eksekverbare .command-filer med Unix-linjeskift), opdateringen (rettigheder bevares, database og .venv røres
 ikke), genstart på Mac via START_MAC.command, uændret Windows-start, og startfilens valg af Python (3.10+).
 Kun opdigtede data. Kør fra repo-roden: python tests/mac_compat_test.py [sti-til-python3.9] [sti-til-python3.10]"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import os, sys, io, json, shutil, sqlite3, subprocess, tempfile, zipfile, importlib, time, urllib.request
 from pathlib import Path
 sys.path.insert(0, os.path.abspath('.'))
@@ -137,7 +138,7 @@ if POSIX:
         up = False
         for _ in range(40):
             try:
-                up = urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:8765/', timeout=2).status == 200
+                up = crm_login.opener().open('http://127.0.0.1:8765/', timeout=2).status == 200
                 break
             except Exception:
                 time.sleep(0.5)
@@ -247,7 +248,7 @@ except OSError:
     check(False, 'Port 8765 er optaget – stop andre servere og kør testen igen')
 if srv:
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    opn = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opn = crm_login.opener()
     def call(path, data=None, headers=None):
         req = urllib.request.Request('http://127.0.0.1:8765' + path, data=data, method='POST' if data is not None else 'GET',
                                      headers={'X-CRM-Token': _app.API_TOKEN, **(headers or {})})

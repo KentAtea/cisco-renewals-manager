@@ -91,6 +91,16 @@ CATALOG = {
     'basket_compared': 'Gentegningskladde sammenholdt med CCWR-eksport',
     'basket_line_pending_decline': 'Linje foreløbigt fravalgt i gentegningskladde',
     'basket_line_kept_missing': 'Linje beholdt – mangler i Cisco-eksporten',
+    # #183 (v1.40.0): lokal login – aldrig selve adgangskoden eller startkoden
+    'login_setup': 'Første administrator oprettet (login)',
+    'login': 'Logget ind',
+    'login_failed': 'Mislykket login',
+    'logout': 'Logget ud',
+    'login_created': 'Login oprettet (startkode)',
+    'login_reset': 'Ny startkode givet',
+    'password_changed': 'Adgangskode skiftet',
+    'view_as_started': 'Administrator ser programmet som en anden (kun visning)',
+    'view_as_stopped': 'Administrator tilbage som sig selv',
 }
 SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', 'system': 'System'}
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.

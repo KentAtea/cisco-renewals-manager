@@ -6,13 +6,14 @@ Matrix: #homePanel og #renewalPanel · direkte og genindlæsning · administrato
 "Vis datamoduler" til/fra/ikke sat · rettigheder fra/til. Kontrollerer panel, menu og JS-fejl.
 Kræver kørende server (python app.py) i en mappe uden rigtig renewals.db (tom database). Kun opdigtede brugere.
 Kør fra repo-roden: python tests/homepanel_address_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, json, re, urllib.request, urllib.parse
 from playwright.sync_api import sync_playwright
 
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile=''):
     h = {'X-CRM-Token': TOKEN}
@@ -32,7 +33,7 @@ STATE = """()=>({hash:location.hash,view:document.body.dataset.view,
 
 def open_page(b, addr, coll, profile):
     """Ny browser (tom localStorage); indstillingerne sættes før første indlæsning. Returnerer (direkte, genindlæst, JS-fejl)."""
-    ctx = b.new_context(viewport={'width': 1400, 'height': 900}); errs = []
+    ctx = crm_login.browser_context(b, viewport={'width': 1400, 'height': 900}); errs = []
     init = []
     if profile: init.append(f"localStorage.setItem('crm_me',{json.dumps(profile)})")
     if coll is not None: init.append(f"localStorage.setItem('crm_show_collection_modules',{json.dumps(coll)})")
@@ -59,19 +60,8 @@ coll_cases = (('1', 'til'), ('0', 'fra'), (None, 'ikke sat'))
 with sync_playwright() as p:
     b = p.chromium.launch()
 
-    print('1) Rettigheder ikke slået til (ingen administrator) – den gamle opførsel bevares:')
-    st, me = call('GET', '/api/me')
-    check(st == 200 and me.get('admin_missing'), 'Forudsætning: ingen administrator i den tomme database')
-    for addr in VIEW:
-        for coll, cl in coll_cases:
-            for i, s in enumerate(open_page(b, addr, coll, '')[:2]):
-                tag = f'uden rettigheder · Vis datamoduler {cl} · {addr} · {"direkte" if i == 0 else "genindlæst"}'
-                if coll == '1':
-                    expect_page(s, addr, tag)
-                else:
-                    check(s['view'] == 'quotes' and addr[1:] not in s['visible'] and addr not in s['nav'],
-                          f'{tag}: tilbudssiden, datamenuen er skjult (tilsigtet) ({s})')
-
+    # #183 (v1.40.0): afsnit 1 (rettigheder ikke slået til, ingen administrator) er udgået – med login er der altid en
+    # administrator (førstegangsopsætningen), og uden login vises login-siden.
     print('2) Rettigheder slået til – adressen åbner sin egen side, når profilen har adgang:')
     emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['employees']}
     st, r = call('POST', '/api/users/access', {'id': emps['Anna'], 'teams': ['renewal'], 'is_admin': True}, 'Anna'); assert st == 200, r

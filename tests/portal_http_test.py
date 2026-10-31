@@ -4,6 +4,7 @@ example.com-adresser. EA-aftaler har ingen import-rute i testen og skrives direk
 Kontrollerer: rettigheder (rettighederne slået til, se/rette), at "Vis som kunde" giver PRÆCIS kundesvaret fra
 portal.view, opslag/søgning holder sig inden for kundekontiene, 404/409, logning kun med ID og ingen GET-indgang.
 Kør fra repo-roden: python tests/portal_http_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import io, os, sys, json, re, sqlite3, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('tests'))
@@ -15,7 +16,7 @@ import portal
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, 'Content-Type': 'application/json', **(headers or {})}
@@ -36,8 +37,8 @@ DB = os.path.abspath('renewals.db')
 if not os.path.exists(DB):
     sys.exit('Fandt ikke renewals.db i testmappen – start programmet (python app.py) fra repo-roden først.')
 
-print('0) Ingen administrator endnu: kundeportalen er lukket:')
-check(call('POST', '/api/portal/users', {}, ADMIN)[0] == 403, 'Uden slåede rettigheder: 403 (også for den kommende administrator)')
+print('0) Uden login er kundeportalen lukket (#183: førstegangsopsætningen gør Anna til administrator):')
+check(crm_login.raw('POST', '/api/portal/users', {})[0] == 401, 'Uden login: 401')
 emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['employees']}
 check(call('POST', '/api/users/access', {'id': emps[ADMIN], 'teams': ['renewal'], 'is_admin': True}, ADMIN)[0] == 200, 'Anna er administrator')
 check(call('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'reset': True}, ADMIN)[0] == 200, 'Bo er Renewal')
@@ -64,7 +65,7 @@ with sqlite3.connect(DB, timeout=30) as c:
 
 print('2) Rettigheder:')
 for path in ('/api/portal/users', '/api/portal/view', '/api/portal/user/create', '/api/portal/contact'):
-    check(call('POST', path, {}, REN)[0] == 403 and call('POST', path, {})[0] == 403, f'{path}: Bo og uden profil afvist (403)')
+    check(call('POST', path, {}, REN)[0] == 403 and crm_login.raw('POST', path, {})[0] == 401, f'{path}: Bo afvist (403), uden login 401')
 st, me = call('GET', '/api/me', profile=ADMIN)
 check(any(f['key'] == 'portal' and f['special'] for f in me.get('functions', [])), 'Den nye ret findes og er en særskilt tilladelse')
 st, ov = call('GET', '/api/access', profile=ADMIN)

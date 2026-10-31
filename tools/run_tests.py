@@ -81,9 +81,11 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('ccwr_index_175_test', [], ()),   # #175: det smalle indeks – opstart, hvem bruger det, stor import og fejlet import
     ('ccwr_speed_test', [], ()),   # #175: hastighed og resultat-lighed i Cisco-visningerne (60.000 opdigtede linjer, egen database)
     ('home_178_test', [], ()),   # #178: Min side – statusvalg i "Kunder at tage fat i" og ny Subscriptions-kasse (serverdelen)
+    ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs
+    ('auth_183_http_test', [], (S, F)),            # #183 (v1.40.0): ingen /api/-rute uden login, identitet kun fra session, Se som = kun visning
     ('http_test', [], (S, F)),
     ('renewal_v127_ui_test', [], (S, B, 'after:http_test')),
     ('ea_test', [], (S, F)),

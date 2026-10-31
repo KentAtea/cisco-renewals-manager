@@ -1,13 +1,14 @@
 """v1.22.0 (TODO 31): valutakurs i tilbud = ECB's dagskurs + tillæg; manuel kurs = endelig kurs med begrundelse.
 Kræver kørende server (python app.py) i en mappe uden rigtig renewals.db. Kun opdigtede data; kursen fra ECB simuleres.
 Kør fra repo-roden: python tests/fx_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import json, re, sys, os, urllib.request, urllib.error
 sys.path.insert(0, os.path.abspath('.'))
 from playwright.sync_api import sync_playwright
 
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener()
+op = crm_login.opener()
 tok = re.search(r"'X-CRM-Token',\s*'([^']+)'|const T='([^']+)'", op.open('http://127.0.0.1:8765/').read().decode())
 op.addheaders = [('X-CRM-Token', [g for g in tok.groups() if g][0]), ('Origin', 'http://127.0.0.1:8765'), ('Content-Type', 'application/json')]
 def call(path, body=None):
@@ -91,7 +92,7 @@ check(q['fx_history'][0]['source_rate'] == '6.586100' and q['fx_history'][0]['ma
 
 print('3) Brugerflade:')
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1400, 'height': 1000})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1400, 'height': 1000})
     errs, dialogs = [], []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda dl: (dialogs.append(dl.message), dl.accept()))
     pg.route('**/api/fx/latest', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps(

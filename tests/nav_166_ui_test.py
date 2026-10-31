@@ -4,6 +4,7 @@ tastatur (Tab fra Gemte tilbud, Enter åbner), to kolonner under 750 px og 375 p
 adgang til Fornyelsesoverblik ser ikke punktet (som før). Flytningen ændrer ingen kladde, linje eller status.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE MENU A/S; Anna = administrator, Bo = Renewal, Carl = EA). Kør fra repo-roden: python tests/nav_166_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, io, json, re, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -13,7 +14,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, **(headers or {})}
@@ -55,7 +56,7 @@ def overview(): return {r['instance']: r for r in call('GET', '/api/renewal?' + 
 
 os.makedirs('shots', exist_ok=True)
 with sync_playwright() as p:
-    br = p.chromium.launch(); pg = br.new_page(viewport={'width': 1500, 'height': 1000})
+    br = p.chromium.launch(); pg = crm_login.browser_page(br, viewport={'width': 1500, 'height': 1000})
     errs, dialogs = [], []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('dialog', lambda d: (dialogs.append(d.message), d.accept()))
@@ -87,7 +88,7 @@ with sync_playwright() as p:
     check(shown() and active() == ['#basketPanel'], f'Genindlæsning på #basketPanel åbner samme side med aktiv markering ({active()})')
     pg.click('a.nav-item[href="#managePanel"]'); pg.wait_for_timeout(800)
     check(not shown() and '#basketPanel' not in active(), 'Klik på Gemte tilbud fjerner markeringen fra Gentegningskladder')
-    pg2 = br.new_page(viewport={'width': 1500, 'height': 1000}); pg2.on('pageerror', lambda e: errs.append(str(e)))
+    pg2 = crm_login.browser_page(br, viewport={'width': 1500, 'height': 1000}); pg2.on('pageerror', lambda e: errs.append(str(e)))
     pg2.goto(B + '/'); pg2.evaluate(f"localStorage.setItem('crm_me',{json.dumps(REN)})"); pg2.goto('about:blank')
     pg2.goto(B + '/#basketPanel'); pg2.wait_for_timeout(1800)   # fuld indlæsning direkte på adressen (ikke kun et hash-skift)
     check(pg2.evaluate("getComputedStyle(document.getElementById('basketPanel')).display!=='none'"), 'Direkte link (#basketPanel) i en ny fane åbner siden (#34)')

@@ -25,6 +25,7 @@ import fun
 import koncern
 import finder, recon, history, renewal
 import activity
+import auth   # #183 (v1.40.0): lokal login – konti, sessioner og administratorens skrivebeskyttede brugerskift
 import dktime   # v1.36.1 (#102): dansk dato til Ugens postmand ved deaktivering
 import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
@@ -348,6 +349,7 @@ def init():
    for display_name, initials in [('Anna','ANDA'),('Bo','BOHE'),('Carl','CAMO'),('Dorthe','DOLU'),('Erik','ERMA'),('Frida','FRPE'),('Gustav','GUSO')]:
     c.execute('INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,?,1)',(display_name,initials,'[]'))
   users.setup(c)   # v1.25.0: teams, administrator og flueben
+  auth.setup(c)   # #183 (v1.40.0): login-konti (kun hash af adgangskoder; sessioner ligger kun i hukommelsen)
   postman.setup(c)   # v1.25.1: ugens postmand (rotation og billeder gemmes kun lokalt)
   postman.migrate_from_old(c)   # v1.36.1 (#115): rotation fra før v1.36.1 – denne uges postmand bevares (engang)
   ea_accounts.setup(c)   # v1.26.0: EA-test (#32) – egne eaa_-tabeller med datasæt 'real'/'demo'
@@ -373,11 +375,19 @@ def employee_list():
   return [dict(r)|{'aliases':json.loads(r['aliases'] or '[]')} for r in c.execute('SELECT * FROM employees ORDER BY display_name COLLATE NOCASE')]
 
 def save_employee(data):
+ with sqlite3.connect(DB) as c:
+  eid=_save_employee(c,data)
+ if not data.get('active',True):auth.drop_employee(eid)   # #183: en deaktiveret medarbejder er logget ud med det samme
+ return eid
+
+def _save_employee(c,data):
+ """Gem en medarbejder på forbindelsen c (i kalderens transaktion). #183: førstegangsopsætningen gemmer medarbejder og login
+ samlet, så en afvist adgangskode ikke efterlader en medarbejder (review AFL-191-2, fund 2)."""
  name=str(data.get('display_name','')).strip();initials=str(data.get('initials','')).strip()
  if not name or len(name)>80 or len(initials)>30:raise ValueError('Angiv visningsnavn (maks. 80 tegn) og initialer (maks. 30 tegn)')
  aliases=[x.strip() for x in (data.get('aliases') or []) if isinstance(x,str) and x.strip()]
  if len(aliases)>30 or any(len(x)>100 for x in aliases):raise ValueError('For mange eller for lange aliaser')
- with sqlite3.connect(DB) as c:
+ if True:
   c.row_factory=sqlite3.Row
   eid=data.get('id')
   existing=[dict(r) for r in c.execute('SELECT * FROM employees')]
@@ -413,6 +423,10 @@ def save_employee(data):
   if changed_active:postman.active_change(c,eid,now_active,pm_this,str(data.get('_actor') or ''))
   # v1.36.1 (#99): en åben kladde under Brugere og adgang bygger på brugerlisten – en ændring her gør den forældet (409)
   if users._has_table(c,'access_users'):users._bump(c)
+  # #183 (review AFL-191-2, fund 3): deaktivering lukker login-sessionerne i samme transaktion (ny generation), så en gammel
+  # session aldrig genopstår, hvis medarbejderen genaktiveres
+  if changed_active and not now_active and users._has_table(c,'login_accounts'):c.execute('UPDATE login_accounts SET gen=gen+1 WHERE employee_id=?',(int(eid),))
+  c.row_factory=None
   return int(eid)
 
 def employee_responsibilities(eid):
@@ -1150,7 +1164,14 @@ class Handler(BaseHTTPRequestHandler):
    except Exception:pass
  def _get(self):
   p=urlparse(self.path).path
+  self._sess=None;users.bind(None)   # #183: intet arves fra en tidligere forespørgsel på samme forbindelse
   if not self.guard(False):return
+  # #183: kun login-siden og dens filer (Atea-styling, skrifttyper, logoer) må hentes uden login. Alt andet – også '/'
+  # med programmets kode – kræver en gyldig session. Uden session viser '/' login-siden.
+  if p in ('/atea-logo.png','/cisco-logo.png') or p in ASSETS:pass
+  elif p=='/':
+   if not self.session(allow_temp=True) or self._sess['temp']:self.login_page();return
+  elif not self.need_session():return
   self.actor_context()
   if p=='/api/settings/proxy':self.respond(200,{'proxy':fx_net.get_proxy(DB)});return
   if p=='/api/backups':self.respond(200,backup_list());return
@@ -1163,6 +1184,7 @@ class Handler(BaseHTTPRequestHandler):
    self.send_header('X-Content-Type-Options','nosniff');self.send_header('Cache-Control','no-cache');self.end_headers();self.wfile.write(b);return
   if p=='/':
    b=(ROOT/'index.html').read_bytes().replace(b'__CRM_TOKEN__',API_TOKEN.encode('ascii')).replace(b'__CRM_VERSION__',VERSION.encode('ascii'))
+   b=b.replace(b'__CRM_SESSION__',auth.html_json(self.session_info()).encode('ascii'))   # HTML-sikker (navne kan indeholde "</script>")   # #183: hvem der er logget ind (fra serveren)
    # v1.24.0: de fælles statuskategorier (statuses.py) sendes med til siden, så brugerfladen bruger samme liste som serveren
    b=b.replace(b'__CRM_STATUS_CATEGORIES__',json.dumps({'booked':statuses.BOOKED_STATUSES,'declined':statuses.DECLINED_STATUSES,
       'in_progress':statuses.IN_PROGRESS_STATUSES,'labels':statuses.LABELS},ensure_ascii=True).encode('ascii'))
@@ -1291,8 +1313,8 @@ class Handler(BaseHTTPRequestHandler):
    from urllib.parse import parse_qs
    args=parse_qs(urlparse(self.path).query)
    self.respond(200,customers.detail(DB,args.get('name',[''])[0]));return
-  elif p=='/api/me':   # v1.25.0: valgt testprofil, team og flueben (testsimulering)
-   with sqlite3.connect(DB) as c:self.respond(200,users.me(c,self.profile_name()))
+  elif p=='/api/me':   # v1.25.0: profil, team og flueben · #183: profilen kommer fra login-sessionen
+   with sqlite3.connect(DB) as c:self.respond(200,users.me(c,self.profile_name())|{'session':self.session_info(),'simulation':False})
    return
   elif p=='/api/me/cols':   # #158: profilens kolonnevalg (serveren afgør profilen)
    from urllib.parse import parse_qs
@@ -1414,9 +1436,11 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/home':
    from urllib.parse import parse_qs
    try:
-    with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,users.profile_name(self.headers))   # v1.25.0: kun kort, profilen må se
+    with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,self.profile_name())   # v1.25.0: kun kort, profilen må se · #183: profilen fra login
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
-   self.respond(200,home.overview(DB,{k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()},allow=allow));return
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   if args.get('me'):args['me']=self.profile_name()   # #183: "Mine tal" er altid den indloggede (eller viste) medarbejder – aldrig et navn fra browseren
+   self.respond(200,home.overview(DB,args,allow=allow));return
   elif p=='/api/datasources':
    self.respond(200,ccwr_lines.sources(DB));return
   elif p=='/api/pmc/values':
@@ -1527,14 +1551,163 @@ class Handler(BaseHTTPRequestHandler):
             '/api/koncern/move':'koncern',
             '/api/eaa/customer/create':'ea_accounts','/api/eaa/customer/update':'ea_accounts','/api/eaa/activity':'ea_accounts',
             '/api/eaa/task':'ea_accounts','/api/eaa/opp':'ea_accounts'}
- def profile_name(self):return users.profile_name(self.headers)
- def actor_context(self):
-  """v1.30.0: aktøren til aktivitetsloggen sættes af serveren ud fra profilskifteren (testsimulering, ikke login)."""
-  nm=self.profile_name()
+ # ------------------------------------------------------------------------------------------------ #183 lokal login
+ _sess=None
+ # Ruter, der må bruges uden login (eller med en startkode-session). Alle er POST med sikkerhedsnøglen.
+ AUTH_PUBLIC={'/api/auth/state','/api/auth/login','/api/auth/setup','/api/auth/password','/api/auth/logout'}
+ # Under administratorens brugerskift ("Se som …") er alt skrivebeskyttet. Kun disse POST-kald ændrer intet og er tilladt
+ # (beregning, Excel af det viste koblingsresultat, kundeportalens visning). Eksport er visning (ejerens beslutning 30-10-2026).
+ VIEW_POST_OK={'/api/calculate','/api/link-report/xlsx','/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts',
+               '/api/auth/touch','/api/auth/view-as/stop'}
+ def session(self,allow_temp=False):
+  """Slå forespørgslens login-session op (cookie). Serveren afgør medarbejder, rolle og rettigheder ved HVERT kald;
+  profilnavnet fra browseren bruges ikke."""
+  sid=auth.cookie_sid(self.headers)
   try:
-   with sqlite3.connect(DB) as c:pr=users.profile(c,nm) if nm else None
-  except sqlite3.Error:pr=None
-  activity.set_context(pr['name'] if pr else nm,'testprofil' if pr else ('ukendt profil' if nm else 'ingen profil'))
+   with sqlite3.connect(DB) as c:s=auth.lookup(c,sid)
+  except sqlite3.Error:s=None
+  if s and s['temp'] and not allow_temp:s=None
+  self._sess=s
+  v=s and (s['view'] or {'id':s['eid'],'name':s['name']})
+  users.bind(v['id'],v['name']) if v else users.bind(None)
+  return s
+ def need_session(self):
+  """Uden gyldig session: 401 uden data. En startkode-session må kun skifte kode."""
+  if self.session(allow_temp=True) and not self._sess['temp']:return True
+  if self._sess and self._sess['temp']:
+   self.respond(403,{'error':'Vælg din egen adgangskode først.','must_change':True,'login':True});return False
+  sid=auth.cookie_sid(self.headers)
+  self.respond(401,{'error':'Log ind for at fortsætte.','login':True,'expired':auth.expired_reason(sid) if sid else ''})
+  return False
+ def session_info(self):
+  s=self._sess
+  if not s:return None
+  return {'name':s['name'],'initials':s['initials'],'is_admin':s['is_admin'],
+          'view_as':{'id':s['view']['id'],'name':s['view']['name'],'initials':s['view']['initials']} if s['view'] else None}|auth.times(s)
+ def profile_name(self):
+  """#183: navnet på den medarbejder, sessionen gælder for (under "Se som …" den viste medarbejder). users.bind sikrer,
+  at navnet slås op på medarbejderens id."""
+  s=self._sess
+  if not s:return ''
+  return (s['view'] or {'name':s['name']})['name']
+ def actor_context(self):
+  """v1.30.0: aktøren til aktivitetsloggen sættes af serveren · #183: ud fra login-sessionen (altid den, der er logget
+  ind – også under "Se som …")."""
+  s=self._sess
+  if not s:activity.set_context('','ingen login');return
+  activity.set_context(s['name'],('login · ser som '+s['view']['name']) if s['view'] else 'login')
+ def login_page(self):
+  b=(ROOT/'login.html').read_bytes().replace(b'__CRM_TOKEN__',API_TOKEN.encode('ascii')).replace(b'__CRM_VERSION__',VERSION.encode('ascii'))
+  self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Cache-Control','no-store')
+  self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"frame-ancestors 'none'")
+  self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+ def respond_cookie(self,code,obj,cookie):
+  b=json.dumps(obj,ensure_ascii=False).encode();self.send_response(code);self.send_header('Content-Type','application/json; charset=utf-8')
+  self.send_header('Set-Cookie',cookie);self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+ def auth_post(self,p):
+  """#183: login, førstegangsopsætning, kodeskift, log ud, aktivitet, konti og "Se som …". Adgangskoder logges aldrig."""
+  length=int(self.headers.get('Content-Length','0') or 0)
+  if length<0 or length>5000:raise ValueError('Ugyldig forespørgsel')
+  d=json.loads(self.rfile.read(length) or b'{}') if length else {}
+  if not isinstance(d,dict):raise ValueError('Ugyldig forespørgsel')
+  sid=auth.cookie_sid(self.headers)
+  c=sqlite3.connect(DB,timeout=30,isolation_level=None)
+  try:
+   if p=='/api/auth/state':self.respond(200,auth.public_state(c,sid));return
+   if p=='/api/auth/logout':
+    s=self.session(allow_temp=True)
+    if s:
+     activity.set_context(s['name'],'login');activity.log(c,'logout','user',str(s['eid']),ref=s['initials'])
+    auth.drop(sid);self.respond_cookie(200,{'ok':True},auth.cookie_header('',clear=True));return
+   if p=='/api/auth/login':
+    # Kodekontrollen (bevidst langsom) sker uden for skrivelåsen; kun loghændelsen skrives i en transaktion.
+    try:
+     e,r=auth.login(c,d.get('initials'),d.get('password'))
+    except auth.Denied as x:
+     if x.extra.get('eid'):
+      c.execute('BEGIN IMMEDIATE');activity.set_context('','ingen login')
+      activity.log(c,'login_failed','user',str(x.extra['eid']),reason={401:'forkert adgangskode',429:'ventetid efter for mange forsøg',403:'startkoden er udløbet'}.get(x.status,''))
+      c.execute('COMMIT')
+     self.respond(x.status,{'error':str(x)}|{k:v for k,v in x.extra.items() if k in ('wait','code_expired')});return
+    c.execute('BEGIN IMMEDIATE')
+    activity.set_context(e['name'],'login');activity.log(c,'login','user',str(e['id']),ref=e['initials'],details={'startkode':'ja' if r['temporary'] else 'nej'})
+    c.execute('COMMIT')
+    auth.drop(sid)
+    new=auth.create_session(e['id'],r['gen'],temp=bool(r['temporary']))
+    self.respond_cookie(200,{'ok':True,'temporary':bool(r['temporary']),'name':e['name']},auth.cookie_header(new));return
+   if p=='/api/auth/setup':
+    c.execute('BEGIN IMMEDIATE')
+    try:
+     if str(d.get('password',''))!=str(d.get('password2',d.get('password',''))):raise auth.Denied('De to adgangskoder er ikke ens.',400)
+     eid=d.get('employee_id')
+     if not eid and isinstance(d.get('new'),dict):   # "Står du ikke på listen? Opret dig som medarbejder" – kun før første konto
+      if auth.has_accounts(c):raise auth.Denied('Programmet er allerede sat op. Log ind.',409)
+      # medarbejder og login gemmes i SAMME transaktion: afvises koden, rulles medarbejderen tilbage (review AFL-191-2, fund 2)
+      eid=_save_employee(c,{'display_name':d['new'].get('name',''),'initials':d['new'].get('initials',''),'aliases':[]})
+     e=auth.setup_first_admin(c,int(eid or 0),d.get('password'))
+     users._bump(c) if users._has_table(c,'access_users') else None
+     activity.set_context(e['name'],'login')
+     activity.log(c,'login_setup','user',str(e['id']),ref=e['initials'],details={'administrator':'ja'})
+     gen=c.execute('SELECT gen FROM login_accounts WHERE employee_id=?',(e['id'],)).fetchone()[0]
+     c.execute('COMMIT')
+    except Exception:
+     if c.in_transaction:c.execute('ROLLBACK')
+     raise
+    new=auth.create_session(e['id'],gen)
+    self.respond_cookie(200,{'ok':True,'name':e['name']},auth.cookie_header(new));return
+   if p=='/api/auth/password':
+    s=self.session(allow_temp=True)
+    if not s or s['view']:raise auth.Denied('Log ind igen.' if not s else auth.READ_ONLY.format(name=s['view']['name']),401 if not s else 403)
+    c.execute('BEGIN IMMEDIATE')
+    try:
+     gen=auth.change_password(c,s['eid'],d.get('current'),d.get('new'),s['temp'])
+     if str(d.get('new',''))!=str(d.get('new2',d.get('new',''))):raise auth.Denied('De to felter er ikke ens.',400)
+     activity.set_context(s['name'],'login');activity.log(c,'password_changed','user',str(s['eid']),ref=s['initials'],details={'startkode':'ja' if s['temp'] else 'nej'})
+     c.execute('COMMIT')
+    except Exception:
+     if c.in_transaction:c.execute('ROLLBACK')
+     raise
+    new=auth.rotate(sid,gen)
+    auth.drop_employee(s['eid'],keep=new)   # logget ud alle andre steder – her forbliver man logget ind
+    self.respond_cookie(200,{'ok':True},auth.cookie_header(new));return
+   # Resten kræver en almindelig session (ikke startkode)
+   if not self.need_session():return
+   s=self._sess
+   if p=='/api/auth/touch':
+    auth.touch(sid);self.respond(200,auth.times(auth.lookup(c,sid) or s));return
+   if p=='/api/auth/view-as/stop':
+    if s['view']:
+     activity.set_context(s['name'],'login');activity.log(c,'view_as_stopped','user',str(s['view']['id']),ref=s['view']['initials'])
+    auth.set_view(sid,None);self.respond(200,{'ok':True});return
+   if s['view']:raise auth.Denied(auth.READ_ONLY.format(name=s['view']['name']),403,read_only=True)
+   if not s['is_admin']:raise users.Forbidden('Kun en administrator må gøre dette.')
+   if p=='/api/auth/view-as/options':self.respond(200,{'employees':auth.view_options(c,s['eid'])});return
+   if p=='/api/auth/accounts':self.respond(200,{'accounts':auth.account_status(c)});return
+   if p=='/api/auth/view-as':
+    v=auth.employee(c,int(d.get('employee_id') or 0))
+    if not v or not v['active'] or v['id']==s['eid']:raise auth.Denied('Vælg en aktiv medarbejder.',400)
+    activity.set_context(s['name'],'login');activity.log(c,'view_as_started','user',str(v['id']),ref=v['initials'])
+    auth.set_view(sid,v['id']);self.respond(200,{'ok':True,'name':v['name'],'initials':v['initials']});return
+   if p in ('/api/auth/accounts/create','/api/auth/accounts/reset'):
+    eid=int(d.get('employee_id') or 0)
+    if p.endswith('reset') and not auth.verify_own(c,s['eid'],d.get('password')):   # bekræft med egen adgangskode
+     raise auth.Denied('Din egen adgangskode passer ikke.',400,field='password')
+    c.execute('BEGIN IMMEDIATE')
+    try:
+     activity.set_context(s['name'],'login')
+     if p.endswith('create'):
+      e,code=auth.create_login(c,eid,s['name']);activity.log(c,'login_created','user',str(e['id']),ref=e['initials'])
+     else:
+      e,code,_=auth.reset_login(c,eid,s['name']);activity.log(c,'login_reset','user',str(e['id']),ref=e['initials'])
+     c.execute('COMMIT')
+    except Exception:
+     if c.in_transaction:c.execute('ROLLBACK')
+     raise
+    if p.endswith('reset'):auth.drop_employee(e['id'],keep=sid if e['id']==s['eid'] else None)
+    self.respond(200,{'name':e['name'],'initials':e['initials'],'code':code,'days':auth.START_DAYS});return
+   self.respond(404,{'error':'Findes ikke'})
+  finally:
+   c.close()
  def alog(self,action,entity_type,key='',**kw):
   """Hændelse lige efter en gennemført ændring (egne korte transaktioner). Fejl i loggen stopper ikke brugerens arbejde,
   men skrives i Systemloggen."""
@@ -1596,7 +1769,21 @@ class Handler(BaseHTTPRequestHandler):
   with sqlite3.connect(DB) as c:users.require_admin(c,self.profile_name())
  def do_POST(self):
   p=urlparse(self.path).path
+  self._sess=None;users.bind(None)   # #183: intet arves fra en tidligere forespørgsel på samme forbindelse
   if not self.guard(True):return
+  if p.startswith('/api/auth/'):   # #183: login m.m. – egen kontrol pr. rute
+   try:self.auth_post(p)
+   except auth.Denied as e:self.respond(e.status,{'error':str(e)}|{k:v for k,v in e.extra.items() if k in auth.PUBLIC_EXTRA})
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True})
+   except (ValueError,KeyError,TypeError) as e:self.respond(400,{'error':str(e) or 'Ugyldig forespørgsel'})
+   except Exception as exc:
+    log_failure(p,exc)
+    try:self.respond(500,{'error':'Der opstod en fejl. Detaljer er skrevet i Systemloggen.'})
+    except Exception:pass
+   return
+  if not self.need_session():return
+  if self._sess['view'] and p not in self.VIEW_POST_OK:   # "Se som …": serveren afviser alle ændringer
+   self.respond(403,{'error':auth.READ_ONLY.format(name=self._sess['view']['name']),'read_only':True,'forbidden':True});return
   self.actor_context()
   try:
    if p in self.ADMIN_POST:self.need_admin()

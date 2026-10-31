@@ -3,6 +3,7 @@ ingen forvalgte kildekurve, opsummering før bekræftelse, kurvnumre og gul ⚠ 
 kurv, ret navn/ansvarlig/note, fjern, flyt kundekonto til ny kurv, historik), rettigheder og gentagne kald.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE PHI, Anna = administrator, Bo = Renewal, Carl = EA). Kør fra repo-roden: python tests/basket_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, io, json, re, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -12,7 +13,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile='', raw=None, headers=None):
     h = {'X-CRM-Token': TOKEN, **(headers or {})}
@@ -60,7 +61,7 @@ st, x = call('POST', '/api/baskets/move', {'source': 'overview', 'rids': [O[INST
 check(st == 409 and x.get('stale'), 'Forældet udgave af overblikket afvises (409) – intet gemt')
 
 with sync_playwright() as p:
-    br = p.chromium.launch(); pg = br.new_page(viewport={'width': 1500, 'height': 1000})
+    br = p.chromium.launch(); pg = crm_login.browser_page(br, viewport={'width': 1500, 'height': 1000})
     errs, dialogs, policy = [], [], {'answer': True}
     pg.on('pageerror', lambda e: errs.append(str(e)))
     def on_dialog(d):

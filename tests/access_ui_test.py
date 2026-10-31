@@ -3,6 +3,7 @@ Kladde → før/efter → Gem eller Annullér, træk-og-slip = knapper (samme kl
 smal skærm (375 px). Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database).
 Kun opdigtede profiler (Anna = administrator, Bo = Renewal, Carl = EA). Skærmbilleder i shots/ (ignoreres af git).
 Kør fra repo-roden: python tests/access_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import os, sys, json
 from playwright.sync_api import sync_playwright
 
@@ -12,7 +13,7 @@ ADMIN, REN, EA = 'Anna', 'Bo', 'Carl'
 os.makedirs('shots', exist_ok=True)
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1440, 'height': 1000})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1440, 'height': 1000})
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     def api(method, path, body=None, profile=ADMIN):
         return pg.evaluate("""async([m,p,b,pr])=>{const o=localStorage.getItem('crm_me');localStorage.setItem('crm_me',pr);const r=await fetch(p,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});if(o!==null)localStorage.setItem('crm_me',o);let d={};try{d=await r.json()}catch(e){}return [r.status,d]}""", [method, path, body, profile])
@@ -30,11 +31,8 @@ with sync_playwright() as p:
 
     pg.goto('http://127.0.0.1:8765/'); pg.wait_for_timeout(1200)
     emps = {e['display_name']: e['id'] for e in api('GET', '/api/employees', profile='')[1]['employees']}
-    print('0) Første administrator vælges i den hidtidige tabel (ingen kan ellers åbne siden):')
-    open_page()
-    check(pg.is_visible(f'#crmAccess tr[data-id="{emps[ADMIN]}"]'), 'Uden administrator vises tabellen til at vælge den første administrator')
-    pg.check(f'#crmAccess tr[data-id="{emps[ADMIN]}"] input[data-admin]'); pg.click(f'#crmAccess tr[data-id="{emps[ADMIN]}"] [data-save]'); pg.wait_for_timeout(1500)
-    check('Gemt' in pg.inner_text('#crmAccessMsg'), 'Den første administrator er gemt')
+    print('0) Første administrator (#183: sat ved førstegangsopsætningen af login – den hidtidige tabel bruges ikke længere til det):')
+    check(api('GET', '/api/me')[1]['profile']['is_admin'], 'Anna er administrator fra førstegangsopsætningen')
     api('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'reset': True})
     api('POST', '/api/users/access', {'id': emps[EA], 'teams': ['ea'], 'is_admin': False, 'reset': True})
     pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(ADMIN)})"); pg.reload(); pg.wait_for_timeout(1200)

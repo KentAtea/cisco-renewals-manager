@@ -4,6 +4,7 @@ brugerprofilen (administrator, før/efter for de kommende uger), rækkefølge me
 før → efter, Gem/Annullér, 409 ved forældet kladde, +/− folder kun indstillingerne, dagens joke. Kræver kørende server
 (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede personer (Anna = administrator, Bo =
 Renewal, Carl = EA). Kør fra repo-roden: python tests/postman_ui_test.py"""
+import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
 import sys, os, json, struct, zlib, sqlite3, urllib.request, urllib.parse, re
 sys.path.insert(0, os.path.abspath('.'))
 import dktime
@@ -12,7 +13,7 @@ from playwright.sync_api import sync_playwright
 B = 'http://127.0.0.1:8765'
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+op = crm_login.opener()
 TOKEN = re.search(r"const T='([^']+)'", op.open(B + '/').read().decode()).group(1)
 def call(method, path, data=None, profile=''):
     h = {'X-CRM-Token': TOKEN}
@@ -36,7 +37,7 @@ ADMIN, REN, EA = 'Anna', 'Bo', 'Carl'
 def pm(): return call('GET', '/api/postman/config', profile=ADMIN)[1]
 
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1500, 'height': 1000})
+    b = p.chromium.launch(); pg = crm_login.browser_page(b, viewport={'width': 1500, 'height': 1000})
     errs, dialogs = [], []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('dialog', lambda d: (dialogs.append(d.message), d.accept()))
     def use(profile):
         pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(profile)});localStorage.setItem('crm_show_collection_modules','1')")
@@ -59,8 +60,8 @@ with sync_playwright() as p:
     check(st == 403 and r.get('forbidden'), 'En almindelig profil kan ikke ændre deltagelse eller rækkefølge (403)')
     st, r = call('POST', '/api/postman/photo', {'id': emps[ADMIN], 'remove': True}, EA)
     check(st == 403, 'En almindelig profil kan ikke ændre andres billeder (403)')
-    st, r = call('POST', '/api/me/photo', {'id': emps[ADMIN], 'remove': True}, '')
-    check(st == 403, 'Uden valgt profil kan man ikke ændre et billede')
+    st = crm_login.raw('POST', '/api/me/photo', {'id': emps[ADMIN], 'remove': True})[0]
+    check(st == 401, 'Uden login kan man ikke ændre et billede')   # #183
     check(call('GET', '/api/postman/config', profile=EA)[0] == 403, 'Opsætningen kan kun ses af administratoren')
 
     print('3) Toplinje og Min profil – kun eget billede:')
