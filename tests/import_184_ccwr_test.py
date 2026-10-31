@@ -27,6 +27,8 @@ Scenarier (resultat skrives som BESTÅET / FEJL / UAFKLARET pr. kontrol):
   CCWR-05  A -> B -> gammel A: Cisco-status går tilbage; programmets data uændret.
   CCWR-06  Ukendt/tom Cisco-status og dubletlinje (samme kontrakt + instans to gange).
   CCWR-07  Ugyldig fil (forkert overskrift) og annulleret forhåndsvisning: intet ændres.
+  CCWR-08  Sådan viser CCW-R en fornyet linje (ejerens skærmbillede 31-10-2026, opdigtede data): samme kontrakt og instans
+           to gange – nuværende periode ACTIVE og næste periode SIGNED (start dagen efter nuværende slut).
 Kør fra repo-roden: python tests/import_184_ccwr_test.py
 """
 import os, sys, io, json, sqlite3, datetime, shutil
@@ -357,6 +359,32 @@ except ValueError as e:
     err = str(e)
 check('CCWR-07', bool(err), f'En ældre forhåndsvisning kan ikke bekræftes, når en ny er startet (kun én ad gangen) ({err})')
 ccwr_lines.cancel(DB, p2['token'])
+
+# ---- CCWR-08 ----
+print('CCWR-08  Fornyet linje: ACTIVE (nuværende periode) + SIGNED (næste periode) for samme kontrakt og instans')
+restore()
+b0 = snapshot(DB, KEYS)
+nxt = lambda n: svc(n, Status='SIGNED', **{'Start Date': (END[n] + datetime.timedelta(days=1)).strftime('%d-%b-%Y'),
+                                          'End Date': (END[n] + datetime.timedelta(days=182)).strftime('%d-%b-%Y')})
+p, r = imp(FILE_A + [nxt(1), nxt(3), nxt(5)], 'fornyet.xlsx')
+b1 = snapshot(DB, KEYS)
+unexpected('CCWR-08', b0, b1, dict(IMPORT_ALLOW, ccwr_lines={'update': {'last_seen', 'last_import_id'}, 'insert': True}))
+allr = [x for x in renewal.search(DB, {'q': 'TESTKUNDE', 'limit': '500'})['rows'] if x['src'] == 'cisco']
+per = {n: sorted(((x['end_iso'], x['cisco_status'], x['customer_status'] or '') for x in allr if x['instance'] == INST(n))) for n in (1, 3, 5)}
+check('CCWR-08', all(len(v) == 2 for v in per.values()), f'Hver fornyet linje vises 2 gange i Fornyelsesoverblikket – nuværende periode og den SIGNED næste periode ({per[5]})')
+check('CCWR-08', [v[0][2] for v in (per[1], per[3], per[5])] == ['Afventer kunden', 'Booket', ''],
+      'Den nuværende periode beholder sin status (L1 Afventer kunden, L3 Booket, L5 tom) – intet overskrives')
+check('CCWR-08', all(v[1][2] == '' for v in per.values()), 'Rækken for næste periode (SIGNED) har ingen status og er Ikke behandlet')
+sig = {x['instance']: x.get('signal') for x in allr if x['cisco_status'] == 'ACTIVE'}
+check('CCWR-08', bool(sig.get(INST(5))) and bool(sig.get(INST(1))), f'L1 og L5 får forslaget "Kræver handling" ({sig.get(INST(5))}) – en medarbejder skal bekræfte Booket')
+cats = {x['instance']: x['cat'] for x in renewal.work_lines(DB) if x['date'] and x['date'] <= END[9]}
+check('CCWR-08', cats.get(INST(5)) == 'none', f'L5 tæller IKKE automatisk som Booket i konkurrencen, selv om Cisco har en SIGNED fornyelse (kategori {cats.get(INST(5))})',
+      unresolved=True)
+Q2 = home._quarter(END[5] + datetime.timedelta(days=182))
+f2 = fun.compute(DB, '', renewal.work_lines(DB), T, [Q2], [home._quarter_bounds(Q2)])['team']
+check('CCWR-08', True, f'I kvartalet for næste periode ({Q2}) tæller de 3 SIGNED-rækker som åbne linjer, der mangler booking '
+      f'(mangler {f2["missing_lines"]}, booket {f2["booked"]}). Om SIGNED skal give Booket automatisk, og om nuværende og næste periode skal vises '
+      'som én linje, er ejerens beslutning (#184)', unresolved=True)
 
 # ---------------- opsummering ----------------
 print()
