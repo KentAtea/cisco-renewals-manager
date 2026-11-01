@@ -1,6 +1,9 @@
 """v1.22.0: Subscriptions-overblik efter samme model som Fornyelsesoverblikket (Renewal Date, 12-måneders vindue, Min uge).
-Kun opdigtede data. Kør fra repo-roden: python tests/subs_window_test.py"""
+Kun opdigtede data. Kør fra repo-roden: python tests/subs_window_test.py
+#203: fast dato (tests/fixed_today.py); tests/datoskift_203_test.py kører den også på kvartalsskift og andre kritiske dage."""
 import os, sys, io, sqlite3, datetime
+import fixed_today
+T = fixed_today.install('2026-12-15')   # midt i et kvartal; CRM_TEST_TODAY vælger en anden dag
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
 import openpyxl, xlsxwriter
@@ -16,7 +19,6 @@ def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg); fails.append(
 HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_ccwr_services.xlsx', read_only=True).active.iter_rows(values_only=True)
                        if r and 'Product /Offer Name' in r) if h]
 check('Subscription End of Change/Renew Date' in HDR and 'Renewal Date' in HDR, 'Ciscos eksport har Renewal Date og frist-kolonnen')
-T = datetime.date.today()
 def d(days): return (T + datetime.timedelta(days=days)).strftime('%d-%b-%Y')
 def sub(n, renewal_days=None, end_days=None, deadline_days=None, status='ACTIVE'):
     return {'Product /Offer Name': 'E3-N-AIRDNAA', 'Subscription ID/Contract Number': 'Sub%07d' % n, 'Status': status,
@@ -133,7 +135,15 @@ check(r['stats']['booked'] == 2 and r['stats']['expired'] == 0, f"Statuskortene 
 foc = {x['sub_id'] for x in subscriptions.search(db, {'window': 'counts', 'card': 'focus'})['rows']}
 check(not ({'Sub0000015', 'Sub0000016'} & foc), 'Bookede er ikke under "Kræver handling"')
 mine = home.overview(db, {'me': 'Carl'})
-check(sum(q['sub_booked'] for q in mine['quarters']) == 2 and sum(q['sub_open'] for q in mine['quarters']) == 0, 'Min uge tæller begge som booket')
+# #203: Min uge viser kun det nuværende og det næste Cisco-kvartal (ejerens bekræftelse 01-11-2026). En subscription tæller
+# på sin fornyelsesdato (regel #153), så de to bookede (fornyelse for 29 og 30 dage siden) er kun med, når datoen ligger i
+# det nuværende kvartal. De første 30 dage af et kvartal hører de til forrige kvartal og vises ikke i Min uge.
+q0 = fixed_today.cisco_quarter_start(T); shown = (q0, fixed_today.add_quarters(q0, 2) - datetime.timedelta(days=1))
+exp_booked = sum(shown[0] <= T + datetime.timedelta(days=n) <= shown[1] for n in (-29, -30))
+check(len(mine['quarters']) == 2 and [home._quarter_bounds(q['quarter']) for q in mine['quarters']] == [(q0, fixed_today.add_quarters(q0, 1) - datetime.timedelta(days=1)), (fixed_today.add_quarters(q0, 1), shown[1])],
+      f"Min uge viser det nuværende og det næste kvartal ({[q['quarter'] for q in mine['quarters']]})")
+check(sum(q['sub_booked'] for q in mine['quarters']) == exp_booked and sum(q['sub_open'] for q in mine['quarters']) == 0,
+      f"Min uge tæller de bookede, hvis fornyelse ligger i de viste kvartaler, som booket – ingen som åbne ({exp_booked} af 2)")
 with sqlite3.connect(db) as c:
     c.execute("UPDATE sub_rows SET status='Fravalgt' WHERE sub_id='Sub0000016'")
 check({x['sub_id']: x for x in subscriptions.work_lines(db)}['Sub0000016']['state'] == 'lost', 'Fravalgt efter fristen: tabt')

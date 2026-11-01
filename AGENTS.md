@@ -664,10 +664,12 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Booking med ny dækning (NEW) (#75 PR A, v1.38.0) | `python tests/new_booking_test.py` · med server (tom database): `python tests/new_booking_ui_test.py` |
 | Adressen åbner sin egen side ved direkte åbning/genindlæsning (#34, v1.37.1) | med server (tom database): `python tests/homepanel_address_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
+| QS-feltet Debitor Nummer (#185, v1.44.0): ny fil med nummer, gammel fil uden, genimport, tom celle, ændring logges, flyttet/ukendt kolonne, migration af database fra før feltet, forhåndsvisning fra før feltet, ingen match på nummeret | `python tests/qs_185_test.py` |
 | Kundeportal, model og kunde-API (#95 fase B1, v1.39.0) | `python tests/portal_scope_test.py` · med server (tom database): `python tests/portal_http_test.py` · `python tests/portal_ui_test.py` (B2: fanen Kundeportal og "Vis som kunde") |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
 | Forsidens hastighed (#84, v1.35.3) | `python tests/home_speed_test.py` (stor: `python tests/home_speed_test.py 300000`) · med server: `python tests/home_speed_ui_test.py` |
+| Faste datoer i testene (#203): `tests/fixed_today.py` (CRM_TEST_TODAY), kvartalsvalget på kvartalsskift, månedsskift og i skudår, subs_window_test og period_status_test på de kritiske dage, Min uge = nuværende + næste kvartal | `python tests/datoskift_203_test.py` |
 | Lokal login (#183, v1.40.0): hash, regler, startkoder, låsning, 1 t / 8 t, identitet fra session, "Se som …" kun visning, alle /api/-ruter kræver login, `tools/nulstil_admin.py`. Alle server- og browsertests logger ind via `tests/crm_login.py` (rigtige login-ruter, ingen genvej i programmet) | `python tests/auth_183_test.py` · med server (tom database): `python tests/auth_183_http_test.py` · `python tests/auth_183_ui_test.py` (skærmene: opsætning, login, startkode, Se som, udløb, Skift adgangskode, Login i Brugeradministration) |
 | Timekontrol-workflowet: højst én kommentar pr. mærkeperiode, alle sider, API-fejl giver fejlet kørsel (#139, review af PR #140) | `python tests/timekontrol_test.py` (kræver bash og jq; falsk `gh`, intet sendes til GitHub; ikke i suiten `ci`, fordi jq ikke findes på alle pc'er) |
 | Samlet importtest (#184), CCW-R Service: forudfyldt database (PMC-status, programrettelse, booking, fravalg), før/efter-sammenligning af alle tabeller mod tilladelsesliste (`tests/import_184_snapshot.py`), Cisco-status Booked, identisk genimport, komplet/partiel eksport og grænsen, gammel fil efter ny, tom/ukendt status, dublet, ugyldig fil og annullering | `python tests/import_184_ccwr_test.py` |
@@ -804,6 +806,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme
   fornyelse – aldrig kundenavn. QS må sætte serviceansvarlig (`qs.overlay` i `renewal.build`) og KAM (`qs.kam_map`);
   QS-tilbudsnr. er kun en reference; Servicetilstand: PMC-arket gælder i testfasen. Feltmapping: `QS_IMPORT.md`.
+  **v1.44.0 (#185):** `Debitor Nummer` gemmes som særskilt QS-kildefelt (`debitor_no`) – kræves ikke, bruges aldrig til
+  match eller kundekobling. Et nyt felt i `qs.HEADERS` tilføjes en eksisterende database i `qs._setup` (`ALTER TABLE … ADD
+  COLUMN`, kun tilføjelse); en tom celle sletter aldrig en gemt værdi.
 - **Behandlingsfrist og notifikationer (#64):** defineres i `deadlines.py` (tabellerne `quote_deadlines` og
   `notifications`, aktiveringsdatoen i `app_settings`) og `basket_lines.deadline` (`baskets.line_deadline`). Tre
   kalendermåneder (`deadlines.add_months`, månedsslut); fristen gælder til og med fristdagen. En udløbet frist fjerner kun

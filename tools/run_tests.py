@@ -82,9 +82,11 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('ccwr_speed_test', [], ()),   # #175: hastighed og resultat-lighed i Cisco-visningerne (60.000 opdigtede linjer, egen database)
     ('home_178_test', [], ()),   # #178: Min side – statusvalg i "Kunder at tage fat i" og ny Subscriptions-kasse (serverdelen)
     ('home_186_test', [], ()),   # #186: Min side – personligt layout pr. profil og side (serverdelen)
-    ('quote_187_test', [], ()),   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
+    ('quote_187_test', [], ()),
+    ('qs_185_test', [], ()),   # #185 (v1.44.0): QS-feltet Debitor Nummer gemmes som særskilt kildefelt (ikke match)   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
     ('import_184_ccwr_test', [], ()),   # #184: samlet importtest, CCW-R Service – før/efter mod tilladelsesliste, Booked, komplet/partiel, genimport
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
+    ('datoskift_203_test', [], ()),   # #203: kvartalsvalget og subs_window/period_status med fast dato på kvartalsskift og i skudår
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
 CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation): import/PMC/subscriptions/tilbud, rettigheder, kurve, kurs
@@ -447,7 +449,14 @@ def tail(path, n=30):
         lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
     except OSError:
         return ''
-    return '\n'.join('      ' + line for line in lines[-n:])
+    # #186 (AFL-I186-8): FEJL-linjer før de sidste n linjer skrives også, så jobloggen i GitHub altid viser alle
+    # fejlende kontroller (artefaktet med den fulde log kan ikke altid hentes). Hver med sit afsnit (linje med "N) ...").
+    early, sect = [], ''
+    for line in lines[:-n] if len(lines) > n else []:
+        if re.match(r'^\d+\)\s', line): sect = line
+        elif FEJL_LINE.match(line): early.append(f'      [{sect.strip()}] {line.strip()}' if sect else '      ' + line)
+    head = (['      Fejlende kontroller tidligere i loggen:'] + early + ['      …']) if early else []
+    return '\n'.join(head + ['      ' + line for line in lines[-n:]])
 
 
 # --------------------------------------------- main ---------------------------------------------
