@@ -729,6 +729,11 @@ def _where(args, category, skip=None):
     if sc:
         where.append(sc)
         params.extend(sp)
+    # #208: afgrænsning fra Datakontrol (datakontrol.restriction) – sættes kun af serveren, aldrig fra URL'en
+    dk = args.get('_dk')
+    if isinstance(dk, tuple) and len(dk) == 2:
+        where.append('(' + dk[0] + ')')
+        params.extend(dk[1])
     q = str(args.get('q', '')).strip()[:120]
     if q:
         cols = ['end_customer_name', 'end_customer_gu_name', 'product', 'description', 'serial', 'instance',
@@ -829,6 +834,8 @@ def search(db, args):
     cols = DISPLAY_COLS
     sort = str(args.get('sort', ''))
     order_by = 'end_date_iso, end_customer_name, product'
+    if args.get('_dk_order') and isinstance(args.get('_dk'), tuple):   # #208: linjer, der hører sammen, står efter hinanden
+        order_by = str(args['_dk_order'])
     if sort in CF_EXPR:
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_customer_name, product'
     # #175: linjer med ens sorteringsværdier står i fast rækkefølge (før afhang den af, hvordan databasen læste dem), så en

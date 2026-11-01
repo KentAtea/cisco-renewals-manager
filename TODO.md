@@ -213,6 +213,17 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Datakontrol – #208 (ejerens beslutninger 01-11-2026, v1.46.0)
+
+- Første version: kontrol 1, 2, 3, 4 og 6. Kontrol 5 (subscriptions, hvor kilderne er uenige) udsat – kræver, at hver kildes
+  værdi gemmes særskilt.
+- Placering A: kassen Datakontrol øverst i fanen Data og import; fanen vises også for alle med Se-adgang til Fornyelsesoverblik
+  eller Subscriptions (uden administrator kun Datakontrollen). Fanen "Skal rettes" er uændret.
+- Kun aflæsning, ingen egne regler: tallet = listen efter klik. CCW-R-forhåndsvisningen advarer om kontrol 1 og 6 hver gang
+  (ingen grænse) og standser ikke importen.
+- Implementeringsvalg (forelagt i PR'en): minor-linjer er ikke med i kontrol 1 og 2 (tæller ikke selv); kontrol 6 = linjer fra
+  den forrige import, hvis kunde slet ikke er med i den seneste (komplette) import.
+
 ## Booket (Cisco) – #204 (ejerens beslutninger 01-11-2026, v1.45.0)
 
 - Valg A: en SIGNED-række for næste periode i Ciscos eksport gør linjens nuværende periode til Booket, vist som
