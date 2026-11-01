@@ -456,6 +456,30 @@ def _roll(c, roll_edit, roll_pmc, fill_period):
     c.executemany("UPDATE renewal_edits SET period=? WHERE ident=? AND COALESCE(period,'')=''", [(v, k) for k, v in fill_period.items()])
 
 
+def _handover(c, handover, roll_pmc):
+    """#207 (ejerens beslutning 01-11-2026): en linjes egen rettelse (renewal_edits) for dens nuværende periode flyttes til
+    PMC-rækken, som linjen nu har fundet via serienummeret, som programmets forrang (pmc.update_line_c – samme vej som en
+    rettelse på en PMC-linje). Kun felter med en egen værdi. Kun hvis hverken rettelsen eller PMC-rækken er ændret, siden
+    ombygningen læste dem (en ændring gemt imens vinder, og flytningen sker ved næste ombygning). Intet slettes: den egne
+    rettelse tømmes først, når værdien står på PMC-rækken."""
+    for pid, (r, e, p) in handover.items():
+        cur_e = c.execute('SELECT customer_status,comment,COALESCE(changed,\'\') FROM renewal_edits WHERE ident=?', (r['ident'],)).fetchone()
+        if not cur_e or (cur_e[0] or '') != (e['customer_status'] or '') or (cur_e[1] or '') != (e['comment'] or '') or cur_e[2] != (e['changed'] or ''):
+            continue
+        cur_p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (pid,)).fetchone()
+        if not cur_p:
+            continue
+        roll = roll_pmc.get(pid)   # felter, _roll har flyttet til historikken, er nu tomme på PMC-rækken
+        exp_s = '' if roll and roll[2] else (p['customer_status'] or '')
+        exp_c = '' if roll and roll[3] else (p['comment'] or '')
+        if (cur_p[0] or '') != exp_s or (cur_p[1] or '') != exp_c:
+            continue
+        fields = [f for f in ('customer_status', 'comment') if e[f]]
+        for f in fields:
+            pmc.update_line_c(c, pid, f, e[f], r['end_iso'] or None)
+        c.execute(f"UPDATE renewal_edits SET {','.join(f + '=NULL' for f in fields)} WHERE ident=?", (r['ident'],))
+
+
 SEARCH_COLS = ('customer', 'gu_name', 'product', 'description', 'serial', 'instance', 'contract', 'comment', 'owner')
 
 
@@ -620,10 +644,15 @@ def _rebuild(db, force):
         prow = [dict(r) for r in c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,comment,selection,'
                                             "opportunity,service,description,quantity,COALESCE(st_period,'') AS st_period,COALESCE(cm_period,'') AS cm_period FROM pmc_rows WHERE import_id=?", (imp,))] if imp else []
         p_inst, p_ser = {}, {}
+        # #207 (ejerens regel 01-11-2026): opslaget på serienummer bevares (en fornyet licens får nyt instansnummer, men
+        # beholder serienummer/PAK), men kun for PMC-rækker uden instansnummer, eller hvis rækkens eget instansnummer ikke
+        # findes i Ciscos seneste eksport. Findes det, hører rækken til den linje og må ikke lånes af en anden.
+        cisco_inst = navstate.cisco_instances(c, [r['instance'] for r in prow if str(r['instance'] or '').strip()])
         for r in prow:
-            for d, k in ((p_inst, history._norm(r['instance'])), (p_ser, history._norm(r['serial']))):
-                if k:
-                    d.setdefault(k, r)
+            if history._norm(r['instance']):
+                p_inst.setdefault(history._norm(r['instance']), r)
+            if history._norm(r['serial']) and navstate.serial_fallback_ok(r['instance'], cisco_inst):
+                p_ser.setdefault(history._norm(r['serial']), r)
         try:
             # v1.20.2: read the Cisco lines one at a time (no list of all lines in memory)
             lines = (r for r in c.execute(
@@ -643,6 +672,7 @@ def _rebuild(db, force):
         used_pmc = set()
         rows = []
         roll_pmc, roll_edit, fill_period = {}, {}, {}  # v1.23.0: ny periode -> gammel værdi til historikken
+        handover = {}  # #207: pmc_id -> (linje, egen rettelse), der overtager PMC-rækken via serienummer
         for ln in lines:
             ident = history.ident(ln['instance'], ln['serial'], ln['product'])
             i, s = history._norm(ln['instance']), history._norm(ln['serial'])
@@ -677,6 +707,17 @@ def _rebuild(db, force):
             r = rows[-1]
             if old_s or old_c:
                 roll_pmc.setdefault(p['id'], (p, r, old_s, old_c))
+            # #207 (ejerens beslutning 01-11-2026): linjen fik sin egen rettelse, mens PMC-rækken hørte til en anden instans
+            # (gammel og ny instans i samme fil). Når linjen nu finder PMC-rækken via serienummeret (den gamle instans er
+            # væk), beholder den sin egen status/kommentar for sin nuværende periode. Rettelsen flyttes til PMC-rækken som
+            # programmets forrang i _handover (samme sted, som en rettelse på en PMC-linje gemmes) – intet går tabt.
+            e = edits.get(ident) if p and how == 'serial' else None
+            if e and (e['customer_status'] or e['comment']) and not (e.get('period') and periods.is_new(e['period'], ln['end_date_iso'])):
+                if handover.setdefault(p['id'], (r, e, p))[0] is r:
+                    if e['customer_status']:
+                        r['customer_status'] = e['customer_status']
+                    if e['comment']:
+                        r['comment'] = e['comment']
             for k in _SHARED:  # v1.20.2: the same customer/product text is stored once, not once per line
                 r[k] = sys.intern(r[k])
         # PMC rows that are not in Cisco's latest Service/Licenser export.
@@ -803,6 +844,7 @@ def _rebuild(db, force):
             c.execute('DROP TABLE IF EXISTS renewal_rows')
             c.execute('ALTER TABLE renewal_rows_new RENAME TO renewal_rows')
             _roll(c, roll_edit, roll_pmc, fill_period)  # før _reapply: ændringer gemt under ombygningen vinder
+            _handover(c, handover, roll_pmc)  # #207: efter _roll (PMC-rækkens gamle periode er flyttet til historikken)
             _reapply(c, started)  # ændringer gemt, mens overblikket blev regnet ud, går ikke tabt
             c.execute("INSERT INTO renewal_meta(k,v) VALUES('fp',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (fp,))
             c.execute("INSERT INTO renewal_meta(k,v) VALUES('built',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",

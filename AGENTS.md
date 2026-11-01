@@ -669,6 +669,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
 | Forsidens hastighed (#84, v1.35.3) | `python tests/home_speed_test.py` (stor: `python tests/home_speed_test.py 300000`) · med server: `python tests/home_speed_ui_test.py` |
+| PMC-koblingen (#207): serienummer kun når PMC-rækkens eget instansnummer ikke er i Ciscos seneste eksport (også Servicetilstand), egen rettelse på ny instans bevares og flyttes til PMC-rækken, når den gamle forsvinder | `python tests/pmc_link_207_test.py` |
 | Faste datoer i testene (#203): `tests/fixed_today.py` (CRM_TEST_TODAY), kvartalsvalget på kvartalsskift, månedsskift og i skudår, subs_window_test og period_status_test på de kritiske dage, Min uge = nuværende + næste kvartal | `python tests/datoskift_203_test.py` |
 | Lokal login (#183, v1.40.0): hash, regler, startkoder, låsning, 1 t / 8 t, identitet fra session, "Se som …" kun visning, alle /api/-ruter kræver login, `tools/nulstil_admin.py`. Alle server- og browsertests logger ind via `tests/crm_login.py` (rigtige login-ruter, ingen genvej i programmet) | `python tests/auth_183_test.py` · med server (tom database): `python tests/auth_183_http_test.py` · `python tests/auth_183_ui_test.py` (skærmene: opsætning, login, startkode, Se som, udløb, Skift adgangskode, Login i Brugeradministration) |
 | Timekontrol-workflowet: højst én kommentar pr. mærkeperiode, alle sider, API-fejl giver fejlet kørsel (#139, review af PR #140) | `python tests/timekontrol_test.py` (kræver bash og jq; falsk `gh`, intet sendes til GitHub; ikke i suiten `ci`, fordi jq ikke findes på alle pc'er) |
@@ -691,6 +692,13 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   automatiske ophævelse af forrangen. En booket/tabt tidligere periode tæller fortsat på sin egen dato i Min uge.
   **v1.23.1:** I PMC-arket har status og kommentar hver sin periode. En uændret status beholder sin periode, også når
   kommentaren er ændret.
+- **PMC-koblingen (#207, ejerens beslutninger 01-11-2026):** en Cisco-linje finder sin PMC-række på instansnummeret, ellers
+  på serienummeret – men serienummeret bruges kun for PMC-rækker uden instansnummer, eller hvis rækkens eget instansnummer ikke
+  findes i Ciscos seneste Service-/Licens-eksport (`navstate.cisco_instances`/`serial_fallback_ok`, både i `renewal._rebuild`
+  og for Servicetilstand i `navstate.load`). En fornyet licens (nyt instansnummer, samme PAK) finder dermed rækken, når det
+  gamle instansnummer er væk, men låner den ikke, mens begge findes. En rettelse på den nye linje gemmes på linjen selv
+  (`renewal_edits`); når den senere finder PMC-rækken via serienummeret, beholder den sin egen status/kommentar for sin
+  nuværende periode, og rettelsen flyttes til PMC-rækken som programmets forrang (`renewal._handover`, efter `_roll`).
 - PMC-arket udfases, når programmet overtager arbejdsgangen. Navision får sin egen import med klare feltregler og arver
   ikke PMC-reglerne for status og kommentar.
 - **Statuskategorier (v1.24.0):** Ikke behandlet / I gang / Booket / Fravalgt defineres kun i `statuses.py`. Ingen egne
