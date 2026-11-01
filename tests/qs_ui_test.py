@@ -130,11 +130,15 @@ with sync_playwright() as p:
         bk_ok = valid and in_bk == 0 and in_db > 0
     check(bk_ok, f'Der er lavet en gyldig sikkerhedskopi lige før gemning – uden QS-linjerne, som nu er i databasen ({len(fresh_bk)} ny(e))')
     pg.wait_for_timeout(600)
-    check('Seneste QS-fil' in pg.inner_text('#qsSummary') and '999999911' in pg.inner_text('#qsList') and 'Kun i QS – ikke afstemt' in pg.inner_text('#qsList'),
-          'Oversigten viser seneste QS-fil og linjen "Kun i QS – ikke afstemt"')
-    pg.select_option('#qsState', 'selection'); pg.wait_for_timeout(600)
-    t = pg.inner_text('#qsList')
-    check(INST(3) in t and 'PMC gælder' in t and 'Fravalgt' in t and 'Tilvalgt' in t, 'Servicetilstand-uenighed vises med begge værdier og datoer')
+    # #214 (ejerens valg "én QS-liste"): boksen viser links med antal, som åbner QS-listen under Fornyelsesoverblik
+    check('Seneste QS-fil' in pg.inner_text('#qsSummary') and 'Kun i QS · 1' in pg.inner_text('#qsLinks'),
+          'Oversigten viser seneste QS-fil og linket "Kun i QS" med antal')
+    pg.click('#qsLinks [data-qs-match="unmatched"]'); pg.wait_for_function("document.querySelector('#qsRows') && document.querySelector('#qsRows').innerText.includes('999999911')", timeout=15000)
+    check('Kun i QS' in pg.inner_text('#qsRows'), 'Linket åbner QS-listen med linjen "Kun i QS"')
+    pg.click('a.nav-item[href="#settingsPanel"]'); pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_timeout(500)
+    pg.click('#qsLinks [data-qs-match="conflict"]'); pg.wait_for_function("document.querySelector('#qsRows').innerText.includes('PMC-arket gælder')", timeout=15000)
+    t = pg.inner_text('#qsRows')
+    check(INST(3) in t and 'PMC-arket gælder' in t and 'Fravalgt' in t and 'Tilvalgt' in t, 'Servicetilstand-uenighed vises med begge værdier og datoer')
     pg.screenshot(path='shots/qs_overview.png', full_page=False)
     st, r = call('GET', '/api/pmc', profile=ADMIN)
     check(r.get('import', {}).get('row_count') == 3, 'PMC-snapshottet er stadig PMC-arket (3 linjer)')

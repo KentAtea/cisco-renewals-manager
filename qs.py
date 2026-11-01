@@ -19,14 +19,17 @@ import datetime
 import hashlib
 import io
 import json
+import pathlib
 import posixpath
 import re
 import sqlite3
+import threading
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 
 import activity
+import colfilter
 import history
 import navstate
 import periods
@@ -740,6 +743,239 @@ def overview(db, state='', q='', offset=0, limit=100):
         counts['lines'] = len(lines)
     return {'import': {'id': imp[0], 'filename': imp[1], 'imported': imp[2], 'actor': imp[3], 'rows': imp[4]},
             'counts': dict(counts), 'rows': out[offset:offset + limit], 'total': len(out), 'state_labels': STATE_LABELS}
+
+
+# ---------------------------------------------------------------- #214: QS-listen under Fornyelsesoverblik
+
+# Ejerens beslutninger 01-11-2026 (valg A og designspec'en på #214): en selvstændig kildeliste over QS-linjerne med de fælles
+# listefunktioner. KUN aflæsning: intet skrives (heller ikke i en hjælpetabel), og matchreglerne er de samme som ovenfor
+# (classify + _settle + selection_conflict) – ingen ny regel, aldrig match på kundenavn, debitornummer eller produkt alene.
+# Matchtilstanden i listen (fire værdier):
+#   conflict  "Uenig med PMC"     – sikkert matchet, men Servicetilstand er uenig med PMC-arket (conflict / qs_optout)
+#   review    "Kræver afklaring"  – REVIEW_STATES (også to QS-linjer på samme Cisco-linje)
+#   unmatched "Kun i QS"          – findes ikke i Ciscos seneste data (tæller ikke med – valg A)
+#   matched   "Sikkert matchet"   – koblet til Ciscos linje
+MATCH_ORDER = ('conflict', 'review', 'unmatched', 'matched')
+MATCH_LABELS = {'conflict': 'Uenig med PMC', 'review': 'Kræver afklaring', 'unmatched': 'Kun i QS', 'matched': 'Sikkert matchet'}
+# Kolonnenøglerne (= QS_COLS i index.html). Standard og rækkefølge står i brugerfladen; serveren kender kun de gyldige nøgler.
+# Et nyt felt i HEADERS tilføjes her og i QS_COLS (slået fra som standard).
+VIEW_COLS = ('customer', 'match', 'debitor_no', 'product', 'serial', 'instance', 'd_item_end', 'selection', 'owner', 'kam', 'offer',
+             'lookup_customer', 'site', 'site_global', 'service', 'description', 'quantity', 'architecture', 'begin_date',
+             'n_item_end', 'eos_date', 'contract_expiry', 'exp_month', 'adj_opportunity', 'include_calcs', 'renewal_status',
+             'otrr_status', 'otrr_adjusted', 'cancelled', 'qs_status', 'source_table', 'last_import', 'first_import')
+LIST_DATES = DATE_FIELDS + ('last_import', 'first_import')
+LIST_NUMERIC = ('quantity', 'adj_opportunity')
+LIST_SEARCH = ('debitor_name', 'lookup_customer', 'debitor_no', 'product', 'serial', 'instance', 'owner', 'kam', 'offer')
+PAGE = 50
+_LIST = {'stamp': None, 'mem': None, 'info': None}
+_LIST_LOCK = threading.Lock()
+
+
+def _dk(v):
+    """'ÅÅÅÅ-MM-DD…' -> 'DD-MM-ÅÅÅÅ' (som datoerne i listen); andet uændret."""
+    v = str(v or '')[:10]
+    return f'{v[8:10]}-{v[5:7]}-{v[:4]}' if periods._d(v) else v
+
+
+def _plain(state, note, sel_conf, d, pmc_sel, pmc_when, qs_when):
+    """Kort forklaring på enkelt dansk (designspec'en afsnit 5) ud fra programmets egne noter."""
+    if sel_conf == 'conflict':
+        return (f'Servicetilstand: QS {navstate.label(d.get("selection"))} ({_dk(qs_when)}) · PMC {pmc_sel} '
+                f'({_dk(pmc_when)}). PMC-arket gælder.')
+    if sel_conf == 'qs_optout':
+        return 'QS siger Fravalgt, PMC-arket er tomt. QS-værdien bruges ikke.'
+    if state == 'matched':
+        return 'Koblet til Ciscos linje. Tæller i Fornyelsesoverblikket.'
+    note = str(note or '')
+    if state == 'unmatched':
+        txt = ('Instansnummeret findes ikke i Ciscos seneste data.' if 'Instansnummeret' in note
+               else 'Serienummer + produkt findes ikke i Ciscos seneste data.')
+    elif state == 'ambiguous':
+        txt = 'To QS-linjer peger på samme Cisco-linje.' if 'QS-linjer' in note else 'Flere mulige Cisco-linjer.'
+    elif state == 'ids_conflict':
+        txt = 'Instans- og serienummer passer ikke sammen.'
+    elif state == 'period_other':
+        ds = re.findall(r'\d{4}-\d{2}-\d{2}', note)
+        txt = f'Anden fornyelsesperiode: QS {_dk(ds[0])} · Cisco {_dk(ds[1])}.' if len(ds) >= 2 else 'Anden fornyelsesperiode end Ciscos.'
+    elif state == 'period_unknown':
+        txt = 'Slutdato mangler.'
+    elif state == 'invalid':
+        txt = 'Fejl i linjen: ' + (note[:1].lower() + note[1:] if note else 'ukendt fejl') + '.'
+    else:
+        txt = note
+    return txt + ' Tæller ikke med.'
+
+
+def _list_build(c, db):
+    """Regn matchtilstanden ud for alle QS-linjer (samme regler som overview) og læg dem i en tabel i hukommelsen.
+    Intet skrives i programmets database: QS-lageret læses skrivebeskyttet (ATTACH … mode=ro) i én læsning, og kun
+    matchtilstand, forklaring og datoer regnes ud i Python – de øvrige felter kopieres af SQLite."""
+    cisco = _cisco_rows(c)
+    idx = Index(cisco)
+    nav, _, _, pmc_when = _pmc_info(c)
+    try:
+        has_cisco = bool(c.execute('SELECT 1 FROM ccwr_imports LIMIT 1').fetchone())
+    except sqlite3.OperationalError:
+        has_cisco = False
+    mem = sqlite3.connect('file::memory:', uri=True, check_same_thread=False)
+    mem.isolation_level = None
+    colfilter.register(mem)
+    mem.execute('ATTACH DATABASE ? AS src', (pathlib.Path(db).resolve().as_uri() + '?mode=ro',))
+    mem.execute('BEGIN')   # ét sammenhængende øjebliksbillede af QS-lageret
+    imp = mem.execute('SELECT id,filename,imported,row_count FROM src.qs_imports ORDER BY id DESC LIMIT 1').fetchone()
+    when = {i: w for i, w in mem.execute('SELECT id,imported FROM src.qs_imports')}
+    cols = ['id', 'end_iso', 'last_import', 'first_import', 'instance', 'serial', 'product', 'selection'] + list(DATE_FIELDS)
+    items = []
+    for r in mem.execute(f'SELECT {",".join(cols)} FROM src.qs_lines ORDER BY id'):
+        d = dict(zip(cols, r))
+        isos = {f: iso(d[f]) for f in DATE_FIELDS}   # én gang pr. felt (bruges både til fejl og visning)
+        d['_iso'] = isos
+        d['errors'] = [f'Ugyldig dato i {HEADERS[f]}' for f in DATE_FIELDS if isos[f] is None]
+        items.append((d,) + classify(d, idx))
+    items = _settle(items)
+    mem.execute('CREATE TEMP TABLE k (qs_id INTEGER PRIMARY KEY, rank INTEGER, match TEXT, state TEXT, note TEXT, end_sort TEXT, '
+                'sel TEXT, li TEXT, fi TEXT, ' + ', '.join(f'i_{f} TEXT' for f in DATE_FIELDS) + ')')
+    stats = collections.Counter({k: 0 for k in MATCH_ORDER})
+    rank = {k: i for i, k in enumerate(MATCH_ORDER)}
+    rows = []
+    for d, st, cid, note in items:
+        sel_conf, pmc_sel = '', ''
+        if st == 'matched':
+            pmc_sel = navstate.lookup(nav[0], nav[1], d['instance'], d['serial'])
+            sel_conf = selection_conflict(pmc_sel, d['selection'])
+        m = 'conflict' if sel_conf else ('matched' if st == 'matched' else 'unmatched' if st == 'unmatched' else 'review')
+        stats[m] += 1
+        qs_when = when.get(d['last_import'], '')
+        isos = d['_iso']
+        rows.append([d['id'], rank[m], m, st, _plain(st, note, sel_conf, d, pmc_sel, pmc_when, qs_when), isos['d_item_end'] or '9999',
+                     navstate.label(d['selection']) or '', str(qs_when or '')[:10], str(when.get(d['first_import'], '') or '')[:10]] +
+                    [isos[f] or '' for f in DATE_FIELDS])
+    mem.executemany(f'INSERT INTO k VALUES ({",".join("?" for _ in range(9 + len(DATE_FIELDS)))})', rows)
+    vcols = [x for x in VIEW_COLS if x != 'match']
+    T_ = lambda e: f"TRIM(COALESCE({e},''))"
+    expr = {x: T_('q.' + x) for x in vcols if x in FIELDS}
+    expr['customer'] = T_("COALESCE(NULLIF(TRIM(COALESCE(q.debitor_name,'')),''),q.lookup_customer)")
+    for f in DATE_FIELDS:
+        expr[f] = f"COALESCE(NULLIF(k.i_{f},''),{T_('q.' + f)})"
+    expr['selection'] = f"COALESCE(NULLIF(k.sel,''),{T_('q.selection')})"
+    expr['last_import'], expr['first_import'] = 'k.li', 'k.fi'
+    search = 'UNICODE_CASEFOLD(' + "||' '||".join(f"COALESCE(q.{x},'')" for x in LIST_SEARCH) + ')'
+    mem.execute('CREATE TABLE main.v AS SELECT k.qs_id AS rid, k.qs_id AS qs_id, k.rank AS rank, k.match AS match, k.state AS state, '
+                'k.note AS note, k.end_sort AS end_sort, ' + search + ' AS search, ' +
+                ', '.join(f'{expr[x]} AS {x}' for x in vcols) + ' FROM src.qs_lines q JOIN k ON k.qs_id=q.id')
+    mem.execute('COMMIT')
+    mem.execute('DETACH DATABASE src')
+    mem.execute('DROP TABLE k')
+    mem.execute('CREATE INDEX v_default ON v(rank, end_sort, rid)')   # standardrækkefølgen (også sidste side)
+    mem.execute('CREATE UNIQUE INDEX v_rid ON v(rid)')
+    stats['lines'] = len(items)
+    info = {'import': {'id': imp[0], 'filename': imp[1], 'imported': imp[2], 'rows': imp[3]} if imp else None,
+            'stats': dict(stats), 'cisco': has_cisco or bool(cisco)}
+    return mem, info
+
+
+def _list_view(db):
+    """(tabel i hukommelsen, oplysninger). Bygges kun igen, når QS-, PMC- eller CCW-R-data eller overblikket er ændret."""
+    import renewal
+    renewal.rebuild(db)   # samme grundlag som Fornyelsesoverblikket (Ciscos aktuelle linjer)
+    with sqlite3.connect(db, timeout=30) as c:
+        setup(c)
+        try:
+            rfp = (c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone() or [''])[0]
+        except sqlite3.OperationalError:
+            rfp = ''
+        stamp = str(db) + '|' + _fp(c) + '|' + str(rfp)
+        if _LIST['stamp'] == stamp:
+            return _LIST['mem'], _LIST['info']
+        mem, info = _list_build(c, db)
+    old = _LIST['mem']
+    _LIST.update(stamp=stamp, mem=mem, info=info)
+    if old is not None:
+        old.close()
+    return mem, info
+
+
+LIST_EXPR = {k: k for k in VIEW_COLS}
+# Kolonnefilteret på Matchtilstand arbejder på de danske navne (dem, brugeren ser og vælger)
+LIST_EXPR['match'] = 'CASE match ' + ' '.join(f"WHEN '{k}' THEN '{v}'" for k, v in MATCH_LABELS.items()) + ' END'
+
+
+def _list_where(args, skip=None):
+    clauses, params = [], []
+    q = str(args.get('q') or '').strip().casefold()
+    if q:
+        clauses.append('instr(search, ?) > 0')
+        params.append(q[:200])
+    m = str(args.get('match') or '')
+    if m in MATCH_ORDER:
+        clauses.append('match=?')
+        params.append(m)
+    exp = str(args.get('expiry') or '')
+    if exp:
+        today = datetime.date.today()
+        if exp == 'expired':
+            clauses.append("end_sort<>'9999' AND end_sort<?")
+            params.append(today.isoformat())
+        elif exp.isdigit():
+            clauses.append("end_sort<>'9999' AND end_sort>=? AND end_sort<=?")
+            params += [today.isoformat(), (today + datetime.timedelta(days=int(exp))).isoformat()]
+    cf = colfilter.parse(args.get('cf', ''), VIEW_COLS)
+    cl, pa = colfilter.sql(cf, LIST_EXPR, skip=skip)
+    clauses += cl
+    params += pa
+    return (' WHERE ' + ' AND '.join(clauses)) if clauses else '', params
+
+
+def list_lines(db, args):
+    """Én side (50 linjer) af QS-listen med søgning, Matchtilstand, Slutdato, kolonnefiltre og sortering – alt på serveren.
+    Nøgletallene gælder hele QS-lageret og følger ikke filtrene."""
+    with _LIST_LOCK:
+        mem, info = _list_view(db)
+        if not info['import']:
+            return {'import': None, 'stats': info['stats'], 'cisco': info['cisco'], 'rows': [], 'total': 0, 'offset': 0,
+                    'match_labels': MATCH_LABELS}
+        where, params = _list_where(args)
+        sort, direction = str(args.get('sort') or ''), 'desc' if args.get('dir') == 'desc' else 'asc'
+        if sort == 'match':
+            order = f'rank {"DESC" if direction == "desc" else "ASC"}, end_sort, rid'
+        elif sort in VIEW_COLS:
+            order = colfilter.order(sort, direction, numeric=sort in LIST_NUMERIC) + ', rid'
+        else:
+            order = 'rank, end_sort, rid'   # designspec: vigtigste matchtilstand først, derefter ældste slutdato
+        total = mem.execute('SELECT COUNT(*) FROM v' + where, params).fetchone()[0]
+        try:
+            offset = max(0, int(args.get('offset') or 0))
+        except ValueError:
+            offset = 0
+        if offset >= total:
+            offset = max(0, (total - 1) // PAGE * PAGE)
+        cur = mem.execute(f'SELECT * FROM v{where} ORDER BY {order} LIMIT {PAGE} OFFSET ?', params + [offset])
+        names = [x[0] for x in cur.description]
+        rows = []
+        for r in cur.fetchall():
+            x = dict(zip(names, r))
+            x.pop('search', None)
+            x.pop('end_sort', None)
+            x['match_label'] = MATCH_LABELS[x['match']]
+            rows.append(x)
+    return {'import': info['import'], 'stats': info['stats'], 'cisco': info['cisco'], 'rows': rows, 'total': total,
+            'offset': offset, 'match_labels': MATCH_LABELS}
+
+
+def list_values(db, args):
+    """Værdier til en kolonnes filter (samme afgrænsning som listen, uden kolonnens eget filter)."""
+    col = str(args.get('col') or '')
+    if col not in VIEW_COLS:
+        raise ValueError('Ukendt kolonne')
+    with _LIST_LOCK:
+        mem, _ = _list_view(db)
+        where, params = _list_where(args, skip=col)
+        if col == 'match':
+            # Vises med de danske navne i vigtighedsorden
+            n = collections.Counter(dict(mem.execute('SELECT match,COUNT(*) FROM v' + where + ' GROUP BY match', params).fetchall()))
+            vals = [{'v': MATCH_LABELS[k], 'n': n[k]} for k in MATCH_ORDER if n.get(k)]
+            return {'values': vals, 'more': False, 'distinct': len(vals)}
+        return colfilter.sql_values(mem, 'FROM v' + where, params, LIST_EXPR[col], str(args.get('search') or '').strip()[:200])
 
 
 def line_info(db, ident):

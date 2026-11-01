@@ -195,7 +195,7 @@ def set_team(c, name, team):
 # Subscriptions-ark – hver sin nøgle. Ingen række = standardudvalget (også efter "Gendan standard").
 VIEW_PREFS = {'renewal': 'cols.renewal', 'subs': 'cols.subs', 'pmc': 'cols.pmc', 'ccwr_service': 'cols.ccwr_service',
               'ccwr_license': 'cols.ccwr_license', 'ccwr_subscription': 'cols.ccwr_subscription', 'subsheet': 'cols.subsheet',
-              'quote': 'cols.quote'}
+              'quote': 'cols.quote', 'qs': 'cols.qs'}   # #214: QS-listen under Fornyelsesoverblik
 # #187 (ejerens beslutninger 31-10-2026): tilbudsgeneratorens linjetabel (arbejdslisten). Kun visning – ændrer aldrig
 # kundetilbud, forhåndsvisning, PDF, Excel eller Navision. Nøglerne svarer til QCOLS i index.html; ✓ står fast og gemmes ikke.
 # Et nyt felt tilføjes her og i QCOLS (slået fra som standard), så det automatisk kan vælges i kolonnelisten.
@@ -241,7 +241,7 @@ def set_cols(c, name, view, cols, allowed, reset=False):
 # #167 (ejerens beslutning 28-10-2026): Min menu – de menupunkter, profilen selv har valgt at skjule i venstremenuen. Kun et
 # visningsvalg: giver og fjerner aldrig adgang, og administratorstatus tvinger intet frem igen. Nøglen er menupunktets
 # adresse (+ tilbudstype for tilbudsskærmene) som i index.html. Indstillinger kan aldrig skjules. Serveren afgør profilen.
-MENU_KEYS = ('homePanel', 'renewalPanel', 'pmcPanel', 'ciscoServicePanel', 'ciscoLicensePanel', 'subPanel', 'subSheetPanel',
+MENU_KEYS = ('homePanel', 'renewalPanel', 'pmcPanel', 'ciscoServicePanel', 'ciscoLicensePanel', 'qsPanel', 'subPanel', 'subSheetPanel',
              'ciscoSubPanel', 'eaPanel', 'customerPanel', 'createPanel@renewal', 'servicePanel@renewal', 'managePanel@renewal',
              'basketPanel', 'eaaPanel', 'createPanel@ea', 'servicePanel@ea', 'managePanel@ea')
 MENU_PREF = 'menu.hidden'
