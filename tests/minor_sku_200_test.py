@@ -111,18 +111,29 @@ with sqlite3.connect(db) as c:
     c.execute("INSERT INTO quote_line_sync(draft,quote_id,ident,action,new_status,at) VALUES('KL-200',1,?,'booked','Booket','x')", ('I:' + MI(36),))
     c.execute("INSERT INTO pmc_imports(filename,imported,row_count) VALUES('pmc.xlsx','x',1)")
     c.execute("INSERT INTO pmc_rows(import_id,instance,customer_status,comment) VALUES(1,?,?,'')", (MI(37), 'Booket'))
+    # Review af PR #202 (P1): PMC-brugerdata uden for det seneste ark – programmets gemte rettelse (pmc_edits), forrang
+    # (field_overrides) og status i et ældre ark. Nøglen er kunde|produkt|serie|instans.
+    c.execute("INSERT INTO pmc_rows(import_id,instance,customer_status,comment) VALUES(1,?,'',?)", (MI(40), 'Ring til kunden'))
+    c.execute("INSERT INTO pmc_imports(filename,imported,row_count) VALUES('pmc2.xlsx','x',1)")
+    c.execute("INSERT INTO pmc_rows(import_id,instance,customer_status,comment) VALUES(2,?,?,'')", (MI(37), 'Booket'))
+    c.execute("INSERT INTO pmc_edits(line_key,customer_status,comment,changed) VALUES(?,?,?,?)",
+              ('TESTKUNDE ALFA A/S|CAB-038|MINZ0038|' + MI(38), '', 'Afventer svar', 'x'))
+    c.execute("INSERT INTO field_overrides(line_key,field,value,changed) VALUES(?,?,?,?)",
+              ('TESTKUNDE ALFA A/S|CAB-039|MINZ0039|', 'customer_status', 'Booket', 'x'))   # kun serienummer i nøglen
 stored = {MI(i) for i in range(30, 45)}
 check(stored <= insts(), '15 gemte nul-linjer findes før oprydningen')
-PROT = {MI(i) for i in range(30, 38)}
+PROT = {MI(i) for i in range(30, 41)}
 
 print('4) Forhåndsvisning og Annullér ændrer intet:')
 p = ccwr_lines.preview(db, xlsx(rows[:3] + [minor(2, 1)]), 'svc2.xlsx')
 m = p['minor_no_sku']
-check(m['delete'] == 7 and m['protected_count'] == 8, f"Forhåndsvisning: 7 slettes, 8 beholdes ({m['delete']}/{m['protected_count']})")
+check(m['delete'] == 4 and m['protected_count'] == 11, f"Forhåndsvisning: 4 slettes, 11 beholdes ({m['delete']}/{m['protected_count']})")
 why = {x['instance']: x['reasons'] for x in m['protected']}
 check(why.get(MI(30)) == ['Status/kommentar'] and why.get(MI(31)) == ['Status/kommentar'] and why.get(MI(32)) == ['Tidligere periode']
       and why.get(MI(33)) == ['Gentegningskladde'] and why.get(MI(34)) == ['Tilbud'] and why.get(MI(35)) == ['Tilbud']
       and why.get(MI(36)) == ['Booking'] and why.get(MI(37)) == ['Status/kommentar'], f'Årsagerne vises pr. beskyttet linje ({why})')
+check(why.get(MI(38)) == why.get(MI(39)) == why.get(MI(40)) == ['Status/kommentar'],
+      'PMC: gemt rettelse, forrang og status i et ældre ark beskytter også (ikke kun det seneste ark)')
 check(MI(43) not in why, 'Tom status og kommentar er ikke brugerdata')
 check(ccwr_lines.purge_pending(db, p['token'], 'service') and ccwr_lines.purge_pending(db, p['token'], ''), 'Sikkerhedskopi kræves ved Services/automatisk')
 check(not ccwr_lines.purge_pending(db, p['token'], 'license') and not ccwr_lines.purge_pending(db, p['token'], 'subscription'),
@@ -153,7 +164,7 @@ before_b = q("SELECT COUNT(*) FROM ccwr_lines WHERE category='service' AND end_c
 p = ccwr_lines.preview(db, xlsx([major(1), minor(2, 1)]), 'svc_alfa.xlsx')
 r = ccwr_lines.confirm(db, p['token'], 'svc_alfa.xlsx', '', 'service')
 mm = r['minor_no_sku']
-check(r['partial'].get('service') and mm['skipped'] == 1 and mm['deleted'] == 7 and mm['protected_count'] == 8, f'Partiel: 1 frasorteret, 7 slettet, 8 beholdt ({mm["skipped"]}/{mm["deleted"]}/{mm["protected_count"]})')
+check(r['partial'].get('service') and mm['skipped'] == 1 and mm['deleted'] == 4 and mm['protected_count'] == 11, f'Partiel: 1 frasorteret, 4 slettet, 11 beholdt ({mm["skipped"]}/{mm["deleted"]}/{mm["protected_count"]})')
 got = insts()
 check(PROT <= got and not (stored - PROT) & got, 'Linjer med brugerdata er beholdt; de øvrige gemte nul-linjer er slettet')
 check(q("SELECT COUNT(*) FROM ccwr_lines WHERE category='service' AND end_customer_id='202' AND in_latest=1 AND major_minor='Major'")[0][0] == 1,
@@ -161,9 +172,9 @@ check(q("SELECT COUNT(*) FROM ccwr_lines WHERE category='service' AND end_custom
 check(MI(1) in got and MI(20) in insts('license') and '230002' in insts('subscription'), 'Minor med SKU, Licenser og Subscriptions er urørte')
 check(nlog() == 2, 'Én hændelse for oprydningen')
 det = json.loads(q("SELECT details FROM activity_log WHERE action='ccwr_minor_purged' ORDER BY id DESC LIMIT 1")[0][0])
-check(det == {'frasorteret': 1, 'slettet': 7, 'beskyttet': 8}, f'Hændelsen har antallene ({det})')
+check(det == {'frasorteret': 1, 'slettet': 4, 'beskyttet': 11}, f'Hændelsen har antallene ({det})')
 p2 = ccwr_lines.preview(db, xlsx([major(1)]), 'svc_igen.xlsx')
-check(p2['minor_no_sku']['delete'] == 0 and p2['minor_no_sku']['protected_count'] == 8 and not ccwr_lines.purge_pending(db, p2['token'], 'service'),
+check(p2['minor_no_sku']['delete'] == 0 and p2['minor_no_sku']['protected_count'] == 11 and not ccwr_lines.purge_pending(db, p2['token'], 'service'),
       'Næste upload: intet mere at slette (ingen ny sikkerhedskopi), de beskyttede vises stadig')
 ccwr_lines.cancel(db, p2['token'])
 
@@ -186,9 +197,16 @@ r = ccwr_lines.confirm(db, p['token'], 'blandet.xlsx', '', '')
 check(r['minor_no_sku']['skipped'] == 1 and MI(51) in insts('license') and MI(50) not in insts(), 'Automatisk: kun Services-delen frasorteres')
 
 print('10) En fil med kun nul-linjer:')
+with sqlite3.connect(db) as c:   # en gemt nul-linje, der skal slettes ved denne upload
+    c.execute("UPDATE ccwr_lines SET service_sku='' WHERE instance=?", (MI(1),))
+last = q('SELECT MAX(id) FROM ccwr_imports')[0][0]
 p = ccwr_lines.preview(db, xlsx([minor(60, 1), minor(61, 1)]), 'kun_minor.xlsx')
 r = ccwr_lines.confirm(db, p['token'], 'kun_minor.xlsx', '', 'service')
 check(r['ok'] and r['rows'] == 0 and r['minor_no_sku']['skipped'] == 2 and not q('SELECT 1 FROM ccwr_stage'), 'Intet indlæst, intet fejler, forhåndsvisningen ryddet')
+check(r['minor_no_sku']['deleted'] == 1 and MI(1) not in insts(), 'Den gemte nul-linje er slettet')
+check(r['import_id'] and q('SELECT MAX(id) FROM ccwr_imports')[0][0] == r['import_id'] > last
+      and q('SELECT row_count FROM ccwr_imports WHERE id=?', r['import_id'])[0][0] == 0,
+      'Importen registreres (0 linjer), så overblikkene opdager sletningen (review af PR #202, P2)')
 check(q("SELECT COUNT(*) FROM ccwr_lines WHERE category='service' AND in_latest=1 AND major_minor='Major'")[0][0] > 0,
       'Ingen andre linjer markeret "ikke i seneste eksport"')
 

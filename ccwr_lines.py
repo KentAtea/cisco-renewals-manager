@@ -247,17 +247,25 @@ def _protected(c, rows):
     hist = keys("SELECT key FROM period_history WHERE kind='line'")
     basket = keys('SELECT ident FROM basket_lines') | keys('SELECT ident FROM basket_compare_lines')
     booking = keys('SELECT ident FROM quote_line_sync')
+    # PMC-arket: status/kommentar i ALLE indlæste ark (ikke kun det seneste) og programmets gemte rettelser og forrang
+    # (pmc_edits, field_overrides), som bevares, selv om linjen ikke står i det seneste ark. Nøglen er kunde|produkt|serie|instans.
     pmc_i, pmc_s = set(), set()
+    def add_pmc(inst, ser):
+        if history._norm(inst):
+            pmc_i.add(history._norm(inst))
+        if history._norm(ser):
+            pmc_s.add(history._norm(ser))
     try:
-        imp = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
-        for inst, ser in c.execute("SELECT instance,serial FROM pmc_rows WHERE import_id=? AND (trim(COALESCE(customer_status,''))<>'' "
-                                   "OR trim(COALESCE(comment,''))<>'')", (imp,)):
-            if history._norm(inst):
-                pmc_i.add(history._norm(inst))
-            if history._norm(ser):
-                pmc_s.add(history._norm(ser))
+        for inst, ser in c.execute("SELECT DISTINCT instance,serial FROM pmc_rows WHERE trim(COALESCE(customer_status,''))<>'' "
+                                   "OR trim(COALESCE(comment,''))<>''"):
+            add_pmc(inst, ser)
     except sqlite3.OperationalError:
         pass
+    for key in (keys("SELECT line_key FROM pmc_edits WHERE trim(COALESCE(customer_status,''))<>'' OR trim(COALESCE(comment,''))<>''")
+                | keys('SELECT line_key FROM field_overrides')):
+        parts = key.rsplit('|', 3)
+        if len(parts) == 4:
+            add_pmc(parts[3], parts[2])
     quote = set()
     try:
         for (lines,) in c.execute('SELECT lines FROM quotes'):
@@ -529,7 +537,11 @@ def confirm(db, token, filename='', report_date='', force_category=''):
         minor = {'skipped': skipped, 'deleted': deleted, 'protected_count': len(protected), 'protected': protected[:PROTECT_SHOW]}
         if not n:   # filen havde kun nul-linjer: intet at indlæse, men oprydningen er gemt
             c.execute('DELETE FROM ccwr_stage WHERE token=?', (token,))
-            return {'ok': True, 'import_id': None, 'rows': 0, 'counts': {}, 'not_in_latest': {}, 'subscriptions_synced': None,
+            # Importen registreres alligevel (0 linjer), så overblikkene opdager ændringen (seneste import-id, se _stamp og
+            # renewal._fingerprint) og ikke viser slettede linjer eller gamle antal.
+            iid = c.execute('INSERT INTO ccwr_imports(filename,imported,report_date,row_count,counts) VALUES(?,?,?,?,?)',
+                            (str(filename)[:160], stamp, str(report_date or '')[:40], 0, '{}')).lastrowid
+            return {'ok': True, 'import_id': iid, 'rows': 0, 'counts': {}, 'not_in_latest': {}, 'subscriptions_synced': None,
                     'partial': {}, 'history': {}, 'minor_no_sku': minor}
         partial = _partial(c, token)
         counts = {cat: cnt for cat, cnt in c.execute('SELECT category,COUNT(*) FROM ccwr_stage WHERE token=? GROUP BY category', (token,))}

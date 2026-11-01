@@ -989,10 +989,12 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   Category): en linje med Major/Minor = Minor og tom Service SKU (også `-`/`--`) indlæses ikke – også med kontraktnummer eller
   serviceniveau. Allerede gemte sådanne linjer slettes ved en Services-upload (også partiel) i samme transaktion som importen;
   serveren tager en sikkerhedskopi først, når noget skal slettes. Én hændelse `ccwr_minor_purged` med antal (ingen kundedata).
-  En gemt linje med brugerdata slettes aldrig og vises særskilt: status/kommentar (`renewal_edits`, PMC-arket), tidligere periode
+  En gemt linje med brugerdata slettes aldrig og vises særskilt: status/kommentar (`renewal_edits`, alle PMC-ark, `pmc_edits`,
+  `field_overrides`), tidligere periode
   (`period_history`), gentegningskladde (`basket_lines`, `basket_compare_lines`), tilbud (`quotes.lines`) eller booking
   (`quote_line_sync`) – koblet på instans/serie, aldrig kundenavn. Licenser, Subscriptions og Udækkede enheder er ikke omfattet.
-  Det er den eneste sletning i `ccwr_lines`; alle andre linjer følger fortsat "ikke i seneste eksport".
+  Det er den eneste sletning i `ccwr_lines`; alle andre linjer følger fortsat "ikke i seneste eksport". En fil med kun nul-linjer
+  registreres alligevel i `ccwr_imports` (0 linjer), så overblikkene opdager sletningen.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

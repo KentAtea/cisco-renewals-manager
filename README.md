@@ -78,6 +78,26 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.44.1 – Minor-linjer uden Service SKU frasorteres i Cisco Services (#200, 01-11-2026)
+**Ciscos "nul-linjer" fylder ikke længere i programmet.** Kravene og sikkerhedsreglerne er besluttet af ejeren 31-10-2026.
+
+- Ved upload af Services-eksporten fra CCW-R indlæses en linje ikke, når den er **Minor** og ikke har nogen **Service SKU**.
+  Det gælder også, når linjen har et kontraktnummer eller et serviceniveau.
+- Den slags linjer, som allerede ligger i programmet under Service, slettes ved næste Services-upload (også en upload for
+  én kunde).
+- **Forhåndsvisningen** viser antallet, før noget gemmes: hvor mange i filen der frasorteres, og hvor mange gemte der
+  slettes. Tallet følger det valgte filter (Line Category). Intet ændres, før du trykker Bekræft.
+- Programmet tager en **sikkerhedskopi** af databasen, før der slettes noget. Kan den ikke laves, stopper importen.
+- Linjer, som en bruger har lavet noget på, slettes **aldrig**: status eller kommentar (i programmet eller i et PMC-ark),
+  en tidligere periode, en gentegningskladde, et tilbud eller en booking. Forhåndsvisningen viser dem særskilt med årsag.
+- Aktivitetsloggen får én hændelse med antallene (frasorteret, slettet, beholdt) – uden kundedata.
+- **Uændret:** Licenser (Term Software), Subscriptions og Udækkede enheder. Hovedlinjer og minor-linjer med Service SKU
+  indlæses som før.
+- **Bemærk:** Under hovedenheden (＋ i Fornyelsesoverblikket) og i koblingsrapporten vises og tælles nu kun minor-linjer med
+  en Service SKU.
+
+Tests: `tests/minor_sku_200_test.py` og `tests/minor_sku_200_ui_test.py` (nye); `tests/minor_rules_test.py` er tilpasset.
+
 # v1.44.0 – Debitornummer fra QS-filen gemmes (#185, 31-10-2026)
 **Nyere QS-filer har kolonnen "Debitor Nummer". Programmet læser og gemmer nu nummeret på hver QS-linje.** Krav,
 udviklingsstart og versionen er godkendt af ejeren 31-10-2026.
