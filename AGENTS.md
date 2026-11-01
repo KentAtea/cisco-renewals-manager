@@ -665,6 +665,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Booking med ny dækning (NEW) (#75 PR A, v1.38.0) | `python tests/new_booking_test.py` · med server (tom database): `python tests/new_booking_ui_test.py` |
 | Adressen åbner sin egen side ved direkte åbning/genindlæsning (#34, v1.37.1) | med server (tom database): `python tests/homepanel_address_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
+| QS-feltet Debitor Nummer (#185, v1.44.0): ny fil med nummer, gammel fil uden, genimport, tom celle, ændring logges, flyttet/ukendt kolonne, migration af database fra før feltet, forhåndsvisning fra før feltet, ingen match på nummeret | `python tests/qs_185_test.py` |
 | Kundeportal, model og kunde-API (#95 fase B1, v1.39.0) | `python tests/portal_scope_test.py` · med server (tom database): `python tests/portal_http_test.py` · `python tests/portal_ui_test.py` (B2: fanen Kundeportal og "Vis som kunde") |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
@@ -804,6 +805,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme
   fornyelse – aldrig kundenavn. QS må sætte serviceansvarlig (`qs.overlay` i `renewal.build`) og KAM (`qs.kam_map`);
   QS-tilbudsnr. er kun en reference; Servicetilstand: PMC-arket gælder i testfasen. Feltmapping: `QS_IMPORT.md`.
+  **v1.44.0 (#185):** `Debitor Nummer` gemmes som særskilt QS-kildefelt (`debitor_no`) – kræves ikke, bruges aldrig til
+  match eller kundekobling. Et nyt felt i `qs.HEADERS` tilføjes en eksisterende database i `qs._setup` (`ALTER TABLE … ADD
+  COLUMN`, kun tilføjelse); en tom celle sletter aldrig en gemt værdi.
 - **Behandlingsfrist og notifikationer (#64):** defineres i `deadlines.py` (tabellerne `quote_deadlines` og
   `notifications`, aktiveringsdatoen i `app_settings`) og `basket_lines.deadline` (`baskets.line_deadline`). Tre
   kalendermåneder (`deadlines.add_months`, månedsslut); fristen gælder til og med fristdagen. En udløbet frist fjerner kun
