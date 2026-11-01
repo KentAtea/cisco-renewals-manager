@@ -84,6 +84,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('home_186_test', [], ()),   # #186: Min side – personligt layout pr. profil og side (serverdelen)
     ('quote_187_test', [], ()),
     ('qs_185_test', [], ()),   # #185 (v1.44.0): QS-feltet Debitor Nummer gemmes som særskilt kildefelt (ikke match)   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
+    ('cisco_booked_204_test', [], ()),   # #204 (v1.45.0): Booket (Cisco) – SIGNED-række for næste periode, Fravalgt vinder, periodeskift
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
     ('pmc_link_207_test', [], ()),   # #207: PMC-række lånes ikke via serienummer af en anden instans; egen rettelse bevares
     ('datoskift_203_test', [], ()),   # #203: kvartalsvalget og subs_window/period_status med fast dato på kvartalsskift og i skudår
@@ -132,6 +133,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('home_186_ui_test', [], (S, F, B)),           # #186: Min side – Tilpas siden (træk, pile, tastatur, skjul/vis, Nyt, forlad-dialog, Se som, 375 px) – egen tom database
     ('quote_187_ui_test', [], (S, F, B)),          # #187: tilbudslisten – sortering, kolonnefiltre, Kolonner …, massehandlinger kun på viste linjer, 375 px – egen tom database
     ('minor_sku_200_ui_test', [], (S, F, B)),      # #200: minor-linjer uden Service SKU i CCW-R-forhåndsvisningen, sikkerhedskopi før sletning, 375 px – egen tom database
+    ('cisco_booked_204_ui_test', [], (S, F, B)),   # #204: Booket (Cisco) – mærke, SIGNED-række under hovedlinjen, Fravalgt vinder, 375 px – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
