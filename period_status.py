@@ -152,7 +152,7 @@ def line_items(db, rs, owner_ok=None, types=None):
         c.row_factory = sqlite3.Row
         rows = [dict(r) for r in c.execute(
             'SELECT rid,ident,customer,gu_name,customer_id,owner,end_iso,rule,customer_status,nav,pmc_id,instance,serial,product,'
-            f'description,category,value,minor FROM renewal_rows WHERE {LINE_SQL} AND end_iso BETWEEN ? AND ?', (lo_all, hi_all))]
+            f'description,category,value,minor,cisco_next FROM renewal_rows WHERE {LINE_SQL} AND end_iso BETWEEN ? AND ?', (lo_all, hi_all))]
         rows = [r for r in rows if inside(rs, r['end_iso']) and (owner_ok is None or owner_ok(r['owner']))
                 and (not types or r['category'] in types)]
         offers, links = renewal._offers(c, [r['pmc_id'] for r in rows]), pmc.quote_links(db)
@@ -165,7 +165,9 @@ def line_items(db, rs, owner_ok=None, types=None):
             cat, derived, offer, _t = renewal.classify_row(r, offers, links)
             cv = cov.get(r['ident']) or {}
             items.append({'kind': 'line', 'key': r['ident'] or f"rid:{r['rid']}", 'period': r['end_iso'][:10], 'cat': cat,
-                          'status': (r['customer_status'] or '').strip() or derived, 'current': True, 'rid': r['rid'],
+                          # #204: Booket (Cisco) går forud for en I gang-status (afledt, status uændret)
+                          'status': derived if derived == statuses.DERIVED_CISCO else (r['customer_status'] or '').strip() or derived,
+                          'current': True, 'rid': r['rid'],
                           'new_end': cv.get('end', '') if cv.get('state') == 'pending' else '',
                           'customer': r['customer'] or '', 'owner': r['owner'] or '', 'product': r['product'] or '',
                           'instance': r['instance'] or '', 'serial': r['serial'] or '', 'category': r['category'],
@@ -180,6 +182,7 @@ def line_items(db, rs, owner_ok=None, types=None):
             newer = sorted(e for e in cur.get(h['key'], ()) if periods.is_new(per, e))
             items.append({'kind': 'line', 'key': h['key'], 'period': per,
                           'cat': statuses.category(h['status'], statuses.is_optout(m.get('nav'))), 'status': h['status'],
+                          'source': h.get('source', ''),   # #204: 'cisco' = perioden var Booket (Cisco)
                           'current': False, 'rid': None, 'new_end': newer[0] if newer else '',
                           'customer': h['customer'], 'owner': h['owner'], 'product': m.get('product', ''),
                           'instance': m.get('instance', ''), 'serial': m.get('serial', ''), 'category': h['category'],

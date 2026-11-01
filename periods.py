@@ -113,11 +113,11 @@ def history_lines(c, kind, lo, hi, booked, lost):
     konkurrence. Åbne statusser fra en tidligere periode tælles ikke (programmet gætter ikke på, hvad der skete)."""
     out = []
     try:
-        rows = c.execute('SELECT key,period,status,owner,value,category,customer,meta FROM period_history WHERE kind=? AND period BETWEEN ? AND ?',
+        rows = c.execute('SELECT key,period,status,owner,value,category,customer,meta,source FROM period_history WHERE kind=? AND period BETWEEN ? AND ?',
                          (kind, lo, hi)).fetchall()
     except sqlite3.OperationalError:
         return out
-    for key, period, status, owner, value, category, customer, meta in rows:
+    for key, period, status, owner, value, category, customer, meta, source in rows:
         state = 'booked' if status in booked else 'lost' if status in lost else ''
         d = _d(period)
         if not state or not d:
@@ -127,5 +127,5 @@ def history_lines(c, kind, lo, hi, booked, lost):
         except ValueError:
             m = {}
         out.append({'key': key, 'date': d, 'state': state, 'status': status, 'owner': owner, 'value': float(value or 0),
-                    'category': category, 'customer': customer or '(ukendt kunde)', 'meta': m})
+                    'category': category, 'customer': customer or '(ukendt kunde)', 'meta': m, 'source': source or ''})   # #204: kilden ('cisco' = Booket (Cisco))
     return out

@@ -640,6 +640,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Min side: "Kunder at tage fat i" for Fornyelser og Subscriptions med statusvalg Ikke behandlet / I gang, tal før top-12, klik med samme afgrænsning, adgang, 375 px (#178) | `python tests/home_178_test.py` · med server (tom database): `python tests/home_178_ui_test.py` |
 | Min side – personligt layout (#186): rækkefølge og skjulte kort pr. profil og side (Min uge / EA – Min side), kort uden adgang, nye kort nederst med "Nyt", Tilpas siden (træk, pile, tastatur, Skjulte kort, Gendan standard, Annullér, Færdig, forlad-dialog, tom tilstand), "Se som …" låst, 375 px | `python tests/home_186_test.py` · med server (tom database): `python tests/home_186_ui_test.py` · regression: `python tests/home_b1_ui_test.py` · `python tests/home_178_ui_test.py` · `python tests/postman_ui_test.py` |
 | Tilbudslisten (#187, v1.43.0): Kolonner … pr. profil (Rabat % skjult som standard, "Rabat <r> %"-mærke), sortering, kolonnefiltre (vælg værdier / indeholder) i stedet for servicetype/linjestatus, "Viser x af y", valg bevares ved filterskift, massehandlinger kun på viste linjer med advarsel, rettelse holder rækkefølgen + Sortér igen, nulstilles ved luk, tastatur, 375 px, kun med tilbudsadgang | `python tests/quote_187_test.py` · med server (tom database): `python tests/quote_187_ui_test.py` · regression: `python tests/list_price_test.py` · `python tests/list_discount_test.py` · `python tests/quote_booking_ui_test.py` · `python tests/new_booking_ui_test.py` · `python tests/stilb_190_ui_test.py` |
+| Booket (Cisco) (#204, v1.45.0): SIGNED-række for næste periode (samme kontrakt + instans, start 1–30 dage efter) = afledt Booket, én linje, Fravalgt vinder, manuel/tilbudsbooking uændret, ingen lås, intet skrevet før periodeskift, periodeskift gemmes som Booket (Cisco), SIGNED forsvinder = markering væk, #184 CCWR-01/-08; brugerfladen: mærke, hjælpetekst, SIGNED-række under hovedlinjen (også med lukket ＋), konfliktmærke, 375 px | `python tests/cisco_booked_204_test.py` · med server (tom database): `python tests/cisco_booked_204_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
@@ -983,6 +984,16 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   ved at klikke det eksisterende menupunkt – ingen egne ruter, data eller rettigheder.
   Tilbudssiderne (PR B): trin vises som `.crm-steplabel` (Renewal tilbud / Cisco EA Team · Trin n af 3) over en overskrift
   uden nummer; TESTVERSION-beskeden (`.crm-testver`) står kun øverst i `#createPanel`.
+- **Booket (Cisco) (#204, v1.45.0, ejerens beslutninger 01-11-2026):** defineres i `renewal._pair_periods` og `statuses.classify`
+  (`cisco=True`, afledt `statuses.DERIVED_CISCO`). Har Ciscos eksport en SIGNED-række med samme kontrakt + instans (og type),
+  der starter 1–30 dage efter linjens slutdato (`renewal.CISCO_GAP`), lægges den på linjen som `renewal_rows.cisco_next`
+  ('start|slut') og er ikke en linje i overblikket. Kategorien er Booket, medmindre linjen har en Booket-/Fravalgt-status eller
+  Servicetilstand (E) = Fravalgt (Fravalgt vinder; Booket uændret). Intet skrives som status, ingen bookinglås, intet
+  "Kræver handling". Periodeskift: viste den forrige udgave af overblikket linjen som Booket (Cisco), og er Ciscos nuværende
+  periode nu den tidligere SIGNED-periode, gemmes den gamle periode i `period_history` med status Booket og kilden `cisco`
+  (`renewal._roll`, samme transaktion; periodens kommentar bevares). En gammel Cisco-række for en sådan gemt periode vises ikke
+  igen som egen linje. Forsvinder SIGNED-rækken før skiftet, forsvinder markeringen. Minor-linjer og annullerede rækker parres
+  ikke. Ciscos visninger (#174) er uændrede.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

@@ -206,6 +206,18 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Booket (Cisco) – #204 (ejerens beslutninger 01-11-2026, v1.45.0)
+
+- Valg A: en SIGNED-række for næste periode i Ciscos eksport gør linjens nuværende periode til Booket, vist som
+  "Booket (Cisco)". Afledt – Status på kunden overskrives ikke. Fravalgt vinder; booking via tilbud eller manuel Booket uændret.
+- Match: samme kontrakt og instans, start 1–30 dage efter den nuværende slutdato. Ingen kontrol af Contract Bill To – CCW-R viser
+  kun Ateas egne kontrakter (ejerens svar).
+- Én linje i tallene; SIGNED-rækken vises altid under hovedlinjen (også med lukket ＋) og tæller aldrig selv. Designspec godkendt.
+- Periodeskift: den gamle periode gemmes som Booket (Cisco) i periodehistorikken (kun tilføjelse). Forsvinder SIGNED-rækken
+  før skiftet, forsvinder markeringen.
+- Kendte begrænsninger: fornyelse under nyt kontraktnummer eller ny instans findes ikke automatisk ("Kræver handling" gælder);
+  Booket (Cisco) er ikke bookingomsætning.
+
 ## Navision-journal – #137 (fejl meldt 26-10-2026, høj prioritet)
 
 - Udviklingsstart og høj prioritet godkendt af ejeren 26-10-2026 (#137). **Versionsplacering v1.39.2 godkendt af ejeren

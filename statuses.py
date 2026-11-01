@@ -35,6 +35,10 @@ _ALL = {s: IN_PROGRESS for s in IN_PROGRESS_STATUSES} | {s: BOOKED_CAT for s in 
 # indtil bookingen (eller "alle fravalgt") skriver det endelige fravalg. Afledt – skrives aldrig som status.
 HANDLING_TREATMENTS = frozenset(('in_quote', 'sent', 'approved', 'in_basket', 'declined_pending'))
 DERIVED_OFFER = 'Tilbud sendt'
+# v1.45.0 (#204, ejerens beslutning 01-11-2026, valg A): Ciscos eksport har en SIGNED-række for linjens næste periode (samme
+# kontrakt og instans, start 1–30 dage efter den nuværende slutdato) -> den nuværende periode tæller som Booket, vist som
+# "Booket (Cisco)". Afledt – skrives aldrig som status. Fravalgt vinder; en registreret Booket-status er uændret.
+DERIVED_CISCO = 'Booket (Cisco)'
 
 
 def is_optout(selection):
@@ -42,13 +46,15 @@ def is_optout(selection):
     return str(selection or '').strip().casefold() == 'fravalgt'
 
 
-def classify(status, nav_optout=False, offer='', treatment=''):
+def classify(status, nav_optout=False, offer='', treatment='', cisco=False):
     """(kategori, afledt status) – den ene fælles regel for alle visninger og beregninger (issue #18 + #42).
 
     Prioritet (issue #42, ejerens bestilling 22-10-2026):
       1. Servicetilstand (E) = Fravalgt → altid Fravalgt – uanset tilbudsnr., tilbudsbehandling og kundestatus
          (også "Booket"; før v1.27.0 gik Booket forud for Navisions fravalg).
       2. Udfyldt kundestatus → den godkendte mapping fra #18 (en ukendt, udfyldt status tæller som I gang, som før).
+         #204: en Booket- eller Fravalgt-status vinder over Ciscos SIGNED-række (cisco=True); en I gang-status gør ikke –
+         så giver SIGNED-rækken afledt "Booket (Cisco)", kategori Booket.
       3. Tom kundestatus + tilbudsnr. → afledt status "Tilbud sendt", kategori I gang.
       4. Tom kundestatus + tilbudsbehandling i programmet (uden tilbudsnr.) → I gang.
       5. Ellers → Ikke behandlet.
@@ -61,6 +67,9 @@ def classify(status, nav_optout=False, offer='', treatment=''):
             return BOOKED_CAT, ''
         if st in DECLINED_SET:
             return DECLINED, ''
+    if cisco:
+        return BOOKED_CAT, DERIVED_CISCO
+    if st:
         return _ALL.get(st, IN_PROGRESS), ''
     if str(offer or '').strip():
         return IN_PROGRESS, DERIVED_OFFER
@@ -69,9 +78,9 @@ def classify(status, nav_optout=False, offer='', treatment=''):
     return NONE, ''
 
 
-def category(status, nav_optout=False, offer='', treatment=''):
+def category(status, nav_optout=False, offer='', treatment='', cisco=False):
     """Kategori for én linje (se classify). nav_optout=True: Servicetilstand "Fravalgt" i PMC/Navision."""
-    return classify(status, nav_optout, offer, treatment)[0]
+    return classify(status, nav_optout, offer, treatment, cisco)[0]
 
 
 def state(status, nav_optout=False, offer='', treatment=''):

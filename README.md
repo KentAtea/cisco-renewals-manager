@@ -78,6 +78,30 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.45.0 – Booket (Cisco): fornyelser, som Cisco allerede viser (#204, 01-11-2026)
+**Når Ciscos eksport har en ny periode med status SIGNED på samme kontrakt og instans, tæller linjen automatisk som Booket –
+vist som "Booket (Cisco)". Ingen medarbejder skal bekræfte.** Krav 1–8, versionen og designspec'en er godkendt af ejeren
+01-11-2026. Kræver ny ombygning af overblikket (sker selv ved første start).
+
+- **Match:** Ciscos SIGNED-række skal have samme kontrakt og instans som linjens nuværende periode og starte 1–30 dage efter
+  den nuværende slutdato. Fornyelse under et nyt kontraktnummer eller på en ny instans findes ikke automatisk – så gælder
+  forslaget "Kræver handling" som før.
+- **Én linje i tallene:** hovedlinjen viser mærket **Booket (Cisco)** med "Fornyet til <dato> – ses i Ciscos eksport" og
+  tæller én gang som Booket i overblikket, på Min side, i periodekortene og i konkurrencen. Kategorien hedder blot Booket.
+- **Ciscos SIGNED-række** står altid lige under hovedlinjen, indrykket og grå ("Ny periode hos Cisco … · SIGNED · tæller ikke
+  for sig selv"). Den kan ikke vælges eller rettes og tæller ikke i nogen tal – heller ikke i næste periodes kvartal.
+- **Status på kunden overskrives ikke.** Booket (Cisco) er afledt (som "Tilbud sendt") og giver ingen bookinglås og intet
+  "Kræver handling". Vælger man selv Booket, forsvinder "(Cisco)".
+- **Fravalgt vinder:** er linjen sat til Fravalgt (eller Servicetilstand = Fravalgt), forbliver den Fravalgt med det orange
+  mærke "Cisco: fornyet til <dato>" og teksten "Linjen er Fravalgt, men Cisco har en ny periode …".
+- **Booket via tilbud eller manuel Booket** ændres ikke; kun SIGNED-rækken vises under linjen.
+- **Periodeskift:** når Cisco viser den nye periode som den nuværende, gemmes den gamle periode i periodehistorikken som
+  Booket (Cisco) "fra Ciscos eksport" (kun tilføjelse; periodens kommentar bevares). Kvartalet viser fortsat linjen som Booket
+  – én gang. Den nye periode er åben (Ikke behandlet).
+- **Forsvinder SIGNED-rækken** før periodeskiftet (fx hvis Cisco annullerer ordren), forsvinder Booket (Cisco) igen – intet
+  var skrevet.
+- Booket (Cisco) er ikke bookingomsætning. Ciscos egne visninger (Cisco Service/Licenser) viser fortsat begge rækker.
+
 # v1.44.0 – Debitornummer fra QS-filen gemmes (#185, 31-10-2026)
 **Nyere QS-filer har kolonnen "Debitor Nummer". Programmet læser og gemmer nu nummeret på hver QS-linje.** Krav,
 udviklingsstart og versionen er godkendt af ejeren 31-10-2026.
