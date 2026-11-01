@@ -210,6 +210,25 @@ check(r['import_id'] and q('SELECT MAX(id) FROM ccwr_imports')[0][0] == r['impor
 check(q("SELECT COUNT(*) FROM ccwr_lines WHERE category='service' AND in_latest=1 AND major_minor='Major'")[0][0] > 0,
       'Ingen andre linjer markeret "ikke i seneste eksport"')
 
+print('10b) Filnavnet gemmes ikke i hændelsen (review AFL-202-3, P2):')
+FN = 'CCWR Services TESTKUNDE DELTA Holding ApS 2026.xlsx'   # opdigtet filnavn, der ligner et kundenavn
+before = q("SELECT MAX(id) FROM activity_log WHERE action='ccwr_minor_purged'")[0][0]
+p = ccwr_lines.preview(db, xlsx([major(70), minor(70, 70)]), FN)
+r = ccwr_lines.confirm(db, p['token'], FN, '', 'service')
+ev = q("SELECT * FROM activity_log WHERE action='ccwr_minor_purged' AND id>?", before)
+check(r['minor_no_sku']['skipped'] == 1 and len(ev) == 1, f'Én ny hændelse ved upload med kundelignende filnavn ({len(ev)})')
+cols = [x[1] for x in sqlite3.connect(db).execute('PRAGMA table_info(activity_log)')]
+row = dict(zip(cols, ev[0])) if ev else {}
+check(not any(isinstance(v, str) and ('DELTA' in v or 'TESTKUNDE' in v or '.xlsx' in v) for v in row.values()),
+      'Filnavnet (og kundenavnet) står ikke i nogen af hændelsens felter')
+check(row.get('entity_key') == ccwr_lines.MINOR_PURGE_KEY and row.get('ref') == '' and row.get('customer') == '',
+      f"Fast, neutral nøgle og tom reference ({row.get('entity_key')!r}/{row.get('ref')!r})")
+det = json.loads(row.get('details') or '{}')
+check(set(det) == {'frasorteret', 'slettet', 'beskyttet'} and all(type(v) is int for v in det.values()) and det['frasorteret'] == 1,
+      f'Hændelsen indeholder kun de aftalte antal ({det})')
+check(not q("SELECT 1 FROM activity_log WHERE action='ccwr_minor_purged' AND (entity_key LIKE '%.xlsx%' OR ref LIKE '%.xlsx%')"),
+      'Ingen hændelse ccwr_minor_purged har et filnavn som nøgle eller reference')
+
 print('11) Kode og brugerflade:')
 src = open('app.py', encoding='utf-8').read()
 i = src.index("ccwr_lines.purge_pending(DB"); j = src.index("res=ccwr_lines.confirm(DB")

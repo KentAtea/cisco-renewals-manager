@@ -226,6 +226,7 @@ EMPTY_SKU = ('', '-', '--')
 NULL_MINOR_SQL = ("lower(trim(COALESCE(major_minor,''))) LIKE 'minor%' "
                   "AND trim(COALESCE(service_sku,'')) IN ('','-','--')")
 PROTECT_SHOW = 200   # så mange beskyttede linjer vises; antallet er altid det fulde
+MINOR_PURGE_KEY = 'ccwr_services'   # entity_key for hændelsen ccwr_minor_purged (#200) – ingen kundedata
 
 
 def is_null_minor(row):
@@ -532,7 +533,8 @@ def confirm(db, token, filename='', report_date='', force_category=''):
                 deleted += c.execute(f'DELETE FROM ccwr_lines WHERE line_key IN ({",".join("?" for _ in part)})', part).rowcount
             if skipped or deleted or protected:
                 activity.setup(c)
-                activity.log(c, 'ccwr_minor_purged', 'import', str(filename)[:160], source='import', ref=str(filename)[:160],
+                # Fast, neutral nøgle – aldrig filnavnet, som ved en eksport for én kunde kan indeholde kundens navn (review AFL-202-3).
+                activity.log(c, 'ccwr_minor_purged', 'import', MINOR_PURGE_KEY, source='import',
                              details={'frasorteret': skipped, 'slettet': deleted, 'beskyttet': len(protected)})
         minor = {'skipped': skipped, 'deleted': deleted, 'protected_count': len(protected), 'protected': protected[:PROTECT_SHOW]}
         if not n:   # filen havde kun nul-linjer: intet at indlæse, men oprydningen er gemt
