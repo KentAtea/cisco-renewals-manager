@@ -704,6 +704,7 @@ def _register(c):
     colfilter.register(c)
     import customers as _cust
     c.create_function('CUSTNORM', 1, lambda v: _cust.normalize(v or ''), deterministic=True)
+    c.create_function('CCWR_IDENT', 3, history.ident, deterministic=True)   # #208: linjens identitet som i ccwr_history (Datakontrol, kontrol 6)
 
 
 def _scope_sql(args):

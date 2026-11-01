@@ -88,7 +88,8 @@ er godkendt af ejeren 01-11-2026. Ingen ændring af databasen, importreglerne, s
   2. gammelt og nyt instansnummer på samme serienummer (fx en licens midt i en fornyelse),
   3. én PMC-række koblet til flere Cisco-linjer,
   4. linjer "Ikke i seneste eksport" og PMC-rækker "Kun i PMC",
-  6. den seneste import var en lille fil, der blev behandlet som komplet eksport.
+  6. den seneste komplette import var en lille fil: kunder, der helt mangler i den, er nu markeret "Ikke i seneste eksport"
+     (også linjer, der sidst blev set i en ældre import). Fundet står, til næste komplette import.
   Kontrol 5 (subscriptions, hvor kilderne er uenige) kommer i en senere version.
 - **Tallet er altid antallet i listen.** Et klik åbner Cisco Service, Cisco Licenser, Cisco Subscriptions, PMC-arket eller
   Fornyelsesoverblikket afgrænset til kontrollens linjer, med mærket "Datakontrol: …" (✕ fjerner kun afgrænsningen) og
@@ -100,8 +101,8 @@ er godkendt af ejeren 01-11-2026. Ingen ændring af databasen, importreglerne, s
   de moduler, de har adgang til (også under "Se som …").
 - **CCW-R-forhåndsvisningen advarer** om kontrol 1 og 6, før man importerer – med de samme tal, som Datakontrollen viser
   bagefter. Advarslerne følger valget af Line Category og standser ikke importen.
-- Hastighed ved 800.000 Cisco-linjer (opdigtede): første beregning ca. 6,5 sek., derefter husket indtil næste import; de
-  afgrænsede lister ca. 0,3–1,2 sek.
+- Hastighed ved 800.000 Cisco-linjer (opdigtede): første beregning ca. 10 sek., derefter husket indtil næste import; de
+  afgrænsede lister ca. 0,2–1,1 sek.
 
 # v1.45.0 – Booket (Cisco): fornyelser, som Cisco allerede viser (#204, 01-11-2026)
 **Når Ciscos eksport har en ny periode med status SIGNED på samme kontrakt og instans, tæller linjen automatisk som Booket –

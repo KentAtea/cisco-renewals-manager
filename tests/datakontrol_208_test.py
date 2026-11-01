@@ -25,7 +25,16 @@ Import B (Services, ALFA + GAMMA + EPSILON, 3 af 4 kunder -> komplet; BETA mangl
   efter B: k1 Service 4 · k4 Service 2 · k6 Service 2 linjer (1 kunde)
 Import C (Services, kun GAMMA med G1 to gange – 1 af 3 kendte kunder -> partiel):
   forhåndsvisning: k1 Service 6 linjer (de 4 gemte bliver stående + GAMMA 2) · ingen kontrol 6 (partiel)
-  efter C: k1 Service 6 · k4 Service 2 (uændret) · k6 0 (den seneste import var partiel)
+  efter C: k1 Service 6 · k4 Service 2 (uændret) · k6 Service 2 (B er stadig den seneste komplette import)
+Regressionstests fra review AFL-212-2 (hver i sin egen tomme database):
+  R1 (fund 1) ACTIVE (instans 2087001, serie FOCSA) + SIGNED næste periode (samme kontrakt og instans, serie FOCSB) + instans 2087002
+     med serie FOCSB -> parret på hele grundlaget: SIGNED er ingen linje, så FOCSB har kun én instans -> kontrol 2 = 0 (side og
+     forhåndsvisning)
+  R2 (fund 2) 4 kendte kunder. Fil a: ALFA almindelig + BETA kun minor uden Service SKU -> 1 af 4 kunder -> partiel: ingen advarsel,
+     kontrol 6 = 0. Fil b: ALFA + BETA almindelige + GAMMA kun minor uden SKU -> 2 af 4 -> komplet: GAMMA og EPSILON mangler
+     (2 linjer) = kontrol 6 efter importen
+  R3 (fund 3) komplet A/B/G/E -> partiel kun ALFA -> komplet ALFA+BETA: GAMMA og EPSILON (sidst set i første import) bliver
+     markeret -> forhåndsvisning 2 linjer / 2 kunder = kontrol 6 efter importen = den afgrænsede liste
 Kør fra repo-roden: python tests/datakontrol_208_test.py
 """
 import os, sys, io, sqlite3, datetime, hashlib
@@ -249,7 +258,73 @@ confirm(pC, 'service')
 R = report()
 check(links(R[1])['service'] == 6, 'efter C: kontrol 1 Service = 6 = forhåndsvisningen')
 check(R[4]['stale'] == 2, 'efter C: kontrol 4 uændret (partiel fil markerer intet)')
-check(R[6]['count'] == 0, 'efter C: kontrol 6 = 0 (den seneste import var partiel)')
+check(R[6]['count'] == 2 and links(R[6]) == {'service': 2},
+      'efter C: kontrol 6 viser fortsat BETAs 2 linjer fra den seneste KOMPLETTE import (B) – en partiel import nulstiller ikke fundet')
+
+def fresh():
+    for x in ('', '-wal', '-shm', '-journal'):
+        if os.path.exists(DB + x):
+            os.remove(DB + x)
+    app.init()
+
+
+def k6_preview(p, choice='service'):
+    return [(x['lines'], x['missing'], x['known']) for x in p['datakontrol'][choice]['k6']]
+
+
+NULLMIN = lambda inst, cust: svc(inst, 'MIN' + inst, cust, **{'Major/Minor': 'Minor', 'Service SKU': '', 'Item Type': 'CABLE'})
+print('R1 (review fund 1): parring på hele grundlaget')
+fresh()
+R1 = [svc('2087001', 'FOCSA'), svc('2087001', 'FOCSB', Status='SIGNED', **{'Start Date': F(END + D(1)), 'End Date': F(END + D(365))}),
+      svc('2087002', 'FOCSB')]
+p1 = preview(R1, 'R1.xlsx')
+check(p1['datakontrol']['service']['k1'] == [], 'forhåndsvisning: ingen kontrol 1 (ACTIVE + SIGNED er én linje)')
+confirm(p1, 'service')
+R = report()
+check(R[2]['count'] == 0 and R[1]['count'] == 0, 'kontrol 2 = 0: SIGNED-rækken (serie FOCSB) er ingen linje, så FOCSB har kun én instans')
+src, sp = datakontrol._lines_src('service')
+with sqlite3.connect(DB) as c:
+    ccwr_lines._register(c)
+    k2_stage, _ = datakontrol._check12(c, src, sp, 'service', 2)
+check(k2_stage == [], 'den fælles beregning giver også 0 direkte')
+
+print('R2 (review fund 2): forhåndsvisningen bruger de rækker, importen beholder (#200)')
+fresh()
+confirm(preview(ALFA + BETA + GAMMA + EPS, 'R2_A.xlsx'), 'service')
+pa = preview([svc('2081002', 'FOCS2'), NULLMIN('2082091', '2082')], 'R2_a.xlsx')
+check(k6_preview(pa) == [], 'fil a (1 af 4 kunder, BETA kun minor uden SKU): ingen kontrol 6-advarsel – filen er partiel efter frasortering')
+before6 = report()[6]['count']
+confirm(pa, 'service')
+check(report()[6]['count'] == before6 == 0, 'fil a: kontrol 6 = 0 efter importen (intet markeret)')
+with sqlite3.connect(DB) as c:
+    stale = c.execute("SELECT COUNT(*) FROM ccwr_lines WHERE category='service' AND in_latest=0").fetchone()[0]
+check(stale == 0, f'fil a: importen behandlede filen som partiel – ingen linjer markeret "Ikke i seneste eksport" ({stale})')
+fresh()
+confirm(preview(ALFA + BETA + GAMMA + EPS, 'R2_A.xlsx'), 'service')
+pb = preview(ALFA + BETA + [NULLMIN('2083091', '2083')], 'R2_b.xlsx')
+check(k6_preview(pb) == [(2, 2, 4)], f'fil b (2 af 4 kunder efter frasortering): advarsel 2 linjer, 2 af 4 kunder (GAMMA, EPSILON) {k6_preview(pb)}')
+k1b = [x['lines'] for x in pb['datakontrol']['service']['k1']]
+confirm(pb, 'service')
+R = report()
+check(R[6]['count'] == 2 and R[6]['groups'] == 2, f'fil b: kontrol 6 efter importen = forhåndsvisningen ({R[6]["count"]})')
+check(k1b == [links(R[1]).get('service', 0)] and k1b == [4], 'fil b: kontrol 1 i forhåndsvisningen = siden efter importen')
+
+print('R3 (review fund 3): komplet -> partiel -> komplet')
+fresh()
+confirm(preview(ALFA + BETA + GAMMA + EPS, 'R3_1.xlsx'), 'service')
+p2 = preview([svc('2081002', 'FOCS2')], 'R3_2.xlsx')
+check(p2['partial'].get('service') == 1 and k6_preview(p2) == [], 'import 2 (kun ALFA) er partiel – ingen advarsel')
+confirm(p2, 'service')
+p3 = preview(ALFA + BETA, 'R3_3.xlsx')
+check(not p3['partial'].get('service') and k6_preview(p3) == [(2, 2, 4)],
+      f'import 3 (ALFA + BETA, 2 af 4) er komplet: advarsel om GAMMA og EPSILON – 2 linjer, 2 af 4 kunder {k6_preview(p3)}')
+confirm(p3, 'service')
+R = report()
+check(R[6]['count'] == 2 and R[6]['groups'] == 2 and links(R[6]) == {'service': 2}, 'kontrol 6 efter import 3 = advarslen (2 linjer, 2 kunder)')
+s6 = listed(6, 'service', '1')
+check(s6['total'] == 2 and {x['end_customer_name'] for x in s6['rows']} == {CUST['2083'], CUST['2084']},
+      'kontrol 6 → Cisco Service viser GAMMAs og EPSILONs linjer')
+check(R[4]['stale'] == 2, 'kontrol 4 viser de samme 2 linjer som "Ikke i seneste eksport"')
 
 print()
 print(('FEJL: %d' % len(fails)) if fails else 'Alle datakontrol-tests (#208) bestået')

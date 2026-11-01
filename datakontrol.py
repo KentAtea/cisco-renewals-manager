@@ -65,7 +65,7 @@ def _overview_rows(c, rows, category):
 def _dup_instances(c, rows, category):
     """Kontrol 1: rækkerne i grupper med samme instansnummer, hvor mindst 2 er linjer i overblikket."""
     groups = {}
-    for r in _overview_rows(c, rows, category):
+    for r in rows:   # rows er allerede linjer i overblikket (_check12)
         groups.setdefault(r['k'], []).append(r)
     out = [r for g in groups.values() if len(g) > 1 for r in g]
     return out, sum(1 for g in groups.values() if len(g) > 1)
@@ -74,7 +74,7 @@ def _dup_instances(c, rows, category):
 def _dup_serials(c, rows, category):
     """Kontrol 2: rækkerne i grupper med samme serienummer og mindst 2 forskellige instansnumre (efter #204-parringen)."""
     groups = {}
-    for r in _overview_rows(c, rows, category):
+    for r in rows:   # rows er allerede linjer i overblikket (_check12)
         groups.setdefault(r['k'], []).append(r)
     hit = [g for g in groups.values() if len({r['ik'] for r in g}) > 1]
     return [r for g in hit for r in g], len(hit)
@@ -105,7 +105,20 @@ def _candidates(c, src, sp, check):
 
 
 def _check12(c, src, sp, category, check):
+    """Review AFL-212-2 fund 1: parringen (#204) sker på hele grundlaget – kandidaterne plus de øvrige rækker med samme
+    instansnummer (fx ACTIVE-rækken til en SIGNED-kandidat med et andet serienummer). Derefter grupperes kun kandidater, der
+    er linjer i overblikket."""
     rows = _candidates(c, src, sp, check)
+    if category in ('service', 'license') and rows:
+        extra = []
+        if check == 2:   # kontrol 1 grupperer på instansnummeret, så alle rækker med samme instans er allerede kandidater
+            have = {r['rid'] for r in rows}
+            sql = (f"SELECT rid,line_key,instance,serial,product,contract,status,end,start,customer,'' AS k,{INST} AS ik FROM {src} "
+                   f"WHERE {INST} IN (SELECT value FROM json_each(?))")
+            extra = [x for x in (dict(zip(_COLS, r)) for r in c.execute(sql, sp + [json.dumps(sorted({r['ik'] for r in rows}))]))
+                     if x['rid'] not in have]
+        kept = {r['rid'] for r in _overview_rows(c, rows + extra, category)}
+        rows = [r for r in rows if r['rid'] in kept]
     return (_dup_instances if check == 1 else _dup_serials)(c, rows, category)
 
 
@@ -116,15 +129,30 @@ def _imports_with(c, category):
     return [r[0] for r in c.execute('SELECT id FROM ccwr_imports WHERE counts LIKE ? ORDER BY id DESC LIMIT 2', (f'%"{category}"%',))]
 
 
+def _last_full(c, category):
+    """Den seneste import, der blev brugt som KOMPLET eksport af kategorien (review AFL-212-2 fund 3). En komplet import markerer
+    alle andre linjer "Ikke i seneste eksport", og senere partielle importer giver kun nyere id'er – så den er den nyeste import
+    med kategorien, hvis id ikke er større end det mindste last_import_id blandt kategoriens linjer i seneste eksport. Kun
+    aflæsning (ingen ny lagring)."""
+    low = c.execute('SELECT MIN(last_import_id) FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1',
+                    (category,)).fetchone()[0]
+    if low is None:
+        return None
+    row = c.execute('SELECT MAX(id) FROM ccwr_imports WHERE counts LIKE ? AND id<=?', (f'%"{category}"%', low)).fetchone()
+    return row[0] if row else None
+
+
 def _k6_sql(c, category):
-    """Betingelsen for kontrol 6 i en Cisco-visning: linjer, der var med i den forrige import og nu er "Ikke i seneste eksport",
-    fordi hele kunden mangler i den seneste import. (None, …) når der ikke er en forrige import."""
-    ids = _imports_with(c, category)
-    if len(ids) < 2:
-        return None, [], (ids[0] if ids else None)
-    sql = ("in_latest=0 AND last_import_id>=? AND COALESCE(end_customer_id,'') NOT IN (SELECT COALESCE(end_customer_id,'') "
-           "FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1)")
-    return sql, [ids[1], category], ids[0]
+    """Betingelsen for kontrol 6 i en Cisco-visning: hovedlinjer, som den seneste komplette import markerede "Ikke i seneste
+    eksport" (importens egen historik: ccwr_history 'gone', history.record), fordi hele kunden mangler i importen. Linjen kan
+    være set sidst i en hvilken som helst tidligere import – også bevaret ved en partiel import. (None, [], import) uden fund."""
+    full = _last_full(c, category)
+    if full is None or not _table(c, 'ccwr_history'):
+        return None, [], full
+    sql = (f"in_latest=0 AND {NOT_MINOR} AND CCWR_IDENT(instance,serial,product) IN (SELECT ident FROM ccwr_history WHERE "
+           "import_id=? AND category=? AND field='gone') AND COALESCE(end_customer_id,'') NOT IN (SELECT COALESCE(end_customer_id,'') "
+           "FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1 AND last_import_id>=?)")
+    return sql, [full, category, category, full], full
 
 
 # ---------------------------------------------------------------- siden
@@ -151,7 +179,7 @@ def _table(c, name):
 
 def _compute(db):
     """Alle tal og afgrænsninger. Kun aflæsning."""
-    res = {'cisco': {}, 'pmc': None, 'imports': {}, 'pmc_import': '', 'has_ccwr': False}
+    res = {'cisco': {}, 'pmc': None, 'imports': {}, 'full': {}, 'pmc_import': '', 'has_ccwr': False}
     with sqlite3.connect(db) as c:
         ccwr_lines._register(c)
         if _table(c, 'ccwr_lines'):
@@ -170,9 +198,12 @@ def _compute(db):
                                     [cat] + params).fetchone()[0] if sql else 0
                 d['k6_customers'] = c.execute(f'SELECT COUNT(DISTINCT COALESCE(end_customer_id,\'\')) FROM ccwr_lines WHERE category IS NOT NULL '
                                               f'AND category=? AND {sql}', [cat] + params).fetchone()[0] if sql else 0
+                date = lambda i: (c.execute('SELECT imported FROM ccwr_imports WHERE id=?', (i,)).fetchone() or [''])[0] if i else ''
+                newest = _imports_with(c, cat)
+                if newest:
+                    res['imports'][cat] = date(newest[0])   # kildelinjen: den nyeste import af visningen
                 if last:
-                    row = c.execute('SELECT imported FROM ccwr_imports WHERE id=?', (last,)).fetchone()
-                    res['imports'][cat] = row[0] if row else ''
+                    res['full'][cat] = date(last)           # kontrol 6: den seneste komplette import
                 res['cisco'][cat] = d
         has_pmc = _table(c, 'pmc_imports') and c.execute('SELECT 1 FROM pmc_imports LIMIT 1').fetchone() is not None
         if has_pmc:
@@ -240,7 +271,7 @@ def report(db, allow, refresh=False):
                        'links': [x for x in stale + [only] if x['count']]})
     if cats:
         links = [_link(cat, cis[cat]['k6']) for cat in cats if cat in cis]
-        latest = [{'view': cat, 'label': CAT_SHORT[cat], 'imported': d['imports'].get(cat, '')} for cat in cats if d['imports'].get(cat)]
+        latest = [{'view': cat, 'label': CAT_SHORT[cat], 'imported': d['full'].get(cat, '')} for cat in cats if d['full'].get(cat)]
         checks.append({'id': 6, 'count': sum(x['count'] for x in links), 'groups': sum(cis[cat]['k6_customers'] for cat in cats if cat in cis),
                        'links': [x for x in links if x['count']], 'latest': latest})
     sources = [{'label': 'Ciscos eksport (' + CAT_SHORT[cat] + ')', 'imported': d['imports'][cat]} for cat in cats if d['imports'].get(cat)]
@@ -319,9 +350,11 @@ def preview(db, token):
 def _preview_cat(c, token, cat, incl):
     marks = ','.join('?' * len(incl))
     # #200: minor-linjer uden Service SKU indlæses ikke i Services – de er minor og er ikke med i kontrollen alligevel
-    staged_where = f"token=? AND category IN ({marks}) AND {NOT_MINOR}"
-    n_cust = c.execute(f'SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_stage WHERE token=? AND category IN ({marks})',
-                       [token, *incl]).fetchone()[0]
+    # Review AFL-212-2 fund 2: præcis de rækker, confirm() beholder – efter Line Category-valget fjernes Services' minor-linjer
+    # uden Service SKU (#200, ccwr_lines.NULL_MINOR_SQL), før kundetallet (partiel/komplet) og de manglende kunder findes.
+    keep = f"token=? AND category IN ({marks})" + (f" AND NOT ({ccwr_lines.NULL_MINOR_SQL})" if cat == 'service' else '')
+    staged_where = f"{keep} AND {NOT_MINOR}"
+    n_cust = c.execute(f'SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_stage WHERE {keep}', [token, *incl]).fetchone()[0]
     known = c.execute('SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category=? AND in_latest=1', (cat,)).fetchone()[0]
     partial = bool(known and n_cust < 0.5 * known)   # samme grænse som ccwr_lines._partial
     staged = (f"SELECT -rowid AS rid,'{cat}|'||line_key AS line_key,instance,serial,product,contract_id AS contract,status,"
@@ -330,7 +363,7 @@ def _preview_cat(c, token, cat, incl):
     sp = [token, *incl]
     if partial:   # de gemte linjer, som filen ikke opdaterer, bliver stående i visningen
         src, lp = _lines_src(cat)
-        kept = f"SELECT * FROM {src} WHERE line_key NOT IN (SELECT '{cat}|'||line_key FROM ccwr_stage WHERE token=? AND category IN ({marks}))"
+        kept = f"SELECT * FROM {src} WHERE line_key NOT IN (SELECT '{cat}|'||line_key FROM ccwr_stage WHERE {keep})"
         src_sql, params = f'({staged} UNION ALL {kept})', sp + lp + [token, *incl]
     else:
         src_sql, params = f'({staged})', sp
@@ -341,13 +374,16 @@ def _preview_cat(c, token, cat, incl):
                     'serial': r['serial'] or '', 'end': r['end'] or '', 'stored': r['rid'] > 0} for r in rows[:SHOW]]}
     if partial:
         return k1, None
-    ids = _imports_with(c, cat)
-    if not ids:
+    if not known:
         return k1, None
-    # Linjerne fra den nuværende seneste import, hvis kunde slet ikke er med i filen (= kontrol 6 på siden efter importen)
-    miss = (f"FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1 AND last_import_id>=? AND COALESCE(end_customer_id,'') "
-            f"NOT IN (SELECT COALESCE(end_customer_id,'') FROM ccwr_stage WHERE token=? AND category IN ({marks}))")
-    mp = [cat, ids[0], token, *incl]
+    # Kontrol 6 efter importen (_k6_sql): kategoriens nuværende hovedlinjer, hvis identitet (history.ident) ikke er i filen og
+    # derfor bliver registreret som forsvundet ('gone'), og hvis kunde slet ikke er med i filen. Uanset hvilken import der sidst
+    # så linjen (også én, der blev bevaret ved en partiel import).
+    miss = (f"FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1 AND {NOT_MINOR} "
+            "AND CCWR_IDENT(instance,serial,product)<>'' "
+            f"AND COALESCE(end_customer_id,'') NOT IN (SELECT COALESCE(end_customer_id,'') FROM ccwr_stage WHERE {keep}) "
+            f"AND CCWR_IDENT(instance,serial,product) NOT IN (SELECT CCWR_IDENT(instance,serial,product) FROM ccwr_stage WHERE {keep})")
+    mp = [cat, token, *incl, token, *incl]
     lines = c.execute(f'SELECT COUNT(*) {miss}', mp).fetchone()[0]
     custs = c.execute(f"SELECT COALESCE(end_customer_name,''),COUNT(*) {miss} GROUP BY COALESCE(end_customer_id,'') "
                       "ORDER BY 1 COLLATE NOCASE", mp).fetchall()

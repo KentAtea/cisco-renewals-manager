@@ -221,8 +221,14 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
   eller Subscriptions (uden administrator kun Datakontrollen). Fanen "Skal rettes" er uændret.
 - Kun aflæsning, ingen egne regler: tallet = listen efter klik. CCW-R-forhåndsvisningen advarer om kontrol 1 og 6 hver gang
   (ingen grænse) og standser ikke importen.
-- Implementeringsvalg (forelagt i PR'en): minor-linjer er ikke med i kontrol 1 og 2 (tæller ikke selv); kontrol 6 = linjer fra
-  den forrige import, hvis kunde slet ikke er med i den seneste (komplette) import.
+- Implementeringsvalg (forelagt i PR'en): minor-linjer er ikke med i kontrol 1 og 2 (tæller ikke selv).
+- Kontrol 6 (rettet efter review AFL-212-2): de linjer, den seneste KOMPLETTE import markerede "Ikke i seneste eksport", fordi
+  hele kunden manglede – læst af importens egen historik (`ccwr_history` 'gone'), uanset hvilken import der sidst så linjen.
+  Fundet står, indtil en ny komplet import kommer (en partiel import nulstiller det ikke). Forhåndsvisningen bruger præcis de
+  rækker, importen beholder (efter Line Category og #200-frasortering).
+- Set under review (ikke rettet her, uden for #208): forhåndsvisningens eksisterende felt "partial" ("Filen ser ud til kun at dække
+  enkelte kunder …") tæller kunder fra Services' minor-linjer uden Service SKU, som importen frasorterer (#200). Importen selv
+  og Datakontrollens advarsel bruger de rækker, der faktisk indlæses.
 
 ## Booket (Cisco) – #204 (ejerens beslutninger 01-11-2026, v1.45.0)
 
