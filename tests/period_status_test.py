@@ -3,8 +3,12 @@ Kontrollerer acceptkriterierne i #153: status følger fornyelsen, der udløber i
 særskilt, næste vindue vurderer næste fornyelse, ingen dobbelttælling, Fravalgt i grundlaget men ikke "mangler booking",
 "Vis fravalgte" ændrer ikke målingerne, 100/50/50-eksemplet i begge overblik, Subscriptions pr. aftale, ét/tre års dækning,
 forsinket Cisco-import, fravalg, annullering, manuel Booket og samme tal på Min side.
-Uden server. Kun opdigtede data (TESTKUNDE PERIODE A/S, Anna/Bo). Kør fra repo-roden: python tests/period_status_test.py"""
+Uden server. Kun opdigtede data (TESTKUNDE PERIODE A/S, Anna/Bo). Kør fra repo-roden: python tests/period_status_test.py
+#203: testens eksempler har faste datoer (nov. 2026 – 2031) og er skrevet til slutningen af oktober 2026. Dagen er derfor
+fast (tests/fixed_today.py); tests/datoskift_203_test.py kører den også på kvartalsskiftet 31-10/01-11 og i FY27-Q2."""
 import os, sys, io, json, sqlite3, datetime
+import fixed_today
+T = fixed_today.install('2026-10-28')   # CRM_TEST_TODAY vælger en anden dag
 from pathlib import Path
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
@@ -19,7 +23,6 @@ app.DB = Path(db)
 app.init()
 fails = []
 def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
-T = datetime.date.today()
 D = datetime.timedelta
 with sqlite3.connect(db) as c:
     ids = {r[1]: r[0] for r in c.execute('SELECT id,display_name FROM employees')}
@@ -383,12 +386,19 @@ check(lx['previous_total'] == 1 and lx['previous'][0]['key'] == 'I:MAXBOOK' and 
       f'Fornyelsesoverblik, statusfilter Booket: den tidligere booking efter 500 fravalg vises ({lx["previous_total"]})')
 oldest = period_status.quarter_options()[0]
 first = d(oldest['from'])
-check((T - first).days > 365, f'Det ældste valgbare kvartal ({oldest["key"]}) starter mere end 12 måneder tilbage')
+# #203: det ældste valgbare kvartal starter præcis 4 kvartaler (12 måneder) før det nuværende kvartals start. På kvartalets
+# første dag er det præcis 12 måneder siden; alle andre dage mere. Selve reglen for alle kritiske dage kontrolleres direkte
+# i tests/datoskift_203_test.py. Her bruges standarddagen, så beviset nedenfor (> 12 måneder tilbage) altid gælder.
+q0 = fixed_today.cisco_quarter_start(T)
+check(first == fixed_today.add_quarters(q0, -4) and first <= datetime.date(T.year - 1, T.month, 1),
+      f'Det ældste valgbare kvartal ({oldest["key"]}) starter 4 kvartaler før det nuværende – mindst 12 måneder tilbage ({(T - first).days} dage)')
 with sqlite3.connect(db) as c:
     periods.archive(c, 'sub', 'SubOLDQ001', first.isoformat(), 'Booket', '', 'program', '', None, 'subscription', 'TESTKUNDE PERIODE A/S', {})
     periods.archive(c, 'line', 'I:OLDQ001', first.isoformat(), 'Booket', '', 'program', '', None, 'service', 'TESTKUNDE PERIODE A/S', {'rule': 'active'})
 check([x['cat'] for x in item('sub', 'SubOLDQ001', quarters=oldest['key'])] == ['booked'] and [x['cat'] for x in item('line', 'I:OLDQ001', quarters=oldest['key'])] == ['booked'],
-      'En tidligere periode i det ældste valgbare kvartal (> 12 mdr. siden) tæller med – hele historikken læses')
+      f'En tidligere periode i det ældste valgbare kvartal ({(T - first).days} dage siden) tæller med – hele historikken læses')
+if T == d('2026-10-28'):   # standarddagen: beviset gælder en periode mere end 12 måneder tilbage
+    check((T - first).days > 365, f'Standarddagen: perioden ovenfor ligger mere end 12 måneder tilbage ({(T - first).days} dage)')
 sq = subscriptions.search(db, {'window': 'all', 'quarters': oldest['key'], 'qcounts': '1', 'show_inactive': '1'})
 check(sq['period']['stats']['booked'] >= 1 and sq['quarter_options'][0]['n'] >= 1 and renewal.facets(db, {'view': 'counts'})['quarters'][0]['n'] >= 1,
       'Kortene og antallet ved det ældste kvartal medtager den (Subscriptions og Fornyelsesoverblik)')
