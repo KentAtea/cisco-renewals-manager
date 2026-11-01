@@ -731,7 +731,9 @@ def _pair_periods(c, rows):
     booked = {}
     for r in rows:
         pv = prev.get(r['ident'])
-        if (pv and id(r) not in drop and r['src'] == 'cisco' and not r['minor'] and not r['cisco_next']
+        # Periodeskiftet registreres, uanset om den nye periode selv har en SIGNED-række (cisco_next) for endnu en periode
+        # (review af PR #206, P1) – ellers forsvinder den gamle Booket (Cisco)-periode af historikken og kvartalets tal.
+        if (pv and id(r) not in drop and r['src'] == 'cisco' and not r['minor']
                 and periods.is_new(pv[0], r['end_iso']) and periods.same(r['end_iso'], pv[1])):
             booked[r['ident']] = (pv[0], r)
     if superseded:

@@ -96,7 +96,8 @@ vist som "Booket (Cisco)". Ingen medarbejder skal bekræfte.** Krav 1–8, versi
   mærke "Cisco: fornyet til <dato>" og teksten "Linjen er Fravalgt, men Cisco har en ny periode …".
 - **Booket via tilbud eller manuel Booket** ændres ikke; kun SIGNED-rækken vises under linjen.
 - **Periodeskift:** når Cisco viser den nye periode som den nuværende, gemmes den gamle periode i periodehistorikken som
-  Booket (Cisco) "fra Ciscos eksport" (kun tilføjelse; periodens kommentar bevares). Kvartalet viser fortsat linjen som Booket
+  Booket (Cisco) "fra Ciscos eksport" (kun tilføjelse; periodens kommentar bevares) – også når den nye periode selv
+  allerede har en SIGNED-række for endnu en periode. Kvartalet viser fortsat linjen som Booket
   – én gang. Den nye periode er åben (Ikke behandlet).
 - **Forsvinder SIGNED-rækken** før periodeskiftet (fx hvis Cisco annullerer ordren), forsvinder Booket (Cisco) igen – intet
   var skrevet.

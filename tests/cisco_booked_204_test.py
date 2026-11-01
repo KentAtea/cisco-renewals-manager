@@ -16,6 +16,8 @@ Scenarier:
   B   + SIGNED-rækker (#184 CCWR-08) – krav 1–5
   C   SIGNED forsvinder igen før periodeskiftet – krav 7 (intet var skrevet)
   D   periodeskift: den nye periode er ACTIVE; L1's gamle række står der stadig (EXPIRED), L5's er væk – krav 6
+  E   periodeskift, hvor den nye periode SELV har en SIGNED-række for endnu en periode (L9, review af PR #206, P1):
+      den gamle Booket (Cisco)-periode gemmes alligevel, og kvartalet tæller den fortsat som Booket
 Kør fra repo-roden: python tests/cisco_booked_204_test.py
 """
 import os, sys, io, json, sqlite3, datetime
@@ -247,6 +249,29 @@ with sqlite3.connect(DB) as c:
     n_hist = c.execute('SELECT COUNT(*) FROM period_history').fetchone()[0]
 check(n_hist == 3 and len(by_inst(search()['rows'])[INST(1)]) == 1, f'Ny ombygning: ingen ekstra historik ({n_hist}) og stadig én L1-linje')
 check(cats()[INST(3)] == 'declined' and cats()[INST(4)] == 'booked', 'L3 (Fravalgt) og L4 (Booket) er uændrede')
+
+print('E  Periodeskift, hvor den nye periode selv har en SIGNED-række (review af PR #206, P1)')
+END[9] = END[8]
+NEXT_END[9] = END[9] + D(365)
+assert QS <= END[9] <= QE
+imp(FILE_D + [svc(9), signed(9)], 'E1.xlsx')
+check(cats()[INST(9)] == 'booked', 'Før skiftet: L9 er Booket (Cisco)')
+pE1 = period()
+check((pE1['stats']['basis'], pE1['stats']['booked']) == (9, 4), f'Før skiftet: kvartalet tæller L9 som Booket ({pE1["stats"]})')
+third = svc(9, Status='SIGNED', **{'Start Date': F(NEXT_END[9] + D(1)), 'End Date': F(NEXT_END[9] + D(365))})
+imp(FILE_D + [svc(9, **{'Start Date': F(END[9] + D(1)), 'End Date': F(NEXT_END[9])}), third], 'E2.xlsx')   # den gamle række er væk
+eI = by_inst(search()['rows'])[INST(9)]
+with sqlite3.connect(DB) as c:
+    h9 = c.execute("SELECT period,status,source FROM period_history WHERE key=?", (eI[0]['ident'],)).fetchall()
+check(h9 == [(END[9].isoformat(), 'Booket', 'cisco')], f'P1: L9\'s gamle periode er gemt som Booket (Cisco), selv om den nye periode har en SIGNED-række ({h9})')
+check(len(eI) == 1 and eI[0]['end_iso'] == NEXT_END[9].isoformat() and eI[0]['cisco_booked'],
+      'P1: L9 er én linje – den nye periode er hovedlinjen og er selv Booket (Cisco) via sin SIGNED-række')
+pE2 = period()
+check((pE2['stats']['basis'], pE2['stats']['booked']) == (9, 4), f'P1: det gamle kvartal tæller fortsat L9 som Booket – grundlag og antal falder ikke ({pE2["stats"]})')
+renewal.rebuild(DB, force=True)
+with sqlite3.connect(DB) as c:
+    n9 = c.execute("SELECT COUNT(*) FROM period_history WHERE key=?", (eI[0]['ident'],)).fetchone()[0]
+check(n9 == 1, f'P1: ny ombygning giver ingen ekstra historik for L9 ({n9})')
 
 print()
 print('FEJL: ' + str(len(fails)) if fails else 'Alle kontroller bestået')
