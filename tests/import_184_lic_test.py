@@ -23,6 +23,9 @@ Scenarier:
   LIC-08  Fornyet licens med nyt instansnummer (kun det nye i filen): PMC-rækken findes via serienummer, gammel status til historikken.
   LIC-09  Fornyet licens med gammelt (ACTIVE) og nyt (SIGNED) instansnummer i samme fil: en rettelse på den nye periode
           må ikke ændre den gamle (F184-1).
+  LIC-10  RMA: samme instans, nyt serienummer – findes på instansnummeret.
+  LIC-11  RMA: gammelt og nyt serienummer på samme instans i samme fil.
+  LIC-12  RMA: PMC-række uden instansnummer – ingen sikker identitet, intet gættes.
   LIC-07  "Linjekategori" valgt ved bekræftelse (force_category=license) på en Service-fil: Ciscos kategori følger valget,
           og Service-linjerne markeres ikke "ikke i seneste eksport".
 Kør fra repo-roden: python tests/import_184_lic_test.py
@@ -343,6 +346,39 @@ k = k1_rows()
 ok = k[INST['K1']]['customer_status'] == 'Afventer salg' and k[NEW_K1]['customer_status'] == 'Afventer kunden'
 check('LIC-09', ok, f'Rettelse af status på den NYE periode ændrer kun den nye (gammel: {k[INST["K1"]]["customer_status"]!r}, ny: {k[NEW_K1]["customer_status"]!r})',
       known=None if ok else 'F184-1')
+
+# ---- LIC-10..12: RMA – samme instansnummer, nyt serienummer (ejerens oplysning 01-11-2026) ----
+def s1_view():
+    renewal.rebuild(DB, force=True)
+    rs = [x for x in all_rows() if x['instance'] == INST['S1'] or x['serial'] in ('FOCT8401', 'FOCTRMA1') and x.get('src') == 'pmc']
+    wl = [w for w in renewal.work_lines(DB) if w['instance'] == INST['S1']]
+    return rs, wl
+
+print('LIC-10  RMA: Cisco viser instansen med nyt serienummer (gammelt væk)')
+restore()
+imp([line('S1', **{'PAK/Serial Number': 'FOCTRMA1'}), line('M1'), line('S3')], 'rma-ny-serie.xlsx')
+rs, wl = s1_view()
+check('LIC-10', len(rs) == 1 and rs[0]['serial'] == 'FOCTRMA1' and rs[0]['customer_status'] == 'Afventer kunden' and rs[0].get('in_pmc') == 'instance',
+      f'Linjen findes på instansnummeret og beholder status og kommentar ({[(x["serial"], x["customer_status"], x.get("in_pmc")) for x in rs]})')
+check('LIC-10', len(wl) == 1 and wl[0]['value'] == 1000.0, f'Tælles én gang med værdien 1000 ({[w["value"] for w in wl]})')
+
+print('LIC-11  RMA: gammelt og nyt serienummer på samme instans i samme fil')
+restore()
+imp([line('S1'), line('S1', **{'PAK/Serial Number': 'FOCTRMA1'}), line('M1'), line('S3')], 'rma-begge.xlsx')
+rs, wl = s1_view()
+check('LIC-11', True, f'Instansen vises {len(rs)} gange i Fornyelsesoverblikket og tælles {len(wl)} gange i Min uge/konkurrencen med værdien '
+      f'{[w["value"] for w in wl]}. Om CCW-R kan vise samme instans med både gammelt og nyt serienummer efter en RMA, er ikke afklaret '
+      '(samme mønster som dubletten i CCWR-06)', unresolved=True)
+
+print('LIC-12  RMA: PMC-række uden instansnummer, kun det gamle serienummer')
+restore()
+with sqlite3.connect(DB) as c:
+    c.execute("UPDATE pmc_rows SET instance='' WHERE instance=?", (INST['S1'],))
+imp([line('S1', **{'PAK/Serial Number': 'FOCTRMA1'}), line('M1'), line('S3')], 'rma-uden-instans.xlsx')
+rs, wl = s1_view()
+cis = [x for x in rs if x.get('src') == 'cisco']; pmo = [x for x in rs if x.get('src') == 'pmc']
+check('LIC-12', len(cis) == 1 and (cis[0]['customer_status'] or '') == '' and len(pmo) == 1 and pmo[0]['customer_status'] == 'Afventer kunden',
+      'Ingen sikker identitet: Cisco-linjen står som Ikke behandlet, og PMC-rækken vises særskilt som "Kun i PMC" med sin status – intet gættes og intet overskrives')
 
 # ---------------- opsummering ----------------
 print()
