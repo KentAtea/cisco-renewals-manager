@@ -85,6 +85,8 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('quote_187_test', [], ()),
     ('qs_185_test', [], ()),   # #185 (v1.44.0): QS-feltet Debitor Nummer gemmes som særskilt kildefelt (ikke match)   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
     ('import_184_ccwr_test', [], ()),   # #184: samlet importtest, CCW-R Service – før/efter mod tilladelsesliste, Booked, komplet/partiel, genimport
+    ('import_184_lic_test', [], ()),   # #184: CCW-R Licenser, samme serienummer på flere instanser, hoved-/underlinjer (kendt fejl F184-1 vises, stopper ikke)
+    ('import_184_subs_test', [], ()),   # #184: Subscriptions – Workbench xlsx/csv, teamets ark, CCW-R Subscriptions, livscyklus, perioder, rækkefølge
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
     ('datoskift_203_test', [], ()),   # #203: kvartalsvalget og subs_window/period_status med fast dato på kvartalsskift og i skudår
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
