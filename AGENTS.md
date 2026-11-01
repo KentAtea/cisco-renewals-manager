@@ -1021,9 +1021,11 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   og PMC-arket; Subscriptions → kontrol 1 og 6 for Cisco Subscriptions; uden begge 403). Kun aflæsning og ingen egne regler:
   Cisco-linjerne er visningernes (`category`, `in_latest=1`, hovedlinjer), ACTIVE + SIGNED for næste periode parres med
   `renewal._pair_periods` (#204) på hele grundlaget (kandidater + rækker med samme instans), kontrol 3 og "Kun i PMC" læses af
-  `renewal_rows` (#207-koblingen). Kontrol 6 = hovedlinjer, som den seneste komplette import (`datakontrol._last_full`) registrerede
-  som forsvundne (`ccwr_history` 'gone', SQL-funktionen `CCWR_IDENT` = `history.ident`), og hvis kunde mangler helt i importen;
-  forhåndsvisningen bruger præcis de rækker, `confirm` beholder (Line Category, #200-frasortering). Et klik sender kun
+  `renewal_rows` (#207-koblingen). Kontrol 6 = hovedlinjer, som den seneste komplette import med forsvundne linjer (`datakontrol._last_full` =
+  højeste `import_id` med `ccwr_history` 'gone' – kun komplette importer skriver 'gone') registrerede som forsvundne (SQL-funktionen
+  `CCWR_IDENT` = `history.ident`), og hvis kunde ikke har nogen linje i seneste eksport; partielle importer flytter det ikke.
+  Forhåndsvisningen bruger præcis de rækker og kendte kunder, `confirm` regner med (Line Category, #200-frasortering af filen og
+  de gemte nul-linjer, `minor_plan` sletter). Et klik sender kun
   kontrollens nummer (`dk`); serveren sætter afgrænsningen (`datakontrol.restriction` → `_dk` i `ccwr_lines._where` /
   `pmc._where`, aldrig fra URL'en), så tallet altid er antallet i listen. CCW-R-forhåndsvisningen (`datakontrol.preview`, pr.
   valg af Line Category) bruger samme funktioner og standser ikke importen. Fanen Data og import vises for alle med Se-adgang

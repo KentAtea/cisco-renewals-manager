@@ -89,7 +89,8 @@ er godkendt af ejeren 01-11-2026. Ingen ændring af databasen, importreglerne, s
   3. én PMC-række koblet til flere Cisco-linjer,
   4. linjer "Ikke i seneste eksport" og PMC-rækker "Kun i PMC",
   6. den seneste komplette import var en lille fil: kunder, der helt mangler i den, er nu markeret "Ikke i seneste eksport"
-     (også linjer, der sidst blev set i en ældre import). Fundet står, til næste komplette import.
+     (også linjer, der sidst blev set i en ældre import). Partielle importer ændrer ikke fundet; det står, til en ny komplet
+     import markerer linjer.
   Kontrol 5 (subscriptions, hvor kilderne er uenige) kommer i en senere version.
 - **Tallet er altid antallet i listen.** Et klik åbner Cisco Service, Cisco Licenser, Cisco Subscriptions, PMC-arket eller
   Fornyelsesoverblikket afgrænset til kontrollens linjer, med mærket "Datakontrol: …" (✕ fjerner kun afgrænsningen) og

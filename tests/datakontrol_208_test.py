@@ -35,6 +35,12 @@ Regressionstests fra review AFL-212-2 (hver i sin egen tomme database):
      (2 linjer) = kontrol 6 efter importen
   R3 (fund 3) komplet A/B/G/E -> partiel kun ALFA -> komplet ALFA+BETA: GAMMA og EPSILON (sidst set i første import) bliver
      markeret -> forhåndsvisning 2 linjer / 2 kunder = kontrol 6 efter importen = den afgrænsede liste
+Regressionstests fra review AFL-212-4:
+  RA (fund A) komplet A/B/G/E -> komplet A/B/G (EPSILON mangler) -> tre partielle importer (kun ALFA, kun BETA, kun GAMMA):
+     ingen advarsler ved de partielle, kontrol 6 = 1 = listen (EPSILON) efter hver, den seneste komplette import er stadig import 2
+  RB (fund B) 4 kendte kunder, hvor GAMMA og EPSILON kun har gemte minor-linjer uden Service SKU. Fil med kun ALFA:
+     ubeskyttede nul-linjer slettes af importen -> 1 af 2 -> komplet -> advarsel om BETA (2 linjer) = kontrol 6 = listen;
+     med brugerdata på GAMMAs nul-linje bliver den stående -> 1 af 3 -> partiel -> ingen advarsel, intet markeret
 Kør fra repo-roden: python tests/datakontrol_208_test.py
 """
 import os, sys, io, sqlite3, datetime, hashlib
@@ -325,6 +331,51 @@ s6 = listed(6, 'service', '1')
 check(s6['total'] == 2 and {x['end_customer_name'] for x in s6['rows']} == {CUST['2083'], CUST['2084']},
       'kontrol 6 → Cisco Service viser GAMMAs og EPSILONs linjer')
 check(R[4]['stale'] == 2, 'kontrol 4 viser de samme 2 linjer som "Ikke i seneste eksport"')
+
+print('RA (review AFL-212-4 fund A): flere partielle importer flytter ikke den seneste komplette import')
+fresh()
+confirm(preview(ALFA + BETA + GAMMA + EPS, 'RA_1.xlsx'), 'service')
+pA2 = preview(ALFA + BETA + GAMMA, 'RA_2.xlsx')
+check(k6_preview(pA2) == [(1, 1, 4)], f'import 2 (3 af 4, komplet): advarsel om EPSILON – 1 linje {k6_preview(pA2)}')
+confirm(pA2, 'service')
+check(report()[6]['count'] == 1, 'efter import 2: kontrol 6 = 1 (EPSILON)')
+for n, part in ((3, [svc('2081002', 'FOCS2')]), (4, BETA[:1]), (5, GAMMA)):
+    pp = preview(part, f'RA_{n}.xlsx')
+    check(pp['partial'].get('service') == 1 and k6_preview(pp) == [], f'import {n} (én kunde) er partiel – ingen advarsel')
+    confirm(pp, 'service')
+    R = report()
+    s6 = listed(6, 'service', '1')
+    check(R[6]['count'] == 1 and s6['total'] == 1 and s6['rows'][0]['end_customer_name'] == CUST['2084'],
+          f'efter import {n}: kontrol 6 = 1 = listen (EPSILON) – fundet bevares ({R[6]["count"]})')
+with sqlite3.connect(DB) as c:
+    check(datakontrol._last_full(c, 'service') == 2, 'den seneste komplette import er stadig import 2')
+
+print('RB (review AFL-212-4 fund B): gemte nul-linjer, som importen sletter, tæller ikke som kendte kunder')
+def rb_setup(protect):
+    fresh()
+    # 4 kendte kunder: ALFA og BETA med hovedlinjer; GAMMA og EPSILON har hver kun en gemt nul-linje (partiel import lægger dem til)
+    confirm(preview(ALFA + BETA + [svc(inst, 'MIN' + inst, cust, **{'Major/Minor': 'Minor', 'Item Type': 'CABLE', 'Service SKU': 'CON-OLD'})
+                                    for inst, cust in (('2083091', '2083'), ('2084091', '2084'))], 'RB_1.xlsx'), 'service')
+    with sqlite3.connect(DB) as c:
+        c.execute("UPDATE ccwr_lines SET service_sku='' WHERE instance IN ('2083091','2084091')")
+        known = c.execute("SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category='service' AND in_latest=1").fetchone()[0]
+        if protect:   # brugerdata på GAMMAs nul-linje -> den slettes ikke (#200)
+            c.execute("INSERT INTO renewal_edits(ident,customer_status,comment,changed) VALUES('I:2083091','','Ring til kunden','x')")
+    return known
+check(rb_setup(False) == 4, 'udgangspunkt: 4 kendte kunder (GAMMA og EPSILON kun med gemte nul-linjer)')
+pB1 = preview([svc('2081002', 'FOCS2')], 'RB_2.xlsx')
+check(k6_preview(pB1) == [(2, 1, 2)],
+      f'ubeskyttede nul-linjer slettes: 1 af 2 kendte kunder -> komplet -> advarsel om BETA, 2 linjer {k6_preview(pB1)}')
+confirm(pB1, 'service')
+R = report()
+check(R[6]['count'] == 2 and listed(6, 'service', '1')['total'] == 2, f'efter importen: kontrol 6 = 2 = advarslen = listen ({R[6]["count"]})')
+check(rb_setup(True) == 4, 'udgangspunkt igen, nu med brugerdata på GAMMAs nul-linje')
+pB2 = preview([svc('2081002', 'FOCS2')], 'RB_2.xlsx')
+check(k6_preview(pB2) == [], f'beskyttet nul-linje bliver stående: 1 af 3 kendte kunder -> partiel -> ingen advarsel {k6_preview(pB2)}')
+confirm(pB2, 'service')
+with sqlite3.connect(DB) as c:
+    stale = c.execute("SELECT COUNT(*) FROM ccwr_lines WHERE category='service' AND in_latest=0").fetchone()[0]
+check(report()[6]['count'] == 0 and stale == 0, f'efter importen: partiel – intet markeret, kontrol 6 = 0 ({stale})')
 
 print()
 print(('FEJL: %d' % len(fails)) if fails else 'Alle datakontrol-tests (#208) bestået')

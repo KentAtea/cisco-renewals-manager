@@ -5660,7 +5660,7 @@ function linkLabel(c,l){
 function row(c,d){const t=T[c.id],nopmc=c.id===3&&!c.has_pmc;
  const links=c.links.map((l,i)=>{const lb=linkLabel(c,l);return '<a href="'+H(PANEL[l.view]||'#')+'" data-dk-go="'+c.id+'" data-dk-i="'+i+'" aria-label="'+H(lb.aria)+'"><span>'+H(lb.text)+'</span><span>'+N(l.count)+'</span></a>'}).join('');
  let none='Ingen linjer at vise.';
- if(c.id===6&&!c.count)none=c.latest&&c.latest.length?'Seneste komplette import: '+c.latest.map(x=>x.label+' '+day(x.imported)).join(' · ')+' – alle kendte kunder var med.':'Ingen import endnu.';
+ if(c.id===6&&!c.count)none=c.latest&&c.latest.length?'Ingen kunder mangler helt i Ciscos seneste eksport (seneste import: '+c.latest.map(x=>x.label+' '+day(x.imported)).join(' · ')+').':'Ingen import endnu.';
  if(nopmc)none='PMC-arket er ikke importeret.';
  const extra=c.id===4&&!c.has_pmc?'<span class="dk-none">Kun i PMC: PMC-arket er ikke importeret.</span>':'';
  return '<li class="dk-item" data-dk="'+c.id+'"><div class="dk-num">'+(nopmc?'<small>PMC-arket er ikke importeret.</small>':'<b>'+N(c.count)+'</b><small>'+H(t.unit(c))+'</small>'+

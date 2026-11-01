@@ -222,10 +222,11 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Kun aflæsning, ingen egne regler: tallet = listen efter klik. CCW-R-forhåndsvisningen advarer om kontrol 1 og 6 hver gang
   (ingen grænse) og standser ikke importen.
 - Implementeringsvalg (forelagt i PR'en): minor-linjer er ikke med i kontrol 1 og 2 (tæller ikke selv).
-- Kontrol 6 (rettet efter review AFL-212-2): de linjer, den seneste KOMPLETTE import markerede "Ikke i seneste eksport", fordi
-  hele kunden manglede – læst af importens egen historik (`ccwr_history` 'gone'), uanset hvilken import der sidst så linjen.
-  Fundet står, indtil en ny komplet import kommer (en partiel import nulstiller det ikke). Forhåndsvisningen bruger præcis de
-  rækker, importen beholder (efter Line Category og #200-frasortering).
+- Kontrol 6 (rettet efter review AFL-212-2 og -4): de linjer, den seneste komplette import med forsvundne linjer markerede
+  "Ikke i seneste eksport", fordi hele kunden manglede – læst af importens egen historik (`ccwr_history` 'gone', som kun en
+  komplet import skriver), uanset hvilken import der sidst så linjen. Partielle importer flytter ikke fundet; det står, indtil en
+  ny komplet import markerer linjer. Forhåndsvisningen bruger præcis de rækker og kendte kunder, importen regner med (Line
+  Category, #200-frasortering af filen og af gemte nul-linjer uden brugerdata). Ingen ny lagring.
 - Set under review (ikke rettet her, uden for #208): forhåndsvisningens eksisterende felt "partial" ("Filen ser ud til kun at dække
   enkelte kunder …") tæller kunder fra Services' minor-linjer uden Service SKU, som importen frasorterer (#200). Importen selv
   og Datakontrollens advarsel bruger de rækker, der faktisk indlæses.

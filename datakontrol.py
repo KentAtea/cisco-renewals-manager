@@ -130,16 +130,14 @@ def _imports_with(c, category):
 
 
 def _last_full(c, category):
-    """Den seneste import, der blev brugt som KOMPLET eksport af kategorien (review AFL-212-2 fund 3). En komplet import markerer
-    alle andre linjer "Ikke i seneste eksport", og senere partielle importer giver kun nyere id'er – så den er den nyeste import
-    med kategorien, hvis id ikke er større end det mindste last_import_id blandt kategoriens linjer i seneste eksport. Kun
-    aflæsning (ingen ny lagring)."""
-    low = c.execute('SELECT MIN(last_import_id) FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1',
-                    (category,)).fetchone()[0]
-    if low is None:
+    """Den seneste import, der blev brugt som KOMPLET eksport af kategorien og markerede linjer "Ikke i seneste eksport".
+    Review AFL-212-4 fund A: afgøres ud fra importens egen dokumentation – kun en komplet import skriver forsvundne linjer
+    ('gone') i ccwr_history (history.record kaldes med de komplette kategorier, ccwr_lines.confirm). Partielle importer
+    skriver aldrig 'gone' og flytter derfor ikke fundet, uanset hvor mange der kommer. En komplet import, hvor intet forsvandt,
+    afløser ikke et tidligere fund: dets linjer mangler stadig i seneste eksport. Kun aflæsning (ingen ny lagring)."""
+    if not _table(c, 'ccwr_history'):
         return None
-    row = c.execute('SELECT MAX(id) FROM ccwr_imports WHERE counts LIKE ? AND id<=?', (f'%"{category}"%', low)).fetchone()
-    return row[0] if row else None
+    return c.execute("SELECT MAX(import_id) FROM ccwr_history WHERE category=? AND field='gone'", (category,)).fetchone()[0]
 
 
 def _k6_sql(c, category):
@@ -147,12 +145,12 @@ def _k6_sql(c, category):
     eksport" (importens egen historik: ccwr_history 'gone', history.record), fordi hele kunden mangler i importen. Linjen kan
     være set sidst i en hvilken som helst tidligere import – også bevaret ved en partiel import. (None, [], import) uden fund."""
     full = _last_full(c, category)
-    if full is None or not _table(c, 'ccwr_history'):
+    if full is None:
         return None, [], full
     sql = (f"in_latest=0 AND {NOT_MINOR} AND CCWR_IDENT(instance,serial,product) IN (SELECT ident FROM ccwr_history WHERE "
            "import_id=? AND category=? AND field='gone') AND COALESCE(end_customer_id,'') NOT IN (SELECT COALESCE(end_customer_id,'') "
-           "FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1 AND last_import_id>=?)")
-    return sql, [full, category, category, full], full
+           "FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1)")
+    return sql, [full, category, category], full
 
 
 # ---------------------------------------------------------------- siden
@@ -179,7 +177,7 @@ def _table(c, name):
 
 def _compute(db):
     """Alle tal og afgrænsninger. Kun aflæsning."""
-    res = {'cisco': {}, 'pmc': None, 'imports': {}, 'full': {}, 'pmc_import': '', 'has_ccwr': False}
+    res = {'cisco': {}, 'pmc': None, 'imports': {}, 'pmc_import': '', 'has_ccwr': False}
     with sqlite3.connect(db) as c:
         ccwr_lines._register(c)
         if _table(c, 'ccwr_lines'):
@@ -193,7 +191,7 @@ def _compute(db):
                     d['k2'], d['k2_groups'] = sorted(r['rid'] for r in k2), n2
                     d['k4'] = c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=0',
                                         (cat,)).fetchone()[0]
-                sql, params, last = _k6_sql(c, cat)
+                sql, params, _ = _k6_sql(c, cat)
                 d['k6'] = c.execute(f'SELECT COUNT(*) FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND {sql}',
                                     [cat] + params).fetchone()[0] if sql else 0
                 d['k6_customers'] = c.execute(f'SELECT COUNT(DISTINCT COALESCE(end_customer_id,\'\')) FROM ccwr_lines WHERE category IS NOT NULL '
@@ -202,8 +200,6 @@ def _compute(db):
                 newest = _imports_with(c, cat)
                 if newest:
                     res['imports'][cat] = date(newest[0])   # kildelinjen: den nyeste import af visningen
-                if last:
-                    res['full'][cat] = date(last)           # kontrol 6: den seneste komplette import
                 res['cisco'][cat] = d
         has_pmc = _table(c, 'pmc_imports') and c.execute('SELECT 1 FROM pmc_imports LIMIT 1').fetchone() is not None
         if has_pmc:
@@ -271,7 +267,7 @@ def report(db, allow, refresh=False):
                        'links': [x for x in stale + [only] if x['count']]})
     if cats:
         links = [_link(cat, cis[cat]['k6']) for cat in cats if cat in cis]
-        latest = [{'view': cat, 'label': CAT_SHORT[cat], 'imported': d['full'].get(cat, '')} for cat in cats if d['full'].get(cat)]
+        latest = [{'view': cat, 'label': CAT_SHORT[cat], 'imported': d['imports'].get(cat, '')} for cat in cats if d['imports'].get(cat)]
         checks.append({'id': 6, 'count': sum(x['count'] for x in links), 'groups': sum(cis[cat]['k6_customers'] for cat in cats if cat in cis),
                        'links': [x for x in links if x['count']], 'latest': latest})
     sources = [{'label': 'Ciscos eksport (' + CAT_SHORT[cat] + ')', 'imported': d['imports'][cat]} for cat in cats if d['imports'].get(cat)]
@@ -355,7 +351,15 @@ def _preview_cat(c, token, cat, incl):
     keep = f"token=? AND category IN ({marks})" + (f" AND NOT ({ccwr_lines.NULL_MINOR_SQL})" if cat == 'service' else '')
     staged_where = f"{keep} AND {NOT_MINOR}"
     n_cust = c.execute(f'SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_stage WHERE {keep}', [token, *incl]).fetchone()[0]
-    known = c.execute('SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category=? AND in_latest=1', (cat,)).fetchone()[0]
+    # Review AFL-212-4 fund B: confirm() sletter (#200) gemte minor-linjer uden Service SKU i Services, FØR den afgør komplet/
+    # partiel – men aldrig linjer med brugerdata (ccwr_lines.minor_plan) eller linjer, filen opdaterer. Samme grundlag her (kun
+    # aflæsning): de kendte kunder tælles uden de linjer, importen vil slette.
+    gone_keys = []
+    if cat == 'service':
+        staged_keys = {r[0] for r in c.execute(f"SELECT '{cat}|'||line_key FROM ccwr_stage WHERE {keep}", [token, *incl])}
+        gone_keys = [k for k in ccwr_lines.minor_plan(c)[0] if k not in staged_keys]
+    known = c.execute('SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category=? AND in_latest=1 '
+                      'AND line_key NOT IN (SELECT value FROM json_each(?))', (cat, json.dumps(gone_keys))).fetchone()[0]
     partial = bool(known and n_cust < 0.5 * known)   # samme grænse som ccwr_lines._partial
     staged = (f"SELECT -rowid AS rid,'{cat}|'||line_key AS line_key,instance,serial,product,contract_id AS contract,status,"
               f"CCWR_ISO(end_date) AS end,CCWR_ISO(start_date) AS start,end_customer_name AS customer FROM ccwr_stage "
