@@ -78,6 +78,23 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.44.2 – Samlet testpakke: PMC-koblingen og minor-linjer uden Service SKU (#210, #207, #200, 01-11-2026)
+**Samler de seneste rettelser i én opdatering til ejerens afprøvning.** Versionen og testpakken er godkendt af ejeren
+01-11-2026. Ingen nye funktioner og ingen ændrede regler ud over dem, der allerede er godkendt i #200 og #207.
+
+- **PMC-koblingen (#207, PR #209):** en Cisco-linje finder sin række i PMC-arket på instansnummeret. Serienummeret bruges
+  kun, når PMC-rækken ikke har et instansnummer, eller når rækkens instansnummer ikke længere findes i Ciscos seneste
+  Service-/Licens-eksport. Dermed "låner" en ny linje ikke en anden linjes status og kommentar, så længe begge findes hos
+  Cisco. En fornyet licens (nyt instansnummer, samme PAK) finder stadig sin række, når det gamle nummer er væk.
+- En status eller kommentar, du har sat på den nye linje, bevares. Når linjen senere finder PMC-rækken, følger din
+  rettelse med over på rækken.
+- Gælder både Fornyelsesoverblikket og Servicetilstand (E).
+- **Indeholder også v1.44.1 (#200, PR #202):** minor-linjer uden Service SKU indlæses ikke fra Cisco Services (se noten
+  nedenfor).
+- Databasen ændres ikke ved opdateringen, og `renewals.db` overskrives ikke.
+
+Tests: `tests/pmc_link_207_test.py` (fra PR #209); hele suiten `ci` er kørt på den samlede kode.
+
 # v1.44.1 – Minor-linjer uden Service SKU frasorteres i Cisco Services (#200, 01-11-2026)
 **Ciscos "nul-linjer" fylder ikke længere i programmet.** Kravene og sikkerhedsreglerne er besluttet af ejeren 31-10-2026.
 
