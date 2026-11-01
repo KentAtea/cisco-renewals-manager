@@ -20,6 +20,9 @@ Scenarier:
   LIC-04  Identisk genimport af begge filer: ingen faglig ændring.
   LIC-05  Samme serienummer på to instanser (S1/S2): PMC-status på S1 bliver kun på S1; en ny slutdato på S2 ændrer kun S2.
   LIC-06  Hoved-/underlinje: minor-linjen M1 vises under S1 og tælles ikke som egen fornyelse i konkurrencen.
+  LIC-08  Fornyet licens med nyt instansnummer (kun det nye i filen): PMC-rækken findes via serienummer, gammel status til historikken.
+  LIC-09  Fornyet licens med gammelt (ACTIVE) og nyt (SIGNED) instansnummer i samme fil: en rettelse på den nye periode
+          må ikke ændre den gamle (F184-1).
   LIC-07  "Linjekategori" valgt ved bekræftelse (force_category=license) på en Service-fil: Ciscos kategori følger valget,
           og Service-linjerne markeres ikke "ikke i seneste eksport".
 Kør fra repo-roden: python tests/import_184_lic_test.py
@@ -310,6 +313,36 @@ check('LIC-07', set(ch) <= keys_of(b0, LIC), f'Kun licenslinjer kan blive marker
 check('LIC-07', True, f'Samme instans står nu både som Service og Licens i lageret. Fornyelsesoverblikket viser S1 {sum(1 for x in all_rows() if x["instance"] == INST["S1"])} gang(e). '
       'Valget er brugerens ansvar (Ciscos filter); om forhåndsvisningen skal advare, når valget ikke passer til filens indhold, er ikke dokumenteret', unresolved=True)
 unexpected('LIC-07', b0, b1, dict(IMPORT_ALLOW, ccwr_lines={'update': {'last_seen', 'last_import_id', 'in_latest'}, 'insert': True}))
+
+# ---- LIC-08 / LIC-09: software skifter instansnummer ved fornyelse (ejerens oplysning 01-11-2026) ----
+NEW_K1 = '1840299'
+renewed_k1 = lambda **kw: line('K1', **{'Instance Number': NEW_K1, 'Start Date': FMT(END['K1'] + datetime.timedelta(days=1)),
+                                         'End Date': FMT(END['K1'] + datetime.timedelta(days=365)), **kw})
+def k1_rows():
+    renewal.rebuild(DB, force=True)
+    return {x['instance']: x for x in all_rows() if x['instance'] in (INST['K1'], NEW_K1)}
+
+print('LIC-08  Fornyet licens: kun det nye instansnummer i filen (det gamle er væk)')
+restore()
+imp([renewed_k1(), line('K2'), line('K3')], 'licens-fornyet.xlsx')
+k = k1_rows()
+with sqlite3.connect(DB) as c:
+    h = c.execute("SELECT period,status FROM period_history WHERE kind='line' AND key=?", ('I:' + NEW_K1,)).fetchall()
+check('LIC-08', k.get(NEW_K1, {}).get('in_pmc') == 'serial', f'Den nye instans findes via serienummeret (PAK) – PMC-rækken følger licensen ({k.get(NEW_K1, {}).get("in_pmc")})')
+check('LIC-08', (k.get(NEW_K1, {}).get('customer_status') or '') == '' and h == [(END['K1'].isoformat(), 'Afventer salg')],
+      f'Ny periode: linjen er åben igen, og "Afventer salg" står i historikken på den gamle periode ({h})')
+
+print('LIC-09  Fornyet licens: gammelt (ACTIVE) og nyt (SIGNED) instansnummer i samme fil')
+restore()
+imp([line('K1'), renewed_k1(Status='SIGNED'), line('K2'), line('K3')], 'licens-begge.xlsx')
+k = k1_rows()
+check('LIC-09', k[INST['K1']]['customer_status'] == 'Afventer salg' and (k[NEW_K1]['customer_status'] or '') == '',
+      f'Før rettelse: gammel periode "Afventer salg", ny periode åben ({k[INST["K1"]]["customer_status"]!r} / {k[NEW_K1]["customer_status"]!r})')
+renewal.update(DB, {'rids': [k[NEW_K1]['rid']], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': build()})
+k = k1_rows()
+ok = k[INST['K1']]['customer_status'] == 'Afventer salg' and k[NEW_K1]['customer_status'] == 'Afventer kunden'
+check('LIC-09', ok, f'Rettelse af status på den NYE periode ændrer kun den nye (gammel: {k[INST["K1"]]["customer_status"]!r}, ny: {k[NEW_K1]["customer_status"]!r})',
+      known=None if ok else 'F184-1')
 
 # ---------------- opsummering ----------------
 print()
