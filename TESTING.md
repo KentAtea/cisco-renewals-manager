@@ -59,6 +59,18 @@ Der findes ingen genvej uden om login i programmet eller i pakken.
 - Ingen profil = administratoren (svarer til den tidligere "alt er åbent uden administrator").
 - Testadgangskoden er opdigtet og står i `tests/crm_login.py`.
 
+## Faste datoer i testene (#203)
+
+En test, der regner med "i dag", kan bestå den ene dag og fejle den næste (fx på et kvartalsskift).
+- `tests/fixed_today.py` giver en test en fast dag: `T = fixed_today.install('2026-12-15')`. Derefter giver
+  `datetime.date.today()` og `datetime.datetime.now()` den dag – i testen og i programmets moduler. Kun i testen;
+  programmet ændres ikke.
+- Miljøvariablen `CRM_TEST_TODAY=ÅÅÅÅ-MM-DD` vælger en anden dag (den samme variabel, som `deadlines.today()` allerede bruger).
+- `tests/datoskift_203_test.py` (i `core`) kontrollerer kvartalsvalget direkte på kvartalsskift, månedsskift og i skudår
+  og kører `subs_window_test` og `period_status_test` på de kritiske dage.
+- `subs_window_test` og `period_status_test` bruger nu fast dato. `period_status_test` har faste eksempeldatoer fra
+  november 2026 og køres derfor kun på dage omkring kvartalsskiftet 31-10/01-11-2026 og i FY27-Q2.
+
 ## Suiter
 
 | Suite | Indhold | Tid (Linux, ca.) | Hvor |
