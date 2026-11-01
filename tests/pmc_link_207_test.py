@@ -14,6 +14,9 @@ til historikken.
   D  Derefter forsvinder den gamle: den nye finder PMC-rækken via serienummeret og beholder sin egen status; PMC-rækkens
      gamle status står i historikken; et nyt PMC-ark ændrer ikke rettelsen; en ny rettelse virker som på en PMC-linje.
   E  PMC-række uden instansnummer: findes stadig via serienummeret.
+  G  Review AFL-209-2 (P1): en bevidst tømt status bevares – også når PMC-rækkens status hører til samme periode.
+  H  Review AFL-209-2 (P1): en rettelse gemt, mens ombygningen kører, vises og flyttes med (med og uden rettelse i forvejen);
+     ændres PMC-rækken imens, tager næste almindelige ombygning rettelsen med.
   F  Servicetilstand (PMC kolonne E) følger samme regel: "Fravalgt" på den gamle instans gør ikke den nye Fravalgt, mens
      begge findes; når den gamle er væk, følger tilstanden licensen som før.
 Uden server. Kun opdigtede data (TESTKUNDE …, Bo). Fast dato. Kør fra repo-roden: python tests/pmc_link_207_test.py"""
@@ -64,26 +67,26 @@ def imp(rows, name):
     ccwr_lines.confirm(DB, p['token'], name, '', '')
 
 
-def pmc_sheet(k1_selection='Tilvalgt'):
+def pmc_sheet(k1_selection='Tilvalgt', k1_expiry=None):
     pmc.save_import(DB, 'pmc.xlsx', [
         {'row_number': 1, 'customer': 'TESTKUNDE KOBLING A/S', 'product': 'C9300-48P', 'serial': 'FOCT2071', 'instance': S1, 'service': 'SNT',
          'expiry': END[S1].strftime('%d-%m-%Y'), 'owner': 'Bo', 'customer_status': 'Afventer kunden', 'comment': 'PMC-kommentar S1',
          'opportunity': '1000', 'selection': 'Tilvalgt', 'offer': ''},
         {'row_number': 2, 'customer': 'TESTKUNDE KOBLING A/S', 'product': 'C9300-DNA-A-24', 'serial': 'PAK207K1', 'instance': K1, 'service': 'SSTC',
-         'expiry': END[K1].strftime('%d-%m-%Y'), 'owner': 'Bo', 'customer_status': 'Afventer salg', 'comment': 'PMC-kommentar K1',
+         'expiry': (k1_expiry or END[K1]).strftime('%d-%m-%Y'), 'owner': 'Bo', 'customer_status': 'Afventer salg', 'comment': 'PMC-kommentar K1',
          'opportunity': '', 'selection': k1_selection, 'offer': ''},
         {'row_number': 3, 'customer': 'TESTKUNDE KOBLING A/S', 'product': 'C9300-48P', 'serial': 'FOCT2073', 'instance': '', 'service': 'SNT',
          'expiry': END[S3].strftime('%d-%m-%Y'), 'owner': 'Bo', 'customer_status': 'Tilbud sendt', 'comment': '',
          'opportunity': '500', 'selection': 'Tilvalgt', 'offer': ''}], {}, {})
 
 
-def fresh(k1_selection='Tilvalgt'):
+def fresh(k1_selection='Tilvalgt', k1_expiry=None):
     for s in ('', '-wal', '-shm', '-journal'):
         if os.path.exists(DB + s): os.remove(DB + s)
     app.DB = Path(DB)
     app.init()
     activity.set_context('Bo', 'testprofil')
-    pmc_sheet(k1_selection)
+    pmc_sheet(k1_selection, k1_expiry)
 
 
 def rows():
@@ -162,6 +165,86 @@ check(r[K1N]['customer_status'] == 'Afventer kunden' and r[K1N]['comment'] == 'N
 renewal.update(DB, {'rids': [r[K1N]['rid']], 'field': 'customer_status', 'value': 'Tilbud sendt', 'build': build()})
 r = rows()
 check(r[K1N]['customer_status'] == 'Tilbud sendt' and pmc_row(K1)[0] == 'Tilbud sendt', f'En ny rettelse gemmes som på en PMC-linje ({r[K1N]["customer_status"]!r}, {pmc_row(K1)[0]!r})')
+
+print('G  Bevidst tømt status bevares (PMC-rækkens status hører til samme periode som den nye linje):')
+fresh(k1_expiry=END[K1N])
+imp([lic(K1), lic(K1N, 'SIGNED')], 'licens-begge.xlsx')
+r = rows()
+renewal.update(DB, {'rids': [r[K1N]['rid']], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': build()})
+r = rows()
+renewal.update(DB, {'rids': [r[K1N]['rid']], 'field': 'customer_status', 'value': '', 'build': build()})
+renewal.update(DB, {'rids': [r[K1N]['rid']], 'field': 'comment', 'value': 'Kun kommentar', 'build': build()})
+check(q("SELECT customer_status,comment FROM renewal_edits WHERE ident=?", 'I:' + K1N) == [('', 'Kun kommentar')],
+      'Forudsætning: den tomme status står som rettet til tom (ikke NULL)')
+imp([lic(K1N, 'ACTIVE')], 'licens-kun-ny.xlsx')
+r = rows()
+check(r[K1N]['in_pmc'] == 'serial' and (r[K1N]['customer_status'] or '') == '' and r[K1N]['comment'] == 'Kun kommentar',
+      f'Den tomme status vinder over PMC-rækkens "Afventer salg" ({r[K1N]["customer_status"]!r}, {r[K1N]["comment"]!r})')
+check(pmc_row(K1) == ('', 'Kun kommentar') and sorted(overrides(K1)) == [('comment', 'Kun kommentar'), ('customer_status', '')]
+      and q("SELECT customer_status,comment FROM renewal_edits WHERE ident=?", 'I:' + K1N) == [(None, None)],
+      f'Også den tomme status er flyttet til PMC-rækken som forrang ({pmc_row(K1)}, {overrides(K1)})')
+r = rows()
+check((r[K1N]['customer_status'] or '') == '', 'En ny ombygning ændrer intet')
+
+print('H  Rettelse gemt, mens ombygningen kører:')
+import qs
+_overlay = qs.overlay
+def during(fn):
+    """Kør fn i en anden forbindelse, mens ombygningen regner (efter at den har læst rettelserne)."""
+    def hook(*a, **kw):
+        if hook.armed:
+            hook.armed = False
+            fn()
+        return _overlay(*a, **kw)
+    hook.armed = True
+    qs.overlay = hook
+def save_now(inst, value):
+    """Samme skrivevej som fluebenet (renewal.write_c), på overblikkets nuværende (gamle) række."""
+    def fn():
+        c = sqlite3.connect(DB, timeout=30, isolation_level=None); c.row_factory = sqlite3.Row
+        try:
+            row = dict(c.execute('SELECT * FROM renewal_rows WHERE instance=?', (inst,)).fetchone())
+            c.execute('BEGIN IMMEDIATE')
+            renewal.write_c(c, row, 'customer_status', value, '2026-11-16T12:00:00')
+            c.execute('COMMIT')
+        finally:
+            c.close()
+    return fn
+for label, before in (('med en rettelse i forvejen', 'Afventer kunden'), ('uden rettelse i forvejen', None)):
+    fresh()
+    imp([lic(K1), lic(K1N, 'SIGNED')], 'licens-begge.xlsx')
+    r = rows()
+    if before:
+        renewal.update(DB, {'rids': [r[K1N]['rid']], 'field': 'customer_status', 'value': before, 'build': build()})
+        r = rows()
+    imp([lic(K1N, 'ACTIVE')], 'licens-kun-ny.xlsx')
+    during(save_now(K1N, 'Tilbud sendt'))
+    renewal.rebuild(DB, force=True)
+    qs.overlay = _overlay
+    with sqlite3.connect(DB) as c:
+        shown = c.execute('SELECT customer_status,in_pmc FROM renewal_rows WHERE instance=?', (K1N,)).fetchone()
+    check(shown == ('Tilbud sendt', 'serial') and pmc_row(K1)[0] == 'Tilbud sendt'
+          and q("SELECT customer_status FROM renewal_edits WHERE ident=?", 'I:' + K1N) == [(None,)],
+          f'{label}: rettelsen gemt under ombygningen vises og står på PMC-rækken ({shown}, {pmc_row(K1)[0]!r})')
+fresh()
+imp([lic(K1), lic(K1N, 'SIGNED')], 'licens-begge.xlsx')
+r = rows()
+renewal.update(DB, {'rids': [r[K1N]['rid']], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': build()})
+r = rows()
+imp([lic(K1N, 'ACTIVE')], 'licens-kun-ny.xlsx')
+def pmc_changed():
+    with sqlite3.connect(DB) as c:
+        c.execute("UPDATE pmc_rows SET comment='Ændret imens' WHERE instance=?", (K1,))
+during(pmc_changed)
+renewal.rebuild(DB, force=True)
+qs.overlay = _overlay
+check(q("SELECT customer_status FROM renewal_edits WHERE ident=?", 'I:' + K1N) == [('Afventer kunden',)],
+      'PMC-rækken ændret under ombygningen: intet flyttes nu, og den egne rettelse er bevaret')
+again = renewal.rebuild(DB)
+with sqlite3.connect(DB) as c:
+    shown = c.execute('SELECT customer_status,comment FROM renewal_rows WHERE instance=?', (K1N,)).fetchone()
+check(again is True and shown[0] == 'Afventer kunden' and pmc_row(K1)[0] == 'Afventer kunden',   # kommentaren hører til den gamle periode
+      f'Næste almindelige ombygning kører og tager rettelsen med ({again}, {shown})')
 
 print('F  Servicetilstand (PMC kolonne E) følger samme regel:')
 fresh('Fravalgt')
