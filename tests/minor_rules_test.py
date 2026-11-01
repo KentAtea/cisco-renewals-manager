@@ -25,8 +25,10 @@ def major(i, days, **kw):
     r.update(kw); return r
 def minor(i, parent, product, days=-700, item='CABLE', **kw):
     # Cisco's minor lines: "Incl.", no own contract and often an OLD end date (seen in CCW-R)
+    # #200: minor-linjer uden Service SKU indlæses ikke længere i Services – testens minor-linjer har derfor en Service SKU
+    # (reglerne for visning, historik og afstemning er de samme). Licens-delene herunder er fortsat uden SKU.
     r = {'Product /Offer Name': product, 'Subscription ID/Contract Number': '', 'Status': 'ACTIVE', 'End Date': d(days),
-         'PAK/Serial Number': '', 'Instance Number': str(9000 + i), 'Service SKU': '', 'Service Level/Offer Type': '',
+         'PAK/Serial Number': '', 'Instance Number': str(9000 + i), 'Service SKU': 'CON-SNT-INCL', 'Service Level/Offer Type': '',
          'End Customer ID': '555', 'End Customer GU': '500', 'End Customer Name': 'TESTKUNDE SIGMA A/S', 'Item Type': item,
          'Major/Minor': 'Minor', 'Parent Instance Number': parent, 'Quantity': '1'}
     r.update(kw); return r
@@ -100,7 +102,7 @@ imp([major(10, 300, **{'Product /Offer Name': 'C9300-DNA-A-24', 'Item Type': 'So
                        'Service Level/Offer Type': 'SSTC', 'Instance Number': '7010'}),
      major(11, 300, **{'Product /Offer Name': 'DNA-AIR-RENEW', 'Item Type': 'Software', 'Service SKU': 'AIR-DNA-TRK-1Y',
                        'Service Level/Offer Type': 'SSTC', 'Instance Number': '7011', 'Description': 'DNA SUB RENEW - WIRELESS'}),
-     minor(20, '7011', 'AIR-DNA-E-T', days=300, item='Software', **{'Subscription ID/Contract Number': '920011', 'Service Level/Offer Type': 'SSTC'}),
+     minor(20, '7011', 'AIR-DNA-E-T', days=300, item='Software', **{'Subscription ID/Contract Number': '920011', 'Service Level/Offer Type': 'SSTC', 'Service SKU': ''}),
      minor(21, '7011', 'AIR-DNA-E', days=300, item='Software', **{'Subscription ID/Contract Number': '920011', 'Service Level/Offer Type': 'SSTC'})],
     'lic.xlsx', 'license')
 lines = ea_engine._load(db)[0]

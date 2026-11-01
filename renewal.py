@@ -393,6 +393,11 @@ def _reapply(c, start):
                 _restate_rows(c, 'pmc_id=?', (int(key),))
                 _refresh_stext(c, 'pmc_id=?', (int(key),))
         else:
+            # #207: linjen har i den nye liste fundet en anden instans' PMC-række via serienummeret – en rettelse gemt under
+            # ombygningen flyttes til PMC-rækken (ellers ville den være usynlig, fordi rækken nu har pmc_id)
+            for pid, end in c.execute("SELECT r.pmc_id,r.end_iso FROM renewal_rows r JOIN pmc_rows p ON p.id=r.pmc_id WHERE r.ident=? "
+                                      "AND r.in_pmc='serial' AND COALESCE(p.instance,'')<>''", (key,)).fetchall():
+                _transfer(c, pid, key, end)
             e = c.execute('SELECT customer_status,comment,dismissed FROM renewal_edits WHERE ident=?', (key,)).fetchone()
             if e:
                 c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE ident=? AND pmc_id IS NULL', (e[0] or '', e[1] or '', key))
@@ -478,6 +483,52 @@ def _roll(c, roll_edit, roll_pmc, fill_period, cisco_roll=None):
         if ident not in done:
             periods.archive(c, 'line', ident, per, CISCO_BOOKED_STATUS, '', CISCO_SOURCE, r['owner'],
                             r['value'] if r['category'] == 'service' else None, r['category'], r['customer'], _meta(r))
+
+
+def _own_fields(e):
+    """#207: felterne i en egen rettelse (renewal_edits), der er rettet. NULL = ikke rettet; tom tekst = rettet til tom
+    (fx en status, brugeren har fjernet) og er også en rettelse, der skal bevares."""
+    return [f for f in ('customer_status', 'comment') if e and e[f] is not None]
+
+
+def _transfer(c, pid, ident, end_iso):
+    """#207 (ejerens beslutning 01-11-2026): flyt linjens NUVÆRENDE egne rettelser (læst nu, i skrivetransaktionen – også
+    en rettelse gemt, mens ombygningen kørte) til PMC-rækken, som linjen har fundet via serienummeret, som programmets
+    forrang (pmc.update_line_c – samme vej som en rettelse på en PMC-linje), og vis dem i overblikket. Kun rettelser for
+    linjens nuværende periode. Den egne rettelse tømmes først, når værdien står på PMC-rækken. Returnerer felterne."""
+    e = c.execute('SELECT customer_status,comment,COALESCE(period,\'\') FROM renewal_edits WHERE ident=?', (ident,)).fetchone()
+    if not e:
+        return []
+    e = {'customer_status': e[0], 'comment': e[1], 'period': e[2]}
+    fields = _own_fields(e)
+    if not fields or (e['period'] and periods.is_new(e['period'], end_iso)):
+        return []
+    for f in fields:
+        pmc.update_line_c(c, pid, f, e[f], end_iso or None)
+        c.execute(f'UPDATE renewal_rows SET {f}=? WHERE pmc_id=?', (e[f], pid))
+    c.execute(f"UPDATE renewal_edits SET {','.join(f + '=NULL' for f in fields)} WHERE ident=?", (ident,))
+    _restate_rows(c, 'pmc_id=?', (pid,))
+    _refresh_stext(c, 'pmc_id=?', (pid,))
+    return fields
+
+
+def _handover(c, handover, roll_pmc):
+    """#207: kør _transfer for linjer, der i denne ombygning fandt en anden instans' PMC-række via serienummeret og har
+    en egen rettelse. Er PMC-rækken ændret, siden ombygningen læste den (en ændring gemt imens), flyttes intet nu; så
+    returneres False, og ombygningen markeres som ikke ajour, så næste ombygning tager rettelsen med (intet går tabt)."""
+    ok = True
+    for pid, (r, e, p) in handover.items():
+        cur_p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (pid,)).fetchone()
+        if not cur_p:
+            continue
+        roll = roll_pmc.get(pid)   # felter, _roll har flyttet til historikken, er nu tomme på PMC-rækken
+        exp_s = '' if roll and roll[2] else (p['customer_status'] or '')
+        exp_c = '' if roll and roll[3] else (p['comment'] or '')
+        if (cur_p[0] or '') != exp_s or (cur_p[1] or '') != exp_c:
+            ok = False
+            continue
+        _transfer(c, pid, r['ident'], r['end_iso'])
+    return ok
 
 
 SEARCH_COLS = ('customer', 'gu_name', 'product', 'description', 'serial', 'instance', 'contract', 'comment', 'owner')
@@ -738,10 +789,15 @@ def _rebuild(db, force):
         prow = [dict(r) for r in c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,comment,selection,'
                                             "opportunity,service,description,quantity,COALESCE(st_period,'') AS st_period,COALESCE(cm_period,'') AS cm_period FROM pmc_rows WHERE import_id=?", (imp,))] if imp else []
         p_inst, p_ser = {}, {}
+        # #207 (ejerens regel 01-11-2026): opslaget på serienummer bevares (en fornyet licens får nyt instansnummer, men
+        # beholder serienummer/PAK), men kun for PMC-rækker uden instansnummer, eller hvis rækkens eget instansnummer ikke
+        # findes i Ciscos seneste eksport. Findes det, hører rækken til den linje og må ikke lånes af en anden.
+        cisco_inst = navstate.cisco_instances(c, [r['instance'] for r in prow if str(r['instance'] or '').strip()])
         for r in prow:
-            for d, k in ((p_inst, history._norm(r['instance'])), (p_ser, history._norm(r['serial']))):
-                if k:
-                    d.setdefault(k, r)
+            if history._norm(r['instance']):
+                p_inst.setdefault(history._norm(r['instance']), r)
+            if history._norm(r['serial']) and navstate.serial_fallback_ok(r['instance'], cisco_inst):
+                p_ser.setdefault(history._norm(r['serial']), r)
         try:
             # v1.20.2: read the Cisco lines one at a time (no list of all lines in memory)
             lines = (r for r in c.execute(
@@ -762,6 +818,7 @@ def _rebuild(db, force):
         used_pmc = set()
         rows = []
         roll_pmc, roll_edit, fill_period = {}, {}, {}  # v1.23.0: ny periode -> gammel værdi til historikken
+        handover = {}  # #207: pmc_id -> (linje, egen rettelse), der overtager PMC-rækken via serienummer
         for ln in lines:
             ident = history.ident(ln['instance'], ln['serial'], ln['product'])
             i, s = history._norm(ln['instance']), history._norm(ln['serial'])
@@ -797,11 +854,23 @@ def _rebuild(db, force):
             r = rows[-1]
             if old_s or old_c:
                 r['_roll'] = (p, old_s, old_c)   # #204: registreres først, når Ciscos perioder er parret (_pair_periods)
+            # #207 (ejerens beslutning 01-11-2026): linjen fik sin egen rettelse, mens PMC-rækken hørte til en anden instans
+            # (gammel og ny instans i samme fil). Når linjen nu finder PMC-rækken via serienummeret (den gamle instans er
+            # væk), beholder den sin egen status/kommentar for sin nuværende periode. Rettelsen flyttes til PMC-rækken som
+            # programmets forrang i _handover (samme sted, som en rettelse på en PMC-linje gemmes) – intet går tabt.
+            # Kun når PMC-rækken har et (andet) instansnummer – det fornyede licens-tilfælde. NULL/tom tekst: se _own_fields.
+            e = edits.get(ident) if p and how == 'serial' and history._norm(p['instance']) else None
+            if _own_fields(e) and not (e.get('period') and periods.is_new(e['period'], ln['end_date_iso'])):
+                if handover.setdefault(p['id'], (r, e, p))[0] is r:
+                    for f in _own_fields(e):
+                        r[f] = e[f]
             for k in _SHARED:  # v1.20.2: the same customer/product text is stored once, not once per line
                 r[k] = sys.intern(r[k])
         # #204: Ciscos SIGNED-række for næste periode lægges på linjens nuværende periode (cisco_next) og er ikke en linje for
         # sig selv. Efter periodeskiftet gemmes den gamle periode som Booket (Cisco) i periodehistorikken (_roll).
         rows, cisco_roll = _pair_periods(c, rows)
+        kept = {id(r) for r in rows}   # #204 + #207: en SIGNED-række er ingen linje og overtager ingen PMC-række
+        handover = {k: v for k, v in handover.items() if id(v[0]) in kept}
         for r in rows:
             if r.get('_roll'):
                 p, old_s, old_c = r['_roll']
@@ -931,8 +1000,10 @@ def _rebuild(db, force):
             c.execute('DROP TABLE IF EXISTS renewal_rows')
             c.execute('ALTER TABLE renewal_rows_new RENAME TO renewal_rows')
             _roll(c, roll_edit, roll_pmc, fill_period, cisco_roll)  # før _reapply: ændringer gemt under ombygningen vinder
+            ajour = _handover(c, handover, roll_pmc)  # #207: efter _roll (PMC-rækkens gamle periode er flyttet til historikken)
             _reapply(c, started)  # ændringer gemt, mens overblikket blev regnet ud, går ikke tabt
-            c.execute("INSERT INTO renewal_meta(k,v) VALUES('fp',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (fp,))
+            # #207: kunne en egen rettelse ikke flyttes nu, gemmes intet fingeraftryk – næste ombygning tager den med
+            c.execute("INSERT INTO renewal_meta(k,v) VALUES('fp',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (fp if ajour else '',))
             c.execute("INSERT INTO renewal_meta(k,v) VALUES('built',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
                       (datetime.datetime.now().isoformat(timespec='seconds'),))
             # Linje-ID'er (rid) gælder kun for én udgave af listen. Udgavens nummer følger med søgeresultatet og

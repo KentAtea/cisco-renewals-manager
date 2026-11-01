@@ -48,6 +48,7 @@ CATALOG = {
     'manual_booked_released': 'Manuel Booket ophævet',
     'booked_coverage_seen': 'Afvigelse i bookede dækning set',   # v1.37.1 (#88 del 1): kun en markering – intet andet ændres
     'import_ccwr': 'Cisco-data (CCW-R) importeret',
+    'ccwr_minor_purged': 'Minor-linjer uden Service SKU frasorteret/slettet (CCW-R Services)',   # #200: kun antal
     'import_pmc': 'PMC-ark importeret',
     'import_qs': 'QS-fil importeret',   # #66
     'import_subs': 'Subscription-ark importeret',

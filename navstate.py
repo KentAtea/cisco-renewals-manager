@@ -31,16 +31,55 @@ def load(c):
         latest = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
         if not latest:
             return by_inst, by_ser
-        for inst, ser, sel in c.execute('SELECT instance,serial,selection FROM pmc_rows WHERE import_id=?', (latest,)):
+        rows = c.execute('SELECT instance,serial,selection FROM pmc_rows WHERE import_id=?', (latest,)).fetchall()
+        cisco_inst = cisco_instances(c, [r[0] for r in rows if r[2] and str(r[0] or '').strip()])
+        for inst, ser, sel in rows:
             st = label(sel)
             if not st:
                 continue
-            for d, k in ((by_inst, str(inst or '').strip().upper()), (by_ser, str(ser or '').strip().upper())):
+            # #207: the serial number is only a key for rows that may be found via the serial number
+            ser_k = str(ser or '').strip().upper() if serial_fallback_ok(inst, cisco_inst) else ''
+            for d, k in ((by_inst, str(inst or '').strip().upper()), (by_ser, ser_k)):
                 if k:
                     d[k] = st if d.get(k, st) == st else MIXED
     except sqlite3.OperationalError:
         pass
     return by_inst, by_ser
+
+
+def _norm(v):
+    """Same normalisation as history._norm (an instance number read from Excel can end in '.0')."""
+    s = str(v or '').strip().upper()
+    return s[:-2] if s.endswith('.0') and s[:-2].isdigit() else s
+
+
+def cisco_instances(c, instances):
+    """#207 (ejerens regel 01-11-2026): which of these PMC instance numbers belong to a line in Cisco's latest Service/
+    Licenser export. Returns the normalised numbers. Only the given numbers are looked up (index on instance)."""
+    want = {}
+    for v in instances:
+        n = _norm(v)
+        if n:
+            for k in {n, n + '.0', str(v).strip(), str(v).strip().upper()}:
+                want[k] = n
+    found, keys = set(), list(want)
+    try:
+        for i in range(0, len(keys), 500):
+            part = keys[i:i + 500]
+            found.update(want[r[0]] for r in c.execute(
+                f"SELECT DISTINCT instance FROM ccwr_lines WHERE instance IN ({','.join('?' * len(part))}) "
+                "AND in_latest=1 AND category IN ('service','license')", part) if r[0] in want)
+    except sqlite3.OperationalError:
+        return set()
+    return found
+
+
+def serial_fallback_ok(instance, cisco_inst):
+    """#207: a PMC row may be found via its serial number only when it has no instance number, or when its own instance
+    number is not in Cisco's latest export. Otherwise the row belongs to that instance, and another line with the same
+    serial number (e.g. a renewed licence with a new instance number) must not borrow it."""
+    i = _norm(instance)
+    return not (i and i in cisco_inst)
 
 
 def lookup(by_inst, by_ser, instance, serial):
