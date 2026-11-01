@@ -110,8 +110,14 @@ with sync_playwright() as p:
           'Escape lægger kortet tilbage (og afslutter ikke tilpasningen)')
 
     print('4) Flyt med træk (mus):')
-    pg.set_viewport_size({'width': 1400, 'height': 2600}); pg.evaluate('window.scrollTo(0,0)'); pg.wait_for_timeout(300)   # hele siden i vinduet
+    # Hele siden i vinduet. AFL-I186-8: en fast højde (2600 px) var for lav i GitHub-CI, hvor siden kan være højere
+    # (skrifttyper, dagens joke, data) – så lå håndtaget uden for vinduet, og musen nåede det aldrig. Vinduet følger nu sidens højde.
+    for _ in range(3):
+        hh = pg.evaluate('document.documentElement.scrollHeight') + 200
+        pg.set_viewport_size({'width': 1400, 'height': min(max(hh, 2600), 8000)}); pg.evaluate('window.scrollTo(0,0)'); pg.wait_for_timeout(300)
     hb = pg.locator(bar('targets', '.crm-hc-handle')).bounding_box(); tb = pg.locator('[data-hcard="period"]').bounding_box()
+    vh = pg.evaluate('innerHeight')
+    check(hb['y'] + hb['height'] <= vh, f'Håndtaget ligger i vinduet (y {hb["y"]:.0f}, vindue {vh} px)')
     pg.mouse.move(hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2); pg.mouse.down()
     pg.mouse.move(hb['x'] + 30, hb['y'] - 40, steps=4); pg.mouse.move(tb['x'] + 200, tb['y'] + 5, steps=8); pg.wait_for_timeout(150)
     drop = pg.locator('.crm-hc-drop')

@@ -447,7 +447,14 @@ def tail(path, n=30):
         lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
     except OSError:
         return ''
-    return '\n'.join('      ' + line for line in lines[-n:])
+    # #186 (AFL-I186-8): FEJL-linjer før de sidste n linjer skrives også, så jobloggen i GitHub altid viser alle
+    # fejlende kontroller (artefaktet med den fulde log kan ikke altid hentes). Hver med sit afsnit (linje med "N) ...").
+    early, sect = [], ''
+    for line in lines[:-n] if len(lines) > n else []:
+        if re.match(r'^\d+\)\s', line): sect = line
+        elif FEJL_LINE.match(line): early.append(f'      [{sect.strip()}] {line.strip()}' if sect else '      ' + line)
+    head = (['      Fejlende kontroller tidligere i loggen:'] + early + ['      …']) if early else []
+    return '\n'.join(head + ['      ' + line for line in lines[-n:]])
 
 
 # --------------------------------------------- main ---------------------------------------------
