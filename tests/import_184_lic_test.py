@@ -47,9 +47,9 @@ BASE = os.path.abspath('tdb/import_184_lic_base.db')
 RESULTS = []
 # Fejl, der er fundet og registreret på #184 (rettes ikke under testbestillingen). En kontrol, der rammer en kendt fejl,
 # vises som "KENDT FEJL <id>" med fejlens id og stopper ikke suiten. En ny eller anden fejl er stadig FEJL.
-KNOWN = {'F184-1': 'PMC-række med instansnummer kobles via serienummer også på en anden instans med samme serienummer'}
+KNOWN = {'F184-1': 'PMC-række med instansnummer kobles via serienummer også på en anden instans med samme serienummer (issue #207)'}
 def check(scn, ok, msg, unresolved=False, known=None):
-    res = 'UAFKLARET' if unresolved else ('BESTÅET' if ok else (f'KENDT FEJL {known}' if known else 'FEJL'))
+    res = 'UAFKLARET' if unresolved else ('BESTÅET' if ok else (f'KENDT FEJL {known} (#207)' if known else 'FEJL'))
     print(f'  {res:9} {scn} {msg}', flush=True)
     RESULTS.append((scn, msg, res))
 
