@@ -622,6 +622,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Statuskategorier (v1.24.0) | `python tests/status_category_test.py` · med server: `python tests/status_category_ui_test.py` |
 | Navision-udtræk (v1.24.1/v1.24.2) | `python tests/journal_optout_test.py` · med server: `python tests/journal_error_ui_test.py` |
 | Navision-journal: Fra-/Tildato som Excel-datoer, salgsbeløb = linjetotal ved antal > 1 (#137) | `python tests/journal_137_test.py` |
+| CCW-R Services: minor-linjer uden Service SKU indlæses ikke, gemte slettes ved Services-upload (også partiel) – forhåndsvisning med antal, intet før Bekræft, sikkerhedskopi før, én hændelse med antal, linjer med brugerdata beholdes og vises; Licenser, Subscriptions og Udækkede enheder urørte (#200) | `python tests/minor_sku_200_test.py` · med server (tom database): `python tests/minor_sku_200_ui_test.py` · regression: `python tests/minor_rules_test.py` |
 | Teams og rettigheder (v1.25.0) | `python tests/users_test.py` · `python tests/home_subs_access_test.py` · med server (tom database): `python tests/access_test.py` · `python tests/teams_ui_test.py` · `python tests/home_access_test.py` |
 | Fornyelsesoverblik og ens kategorisering (v1.27.0) | `python tests/renewal_v127_test.py` · med server (efter `http_test.py`): `python tests/renewal_v127_ui_test.py` |
 | Fornyelsesoverblik B1: faner, opgavekort, filterpanel, handlingsbjælke og kolonnevalg (#146 Del A, v1.39.3) | `python tests/renewal_b1_test.py` · med server (tom database): `python tests/renewal_b1_ui_test.py` |
@@ -984,6 +985,17 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   ved at klikke det eksisterende menupunkt – ingen egne ruter, data eller rettigheder.
   Tilbudssiderne (PR B): trin vises som `.crm-steplabel` (Renewal tilbud / Cisco EA Team · Trin n af 3) over en overskrift
   uden nummer; TESTVERSION-beskeden (`.crm-testver`) står kun øverst i `#createPanel`.
+- **Minor-linjer uden Service SKU (#200, ejerens beslutninger 31-10-2026):** defineres i `ccwr_lines.py` (`is_null_minor`,
+  `NULL_MINOR_SQL`, `minor_plan`, `_protected`, `purge_pending`). Gælder kun kategorien `service` (efter brugerens valg af Line
+  Category): en linje med Major/Minor = Minor og tom Service SKU (også `-`/`--`) indlæses ikke – også med kontraktnummer eller
+  serviceniveau. Allerede gemte sådanne linjer slettes ved en Services-upload (også partiel) i samme transaktion som importen;
+  serveren tager en sikkerhedskopi først, når noget skal slettes. Én hændelse `ccwr_minor_purged` med antal (ingen kundedata).
+  En gemt linje med brugerdata slettes aldrig og vises særskilt: status/kommentar (`renewal_edits`, alle PMC-ark, `pmc_edits`,
+  `field_overrides`), tidligere periode
+  (`period_history`), gentegningskladde (`basket_lines`, `basket_compare_lines`), tilbud (`quotes.lines`) eller booking
+  (`quote_line_sync`) – koblet på instans/serie, aldrig kundenavn. Licenser, Subscriptions og Udækkede enheder er ikke omfattet.
+  Det er den eneste sletning i `ccwr_lines`; alle andre linjer følger fortsat "ikke i seneste eksport". En fil med kun nul-linjer
+  registreres alligevel i `ccwr_imports` (0 linjer), så overblikkene opdager sletningen.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

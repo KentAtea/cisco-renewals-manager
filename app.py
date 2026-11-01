@@ -32,7 +32,7 @@ import baskets   # v1.31.0 (#59): fornyelseskurve
 import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.44.0'
+VERSION='1.44.1'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -2031,6 +2031,9 @@ class Handler(BaseHTTPRequestHandler):
     if not 0<length<=2000:raise ValueError('Ugyldig forespørgsel')
     data=json.loads(self.rfile.read(length))
     if p=='/api/ccwr/cancel':self.respond(200,ccwr_lines.cancel(DB,data.get('token','')));return
+    # #200: sletter bekræftelsen gemte nul-linjer (minor uden Service SKU i Services), tages en sikkerhedskopi først – ellers intet
+    if ccwr_lines.purge_pending(DB,data.get('token',''),data.get('force_category','')) and not backup_database(force=True):
+     raise ValueError('Importen er stoppet: der kunne ikke laves en sikkerhedskopi af databasen. Intet er ændret.')
     res=ccwr_lines.confirm(DB,data.get('token',''),data.get('filename',''),data.get('report_date',''),data.get('force_category',''))
     for cat in (res.get('counts') or {}) if isinstance(res,dict) else ():   # #175: de ekstra Cisco-kolonner findes nu, ikke ved første visning
      if cat in ('service','license','subscription'):

@@ -49,7 +49,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('history_test', [], ()), ('uncovered_test', [], ()), ('fx_parse_test', [], ()),
     ('users_test', [], ()), ('home_subs_access_test', [], ()), ('override_test', [], ()),
     ('subs_window_test', [], ()), ('period_test', [], ()), ('status_category_test', [], ()),
-    ('journal_optout_test', [], ()), ('journal_137_test', [], ()), ('renewal_v127_test', [], ()), ('jokes_postman_test', [], ()),
+    ('journal_optout_test', [], ()), ('journal_137_test', [], ()), ('minor_sku_200_test', [], ()), ('renewal_v127_test', [], ()), ('jokes_postman_test', [], ()),
     ('ea_accounts_test', [], ()), ('ea_fy27_import_test', [], ()), ('quote_booking_test', [], ()),
     ('activity_test', [], ()), ('activity_quote_test', [], ()), ('basket_test', [], ()),
     ('basket_close_test', [], ()), ('ccwr_view_test', [], ()), ('minor_rules_test', [], ()),
@@ -130,6 +130,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('home_178_ui_test', [], (S, F, B)),           # #178: Min side – to kasser med statusvalg, klik videre, 375 px – egen tom database
     ('home_186_ui_test', [], (S, F, B)),           # #186: Min side – Tilpas siden (træk, pile, tastatur, skjul/vis, Nyt, forlad-dialog, Se som, 375 px) – egen tom database
     ('quote_187_ui_test', [], (S, F, B)),          # #187: tilbudslisten – sortering, kolonnefiltre, Kolonner …, massehandlinger kun på viste linjer, 375 px – egen tom database
+    ('minor_sku_200_ui_test', [], (S, F, B)),      # #200: minor-linjer uden Service SKU i CCW-R-forhåndsvisningen, sikkerhedskopi før sletning, 375 px – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
