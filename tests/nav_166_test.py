@@ -47,8 +47,8 @@ check(not bk['child'], 'Samme niveau som Gemte tilbud – ikke i en undermenu')
 check('padding-left' not in (bk['attrs'].get('style') or ''), 'Ingen ekstra indrykning (style uden padding-left)')
 fo = [x['href'] for x in items if x['label'] == 'FORNYELSER']
 check('#basketPanel' not in fo, f'Ikke længere under Fornyelsesoverblik ({fo})')
-check(fo == ['#renewalPanel', '#pmcPanel', '#ciscoServicePanel', '#ciscoLicensePanel', '#subPanel', '#subSheetPanel', '#ciscoSubPanel'],
-      'Fornyelser har de øvrige punkter uændret')
+check(fo == ['#renewalPanel', '#pmcPanel', '#ciscoServicePanel', '#ciscoLicensePanel', '#qsPanel', '#subPanel', '#subSheetPanel', '#ciscoSubPanel'],
+      'Fornyelser har de øvrige punkter uændret (#214: QS-liste efter Cisco Licenser)')
 
 print('2) Udseende og tekst:')
 check(bk['icon'] == '', f'Intet ikon og intet nummer (#190: emoji-ikonerne udgår i menuen) ({bk["icon"]!r})')

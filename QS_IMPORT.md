@@ -176,8 +176,10 @@ Indtil da er PMC-arket det eneste, der kan gøre en linje Fravalgt.
 - **Indlæsning og bekræftelse:** kræver administrator, som PMC- og CCW-R-import i dag.
 - **QS-oversigt og linjeoplysninger:** kræver se-ret til Fornyelsesoverblikket.
 - **Visning:**
-  - Indstillinger → Data og import: feltet "PMC-ark eller QS-fil" og blokken "QS-data (testfase)" med filtrene
-    Kun i QS / Kræver afklaring / Servicetilstand / Sikkert matchet / Alle
+  - Indstillinger → Data og import: feltet "PMC-ark eller QS-fil" og blokken "QS-data (testfase)" med importoplysninger
+    og links med antal (Uenig med PMC / Kræver afklaring / Kun i QS / Sikkert matchet), der åbner QS-listen
+  - Fornyelsesoverblik → QS-liste (#214, v1.46.0): alle QS-linjer med matchtilstand og forklaring, søgning, filtre,
+    sortering og kolonnevalg pr. profil. Kun visning – samme matchregler som importen
   - Datakilder: PMC-arket og QS-filen vises hver for sig
   - Linjens historik i Fornyelsesoverblikket: QS-ansvarlig, KAM, QS-tilbudsnr. (kun reference), Servicetilstand
     i QS og tidligere QS-værdier

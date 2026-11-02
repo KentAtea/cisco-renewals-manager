@@ -84,6 +84,8 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('home_186_test', [], ()),   # #186: Min side – personligt layout pr. profil og side (serverdelen)
     ('quote_187_test', [], ()),
     ('qs_185_test', [], ()),   # #185 (v1.44.0): QS-feltet Debitor Nummer gemmes som særskilt kildefelt (ikke match)   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
+    ('qs_214_test', [], ()),   # #214 (v1.46.0): QS-listen – matchtilstand, Debitor Nummer som tekst, filtre, sortering, intet skrives
+    ('qs_214_speed_test', [], ()),   # #214: QS-listens hastighed (50.000 opdigtede QS-linjer, egen database)
     ('cisco_booked_204_test', [], ()),   # #204 (v1.45.0): Booket (Cisco) – SIGNED-række for næste periode, Fravalgt vinder, periodeskift
     ('firmaklik_213_test', [], ()),   # #213 (v1.46.0): firmaklik – tidligere perioder følger kolonnefilteret Kunde, målingerne gør ikke; sidens opbygning
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
@@ -106,6 +108,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('cancel_booking_ui_test', [], (S, F, B)),
     ('link_report_ui_test', [], (S, F, B)),
     ('qs_ui_test', [], (S, F, B)),
+    ('qs_214_ui_test', [], (S, F, B)),           # #214 (v1.46.0): QS-listen i brugerfladen – egen tom database
     ('deadline_move_ui_test', [], (S, F, B)),
     ('subs_search_ui_test', ['cisco'], (S, F, B)),
     ('gk_terms_ui_test', [], (S, F, B)),          # #73 (v1.35.4)

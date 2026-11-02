@@ -124,6 +124,28 @@ er godkendt af ejeren 01-11-2026. Ingen ændring af databasen, importreglerne, s
   Periodekortenes tal er uændrede.
 - Smal skærm (375 px): navn, ＋ og mærkets ✕ er mindst 44 px høje; siden ruller ikke vandret.
 
+# v1.46.0 – QS-liste under Fornyelsesoverblik (#214, 01-11-2026)
+**Nyt menupunkt QS-liste under Fornyelsesoverblik (efter Cisco Licenser). Listen viser linjerne fra QS-filen og om hver linje er
+koblet sikkert til Ciscos data – med samme betjening som de andre kildelister. Siden ændrer intet.** Krav (valg A), version,
+designspec og udviklingsstart er godkendt af ejeren 01-11-2026. Indgår i v1.46.0 sammen med Datakontrol (#208).
+
+- **Matchtilstand** på hver linje med mærke og en kort forklaring: *Sikkert matchet* · *Kun i QS* · *Kræver afklaring* ·
+  *Uenig med PMC* (Servicetilstand). Samme matchregler som før – aldrig kobling på kundenavn, debitornummer eller produkt
+  alene. Linjer, der ikke er sikkert matchet, tæller fortsat ikke i Fornyelsesoverblikkets tal (ejerens valg A).
+- **Fælles listefunktioner:** søgning, Matchtilstand, Slutdato, kolonnefiltre, sortering, aktive filtermærker, Nulstil, antal og
+  sideskift (50 ad gangen, alt beregnet på serveren). Kolonner … gemmes pr. profil; 11 standardkolonner, alle QS-felter kan
+  vælges til i grupper. Debitor Nummer vises, søges, filtreres og sorteres som tekst (indledende nuller bevares).
+- **Klik på kundenavnet** viser kun det firmas QS-linjer (QS-listens eget filter – springer ikke til Fornyelsesoverblikket).
+  **Find enheden** søger instans- eller serienummeret i toplinjens Find enhed.
+- **Én QS-liste:** den lille QS-liste under Indstillinger → Data og import er erstattet af fire links med antal (Uenig med PMC ·
+  Kræver afklaring · Kun i QS · Sikkert matchet), som åbner QS-listen med Matchtilstand valgt, og knappen Åbn QS-listen.
+- **Adgang:** kræver Se på Fornyelsesoverblik (liste, filterværdier, antal og kolonnevalg). Min menu kan skjule punktet.
+- **Skriver aldrig:** listen læser databasen skrivebeskyttet og opdaterer ikke selv Fornyelsesoverblikket. Er overblikket ikke
+  opdateret efter den seneste CCW-R-import, står der en note med knappen *Åbn Fornyelsesoverblikket*.
+- Hastighed med opdigtede data: 50.000 QS-linjer ca. 1,5 sek. første gang (derefter husket indtil næste import), 300.000 linjer
+  (programmets loft) ca. 9 sek. første gang; søgning, filtre og sortering derefter under 0,2 sek. Fornyelsesoverblikket henter
+  intet ekstra.
+
 # v1.45.0 – Booket (Cisco): fornyelser, som Cisco allerede viser (#204, 01-11-2026)
 **Når Ciscos eksport har en ny periode med status SIGNED på samme kontrakt og instans, tæller linjen automatisk som Booket –
 vist som "Booket (Cisco)". Ingen medarbejder skal bekræfte.** Krav 1–8, versionen og designspec'en er godkendt af ejeren

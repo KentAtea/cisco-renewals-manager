@@ -1258,6 +1258,14 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(200,baskets.detail(DB,int(args.get('id','0') or 0)));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p in ('/api/qs/lines','/api/qs/values'):   # #214: QS-listen – se-ret til Fornyelsesoverblikket (liste, filterværdier og antal)
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('renewal','view')
+    self.respond(200,qs.list_lines(DB,args) if p=='/api/qs/lines' else qs.list_values(DB,args));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p in ('/api/qs/overview','/api/qs/line'):   # #66: QS-data – se-ret til Fornyelsesoverblikket
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
@@ -1831,7 +1839,7 @@ class Handler(BaseHTTPRequestHandler):
      # (PMC-ark, Cisco Service og Cisco Licenser: Fornyelsesoverblik; Cisco Subscriptions og Subscriptions-ark: Subscriptions)
      allowed,func={'renewal':(renewal.VIEW_COLS,'renewal'),'subs':(subscriptions.VIEW_COLS,'subs'),'pmc':(pmc.VIEW_COLS,'renewal'),
                    'ccwr_service':((),'renewal'),'ccwr_license':((),'renewal'),'ccwr_subscription':((),'subs'),
-                   'subsheet':(subscriptions.SHEET_COLS,'subs')}.get(view,((),''))
+                   'subsheet':(subscriptions.SHEET_COLS,'subs'),'qs':(qs.VIEW_COLS,'renewal')}.get(view,((),''))   # #214: QS-listen
      # #187: tilbudslisten (Renewal og EA deler tabellen) kræver Se på Renewal tilbud eller EA-team-tilbud
      if view=='quote':
       allowed,func=users.QUOTE_COLS,''

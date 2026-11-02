@@ -667,6 +667,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Booking med ny dækning (NEW) (#75 PR A, v1.38.0) | `python tests/new_booking_test.py` · med server (tom database): `python tests/new_booking_ui_test.py` |
 | Adressen åbner sin egen side ved direkte åbning/genindlæsning (#34, v1.37.1) | med server (tom database): `python tests/homepanel_address_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
+| QS-listen (#214, v1.46.0): matchtilstand (alle tilstande + uenighed med PMC), nøgletal = liste, gammel/ny fil, flyttede kolonner, Debitor Nummer som tekst med nuller, gentagen import, Kun i QS tæller ikke, ingen kobling på navn/nummer, intet skrives ved aflæsning; brugerfladen: menupunkt, tom tilstand, rettigheder (403 på liste/værdier/kolonnevalg), filtre, filtermærker, firmaklik, Kolonner … pr. profil, Find enheden, links fra Data og import, Min menu, 375 px; hastighed med stor QS-fil | `python tests/qs_214_test.py` · `python tests/qs_214_speed_test.py` (stor: `python tests/qs_214_speed_test.py 300000`) · med server (tom database): `python tests/qs_214_ui_test.py` · regression: `python tests/qs_ui_test.py` |
 | QS-feltet Debitor Nummer (#185, v1.44.0): ny fil med nummer, gammel fil uden, genimport, tom celle, ændring logges, flyttet/ukendt kolonne, migration af database fra før feltet, forhåndsvisning fra før feltet, ingen match på nummeret | `python tests/qs_185_test.py` |
 | Kundeportal, model og kunde-API (#95 fase B1, v1.39.0) | `python tests/portal_scope_test.py` · med server (tom database): `python tests/portal_http_test.py` · `python tests/portal_ui_test.py` (B2: fanen Kundeportal og "Vis som kunde") |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
@@ -1007,6 +1008,17 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   (`quote_line_sync`) – koblet på instans/serie, aldrig kundenavn. Licenser, Subscriptions og Udækkede enheder er ikke omfattet.
   Det er den eneste sletning i `ccwr_lines`; alle andre linjer følger fortsat "ikke i seneste eksport". En fil med kun nul-linjer
   registreres alligevel i `ccwr_imports` (0 linjer), så overblikkene opdager sletningen.
+- **QS-listen (#214, v1.46.0, ejerens beslutninger 01-11-2026, designspec issuecomment-6564178788):** defineres i `qs.py`
+  (`list_lines`, `list_values`, `VIEW_COLS`, `MATCH_LABELS`) og ruterne `/api/qs/lines` og `/api/qs/values` (kræver Se på
+  Fornyelsesoverblik); brugerfladen er scriptet `#214` sidst i `index.html` (`#qsPanel`). Kun aflæsning: matchtilstanden regnes
+  med de eksisterende regler (`classify`, `_settle`, `selection_conflict`) i en tabel i hukommelsen, der bygges igen, når QS-,
+  PMC- eller CCW-R-data ændres – intet skrives i databasen: forbindelsen er skrivebeskyttet (`qs._ro`), og listen kalder aldrig
+  `renewal.rebuild` (review af PR #216, AFL-216-5). Den matcher mod de Cisco-linjer, overblikket senest har bygget; er de bygget
+  før den seneste CCW-R-import (`qs._cisco_stale`), svarer serveren `stale` og siden viser en note med "Åbn Fornyelsesoverblikket". Fire tilstande: Uenig med PMC (sikkert matchet + uenig
+  Servicetilstand) · Kræver afklaring (`REVIEW_STATES`) · Kun i QS · Sikkert matchet. Valg A: linjer uden sikkert match tæller
+  ikke i overblikkets tal (uændret). Kolonnevalget gemmes pr. profil som #165 (`/api/me/cols` visning `qs`, nøgle `cols.qs`,
+  kun nøgler fra `qs.VIEW_COLS` = `QS_COLS` i `index.html`). Kundenavnet sætter kun QS-listens eget Kunde-filter. Den lille
+  QS-liste under Data og import er erstattet af links til QS-listen (én QS-liste); `/api/qs/overview` bevares uændret.
 - **Booket (Cisco) (#204, v1.45.0, ejerens beslutninger 01-11-2026):** defineres i `renewal._pair_periods` og `statuses.classify`
   (`cisco=True`, afledt `statuses.DERIVED_CISCO`). Har Ciscos eksport en SIGNED-række med samme kontrakt + instans (og type),
   der starter 1–30 dage efter linjens slutdato (`renewal.CISCO_GAP`), lægges den på linjen som `renewal_rows.cisco_next`
