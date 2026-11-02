@@ -175,6 +175,48 @@ check(snap() == s0, 'Åbning, søgning, filtre, sortering og værdier ændrer in
 check(rr("SELECT COUNT(*) FROM renewal_edits")[0][0] == 0 and rr("SELECT COUNT(*) FROM period_history")[0][0] == 0,
       'Ingen status, kommentar eller historik er skrevet')
 
+print('5b) Første QS-aflæsning skriver intet, selv når Fornyelsesoverblikket er forældet (review AFL-216-5):')
+def files():
+    out = []
+    for x in (db, db + '-wal', db + '-journal'):
+        if os.path.exists(x):
+            st = os.stat(x); out.append((x, st.st_size, st.st_mtime_ns, hashlib.sha256(open(x, 'rb').read()).hexdigest()))
+    return out
+def stored_fp():
+    with sqlite3.connect(db) as c: return c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone()[0]
+def current_fp():
+    with sqlite3.connect(db) as c: return renewal._fingerprint(c)
+# A) Ny dag: kun datoen i overblikkets fingeraftryk er ændret (sådan er det ved første QS-kald hver dag)
+renewal.rebuild(db)
+with sqlite3.connect(db) as c:
+    c.execute("UPDATE renewal_meta SET v=? WHERE k='fp'", (stored_fp().replace(T.isoformat(), (T - datetime.timedelta(days=1)).isoformat()),))
+qs._LIST.update(stamp=None)   # som første kald efter opstart
+check(stored_fp() != current_fp(), 'Forudsætning: overblikkets fingeraftryk er forældet (ny dag)')
+f0, s0 = files(), snap()
+d = L(); qs.list_values(db, {'col': 'debitor_no'}); L(match='review', sort='debitor_no')
+check(files() == f0 and snap() == s0, 'Ny dag: første QS-kald ændrer hverken databasefilen eller indholdet (intet rebuild)')
+check(d['stale'] is False and d['stats'] == st, 'Ny dag: samme matchtilstande, ingen note (Ciscos linjer er de samme)')
+# B) Ny CCW-R-import uden at overblikket er bygget om: linjen 214991 findes nu hos Cisco
+b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
+ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
+rows = [(n, INST(n), SER(n), END[n]) for n in sorted(END)] + [(91, '214991', 'FOCQ0991', T + datetime.timedelta(days=40))]
+for i, (n, inst, ser, e) in enumerate(rows):
+    row = {'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': '9%07d' % n, 'Status': 'ACTIVE', 'End Date': e.strftime('%d-%b-%Y'),
+           'PAK/Serial Number': ser, 'Instance Number': inst, 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT',
+           'End Customer ID': '214', 'End Customer Name': CUST, 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
+    ws.write_row(5 + i, 0, [row.get(h, '') for h in HDR])
+wb.close()
+p = ccwr_lines.preview(db, b.getvalue(), 'svc2.xlsx'); ccwr_lines.confirm(db, p['token'], 'svc2.xlsx', '', 'service')
+qs._LIST.update(stamp=None)
+check(stored_fp() != current_fp(), 'Forudsætning: overblikkets fingeraftryk er forældet (ny CCW-R-import)')
+fp_before, f0, s0 = stored_fp(), files(), snap()
+d = L(); qs.list_values(db, {'col': 'match'}); L(q='214991')
+check(files() == f0 and snap() == s0 and stored_fp() == fp_before, 'Ny CCW-R-import: første QS-kald ændrer hverken databasefilen, indholdet eller overblikkets fingeraftryk')
+check(d['stale'] is True and by_inst(d)['214991']['match'] == 'unmatched', 'Ny CCW-R-import: listen siger, at overblikket ikke er opdateret, og bruger de linjer, overblikket senest byggede')
+renewal.rebuild(db)   # sker, når Fornyelsesoverblikket åbnes – ikke fra QS-listen
+d = L()
+check(d['stale'] is False and by_inst(d)['214991']['match'] == 'matched', 'Når overblikket er opdateret, følger QS-listen med (214991 er nu sikkert matchet)')
+
 print('6) Kolonnevalg pr. profil:')
 check(users.VIEW_PREFS.get('qs') == 'cols.qs' and 'qsPanel' in users.MENU_KEYS, 'Visningen "qs" (cols.qs) og menupunktet qsPanel er kendt')
 check(set(qs.VIEW_COLS) >= {'customer', 'match', 'debitor_no', 'selection', 'owner', 'kam', 'offer', 'instance', 'serial', 'd_item_end'}, 'Kolonnerne fra designspec\'en findes')

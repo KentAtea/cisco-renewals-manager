@@ -874,20 +874,49 @@ def _list_build(c, db):
     return mem, info
 
 
-def _list_view(db):
-    """(tabel i hukommelsen, oplysninger). Bygges kun igen, når QS-, PMC- eller CCW-R-data eller overblikket er ændret."""
+def _ro(db):
+    """Skrivebeskyttet forbindelse til programmets database (QS-listen må aldrig skrive – review af PR #216, AFL-216-5)."""
+    return sqlite3.connect(pathlib.Path(db).resolve().as_uri() + '?mode=ro', uri=True, timeout=30)
+
+
+def _cisco_stale(c):
+    """True, når Fornyelsesoverblikkets Cisco-linjer (renewal_rows) ikke er bygget på den seneste CCW-R-import. Kun læsning.
+    Matchningen bruger de linjer, overblikket senest har bygget; de bygges igen, når Fornyelsesoverblikket åbnes."""
     import renewal
-    renewal.rebuild(db)   # samme grundlag som Fornyelsesoverblikket (Ciscos aktuelle linjer)
-    with sqlite3.connect(db, timeout=30) as c:
-        setup(c)
+    try:
+        have = (c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone() or [''])[0] or ''
+        now = renewal._fingerprint(c)
+    except sqlite3.OperationalError:
+        return True
+    a, b = have.split('|'), now.split('|')
+    return len(a) < 2 or a[:2] != b[:2]   # version og seneste CCW-R-import
+
+
+def _list_view(db):
+    """(tabel i hukommelsen, oplysninger). Bygges kun igen, når QS-, PMC- eller CCW-R-data eller overblikket er ændret.
+    Kun aflæsning: ingen renewal.rebuild (den kan skrive) og ingen setup – forbindelsen er skrivebeskyttet."""
+    c = _ro(db)
+    try:
         try:
             rfp = (c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone() or [''])[0]
         except sqlite3.OperationalError:
             rfp = ''
         stamp = str(db) + '|' + _fp(c) + '|' + str(rfp)
+        stale = _cisco_stale(c)
         if _LIST['stamp'] == stamp:
+            _LIST['info']['stale'] = stale
             return _LIST['mem'], _LIST['info']
-        mem, info = _list_build(c, db)
+        try:
+            mem, info = _list_build(c, db)
+        except sqlite3.OperationalError:   # QS-lageret findes ikke endnu (ingen tabeller) – intet at vise
+            mem = sqlite3.connect(':memory:', check_same_thread=False)
+            colfilter.register(mem)
+            mem.execute('CREATE TABLE v (rid INTEGER PRIMARY KEY, qs_id INTEGER, rank INTEGER, match TEXT, state TEXT, note TEXT, '
+                        'end_sort TEXT, search TEXT, ' + ', '.join(f'{k} TEXT' for k in VIEW_COLS if k != 'match') + ')')
+            info = {'import': None, 'stats': {**{k: 0 for k in MATCH_ORDER}, 'lines': 0}, 'cisco': False}
+        info['stale'] = stale
+    finally:
+        c.close()
     old = _LIST['mem']
     _LIST.update(stamp=stamp, mem=mem, info=info)
     if old is not None:
@@ -932,8 +961,8 @@ def list_lines(db, args):
     with _LIST_LOCK:
         mem, info = _list_view(db)
         if not info['import']:
-            return {'import': None, 'stats': info['stats'], 'cisco': info['cisco'], 'rows': [], 'total': 0, 'offset': 0,
-                    'match_labels': MATCH_LABELS}
+            return {'import': None, 'stats': info['stats'], 'cisco': info['cisco'], 'stale': info.get('stale', False), 'rows': [],
+                    'total': 0, 'offset': 0, 'match_labels': MATCH_LABELS}
         where, params = _list_where(args)
         sort, direction = str(args.get('sort') or ''), 'desc' if args.get('dir') == 'desc' else 'asc'
         if sort == 'match':
@@ -958,8 +987,8 @@ def list_lines(db, args):
             x.pop('end_sort', None)
             x['match_label'] = MATCH_LABELS[x['match']]
             rows.append(x)
-    return {'import': info['import'], 'stats': info['stats'], 'cisco': info['cisco'], 'rows': rows, 'total': total,
-            'offset': offset, 'match_labels': MATCH_LABELS}
+    return {'import': info['import'], 'stats': info['stats'], 'cisco': info['cisco'], 'stale': info.get('stale', False),
+            'rows': rows, 'total': total, 'offset': offset, 'match_labels': MATCH_LABELS}
 
 
 def list_values(db, args):

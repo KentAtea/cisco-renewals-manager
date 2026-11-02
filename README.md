@@ -140,6 +140,8 @@ designspec og udviklingsstart er godkendt af ejeren 01-11-2026. Indgår i v1.46.
 - **Én QS-liste:** den lille QS-liste under Indstillinger → Data og import er erstattet af fire links med antal (Uenig med PMC ·
   Kræver afklaring · Kun i QS · Sikkert matchet), som åbner QS-listen med Matchtilstand valgt, og knappen Åbn QS-listen.
 - **Adgang:** kræver Se på Fornyelsesoverblik (liste, filterværdier, antal og kolonnevalg). Min menu kan skjule punktet.
+- **Skriver aldrig:** listen læser databasen skrivebeskyttet og opdaterer ikke selv Fornyelsesoverblikket. Er overblikket ikke
+  opdateret efter den seneste CCW-R-import, står der en note med knappen *Åbn Fornyelsesoverblikket*.
 - Hastighed med opdigtede data: 50.000 QS-linjer ca. 1,5 sek. første gang (derefter husket indtil næste import), 300.000 linjer
   (programmets loft) ca. 9 sek. første gang; søgning, filtre og sortering derefter under 0,2 sek. Fornyelsesoverblikket henter
   intet ekstra.

@@ -1012,7 +1012,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   (`list_lines`, `list_values`, `VIEW_COLS`, `MATCH_LABELS`) og ruterne `/api/qs/lines` og `/api/qs/values` (kræver Se på
   Fornyelsesoverblik); brugerfladen er scriptet `#214` sidst i `index.html` (`#qsPanel`). Kun aflæsning: matchtilstanden regnes
   med de eksisterende regler (`classify`, `_settle`, `selection_conflict`) i en tabel i hukommelsen, der bygges igen, når QS-,
-  PMC- eller CCW-R-data ændres – intet skrives i databasen. Fire tilstande: Uenig med PMC (sikkert matchet + uenig
+  PMC- eller CCW-R-data ændres – intet skrives i databasen: forbindelsen er skrivebeskyttet (`qs._ro`), og listen kalder aldrig
+  `renewal.rebuild` (review af PR #216, AFL-216-5). Den matcher mod de Cisco-linjer, overblikket senest har bygget; er de bygget
+  før den seneste CCW-R-import (`qs._cisco_stale`), svarer serveren `stale` og siden viser en note med "Åbn Fornyelsesoverblikket". Fire tilstande: Uenig med PMC (sikkert matchet + uenig
   Servicetilstand) · Kræver afklaring (`REVIEW_STATES`) · Kun i QS · Sikkert matchet. Valg A: linjer uden sikkert match tæller
   ikke i overblikkets tal (uændret). Kolonnevalget gemmes pr. profil som #165 (`/api/me/cols` visning `qs`, nøgle `cols.qs`,
   kun nøgler fra `qs.VIEW_COLS` = `QS_COLS` i `index.html`). Kundenavnet sætter kun QS-listens eget Kunde-filter. Den lille

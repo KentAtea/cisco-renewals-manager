@@ -5843,7 +5843,7 @@ window.crmDkPreviewHtml=res=>{if(!res)return '';const many=(res.k1||[]).length+(
    const f=e.target.closest('[data-qs-find]');if(f){const inp=$('findInput'),form=$('findForm');if(inp&&form){inp.value=f.dataset.qsFind;if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event('submit',{cancelable:true}))}return}
    const g=e.target.closest('[data-qs-act]');if(!g)return;const a=g.dataset.qsAct;
    if(a==='reset')reset();else if(a==='firm'){delete S.cf.f.customer;S.cf.apply();CRM_UI.announce&&CRM_UI.announce('Firmafilteret er fjernet.')}
-   else if(a==='retry')load();else if(a==='import'){const s=document.querySelector('.sidebar a.nav-item[href="#settingsPanel"]');try{localStorage.setItem('crm_settings_tab','data')}catch(x){}if(s)s.click();if(window.crmSettingsTab)window.crmSettingsTab('data');else{const tb=document.querySelector('#settingsTabs [data-tab="data"]');if(tb)tb.click()}}});
+   else if(a==='retry')load();else if(a==='renewal'){const r=document.querySelector('.sidebar a.nav-item[href="#renewalPanel"]');if(r)r.click()}else if(a==='import'){const s=document.querySelector('.sidebar a.nav-item[href="#settingsPanel"]');try{localStorage.setItem('crm_settings_tab','data')}catch(x){}if(s)s.click();if(window.crmSettingsTab)window.crmSettingsTab('data');else{const tb=document.querySelector('#settingsTabs [data-tab="data"]');if(tb)tb.click()}}});
   S.built=true}
  function reset(){if(S.cf)S.cf.reset();$('qsQ2').value='';$('qsMatch').value='';$('qsExpiry').value='';S.offset=0;load()}
  const firm=()=>{const f=S.cf&&S.cf.f.customer;return f&&f.in&&f.in.length===1?f.in[0]:''};
@@ -5861,7 +5861,9 @@ window.crmDkPreviewHtml=res=>{if(!res)return '';const many=(res.k1||[]).length+(
    rows.dataset.state='ready';msg.innerHTML='<div class="qs-empty"><b>Der er ingen QS-data endnu.</b> QS-listen viser linjerne fra QS-filen, når den er importeret.<p>'+(isAdmin()?'<button type="button" class="secondary" data-qs-act="import">Gå til import</button>':'Bed en administrator om at importere QS-filen.')+'</p></div>';return}
   body.hidden=false;
   const im=d.import;$('qsImpMeta').textContent='Seneste QS-import '+D(String(im.imported||'').slice(0,10))+' kl. '+String(im.imported||'').slice(11,16)+' · '+N(im.rows)+' linjer';
-  msg.innerHTML=d.cisco?'':'<div class="qs-warn" role="status">Ciscos eksport er ikke importeret. Ingen QS-linje kan derfor matches, og alle står som Kun i QS.</div>';
+  // AFL-216-5: QS-listen bygger ikke Fornyelsesoverblikket om (den skriver aldrig). Er Ciscos linjer ikke opdateret efter seneste import, siges det.
+  msg.innerHTML=!d.cisco?'<div class="qs-warn" role="status">Ciscos eksport er ikke importeret. Ingen QS-linje kan derfor matches, og alle står som Kun i QS.</div>':
+   d.stale?'<div class="qs-warn" role="status" data-qs-stale>Fornyelsesoverblikket er ikke opdateret efter den seneste CCW-R-import, så matchtilstanden bygger på Ciscos data fra før importen. <button type="button" class="linkbtn" data-qs-act="renewal">Åbn Fornyelsesoverblikket</button> – så opdateres det, og QS-listen følger med, næste gang den åbnes.</div>':'';
   const st=d.stats||{};
   $('qsStats').innerHTML='<div class="pmc-stat"><b>'+N(st.lines)+'</b><small>QS-linjer</small></div>'+[['matched','Sikkert matchet'],['unmatched','Kun i QS'],['review','Kræver afklaring'],['conflict','Uenig med PMC']].map(([k,l])=>'<div class="pmc-stat" data-qs-stat="'+k+'"><b>'+N(st[k])+'</b><small>'+l+'</small><span class="crm-status qs-stat-badge '+BADGE[k]+'">'+l+'</span></div>').join('');
   S.total=d.total;S.offset=d.offset;const fn=firm();
