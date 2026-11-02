@@ -672,6 +672,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
 | Forsidens hastighed (#84, v1.35.3) | `python tests/home_speed_test.py` (stor: `python tests/home_speed_test.py 300000`) · med server: `python tests/home_speed_ui_test.py` |
 | PMC-koblingen (#207): serienummer kun når PMC-rækkens eget instansnummer ikke er i Ciscos seneste eksport (også Servicetilstand), egen rettelse på ny instans bevares og flyttes til PMC-rækken, når den gamle forsvinder | `python tests/pmc_link_207_test.py` |
+| Datakontrol (#208, v1.46.0): kontrol 1, 2, 3, 4 og 6 (#184-scenarierne, #204-par er ingen dublet, #207-koblingen), tal = den afgrænsede liste (Cisco-visninger, PMC-ark, Kun i PMC), CCW-R-forhåndsvisningens advarsler for kontrol 1 og 6 = siden efter importen (komplet og partiel fil, Line Category), adgang pr. modul, intet ændres; brugerfladen: placering A (fanen Data og import også uden administrator, kun Datakontrol), Se som, klik/✕/Tilbage med fokus, 375 px | `python tests/datakontrol_208_test.py` · med server (tom database): `python tests/datakontrol_208_ui_test.py` · hastighed: `tests/ccwr_speed_test.py 800000` (Cisco-visningerne uændrede) |
 | Faste datoer i testene (#203): `tests/fixed_today.py` (CRM_TEST_TODAY), kvartalsvalget på kvartalsskift, månedsskift og i skudår, subs_window_test og period_status_test på de kritiske dage, Min uge = nuværende + næste kvartal | `python tests/datoskift_203_test.py` |
 | Lokal login (#183, v1.40.0): hash, regler, startkoder, låsning, 1 t / 8 t, identitet fra session, "Se som …" kun visning, alle /api/-ruter kræver login, `tools/nulstil_admin.py`. Alle server- og browsertests logger ind via `tests/crm_login.py` (rigtige login-ruter, ingen genvej i programmet) | `python tests/auth_183_test.py` · med server (tom database): `python tests/auth_183_http_test.py` · `python tests/auth_183_ui_test.py` (skærmene: opsætning, login, startkode, Se som, udløb, Skift adgangskode, Login i Brugeradministration) |
 | Timekontrol-workflowet: højst én kommentar pr. mærkeperiode, alle sider, API-fejl giver fejlet kørsel (#139, review af PR #140) | `python tests/timekontrol_test.py` (kræver bash og jq; falsk `gh`, intet sendes til GitHub; ikke i suiten `ci`, fordi jq ikke findes på alle pc'er) |
@@ -1015,6 +1016,21 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   (`renewal._roll`, samme transaktion; periodens kommentar bevares). En gammel Cisco-række for en sådan gemt periode vises ikke
   igen som egen linje. Forsvinder SIGNED-rækken før skiftet, forsvinder markeringen. Minor-linjer og annullerede rækker parres
   ikke. Ciscos visninger (#174) er uændrede.
+- **Datakontrol (#208, v1.46.0, ejerens beslutninger og designspec 01-11-2026):** defineres i `datakontrol.py` (ingen tabeller) og
+  `/api/datakontrol` (GET, kun kontroller fra moduler med Se-adgang: Fornyelsesoverblik → kontrol 1–4 og 6 for Service/Licenser
+  og PMC-arket; Subscriptions → kontrol 1 og 6 for Cisco Subscriptions; uden begge 403). Kun aflæsning og ingen egne regler:
+  Cisco-linjerne er visningernes (`category`, `in_latest=1`, hovedlinjer), ACTIVE + SIGNED for næste periode parres med
+  `renewal._pair_periods` (#204) på hele grundlaget (kandidater + rækker med samme instans), kontrol 3 og "Kun i PMC" læses af
+  `renewal_rows` (#207-koblingen). Kontrol 6 = hovedlinjer, som den seneste komplette import med forsvundne linjer (`datakontrol._last_full` =
+  højeste `import_id` med `ccwr_history` 'gone' – kun komplette importer skriver 'gone') registrerede som forsvundne (SQL-funktionen
+  `CCWR_IDENT` = `history.ident`), og hvis kunde ikke har nogen linje i seneste eksport; partielle importer flytter det ikke.
+  Forhåndsvisningen bruger præcis de rækker og kendte kunder, `confirm` regner med (Line Category, #200-frasortering af filen og
+  de gemte nul-linjer, `minor_plan` sletter). Et klik sender kun
+  kontrollens nummer (`dk`); serveren sætter afgrænsningen (`datakontrol.restriction` → `_dk` i `ccwr_lines._where` /
+  `pmc._where`, aldrig fra URL'en), så tallet altid er antallet i listen. CCW-R-forhåndsvisningen (`datakontrol.preview`, pr.
+  valg af Line Category) bruger samme funktioner og standser ikke importen. Fanen Data og import vises for alle med Se-adgang
+  til Fornyelsesoverblik eller Subscriptions; uden administrator kun kassen Datakontrol (`#dkBlock`, `data-dk`) – importruterne
+  er uændret kun for administrator. Brugerfladen: scriptet `#208` sidst i `index.html`. Kontrol 5 er ikke bygget.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

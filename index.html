@@ -830,7 +830,7 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
 <section class="panel" id="customerPanel"><h2>Kundekartotek</h2><p class="hint">Fælles kundeoplysninger på tværs af Subscriptions og gemte tilbud. Kunde- og kontaktdata indtastet her bevares ved nye importer.</p>
 <div class="customer-layout"><div><label>Søg efter kunde</label><input id="customerSearch" placeholder="Søg i kunder fra Subscriptions og tilbud" style="width:100%"><div id="customerList" class="customer-list"></div><button type="button" id="customerNew" class="primary">+ Opret kunde</button></div>
 <div id="customerDetail" class="settings-block"><h3>Vælg en kunde til venstre</h3></div></div></section>
-<section class="panel" id="settingsPanel"><h2>Indstillinger</h2><div id="settingsTabs" class="settings-tabs" role="tablist"></div><div class="settings-block" data-stab="profil"><h3>Min profil</h3><div id="crmMyProfile"></div></div><div class="settings-block" data-stab="profil" id="crmMyMenuBlock" hidden><h3 id="crmMyMenuH">Min menu</h3><div id="crmMyMenu"></div></div><div class="settings-block" data-stab="brugere"><h3>Brugere og adgang</h3><div id="crmAccess"></div><p id="crmAccessMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="brugere" id="crmPostmanAdmin"><h3>Ugens postmand</h3><div id="crmPostmanCfg"><p class="hint">Henter…</p></div><p id="crmPostmanMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="profil" style="margin:14px 0 20px"><h3>Visning af moduler</h3><div id="crmCollectionPref"><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="showCollectionModules"> Vis Dataindsamling og Kundekartotek i venstremenuen</label><p class="hint">Skjult som standard. Ændringen gemmes i denne browser. Moduler og data slettes ikke.</p></div><label style="display:flex;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="fullWidthLayout"> Brug hele skærmbredden (anbefalet på brede skærme)</label><p class="hint">Slå fra for den tidligere, smallere visning. Gemmes i denne browser.</p></div><p data-stab="data" class="hint">Her administreres de sjældne dataopdateringer. Subscriptions opdateres via Subscription ID uden at slette noter eller interne statusser. Kontrollér filen inden import.</p><div class="settings-grid" data-stab="data"><div class="settings-block"><h3>Fornyelsesoverblik · PMC-ark eller QS-fil</h3><div class="settings-drop" id="pmcDrop" tabindex="0" role="button" aria-label="Vælg eller slip PMC-arket eller QS-filen (Excel)"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk PMC-arket eller QS-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil · filtypen genkendes automatisk</small><input type="file" id="pmcFile" accept=".xlsx" hidden></div><p class="hint" id="settingsPmcStatus">Ingen fil valgt. En QS-fil vises først som forhåndsvisning – intet gemmes, før du bekræfter. Den erstatter ikke PMC-arket.</p><div id="qsPreview"></div></div><div class="settings-block"><h3>Subscriptions</h3><div class="settings-drop" id="subDrop" tabindex="0" role="button" aria-label="Vælg eller slip Subscription Excel- eller CSV-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk Cisco- eller Atea-Subscription-fil hertil</strong><small>eller klik for at vælge en .xlsx- eller .csv-fil</small><input type="file" id="subFile" accept=".xlsx,.csv" hidden></div><p class="hint" id="settingsSubStatus">Ingen fil valgt</p></div><div class="settings-block"><h3>Cisco CCW-R · Service, Licenser og Subscriptions</h3><div class="settings-drop" id="ccwrDrop" tabindex="0" role="button" aria-label="Vælg eller slip CCW-R LineDetails-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk CCW-R-eksporten (LineDetails) hertil</strong><small>Assets → Export → Custom Report · .xlsx · store filer kan tage et par minutter</small><input type="file" id="ccwrFile" accept=".xlsx" hidden></div><p class="hint" id="ccwrStatus">Ingen fil valgt. Du får vist en forhåndsvisning, før noget gemmes.</p><div id="ccwrPreview"></div></div></div><div data-stab="data" class="settings-block" id="qsBlock" style="margin-top:18px"><h3>QS-data (testfase) · afstemning mod Ciscos data</h3><p class="hint">QS-filen gemmes for sig og erstatter ikke PMC-arket. QS må opdatere serviceansvarlig og KAM på sikkert matchede linjer. QS-tilbudsnr. gemmes kun som reference. Ved uenighed om Servicetilstand gælder PMC-arket i testfasen. Linjer, der ikke kan matches sikkert, tæller ikke med i mål, prognoser eller booking.</p><div id="qsSummary"><p class="hint">Henter…</p></div><div class="ccwr-actions" style="margin:8px 0"><select id="qsState" aria-label="Vis QS-linjer"><option value="unmatched">Kun i QS – ikke afstemt</option><option value="review">Kræver afklaring</option><option value="selection">Servicetilstand: uenighed med PMC / Fravalgt kun i QS</option><option value="matched">Sikkert matchet</option><option value="">Alle QS-linjer</option></select><input id="qsQ" type="search" placeholder="Søg instans, serie, produkt, debitor…" aria-label="Søg i QS-linjer"><button type="button" class="secondary" id="qsReload">Opdatér</button></div><div id="qsList" style="overflow:auto"></div></div><div data-stab="data" class="settings-block" id="eaaImportBlock" style="margin-top:18px"><h3>EA-data (test) · EA Account Mapping og Kunde attackliste</h3><p class="hint">Træk en EA-Excel-fil hertil. Alle faner læses – også skjulte – og du ser en forhåndsvisning af oprettelser, opdateringer, konflikter og fejl, før noget gemmes. Manuelle kunder, noter og opgaver bevares. Der laves en sikkerhedskopi før import.</p>
+<section class="panel" id="settingsPanel"><h2>Indstillinger</h2><div id="settingsTabs" class="settings-tabs" role="tablist"></div><div class="settings-block" data-stab="profil"><h3>Min profil</h3><div id="crmMyProfile"></div></div><div class="settings-block" data-stab="profil" id="crmMyMenuBlock" hidden><h3 id="crmMyMenuH">Min menu</h3><div id="crmMyMenu"></div></div><div class="settings-block" data-stab="brugere"><h3>Brugere og adgang</h3><div id="crmAccess"></div><p id="crmAccessMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="brugere" id="crmPostmanAdmin"><h3>Ugens postmand</h3><div id="crmPostmanCfg"><p class="hint">Henter…</p></div><p id="crmPostmanMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="profil" style="margin:14px 0 20px"><h3>Visning af moduler</h3><div id="crmCollectionPref"><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="showCollectionModules"> Vis Dataindsamling og Kundekartotek i venstremenuen</label><p class="hint">Skjult som standard. Ændringen gemmes i denne browser. Moduler og data slettes ikke.</p></div><label style="display:flex;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="fullWidthLayout"> Brug hele skærmbredden (anbefalet på brede skærme)</label><p class="hint">Slå fra for den tidligere, smallere visning. Gemmes i denne browser.</p></div><div data-stab="data" data-dk class="settings-block dk-block" id="dkBlock"></div><p data-stab="data" class="hint">Her administreres de sjældne dataopdateringer. Subscriptions opdateres via Subscription ID uden at slette noter eller interne statusser. Kontrollér filen inden import.</p><div class="settings-grid" data-stab="data"><div class="settings-block"><h3>Fornyelsesoverblik · PMC-ark eller QS-fil</h3><div class="settings-drop" id="pmcDrop" tabindex="0" role="button" aria-label="Vælg eller slip PMC-arket eller QS-filen (Excel)"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk PMC-arket eller QS-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil · filtypen genkendes automatisk</small><input type="file" id="pmcFile" accept=".xlsx" hidden></div><p class="hint" id="settingsPmcStatus">Ingen fil valgt. En QS-fil vises først som forhåndsvisning – intet gemmes, før du bekræfter. Den erstatter ikke PMC-arket.</p><div id="qsPreview"></div></div><div class="settings-block"><h3>Subscriptions</h3><div class="settings-drop" id="subDrop" tabindex="0" role="button" aria-label="Vælg eller slip Subscription Excel- eller CSV-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk Cisco- eller Atea-Subscription-fil hertil</strong><small>eller klik for at vælge en .xlsx- eller .csv-fil</small><input type="file" id="subFile" accept=".xlsx,.csv" hidden></div><p class="hint" id="settingsSubStatus">Ingen fil valgt</p></div><div class="settings-block"><h3>Cisco CCW-R · Service, Licenser og Subscriptions</h3><div class="settings-drop" id="ccwrDrop" tabindex="0" role="button" aria-label="Vælg eller slip CCW-R LineDetails-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk CCW-R-eksporten (LineDetails) hertil</strong><small>Assets → Export → Custom Report · .xlsx · store filer kan tage et par minutter</small><input type="file" id="ccwrFile" accept=".xlsx" hidden></div><p class="hint" id="ccwrStatus">Ingen fil valgt. Du får vist en forhåndsvisning, før noget gemmes.</p><div id="ccwrPreview"></div></div></div><div data-stab="data" class="settings-block" id="qsBlock" style="margin-top:18px"><h3>QS-data (testfase) · afstemning mod Ciscos data</h3><p class="hint">QS-filen gemmes for sig og erstatter ikke PMC-arket. QS må opdatere serviceansvarlig og KAM på sikkert matchede linjer. QS-tilbudsnr. gemmes kun som reference. Ved uenighed om Servicetilstand gælder PMC-arket i testfasen. Linjer, der ikke kan matches sikkert, tæller ikke med i mål, prognoser eller booking.</p><div id="qsSummary"><p class="hint">Henter…</p></div><div class="ccwr-actions" style="margin:8px 0"><select id="qsState" aria-label="Vis QS-linjer"><option value="unmatched">Kun i QS – ikke afstemt</option><option value="review">Kræver afklaring</option><option value="selection">Servicetilstand: uenighed med PMC / Fravalgt kun i QS</option><option value="matched">Sikkert matchet</option><option value="">Alle QS-linjer</option></select><input id="qsQ" type="search" placeholder="Søg instans, serie, produkt, debitor…" aria-label="Søg i QS-linjer"><button type="button" class="secondary" id="qsReload">Opdatér</button></div><div id="qsList" style="overflow:auto"></div></div><div data-stab="data" class="settings-block" id="eaaImportBlock" style="margin-top:18px"><h3>EA-data (test) · EA Account Mapping og Kunde attackliste</h3><p class="hint">Træk en EA-Excel-fil hertil. Alle faner læses – også skjulte – og du ser en forhåndsvisning af oprettelser, opdateringer, konflikter og fejl, før noget gemmes. Manuelle kunder, noter og opgaver bevares. Der laves en sikkerhedskopi før import.</p>
 <div class="settings-drop" id="eaaDrop" tabindex="0" role="button" aria-label="Vælg eller slip EA Excel-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk EA-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil</small><input type="file" id="eaaFile" accept=".xlsx" hidden></div>
 <div id="eaaPreview"></div><p class="hint" id="eaaImportMsg" aria-live="polite"></p>
 <details class="eaa-demo-admin"><summary>Demodata (kun til test)</summary><p class="hint">Indlæser et syntetisk datasæt med opdigtede kunder og personer i et separat demodatasæt. Rigtige data røres ikke. "Ryd demodata" sletter kun demodatasættet.</p><button type="button" class="secondary" id="eaaDemoLoad">Indlæs demodata</button> <button type="button" class="danger" id="eaaDemoClear">Ryd demodata</button></details></div>
@@ -1358,7 +1358,7 @@ return function(o){
 const pmcColFilters={},pmcSort={col:'',dir:''};
 // #178: klik fra Min sides "Kunder at tage fat i" i PMC-tilstanden: de valgte beregnede statusser (fjernes med Nulstil)
 let pmcGo=null;
-function pmcExtraParams(){const o={};if(pmcGo)o.cats=pmcGo.cats;if(Object.keys(pmcColFilters).length)o.cf=JSON.stringify(pmcColFilters);if(pmcSort.col){o.sort=pmcSort.col;o.dir=pmcSort.dir}return o}
+function pmcExtraParams(){const o={};if(pmcGo)o.cats=pmcGo.cats;if(window.pmcDk&&window.pmcDk.param)o.dk=window.pmcDk.param;if(Object.keys(pmcColFilters).length)o.cf=JSON.stringify(pmcColFilters);if(pmcSort.col){o.sort=pmcSort.col;o.dir=pmcSort.dir}return o}
 let pmcOffset=0,pmcTotal=0,pmcTimer=null,pmcSelectedCustomer='';const pmcSelectedIds=new Set();let pmcCurrentRows=[];
 const pmcEl=id=>document.getElementById(id);const pmcStatuses=['Afventer kunden','Anden partner','AP’er fravalgt','Afventer salg','Booket','Booket til EOS','Cisco Case','Cisco Case Tabt','Cisco Case Vundet','Kunden har fravalgt','Kvalificeret','Linje annulleret','SFC/SEA','Sendt Til Riga','Take Over','Tilbud sendt','Tech refresh','Udbud','Ingen svar fra kunden'];
 const pmcDate=v=>{const t=String(v??'').trim();if(/^\d{5}(\.\d+)?$/.test(t)){const n=Math.floor(Number(t));if(n>20000&&n<80000){const d=new Date(Date.UTC(1899,11,30)+n*864e5);return String(d.getUTCDate()).padStart(2,'0')+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+d.getUTCFullYear()}}return t};
@@ -1372,7 +1372,7 @@ async function pmcLoad(){window.pmcLoadPending=(window.pmcLoadPending||0)+1;try{
 async function pmcLoadInner(){
  const q=new URLSearchParams({q:pmcEl('pmcSearch').value,owner:pmcEl('pmcOwner').value,expiry:pmcEl('pmcExpiry').value,ea:pmcEl('pmcEa').value,from:pmcEl('pmcDateFrom').value,to:pmcEl('pmcDateTo').value,offset:pmcOffset,...pmcExtraParams()});
  try{const r=await fetch('/api/pmc?'+q),d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke hente PMC-data');window.pmcLoadedOnce=true;
- pmcTotal=d.total;pmcCurrentRows=d.rows;const imported=d.import;
+ pmcTotal=d.total;pmcCurrentRows=d.rows;const imported=d.import;if(window.crmDkShown)window.crmDkShown('pmc',window.pmcDk,d.total);   // #208
  pmcEl('pmcImportStatus').textContent=imported?`${imported.filename} · ${imported.row_count.toLocaleString('da-DK')} linjer · importeret ${imported.imported}`:'Ingen PMC-fil indlæst endnu';
  pmcEl('pmcStats').innerHTML=imported?`<div class="pmc-stat"><small>PMC-linjer</small><b>${imported.row_count.toLocaleString('da-DK')}</b></div><div class="pmc-stat"><small>Kunder</small><b>${d.customers.toLocaleString('da-DK')}</b></div><div class="pmc-stat"><small>Fundet med filtre</small><b>${d.total.toLocaleString('da-DK')}</b></div>${d.ea_total?`<div class="pmc-stat" title="Linjer under en Cisco EA (EA-subscription, Related Subscription ID, EAEMB eller True Forward). Vælg ‘Vis også linjer under EA’ for at se dem."><small>Under EA${pmcEl('pmcEa').value===''?' (skjult)':''}</small><b>${d.ea_total.toLocaleString('da-DK')}</b></div>`:''}`:'';
  const dash=d.dashboard||{lines:0,booked:0,outstanding:0,booked_value:0,outstanding_value:0,total_value:0,booked_percent:0};
@@ -1419,7 +1419,7 @@ pmcEl('qsState').onchange=qsLoad;pmcEl('qsReload').onclick=qsLoad;{let t;pmcEl('
 window.qsLoad=qsLoad;if(location.hash==='#settingsPanel')setTimeout(qsLoad,0);
 pmcEl('pmcSearch').oninput=()=>{clearTimeout(pmcTimer);pmcTimer=setTimeout(()=>{pmcOffset=0;pmcLoad()},250)};
 for(const id of ['pmcOwner','pmcExpiry','pmcEa','pmcDateFrom','pmcDateTo'])pmcEl(id).onchange=()=>{pmcOffset=0;pmcLoad()};
-pmcEl('pmcReset').onclick=()=>{pmcGo=null;pmcEl('pmcSearch').value='';pmcEl('pmcEa').value='';pmcEl('pmcOwner').value='';pmcEl('pmcExpiry').value='';pmcEl('pmcDateFrom').value='';pmcEl('pmcDateTo').value='';pmcOffset=0;pmcLoad()};
+pmcEl('pmcReset').onclick=()=>{pmcGo=null;window.pmcDk=null;pmcEl('pmcSearch').value='';pmcEl('pmcEa').value='';pmcEl('pmcOwner').value='';pmcEl('pmcExpiry').value='';pmcEl('pmcDateFrom').value='';pmcEl('pmcDateTo').value='';pmcOffset=0;pmcLoad()};
 pmcEl('pmcPrev').onclick=()=>{pmcOffset=Math.max(0,pmcOffset-50);pmcLoad()};pmcEl('pmcNext').onclick=()=>{pmcOffset+=50;pmcLoad()};
 function pmcSelectionUpdate(){pmcEl('pmcSelectionStatus').textContent=pmcSelectedIds.size+' markerede linjer · uden markering bruges alle filtrerede';}
 async function pmcSaveEdit(target,field){const id=Number(target.dataset.id),value=target.value;let reason='';
@@ -1953,11 +1953,11 @@ function build(view,rawCols,keep){
  let timer;
  $c(id('q')).addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>{state[view].offset=0;ccwrLoad(view)},300)});
  ['status','level','subtype','expiry','ldos','stale'].forEach(f=>{const el=$c(id(f));if(el)el.addEventListener('change',()=>{state[view].offset=0;ccwrLoad(view)})});
- $c(id('reset')).onclick=()=>{if(state[view].cf)state[view].cf.reset();['q','status','level','subtype','expiry','ldos','stale'].forEach(f=>{const el=$c(id(f));if(el)el.value=''});state[view].offset=0;ccwrLoad(view)};
+ $c(id('reset')).onclick=()=>{state[view].dk=null;if(state[view].cf)state[view].cf.reset();['q','status','level','subtype','expiry','ldos','stale'].forEach(f=>{const el=$c(id(f));if(el)el.value=''});state[view].offset=0;ccwrLoad(view)};
  $c(id('prev')).onclick=()=>{state[view].offset=Math.max(0,state[view].offset-50);ccwrLoad(view)};
  $c(id('next')).onclick=()=>{if(state[view].offset+50<state[view].total){state[view].offset+=50;ccwrLoad(view)}};
  state[view].built=true;
- const baseArgs=()=>{const v=x=>{const el=$c(id(x));return el?el.value:''};return new URLSearchParams({category:cat,q:v('q'),status:v('status'),level:v('level'),subtype:v('subtype'),expiry:v('expiry'),ldos:v('ldos'),stale:v('stale'),...(S.scope?S.scope():{})})};
+ const baseArgs=()=>{const v=x=>{const el=$c(id(x));return el?el.value:''};return new URLSearchParams({category:cat,q:v('q'),status:v('status'),level:v('level'),subtype:v('subtype'),expiry:v('expiry'),ldos:v('ldos'),stale:v('stale'),...(S.dk&&S.dk.param?{dk:S.dk.param}:{}),...(S.scope?S.scope():{})})};
  // #174: kolonner, der kun findes i Ciscos originalrække, kan kun vises (ingen filtertragt) – hastigheden tages i #175
  // Review af PR #176 (P2): genopbygges tabellen, fordi en ny import har ændret Ciscos kolonner, gendannes søgning, filtre,
  // kolonnefiltre og sortering – en ændret kolonneliste må ikke ændre brugerens udsnit
@@ -1978,7 +1978,7 @@ window.ccwrLoad=async function(view){
  const S=state[view],cat=S.cat;
  const id=x=>'ccwr_'+view+'_'+x,val=x=>{const el=$c(id(x));return el?el.value:''};
  if(!S.built){const panel=S.panel||document.querySelector('[data-ccwr="'+cat+'"]');if(panel&&!panel.firstChild)panel.innerHTML='<p class="hint">Henter…</p>'}
- const args=new URLSearchParams({category:cat,q:val('q'),status:val('status'),level:val('level'),subtype:val('subtype'),expiry:val('expiry'),ldos:val('ldos'),stale:val('stale'),offset:String(S.offset),...(S.built&&S.cf?S.cf.params():{}),...(S.scope?S.scope():{})});
+ const args=new URLSearchParams({category:cat,q:val('q'),status:val('status'),level:val('level'),subtype:val('subtype'),expiry:val('expiry'),ldos:val('ldos'),stale:val('stale'),offset:String(S.offset),...(S.built&&S.cf?S.cf.params():{}),...(S.dk&&S.dk.param?{dk:S.dk.param}:{}),...(S.scope?S.scope():{})});
  try{
   const r=await fetch('/api/ccwr?'+args);const d=await r.json();if(!r.ok)throw Error(d.error||'Hentning fejlede');
   // #174: tabellen bygges med visningens Cisco-kolonner, når de kendes – og igen, hvis en ny import har andre kolonner
@@ -1993,6 +1993,7 @@ window.ccwrLoad=async function(view){
   const cols=S.list;
   $c(id('rows')).innerHTML=d.rows.length?d.rows.map(row=>'<tr>'+cols.map(x=>'<td>'+x.render(row)+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'">'+(st.lines||st.not_in_latest?'Ingen linjer matcher filtrene.':'Ingen data endnu. Importér CCW-R-eksporten under Indstillinger.')+'</td></tr>';
   $c(id('count')).textContent=d.total?('Viser '+num(d.offset+1)+'–'+num(Math.min(d.offset+50,d.total))+' af '+num(d.total)):'0 linjer';
+  if(!S.scope&&window.crmDkShown)window.crmDkShown('ccwr_'+cat,S.dk,d.total);   // #208: afgrænsning fra Datakontrol
   if(S.cols)S.cols.refresh();   // #165: "· filter er aktivt" følger kolonnefiltrene
   // #175 (review AFL-179-5): er listen over Ciscos ekstra kolonner endnu ikke beregnet (lige efter opstart), hentes visningen
   // igen om lidt, så kolonnerne kommer i kolonnevalget af sig selv – så længe visningen er åben
@@ -2002,6 +2003,13 @@ window.ccwrLoad=async function(view){
 };
 /* v1.15.0: samme visning i Kundekartoteket, afgrænset til én koncern/ét selskab */
 window.ccwrMount=function(view,cat,panel,scope){state[view]={cat,offset:0,built:false,panel,scope};return ccwrLoad(view)};
+// #208: et klik i Datakontrol åbner visningen afgrænset til kontrollens linjer (serveren finder linjerne – kun kontrollens nummer
+// sendes). Øvrige filtre nulstilles; kolonnevalg og sortering er uændrede. Kontrol 6 viser "Ikke i seneste eksport".
+window.ccwrDkGo=async function(cat,dk){const S=state[cat];if(!S)return;S.dk=dk;S.offset=0;
+ if(!S.built)await ccwrLoad(cat);const id=x=>'ccwr_'+cat+'_'+x;
+ if(S.cf)S.cf.reset();CC_FILTERS.forEach(f=>{const el=$c(id(f));if(el)el.value=''});const st=$c(id('stale'));if(st&&dk&&dk.stale)st.value=dk.stale;
+ S.dk=dk;S.offset=0;return ccwrLoad(cat)};
+window.ccwrDkClear=function(cat,reload){const S=state[cat];if(!S||!S.dk)return;S.dk=null;S.offset=0;const st=$c('ccwr_'+cat+'_stale');if(st)st.value='';if(reload&&S.built)return ccwrLoad(cat)};
 window.ccwrReload=function(view){const S=state[view];if(!S||!S.built||!document.body.contains(S.panel||document.body))return;S.offset=0;return ccwrLoad(view)};
 window.ccwrSources=async function(){
  const box=$c('ccwrSources');if(!box)return;
@@ -2027,6 +2035,7 @@ async function previewFile(file){
   box.innerHTML='<div class="ccwr-preview"><b>'+num(d.rows)+' linjer fundet</b> · '+d.columns+' kolonner<table><tbody>'+['service','license','subscription','uncovered','unknown'].filter(k=>d.counts[k]).map(k=>'<tr><td>'+esc(d.labels[k])+'</td><td><b>'+num(d.counts[k])+'</b></td></tr>').join('')+'</tbody></table>'+
   '<small>Status: '+Object.entries(d.statuses).map(([k,v])=>esc(k)+' '+num(v)).join(' · ')+'</small>'+
   (warn.length?'<p class="hint" style="color:#5C4609">⚠ '+warn.join('<br>⚠ ')+'</p>':'')+
+  '<div id="ccwrDk" aria-live="polite"></div>'+   // #208: Datakontrol – kontrol 1 og 6 (standser ikke importen)
   '<fieldset style="border:1px solid #DBDDDF;border-radius:9px;padding:10px 12px;margin:10px 0"><legend style="font-weight:700;padding:0 6px">Hvilket filter (Line Category) brugte du i CCW-R?</legend>'+
   [['service','Services → alle linjer gemmes som Service'],['license','Term Software → alle linjer gemmes som Licenser'],['subscription','Subscriptions → alle linjer gemmes som Subscriptions'],['auto','Flere/ingen filtre → automatisk pr. linje (som vist ovenfor)']].map(([v,t])=>'<label class="ccwr-choice"><input type="radio" name="ccwrCat" value="'+v+'"'+(((/licen|term.?software/i.test(file.name)?'license':/subscri/i.test(file.name)?'subscription':/service/i.test(file.name)?'service':d.suggested)===v)?' checked':'')+'> '+t+'</label>').join('')+
   '<small class="hint">Anbefalet: vælg det filter, du brugte. Det er Ciscos egen kategori og derfor mere sikkert end den automatiske fordeling.'+(/licen|term.?software|subscri|service/i.test(file.name)?' Forvalgt ud fra filnavnet – kontrollér.':d.suggested!=='auto'?' Forvalgt ud fra filens indhold.':'')+'</small></fieldset>'+
@@ -2045,7 +2054,10 @@ async function previewFile(file){
     (on&&mn.protected_count?'<details data-minor-protected="1"><summary class="hint" style="cursor:pointer">'+num(mn.protected_count)+' gemte minor-linjer uden Service SKU slettes ikke, fordi en bruger har lavet noget på dem</summary><div style="overflow:auto"><table><thead><tr><th>Kunde</th><th>Produkt</th><th>Serienummer</th><th>Instansnummer</th><th>Årsag</th></tr></thead><tbody>'+
      mn.protected.map(x=>'<tr><td>'+esc(x.customer)+'</td><td>'+esc(x.product)+'</td><td>'+esc(x.serial)+'</td><td>'+esc(x.instance)+'</td><td>'+esc(x.reasons.join(', '))+'</td></tr>').join('')+
      '</tbody></table></div>'+(mn.protected_count>mn.protected.length?'<small class="hint">Viser de første '+num(mn.protected.length)+'.</small>':'')+'</details>':'')};
-  box.querySelectorAll('input[name="ccwrCat"]').forEach(r=>r.addEventListener('change',showMinor));showMinor();
+  // #208: advarslerne følger valget af Line Category – samme beregning som Datakontrol efter importen
+  const showDk=()=>{const el=$c('ccwrDk');if(!el)return;const v=((document.querySelector('input[name="ccwrCat"]:checked')||{}).value||'auto');
+   el.innerHTML=window.crmDkPreviewHtml?window.crmDkPreviewHtml(d.datakontrol&&d.datakontrol[v]):''};
+  box.querySelectorAll('input[name="ccwrCat"]').forEach(r=>{r.addEventListener('change',showMinor);r.addEventListener('change',showDk)});showMinor();showDk();
   $c('ccwrCancel').onclick=async()=>{await fetch('/api/ccwr/cancel',{method:'POST',body:JSON.stringify({token:pending.token})});pending=null;box.innerHTML='';status.textContent='Import annulleret. Intet er ændret.'};
   $c('ccwrConfirm').onclick=async e=>{e.target.disabled=true;e.target.textContent='Importerer…';
    try{const r2=await fetch('/api/ccwr/confirm',{method:'POST',body:JSON.stringify({token:pending.token,filename:pending.filename,report_date:pending.report_date,force_category:((document.querySelector('input[name="ccwrCat"]:checked')||{}).value||'auto').replace('auto','')})});const x=await r2.json();if(!r2.ok)throw Error(x.error||'Import fejlede');
@@ -3130,6 +3142,7 @@ async function load(){if(!S.tab)S.tab=(()=>{const t=U.store.get('crm.renewal.tab
    d.period&&!d.period.stats.basis?U.stateRow('empty',21,{text:'Ingen fornyelser udløber i '+periodLabel(d.period)+'.',action:'Nulstil',actionId:'rnEmptyReset'}):
    hid&&!S.card&&!S.kat?U.stateRow('empty',21,{text:'Alle '+N(hid)+' linjer'+(d.period?' i perioden':' i visningen')+' er fravalgt og skjult.',action:'Vis fravalgte',actionId:'rnEmptyShowDeclined'}):
    U.stateRow('empty',21,{text:filterCount()||S.card||S.kat||E('rnQ').value.trim()?'Ingen linjer passer til filtrene.':'Ingen linjer i denne visning.',action:'Nulstil',actionId:'rnEmptyReset'}));tb.removeAttribute('aria-busy');renderDash(d.dashboard);showing(d);loadFacets();
+  if(window.crmDkShown)window.crmDkShown('renewal',S.dk&&S.kat===S.dk.kat?S.dk:null,d.total);   // #208
   E('rnCount').textContent=(S.go&&S.goLabel?S.goLabel+' (Nulstil for at fjerne) · ':'')+N(d.total)+' linjer'+(d.value?' · '+N(d.value)+' i kendt listepris (PMC)':'')+(d.value_est?' · + '+N(d.value_est)+' anslået (ikke lagt sammen)':'')+' · viser '+(d.total?N(d.offset+1)+'–'+N(Math.min(d.offset+50,d.total)):'0');
   E('rnPrev').disabled=S.offset<=0;E('rnNext').disabled=S.offset+50>=S.total;E('rnBuilt').textContent=d.built?'Opdateret '+d.built.replace('T',' ').slice(0,16)+'.':'';selUI()}
  catch(e){if(e.name==='AbortError'||my!==S.seq)return;renderMulti(null);tb.removeAttribute('aria-busy');tb.innerHTML=U.stateRow('error',21,{text:e.message,action:'Prøv igen',actionId:'rnRetry'})}}
@@ -3163,7 +3176,7 @@ async function save(body){const r=await fetch('/api/renewal/edit',{method:'POST'
  if(r.status===409&&d.stale){S.sel.clear();load();throw Error(d.error)}
  if(!r.ok)throw Error(d.error||'Kunne ikke gemme');return d}
 E('rnFixChips').addEventListener('click',e=>{const b=e.target.closest('[data-kat]');if(!b)return;S.kat=S.kat===b.dataset.kat?'':b.dataset.kat;S.card='';changed()});
-E('rnView').addEventListener('change',e=>{S.kat=e.target.value;S.card='';changed()});
+E('rnView').addEventListener('change',e=>{S.kat=e.target.value;S.card='';S.dk=null;changed()});
 // v1.39.3 (review AFL-148-2): søgning gælder alle linjer – et valgt kort/kategori slås fra, og markeringen nulstilles straks
 // (ingen skjulte valgte rækker); load() nulstiller den igen, hvis søgningen er ændret, når svaret kommer
 E('rnQ').addEventListener('input',()=>{if(S.sel.size){S.sel.clear();E('rnRows').querySelectorAll('[data-sel]').forEach(x=>x.checked=false);selUI()}
@@ -3197,8 +3210,11 @@ window.rnGo=({customer='',from='',to='',status='',owner='',quarters=null,cats=nu
  // #178: fra "Kunder at tage fat i" – kunde + de valgte statusser (filterpanelets Status på kunden) + udløb
  const CL={none:'Ikke behandlet',in_progress:'I gang'};
  S.goLabel=['Fra Min uge',customer,from||to?'udløb '+(from?DK(from):'')+' – '+(to?DK(to):''):'',status==='open'?'kun åbne':status==='none'?'uden status':'',cats&&cats.length?cats.map(k=>CL[k]||k).join(' + '):''].filter(Boolean).join(' · ');load()};
-window.rnSearch=q=>{S.go=null;S.goLabel='';clearFilters();E('rnQ').value=q;load()};
-E('rnReset').onclick=()=>{S.go=null;S.goLabel='';clearFilters();load();U.announce('Filtrene er nulstillet')};
+window.rnSearch=q=>{S.go=null;S.goLabel='';S.dk=null;clearFilters();E('rnQ').value=q;load()};
+// #208: Datakontrol kontrol 4 → "Alle linjer" med kategorien Kun i PMC (Mere → Kategori) og fravalgte vist – samme linjer som tallet
+window.rnDkGo=dk=>{S.go=null;S.goLabel='';clearFilters();S.tab='all';S.kat=dk.kat;E('rnShowDeclined').checked=true;S.dk=dk;load()};
+window.rnDkClear=reload=>{if(!S.dk)return;S.kat='';S.dk=null;if(reload){S.offset=0;load()}};
+E('rnReset').onclick=()=>{S.go=null;S.goLabel='';S.dk=null;clearFilters();load();U.announce('Filtrene er nulstillet')};
 E('rnPrev').onclick=()=>{S.offset=Math.max(0,S.offset-50);load()};E('rnNext').onclick=()=>{if(S.offset+50<S.total){S.offset+=50;load()}};
 E('rnExport').onclick=()=>{const a=args();a.delete('offset');window.crmDownload('/api/renewal/export?'+a)};
 // v1.27.0 (#42): markér alle på siden, kopiér numre (markerede eller alle filtrerede) – markerede og filtrerede holdes adskilt
@@ -3397,6 +3413,7 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
   a.title=p?`Min profil: ${p.name}`:'Min profil';a.setAttribute('aria-label',a.title);
   a.onclick=()=>{try{localStorage.setItem('crm_settings_tab','profil')}catch(e){}tab='profil';const nav=$q('.sidebar a.nav-item[href="#settingsPanel"]');if(nav)nav.click();settingsTabs()}}
  window.crmAvatarRefresh=()=>{avBust=Date.now();avatar();settingsTabs()};
+ window.crmSettingsTab=k=>{tab=k;try{localStorage.setItem('crm_settings_tab',k)}catch(e){}settingsTabs()};   // #208: "Tilbage til Datakontrol"
  function apply(){bar();avatar();menu();readonly();settingsTabs();if(typeof window.subOnMe==='function')window.subOnMe();}
  window.crmApplyAccess=apply;
  // ---- Indstillinger i undersider ----
@@ -3404,9 +3421,14 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
  let tab='profil';try{tab=localStorage.getItem('crm_settings_tab')||'profil'}catch(e){}
  function settingsTabs(){
   const host=$q('#settingsTabs');if(!host)return;const isAdmin=!active()||(ME.profile&&ME.profile.is_admin);
-  const allowed=TABS.filter(([k])=>k==='profil'||isAdmin);if(!allowed.some(([k])=>k===tab))tab='profil';if(tab==='log'&&window.crmActivityLoad)setTimeout(window.crmActivityLoad,0);
-  host.innerHTML=allowed.map(([k,l])=>`<button type="button" role="tab" class="settings-tab" data-tab="${k}" aria-selected="${k===tab}">${l}</button>`).join('')+(isAdmin?'':'<span class="hint">Brugere og adgang, Data og import, Aktivitetslog samt System kræver en administratorprofil.</span>');
-  $qa('#settingsPanel [data-stab]').forEach(x=>x.hidden=x.dataset.stab!==tab);
+  // #208 (placering A, ejerens godkendelse 01-11-2026): Data og import vises også for alle med Se-adgang til Fornyelsesoverblik
+  // eller Subscriptions – uden administrator kun med kassen Datakontrol (importen er uændret kun for administratorer, også på serveren)
+  const dkSee=!!(perm('renewal')||perm('subs'));
+  const allowed=TABS.filter(([k])=>k==='profil'||isAdmin||(k==='data'&&dkSee));if(!allowed.some(([k])=>k===tab))tab='profil';if(tab==='log'&&window.crmActivityLoad)setTimeout(window.crmActivityLoad,0);
+  host.innerHTML=allowed.map(([k,l])=>`<button type="button" role="tab" class="settings-tab" data-tab="${k}" aria-selected="${k===tab}">${l}</button>`).join('')+(isAdmin?'':dkSee?'<span class="hint">Brugere og adgang, Aktivitetslog og System kræver en administratorprofil. Under Data og import ser du Datakontrollen; import kræver en administratorprofil.</span>':'<span class="hint">Brugere og adgang, Data og import, Aktivitetslog samt System kræver en administratorprofil.</span>');
+  $qa('#settingsPanel [data-stab]').forEach(x=>x.hidden=x.dataset.stab!==tab||(x.dataset.stab==='data'&&!isAdmin&&!('dk' in x.dataset)));
+  const dkb=$q('#dkBlock');if(dkb)dkb.dataset.admin=isAdmin?'1':'';
+  if(tab==='data'&&window.crmDkLoad)setTimeout(()=>window.crmDkLoad(false),0);
   $qa('[data-tab]',host).forEach(b=>b.onclick=()=>{tab=b.dataset.tab;try{localStorage.setItem('crm_settings_tab',tab)}catch(e){}settingsTabs();if(tab==='brugere')loadAccess()});
   const prof=$q('#crmMyProfile');if(prof&&ME){const p=ME.profile;prof.innerHTML=(p?`<div class="mp-photo"><span class="crm-avatar" id="mpAvatar" aria-hidden="true">${window.crmAvatarHtml(p.id,p.name,avBust)}</span><div><b>Profilbillede</b><div class="hint">Bruges i toplinjen, på din profil og i Ugens postmand. Du kan kun skifte dit eget billede.</div><label class="linkbtn" style="cursor:pointer">Skift billede<input type="file" id="mpPhoto" accept="image/jpeg,image/png,image/webp" hidden></label> <button type="button" class="linkbtn" id="mpPhotoDel">Fjern billede</button> <span class="hint" id="mpMsg" aria-live="polite"></span></div></div><b>${E(p.name)}</b> · team: ${p.teams.map(t=>t==='ea'?'EA':'Renewal').join(' og ')||'intet'}${p.is_admin?' · administrator':''}<br><span class="hint">Adgang: ${ME.functions.filter(f=>p.perms[f.key]).map(f=>E(f.label)+' ('+(p.perms[f.key]==='edit'?'se og rette':'se')+')').join(', ')||'ingen'}</span>`:'<span class="hint">Ingen testprofil valgt. Vælg en profil ovenfor eller i båndet øverst.</span>');bindProfileSelect($q('#crmProfileSel2'));
    const mf=$q('#mpPhoto');if(mf)mf.onchange=e=>{const f=e.target.files[0];if(f&&window.crmShrinkPhoto)window.crmShrinkPhoto(f,d=>myPhoto({data:d}),t=>{const m=$q('#mpMsg');if(m)m.textContent=t})};
@@ -5546,5 +5568,164 @@ window.Q187=(()=>{
  document.getElementById('servicePanel').addEventListener('click',e=>{if(e.target.closest('[data-q-resetview]'))clearFilters(false);else if(e.target.closest('[data-q-showall]'))clearFilters(true)});
  after();
  return {ids,shown,freeze,unfreeze,reset,selNote,emptyRow,after,cols:QCOLS,state,sort}})();
+</script>
+<style id="dk-208">
+/* #208 (v1.46.0): Datakontrol i fanen Data og import – kun aflæsning. Stil B: hvid kasse, mærker fra .status--*, ingen grøn for fund. */
+.dk-block{border:1px solid var(--color-grey-100);border-radius:var(--radius-md,8px);background:var(--color-white);padding:20px;box-shadow:none;margin:0 0 18px}
+.dk-head{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.dk-head h3{margin:0;font-size:20px;line-height:28px;font-weight:600}
+.dk-head p{margin:4px 0 0;max-width:72ch}
+.dk-head button{min-height:40px}
+.dk-meta{color:var(--color-grey-600);font-size:13px;margin:6px 0 0}
+.dk-list{list-style:none;margin:16px 0 0;padding:0}
+.dk-item{display:grid;grid-template-columns:minmax(150px,190px) 1fr minmax(200px,260px);gap:16px;padding:16px 0;border-top:1px solid var(--color-grey-50)}
+.dk-item:first-child{border-top:0}
+.dk-num b{display:block;font-size:28px;line-height:32px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--color-grey-800)}
+.dk-num small{display:block;color:var(--color-grey-600);font-size:13px;margin:2px 0 6px}
+.dk-text h4{margin:0 0 6px;font-size:16px;line-height:24px;font-weight:600}
+.dk-text h4:focus{outline:var(--focus-outline,2.5px solid #000);outline-offset:2px}
+.dk-text p{margin:0 0 6px;font-size:14px;line-height:20px}
+.dk-links{display:flex;flex-direction:column;gap:4px}
+.dk-links a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:0 4px;color:var(--color-teal-600,#00707F);text-decoration:underline;font-weight:600}
+.dk-links a:focus-visible{outline:var(--focus-outline,2.5px solid #000);outline-offset:2px}
+.dk-links .dk-none{color:var(--color-grey-600);font-size:14px;padding:10px 4px}
+.dk-foot{color:var(--color-grey-600);font-size:13px;margin:12px 0 0;border-top:1px solid var(--color-grey-50);padding-top:12px}
+.dk-empty{border:1px dashed var(--color-grey-300);border-radius:var(--radius-md,8px);padding:18px;margin:16px 0 0}
+.dk-empty p{margin:0 0 8px}
+.dk-wait{display:flex;align-items:center;gap:10px;margin:16px 0 0}
+.dk-spin{width:18px;height:18px;border:2px solid var(--color-grey-200);border-top-color:var(--color-teal-600,#00707F);border-radius:50%;animation:dkspin 1s linear infinite;flex:none}
+@keyframes dkspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.dk-spin{animation:none}}
+.dk-ok{margin:16px 0 0}
+/* Afgrænset liste efter klik */
+.dk-scope{margin:0 0 12px}
+.dk-scope .dk-back{margin:0 0 6px}
+.dk-scope .dk-back a{color:var(--color-teal-600,#00707F);font-weight:600}
+.dk-chipline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dk-chip{display:inline-flex;align-items:center;gap:6px;border-radius:var(--radius-sm,4px);padding:2px 4px 2px 10px;font-size:13px;font-weight:600}
+.dk-chip button{margin:0;padding:0 8px;min-height:32px;min-width:32px;background:transparent;border:0;color:inherit;font-weight:700;cursor:pointer}
+/* CCW-R-forhåndsvisningen */
+#ccwrDk .notice{margin:10px 0;padding-top:10px;padding-bottom:10px}
+#ccwrDk .notice p{margin:0 0 4px}
+#ccwrDk details{margin:6px 0 0}
+#ccwrDk summary{cursor:pointer;font-weight:600}
+#ccwrDk .dk-tbl{overflow:auto;max-width:100%;margin-top:6px}
+#ccwrDk table{font-size:13px;background:var(--color-white)}
+@media (max-width:767px){
+ .dk-item{grid-template-columns:1fr;gap:8px}
+ .dk-num{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px}.dk-num b,.dk-num small{display:inline;margin:0}
+ .dk-links a,.dk-head button,.dk-chip button{min-height:44px}
+ .dk-head button{width:100%}
+ .dk-block{padding:16px}
+ .ccwr-actions{flex-direction:column;align-items:stretch}.ccwr-actions button{width:100%}
+}
+</style>
+<script>
+/* #208 (v1.46.0, ejerens beslutninger og designspec 01-11-2026): Datakontrol – kun aflæsning. Tallene og linjerne findes af
+   serveren (/api/datakontrol, datakontrol.py); et klik åbner den eksisterende visning afgrænset til kontrollens linjer. Siden
+   har ingen knapper, der retter, sletter eller sammenlægger. Advarslerne i CCW-R-forhåndsvisningen bruger samme beregning. */
+(function(){
+const H=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const N=x=>Number(x||0).toLocaleString('da-DK');
+const pl=(n,one,many)=>N(n)+' '+(Number(n)===1?one:many);
+const when=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(String(v||''));return m?m[3]+'-'+m[2]+'-'+m[1]+(m[4]?' kl. '+m[4]+'.'+m[5]:''):''};
+const day=v=>when(v).split(' kl.')[0];
+const announce=m=>{if(window.CRM_UI)window.CRM_UI.announce(m)};
+const T={
+ 1:{t:'Samme instans flere gange',unit:c=>pl(c.count,'linje','linjer')+' · '+pl(c.groups,'instans','instanser'),
+  what:'Ciscos seneste eksport har den samme instans på flere rækker – fx efter en ombytning (RMA) med gammelt og nyt serienummer, eller en ren dublet. Programmet viser og tæller rækkerne hver for sig.',
+  todo:'Sammenlign serienumrene. Tjek i CCW-R, hvilken række der er den rigtige, og sæt kun status på den. Siden retter intet selv.'},
+ 2:{t:'Gammelt og nyt instansnummer på samme serienummer',unit:c=>pl(c.count,'linje','linjer')+' · '+pl(c.groups,'serienummer','serienumre'),
+  what:'Samme serienummer eller PAK har både et gammelt og et nyt instansnummer i Ciscos seneste eksport. Det sker typisk midt i en fornyelse af en licens (ACTIVE og SIGNED).',
+  todo:'Sæt status på den linje, du arbejder med. Tjek kommentaren, når Cisco har fjernet det gamle instansnummer.'},
+ 3:{t:'Én PMC-række koblet til flere Cisco-linjer',unit:c=>pl(c.count,'PMC-række','PMC-rækker')+' · '+pl(c.groups,'Cisco-linje','Cisco-linjer'),
+  what:'En række i PMC-arket passer til flere linjer hos Cisco på instans- eller serienummer. Status og kommentar fra PMC-rækken gælder så for dem alle.',
+  todo:'Tjek, om PMC-rækken har det rigtige instansnummer. Ret det i PMC-arket, hvis det er forkert.'},
+ 4:{t:'Linjer, der mangler hos Cisco eller i PMC',unit:c=>Number(c.count)===1?'linje':'linjer',
+  what:'Nogle linjer var ikke med i Ciscos seneste komplette eksport ("Ikke i seneste eksport"). Andre findes kun i PMC-arket og ikke hos Cisco ("Kun i PMC"). Intet er slettet.',
+  todo:'Tjek, om linjen er opsagt, fornyet under et nyt nummer eller mangler i eksporten. Spørg den, der importerer, hvis en hel kunde mangler.'},
+ 6:{t:'En lille fil blev behandlet som komplet eksport',unit:c=>(Number(c.count)===1?'linje':'linjer')+' markeret af den seneste import'+(c.groups?' · '+pl(c.groups,'kunde','kunder'):''),
+  what:'Den seneste import dækkede kun en del af kunderne, men blev brugt som komplet eksport. Så bliver de andre kunders linjer markeret "Ikke i seneste eksport".',
+  todo:'Bed den, der importerer, om at hente den fulde eksport fra CCW-R og importere den igen.'}};
+const PANEL={service:'#ciscoServicePanel',license:'#ciscoLicensePanel',subscription:'#ciscoSubPanel',pmc:'#pmcPanel',renewal:'#renewalPanel'};
+const WHERE={ccwr_service:'#ciscoServicePanel',ccwr_license:'#ciscoLicensePanel',ccwr_subscription:'#ciscoSubPanel',pmc:'#pmcPanel',renewal:'#renewalPanel'};
+const COUNT_EL={ccwr_service:'ccwr_service_count',ccwr_license:'ccwr_license_count',ccwr_subscription:'ccwr_subscription_count',renewal:'rnCount',pmc:'pmcSelectionStatus'};
+let dkNav=false,seq=0,last=null;
+function nav(href){dkNav=true;try{const a=document.querySelector('.sidebar a.nav-item[href="'+href+'"]');if(a)a.click();else location.hash=href}finally{setTimeout(()=>{dkNav=false},0)}}
+function linkLabel(c,l){
+ if(l.part==='stale')return {text:'Vis "Ikke i seneste eksport" i '+l.label,aria:'Vis '+pl(l.count,'linje','linjer')+' "Ikke i seneste eksport" i '+l.label};
+ if(l.part==='pmc_only')return {text:'Vis "Kun i PMC" i Fornyelsesoverblikket',aria:'Vis '+pl(l.count,'linje','linjer')+' "Kun i PMC" i Fornyelsesoverblikket'};
+ const what=c.id===3?pl(l.count,'PMC-række','PMC-rækker'):pl(l.count,'linje','linjer');
+ return {text:'Vis i '+l.label,aria:'Vis '+what+' i '+l.label+' – '+T[c.id].t}}
+function row(c,d){const t=T[c.id],nopmc=c.id===3&&!c.has_pmc;
+ const links=c.links.map((l,i)=>{const lb=linkLabel(c,l);return '<a href="'+H(PANEL[l.view]||'#')+'" data-dk-go="'+c.id+'" data-dk-i="'+i+'" aria-label="'+H(lb.aria)+'"><span>'+H(lb.text)+'</span><span>'+N(l.count)+'</span></a>'}).join('');
+ let none='Ingen linjer at vise.';
+ if(c.id===6&&!c.count)none=c.latest&&c.latest.length?'Ingen kunder mangler helt i Ciscos seneste eksport (seneste import: '+c.latest.map(x=>x.label+' '+day(x.imported)).join(' · ')+').':'Ingen import endnu.';
+ if(nopmc)none='PMC-arket er ikke importeret.';
+ const extra=c.id===4&&!c.has_pmc?'<span class="dk-none">Kun i PMC: PMC-arket er ikke importeret.</span>':'';
+ return '<li class="dk-item" data-dk="'+c.id+'"><div class="dk-num">'+(nopmc?'<small>PMC-arket er ikke importeret.</small>':'<b>'+N(c.count)+'</b><small>'+H(t.unit(c))+'</small>'+
+   (c.count?'<span class="crm-status status--pending">Tjek</span>':'<span class="crm-status status--neutral">Intet fundet</span>'))+'</div>'+
+  '<div class="dk-text"><h4 id="dkH'+c.id+'" tabindex="-1">'+H(t.t)+'</h4><p><b>Hvad betyder det?</b> '+H(t.what)+'</p><p><b>Hvad gør jeg?</b> '+H(t.todo)+'</p></div>'+
+  '<div class="dk-links">'+(links||'<span class="dk-none">'+H(none)+'</span>')+extra+'</div></li>'}
+function head(){return '<div class="dk-head"><div><h3 id="dkTitle">Datakontrol</h3><p class="hint">Her kan du se, hvor dataene ser mærkelige ud. Siden ændrer intet. Et klik viser linjerne i den almindelige visning, så du kan undersøge dem dér.</p><p class="dk-meta" id="dkMeta"></p></div>'+
+ '<button type="button" id="dkRefresh">Opdatér</button></div><div id="dkBody" aria-live="polite"></div>'}
+function render(d){const body=document.getElementById('dkBody'),meta=document.getElementById('dkMeta');if(!body)return;last=d;
+ meta.textContent=['Kontrolleret '+when(d.checked),...d.sources.map(s=>s.label+' '+day(s.imported))].join(' · ');
+ if(!d.has_data){const admin=document.getElementById('dkBlock').dataset.admin==='1';
+  body.innerHTML='<div class="dk-empty"><p><b>Der er ingen data at kontrollere endnu.</b> Datakontrollen ser på Ciscos CCW-R-eksport og PMC-arket. Ingen af dem er importeret.</p>'+
+   (admin?'<button type="button" id="dkGoImport">Gå til import</button>':'<p>Bed en administrator om at importere data.</p>')+'</div>';
+  const g=document.getElementById('dkGoImport');if(g)g.onclick=()=>{const z=document.getElementById('ccwrDrop');if(z){z.scrollIntoView({block:'center'});z.focus()}};return}
+ const hits=d.checks.filter(c=>c.count).length;
+ body.innerHTML=(hits?'':'<p class="crm-note status--booked dk-ok" role="status">Ingen fund. De '+d.checks.length+' kontroller fandt intet mærkeligt i dataene.</p>')+
+  '<ul class="dk-list">'+d.checks.map(c=>row(c,d)).join('')+'</ul>'+
+  '<p class="dk-foot">Du ser kun kontroller og linjer fra de dele af programmet, du har adgang til. Tallene er de samme som i listen, du klikker dig ind til.</p>'}
+async function load(refresh){const box=document.getElementById('dkBlock');if(!box)return;const my=++seq;
+ if(!document.getElementById('dkBody')){box.innerHTML=head();document.getElementById('dkRefresh').onclick=()=>load(true)}
+ const body=document.getElementById('dkBody');
+ if(!last||refresh)body.innerHTML='<p class="dk-wait" role="status"><span class="dk-spin" aria-hidden="true"></span>Kontrollerer data … Det kan tage op til et halvt minut med mange linjer. Du kan bruge resten af programmet imens.</p>';
+ if(refresh)announce('Kontrollerer data …');
+ try{const r=await fetch('/api/datakontrol'+(refresh?'?refresh=1':'')),d=await r.json();if(my!==seq)return;if(!r.ok)throw Error(d.error||'fejl');render(d);
+  if(refresh){const n=d.checks.filter(c=>c.count).length;announce('Datakontrol opdateret. '+(n?pl(n,'kontrol har','kontroller har')+' fund.':'Ingen fund.'))}}
+ catch(e){if(my!==seq)return;body.innerHTML='<p class="crm-update-bad" role="alert">Datakontrollen kunne ikke hentes. Prøv igen. Sker det igen, så kontakt en administrator. <a href="#" id="dkRetry">Prøv igen</a></p>';
+  const a=document.getElementById('dkRetry');if(a)a.onclick=e=>{e.preventDefault();load(true)}}}
+window.crmDkLoad=load;
+// Klik på et link: den eksisterende visning åbnes afgrænset (kun kontrollens nummer sendes – serveren finder linjerne)
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[data-dk-go]');if(!a||!last)return;e.preventDefault();
+ const c=last.checks.find(x=>String(x.id)===a.dataset.dkGo),l=c&&c.links[+a.dataset.dkI];if(!l)return;
+ const dk={check:c.id,label:T[c.id].t,focus:true};
+ if(l.view==='pmc'){window.pmcDk={...dk,param:'3'};if(typeof pmcGo!=='undefined')pmcGo=null;['pmcSearch','pmcEa','pmcOwner','pmcExpiry','pmcDateFrom','pmcDateTo'].forEach(id=>{const el=document.getElementById(id);if(el)el.value=''});
+  if(window.pmcCF&&window.pmcCF.reset)window.pmcCF.reset();if(typeof pmcOffset!=='undefined')pmcOffset=0;nav('#pmcPanel');if(typeof pmcLoad==='function')pmcLoad();return}
+ if(l.view==='renewal'){nav('#renewalPanel');if(window.rnDkGo)window.rnDkGo({...dk,kat:'pmc_only'});return}
+ nav(PANEL[l.view]);if(window.ccwrDkGo)window.ccwrDkGo(l.view,{...dk,param:l.part==='stale'?'':String(c.id),stale:(l.part==='stale'||c.id===6)?'1':''})});
+// Afgrænsningen huskes ikke, når siden forlades (et andet menupunkt)
+document.addEventListener('click',e=>{if(dkNav)return;const a=e.target.closest&&e.target.closest('.sidebar a.nav-item');if(!a)return;
+ ['service','license','subscription'].forEach(k=>{if(window.ccwrDkClear)window.ccwrDkClear(k,true)});
+ if(window.pmcDk){window.pmcDk=null;if(window.pmcLoadedOnce&&typeof pmcLoad==='function')pmcLoad()}
+ if(window.rnDkClear)window.rnDkClear(true)},true);
+// Mærket "Datakontrol: <overskrift> ✕" og "‹ Tilbage til Datakontrol" øverst i den afgrænsede visning
+window.crmDkShown=(where,dk,total)=>{const panel=document.querySelector(WHERE[where]);if(!panel)return;let bar=panel.querySelector(':scope > .dk-scope');
+ if(!dk){if(bar)bar.remove();return}
+ if(!bar){bar=document.createElement('div');bar.className='dk-scope';panel.prepend(bar)}
+ bar.innerHTML='<p class="dk-back"><a href="#settingsPanel" data-dk-back="'+dk.check+'">‹ Tilbage til Datakontrol</a></p><div class="dk-chipline"><span class="dk-chip status--info">Datakontrol: '+H(dk.label)+
+  ' <button type="button" data-dk-clear aria-label="Fjern afgrænsningen fra Datakontrol">✕</button></span><span class="hint" data-dk-count tabindex="-1">Viser '+pl(total,'linje','linjer')+' · afgrænset af Datakontrol</span></div>';
+ bar.querySelector('[data-dk-clear]').onclick=async()=>{const k=where.startsWith('ccwr_')?where.slice(5):where;
+  if(where.startsWith('ccwr_'))await window.ccwrDkClear(k,true);else if(where==='pmc'){window.pmcDk=null;await pmcLoad()}else if(window.rnDkClear)window.rnDkClear(true);
+  const el=document.getElementById(COUNT_EL[where]);if(el){el.setAttribute('tabindex','-1');el.focus()}announce('Afgrænsningen fra Datakontrol er fjernet')};
+ bar.querySelector('[data-dk-back]').onclick=e=>{e.preventDefault();nav('#settingsPanel');if(window.crmSettingsTab)window.crmSettingsTab('data');
+  const f=()=>{const h=document.getElementById('dkH'+dk.check);if(h){h.scrollIntoView({block:'center'});h.focus()}};setTimeout(f,60)};
+ if(dk.focus){dk.focus=false;const h=panel.querySelector('h2')||bar.querySelector('a');if(h){if(!h.hasAttribute('tabindex'))h.setAttribute('tabindex','-1');h.focus()}}};
+// CCW-R-forhåndsvisningen: advarsler for kontrol 1 og 6 (designspec afsnit 8). Standser ikke importen.
+window.crmDkPreviewHtml=res=>{if(!res)return '';const many=(res.k1||[]).length+(res.k6||[]).length>1;
+ const k1=(res.k1||[]).map(x=>'<div class="notice" role="note" data-dk-warn="1"><p><b>Samme instans flere gange: '+pl(x.lines,'linje','linjer')+' ('+pl(x.instances,'instans','instanser')+')'+(many?' i '+H(x.label):'')+'.</b></p>'+
+  '<p>Filen har den samme instans på flere rækker – fx efter en ombytning (RMA) eller en dublet. De gemmes og tælles hver for sig, som i dag. Efter importen kan de findes under Datakontrol.</p>'+
+  '<details><summary>Vis linjerne ('+N(x.lines)+')</summary><div class="dk-tbl"><table><thead><tr><th>Kunde</th><th>Produkt</th><th>Instans</th><th>Serienummer</th><th>Slut</th><th>Kilde</th></tr></thead><tbody>'+
+  x.rows.map(r=>'<tr><td>'+H(r.customer)+'</td><td>'+H(r.product)+'</td><td>'+H(r.instance)+'</td><td>'+H(r.serial)+'</td><td>'+H(day(r.end))+'</td><td>'+(r.stored?'Allerede gemt':'Filen')+'</td></tr>').join('')+
+  '</tbody></table></div>'+(x.lines>x.rows.length?'<small class="hint">Viser de første '+N(x.rows.length)+'.</small>':'')+'</details></div>').join('');
+ const k6=(res.k6||[]).map(x=>'<div class="notice" role="note" data-dk-warn="6"><p><b>Filen bruges som komplet eksport, men '+N(x.missing)+' af '+pl(x.known,'kendt kunde','kendte kunder')+' er ikke med.</b></p>'+
+  '<p>Deres '+pl(x.lines,'linje','linjer')+' ('+H(x.label)+') bliver markeret "Ikke i seneste eksport", når du importerer. Intet slettes. Er filen kun et udsnit af kunderne, så annullér og hent den fulde eksport i CCW-R.</p>'+
+  '<details><summary>Vis kunderne ('+N(x.missing)+')</summary><div class="dk-tbl"><table><thead><tr><th>Kunde</th><th>Linjer</th></tr></thead><tbody>'+
+  x.customers.map(r=>'<tr><td>'+H(r.name||'(uden navn)')+'</td><td>'+N(r.lines)+'</td></tr>').join('')+'</tbody></table></div>'+(x.missing>x.customers.length?'<small class="hint">Viser de første '+N(x.customers.length)+'.</small>':'')+'</details></div>').join('');
+ return k1+k6};
+})();
 </script>
 </body></html>

@@ -213,6 +213,24 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Datakontrol – #208 (ejerens beslutninger 01-11-2026, v1.46.0)
+
+- Første version: kontrol 1, 2, 3, 4 og 6. Kontrol 5 (subscriptions, hvor kilderne er uenige) udsat – kræver, at hver kildes
+  værdi gemmes særskilt.
+- Placering A: kassen Datakontrol øverst i fanen Data og import; fanen vises også for alle med Se-adgang til Fornyelsesoverblik
+  eller Subscriptions (uden administrator kun Datakontrollen). Fanen "Skal rettes" er uændret.
+- Kun aflæsning, ingen egne regler: tallet = listen efter klik. CCW-R-forhåndsvisningen advarer om kontrol 1 og 6 hver gang
+  (ingen grænse) og standser ikke importen.
+- Implementeringsvalg (forelagt i PR'en): minor-linjer er ikke med i kontrol 1 og 2 (tæller ikke selv).
+- Kontrol 6 (rettet efter review AFL-212-2 og -4): de linjer, den seneste komplette import med forsvundne linjer markerede
+  "Ikke i seneste eksport", fordi hele kunden manglede – læst af importens egen historik (`ccwr_history` 'gone', som kun en
+  komplet import skriver), uanset hvilken import der sidst så linjen. Partielle importer flytter ikke fundet; det står, indtil en
+  ny komplet import markerer linjer. Forhåndsvisningen bruger præcis de rækker og kendte kunder, importen regner med (Line
+  Category, #200-frasortering af filen og af gemte nul-linjer uden brugerdata). Ingen ny lagring.
+- Set under review (ikke rettet her, uden for #208): forhåndsvisningens eksisterende felt "partial" ("Filen ser ud til kun at dække
+  enkelte kunder …") tæller kunder fra Services' minor-linjer uden Service SKU, som importen frasorterer (#200). Importen selv
+  og Datakontrollens advarsel bruger de rækker, der faktisk indlæses.
+
 ## Booket (Cisco) – #204 (ejerens beslutninger 01-11-2026, v1.45.0)
 
 - Valg A: en SIGNED-række for næste periode i Ciscos eksport gør linjens nuværende periode til Booket, vist som
