@@ -68,6 +68,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('basket_quote_test', [], ()),   # #75 PR B (v1.38.0): tilbud fra gentegningskladde   # #74 PR 2 (v1.37.0): sammenhold gentegningskladde med CCWR-eksport
     ('booked_cov_test', [], ()),   # #88 del 1 (v1.37.1): "Booket til <dato> – afventer Cisco"
     ('portal_scope_test', [], ()),   # #95 fase B1 (v1.39.0): kundeportalens afgrænsning
+    ('portal_219_test', [], ()),   # #219 (v1.47.0): login-forhåndsvisning og Overblik – serverdelen
     ('list_price_test', [], ()),   # #89 (rettet 26-10-2026): listepris, rabat pr. linje og ingen kostpris i kundefiler
     ('renewal_b1_test', [], ()),   # #146 Del A (v1.39.3): Fornyelsesoverblik B1 – faner, opgavekort, filterpanel (serverdelen)
     ('subs_b1_test', [], ()),   # #146 Del B (v1.39.4): Subscriptions B1 – Mine aftaler, kilde, nøgletal = liste (serverdelen)
@@ -143,6 +144,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('datakontrol_208_ui_test', [], (S, F, B)),    # #208: Datakontrol – placering A, adgang pr. modul, Se som, klik/✕/Tilbage, advarsler i CCW-R, 375 px – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
+    ('portal_219_ui_test', [], (S, F, B)),        # #219 (v1.47.0): "Log ind i kundeportal" – login-forhåndsvisning og Overblik, 375 px – egen tom database
     # Fælles gruppe fra tom database: testene herunder tåler hinandens data, men ikke rettighedsændringer fra
     # access_test/teams-testene (de giver 403 "Uden valgt profil …"). Derfor starter gruppen altid med frisk database.
     ('fx_test', [], (S, F, B)),

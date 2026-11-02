@@ -670,6 +670,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | QS-listen (#214, v1.46.0): matchtilstand (alle tilstande + uenighed med PMC), nøgletal = liste, gammel/ny fil, flyttede kolonner, Debitor Nummer som tekst med nuller, gentagen import, Kun i QS tæller ikke, ingen kobling på navn/nummer, intet skrives ved aflæsning; brugerfladen: menupunkt, tom tilstand, rettigheder (403 på liste/værdier/kolonnevalg), filtre, filtermærker, firmaklik, Kolonner … pr. profil, Find enheden, links fra Data og import, Min menu, 375 px; hastighed med stor QS-fil | `python tests/qs_214_test.py` · `python tests/qs_214_speed_test.py` (stor: `python tests/qs_214_speed_test.py 300000`) · med server (tom database): `python tests/qs_214_ui_test.py` · regression: `python tests/qs_ui_test.py` |
 | QS-feltet Debitor Nummer (#185, v1.44.0): ny fil med nummer, gammel fil uden, genimport, tom celle, ændring logges, flyttet/ukendt kolonne, migration af database fra før feltet, forhåndsvisning fra før feltet, ingen match på nummeret | `python tests/qs_185_test.py` |
 | Kundeportal, model og kunde-API (#95 fase B1, v1.39.0) | `python tests/portal_scope_test.py` · med server (tom database): `python tests/portal_http_test.py` · `python tests/portal_ui_test.py` (B2: fanen Kundeportal og "Vis som kunde") |
+| Kundeportal trin 1 (#219, v1.47.0): "Log ind i kundeportal" – konti kun under GU'en (konto under to GU'er/anden GU udelades), manipuleret GU/konto, kategoriregel (Subscription Number / licens / service med serienummer), ingen priser i svaret, Kræver din opmærksomhed, faner, kontovalg, intet i `portal_users`/`portal_grants`, aktivitetslog; brugerfladen: knap kun i fanen Kundeportal med ret, adgangskoden sendes aldrig, Vis linjerne, piletaster, Escape, Log ud/Luk, "Vis som kunde" uændret, 375 px | `python tests/portal_219_test.py` · med server (tom database): `python tests/portal_219_ui_test.py` · regression: `python tests/portal_scope_test.py` · `python tests/portal_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
 | Forsidens hastighed (#84, v1.35.3) | `python tests/home_speed_test.py` (stor: `python tests/home_speed_test.py 300000`) · med server: `python tests/home_speed_ui_test.py` |
@@ -838,6 +839,22 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   subscription-ID på en tildelt konto. Kontakten er en fælles teamadresse, aldrig en navngiven medarbejder. Interne
   medarbejdere ser kundevisningen kun via "Vis som kunde" i kundekartoteket. Kun opdigtede kundebrugere i test; loggen
   gemmer kun ID'er. Tildelinger og kundebrugere slettes aldrig (markeres fjernet/tilbagekaldt med årsag).
+  **Login-forhåndsvisning (#219, v1.47.0, ejerens godkendelse 02-11-2026):** knappen "Log ind i kundeportal" i fanen
+  Kundeportal er den eneste indgang (ret `portal`, se eller rette). Login-siden er kun en visning: adgangskodefeltet har intet
+  `name`, læses aldrig og sendes aldrig til serveren; det er ingen genvej uden om `auth.py`. Ruten `/api/portal/login-preview`
+  (`portal.preview_login`/`portal.overview`, i `VIEW_POST_OK`/`VIEW_OK`) bygger svaret kun af `OVERVIEW_FIELDS` – ingen priser
+  eller interne felter. UNDTAGELSE kun for denne medarbejdervisning: kontolisten = alle nuværende konti, der i Ciscos seneste
+  data kun ligger under GU'en (`portal.preview_accounts` = `gu_accounts` med `assignable`); browserens kontovalg kan kun
+  indsnævre den. Den fiktive bruger gemmes ikke, og der oprettes ingen tildelinger; "Log ind" logges som
+  `portal_login_preview` (entity `portal_gu`, kun GU-ID). `allowed_accounts` for rigtige kundebrugere er uændret.
+  GU'en bindes server-side (review AFL-221-2): kun "Log ind" (`start: true`, kræver også Se på kundekartoteket) vælger GU'en
+  via `portal.start_preview`, som giver en nøgle knyttet til login-sessionen (kun i hukommelsen, højst 8 timer). Alle øvrige
+  kald går gennem `portal.preview_view` og bruger KUN nøglens GU; en GU i forespørgslen bruges aldrig. Rettighedsmodellen har
+  ingen ret pr. kunde (ret `portal` gælder alle kunder). **Ejerens beslutning 02-11-2026 (review AFL-221-5):** en medarbejder
+  med ret til kundeportalen og Se på kundekartoteket må starte en logget forhåndsvisning for enhver GU. Adgang pr. kunde er
+  ikke besluttet.
+  Kategoriregel (AFL-I95-19, `portal.kind_of`): Subscription Number (subscription-linje eller kontrakt SUB/SR) → Subscriptions;
+  ellers Ciscos licenslinjer → Licenser; ellers Ciscos servicelinjer → Enheder og service. Område fra `ea_engine.classify_arch`.
 - **Kundetilbud og kostpris (#89, ejerens korrektion 26-10-2026):** Ateas kostpris, Ciscos indkøbsrabat, DB og DG kommer
   aldrig i en kundeleverance (Excel, PDF, forhåndsvisning – heller ikke skjulte kolonner, faner, formler eller metadata).
   Kundetilbuddets ekstra kolonner findes kun i `app.list_columns` (Prorated List Price og Rabat %, kun med `quotes.show_list`

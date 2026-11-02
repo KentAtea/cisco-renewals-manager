@@ -33,7 +33,7 @@ import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.46.0'
+VERSION='1.47.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -1582,7 +1582,7 @@ class Handler(BaseHTTPRequestHandler):
  # Under administratorens brugerskift ("Se som …") er alt skrivebeskyttet. Kun disse POST-kald ændrer intet og er tilladt
  # (beregning, Excel af det viste koblingsresultat, kundeportalens visning). Eksport er visning (ejerens beslutning 30-10-2026).
  VIEW_POST_OK={'/api/calculate','/api/link-report/xlsx','/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts',
-               '/api/auth/touch','/api/auth/view-as/stop'}
+               '/api/portal/login-preview','/api/auth/touch','/api/auth/view-as/stop'}
  def session(self,allow_temp=False):
   """Slå forespørgslens login-session op (cookie). Serveren afgør medarbejder, rolle og rettigheder ved HVERT kald;
   profilnavnet fra browseren bruges ikke."""
@@ -1744,7 +1744,7 @@ class Handler(BaseHTTPRequestHandler):
    log_failure('quote_sync',exc)
    return {'error':'Tilbuddet er gemt, men Fornyelsesoverblikket kunne ikke opdateres. Gem tilbuddet igen om lidt. Se Systemloggen.'}
 
- PORTAL_READ={'/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts'}
+ PORTAL_READ={'/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts','/api/portal/login-preview'}
  PORTAL_WRITE={'/api/portal/user/create','/api/portal/user/revoke','/api/portal/grants/preview','/api/portal/grants/save','/api/portal/contact'}
  def portal_post(self,p):
   """#95: kundeportalens ruter. Alle er POST (sikkerhedsnøgle og aktør i loggen). Kræver at rettighederne er slået til og
@@ -1768,6 +1768,16 @@ class Handler(BaseHTTPRequestHandler):
     if p=='/api/portal/view':
      args={k:data.get(k,'') for k in ('q','account','window','coverage')}
      res=portal.preview_as_customer(c,actor,data.get('user'),args)
+    elif p=='/api/portal/login-preview':   # #219: intern forhåndsvisning – kontolisten afgøres KUN af GU'en på serveren
+     args={k:data.get(k,'') for k in ('q','status','expiry','tab','sort','limit')}
+     args['accounts']=data.get('accounts') if isinstance(data.get('accounts'),list) else []
+     owner=auth.cookie_sid(self.headers)   # review AFL-221-2: nøglen gælder kun denne login-session
+     if data.get('start') is True:   # "Log ind" fra kundekartoteket: kræver også se-ret til kundekartoteket
+      try:users.require(c,nm,'customers','view')
+      except users.Forbidden as e:
+       c.execute('ROLLBACK');self.respond(403,{'error':str(e),'forbidden':True});return
+      res=portal.start_preview(c,actor,owner,data.get('gu'),args)
+     else:res=portal.preview_view(c,owner,data.get('preview'),args)   # GU'en kommer kun fra nøglen – en indsendt GU bruges ikke
     elif p=='/api/portal/device':res=portal.device(c,data.get('user'),data.get('id'))
     elif p=='/api/portal/users':res=portal.list_users(c,data.get('gu',''))
     elif p=='/api/portal/accounts':res={'accounts':portal.gu_accounts(c,data.get('gu',''))}

@@ -86,6 +86,8 @@ CATALOG = {
     'portal_user_revoked': 'Kundebruger tilbagekaldt (kundeportal)',
     'portal_access_changed': 'Kundebrugers adgang til kundekonti ændret',
     'portal_preview': 'Vist som kunde (kundeportal)',
+    # #219 (v1.47.0): intern login-forhåndsvisning fra kundekartoteket – kun medarbejder og GU (ID'er)
+    'portal_login_preview': 'Logget ind i kundeportalens forhåndsvisning (intern)',
     'deadline_extended': 'Behandlingsfrist forlænget',
     'deadline_carried': 'Behandlingsfrist overført ved flytning',
     # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
@@ -106,11 +108,11 @@ CATALOG = {
 SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', 'system': 'System'}
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.
 ENTITY_FUNC = {'line': 'renewal', 'pmc_line': 'renewal', 'subscription': 'subs', 'quote': None, 'basket': 'renewal',
-               'portal_user': 'portal'}   # #95: kundebrugerens historik kræver se-ret til kundeportalen
+               'portal_user': 'portal', 'portal_gu': 'portal'}   # #95/#219: kundebrugerens historik kræver se-ret til kundeportalen
 ENTITY_LABELS = {'line': 'Fornyelseslinje', 'pmc_line': 'PMC-linje', 'subscription': 'Subscription', 'quote': 'Tilbud',
                  'import': 'Import', 'export': 'Eksport', 'user': 'Bruger', 'role': 'Rolle', 'team': 'Team', 'customer': 'Kunde', 'koncern': 'Koncern',
                  'target': 'Kvartalsmål', 'setting': 'Indstilling', 'ea': 'EA', 'basket': 'Gentegningskladde',
-                 'portal_user': 'Kundebruger'}
+                 'portal_user': 'Kundebruger', 'portal_gu': 'Kundeportal (GU)'}
 
 _ctx = threading.local()
 # Felternes egne grænser er 3.000 tegn (kommentar, note, status). Før/efter gemmes med hele værdien op til VALUE_MAX;

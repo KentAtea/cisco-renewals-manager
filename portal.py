@@ -25,7 +25,10 @@ import datetime
 import hashlib
 import json
 import re
+import secrets
 import sqlite3
+import threading
+import time
 
 import activity
 
@@ -427,3 +430,253 @@ def save_grants(c, actor, user_id, accounts_after, reason, key):
                      actor=actor)
     return p
 
+
+
+# ---------------------------------------------------------------- #219: login-forhåndsvisning (trin 1 af fase C)
+# Kun intern forhåndsvisning for en medarbejder med ret til kundeportalen (ejerens godkendelse 02-11-2026, #219).
+# Den fiktive bruger gemmes ikke i portal_users, og der oprettes ingen portal_grants. Kontolisten er en UNDTAGELSE, der kun
+# gælder denne forhåndsvisning: alle nuværende konti, der i Ciscos seneste data KUN ligger under den valgte GU (som
+# gu_accounts → assignable). For rigtige kundebrugere er allowed_accounts uændret den eneste afgrænsning.
+PREVIEW_USER = 'Kundeadministrator (forhåndsvisning)'
+# Faste kundefelter i Overblikket – intet andet må med (ingen priser, DG, kostpris, PMC/QS, interne statusser).
+OVERVIEW_FIELDS = ('id', 'product', 'description', 'kind', 'area', 'sub_number', 'serial', 'instance', 'service_level',
+                   'start', 'end', 'ldos', 'account', 'company', 'quantity', 'ea', 'status', 'days')
+KIND_SUB, KIND_LIC, KIND_SVC = 'Subscriptions', 'Licenser', 'Enheder og service'
+AREA_LABELS = {'collaboration': 'Collaboration', 'networking': 'Network', 'security': 'Security'}
+AREA_OTHER = 'Øvrige'
+TABS = ('all', 'collaboration', 'network', 'security', 'ea', 'subscriptions', 'other')
+STATUS_LABELS = ('Aktiv', 'Udløber', 'Udløbet', 'Under EA', 'Ikke oplyst')
+EXPIRY = ('u30', 'u90', 'x90', 'x', 'missing')
+PAGE = 200
+MAX_ROWS = 5000
+SORTS = ('end', '-end')
+_SUB_PREFIX = ('SUB', 'SR')
+
+
+def preview_accounts(c, gu):
+    """Konti i forhåndsvisningen: kun konti, der i Ciscos seneste data ligger under GU'en og KUN under den."""
+    return [{'account': a['account'], 'company': a['company']} for a in gu_accounts(c, gu) if a['assignable']]
+
+
+def sub_number(category, contract):
+    """Subscription Number (AFL-I95-19): Ciscos subscription-linjer og linjer, hvis kontrakt er et Sub-/SR-nummer
+    (samme genkendelse som ccwr_lines.classify og eastate)."""
+    contract = str(contract or '').strip()
+    if category == 'subscription' or contract.upper().startswith(_SUB_PREFIX):
+        return contract
+    return ''
+
+
+def kind_of(category, contract):
+    """Kategoriregel (AFL-I95-19): Subscription Number → Subscriptions; ellers Ciscos licenslinjer → Licenser;
+    ellers Ciscos servicelinjer → Enheder og service – også hardware med serie- og instansnummer."""
+    if sub_number(category, contract):
+        return KIND_SUB
+    return KIND_LIC if category == 'license' else KIND_SVC
+
+
+def _status(end, ea, today, tday):
+    """Kundestatus – tekst + farve, ingen interne statusser. Returnerer (status, dage til udløb eller None)."""
+    if not end:
+        return 'Ikke oplyst', None
+    try:
+        days = (datetime.date.fromisoformat(end) - tday).days
+    except ValueError:
+        return 'Ikke oplyst', None
+    if days < 0:
+        return 'Udløbet', days
+    if ea:
+        return 'Under EA', days
+    return ('Udløber' if days <= 90 else 'Aktiv'), days
+
+
+def _overview_lines(c, accounts, today):
+    """Hovedlinjer (service, licens, subscription) på konti i forhåndsvisningen. Kun felterne i OVERVIEW_FIELDS."""
+    if not accounts:
+        return []
+    import eastate      # lokal import: EA-genkendelsen er den samme som resten af programmets
+    import ea_engine
+    v = _variants(accounts)
+    sql = (f"SELECT line_key, category, product, description, product_sub_type, service_level, contract_id, related_sub_id, "
+           f"serial, instance, start_date_iso, end_date_iso, last_date_of_support_iso, end_customer_id, end_customer_name, "
+           f"quantity, status FROM ccwr_lines WHERE end_customer_id IN ({','.join('?' * len(v))}) AND in_latest=1 "
+           f"AND category IN ('service','license','subscription') AND LOWER(COALESCE(major_minor,''))<>'minor'")
+    rows = c.execute(sql, v).fetchall()
+    tday = datetime.date.fromisoformat(today)
+    # EA-subscriptions blandt kontiens egne linjer (samme regel som eastate.load – kun på de viste konti)
+    ea_subs = set()
+    for r in rows:
+        sn = sub_number(r[1], r[6])
+        offer = ' '.join(str(x or '') for x in (r[2], r[5], r[3])).upper()
+        if sn and eastate.EA_SUB_RX.search(offer) and str(r[16] or '').upper() in eastate.ACTIVE:
+            ea_subs.add(sn.upper())
+    out = []
+    for (key, cat, prod, desc, subtype, lvl, contract, rel, serial, inst, start, end, ldos, ec, ecn, qty, _st) in rows:
+        sn = sub_number(cat, contract)
+        ea = bool((sn and sn.upper() in ea_subs) or (str(rel or '').strip().upper() in ea_subs and str(rel or '').strip())
+                  or str(lvl or '').strip().upper() == 'EAEMB')
+        arch = ea_engine.classify_arch(prod, subtype, desc, lvl)
+        e = _iso(end)
+        status, days = _status(e, ea, today, tday)
+        out.append({'id': key, 'product': str(prod or ''), 'description': str(desc or ''), 'kind': kind_of(cat, contract),
+                    'area': AREA_LABELS.get(arch, AREA_OTHER), 'sub_number': sn, 'serial': str(serial or ''),
+                    'instance': str(inst or ''), 'service_level': str(lvl or '').strip(), 'start': _iso(start), 'end': e,
+                    'ldos': _iso(ldos), 'account': norm_account(ec), 'company': str(ecn or ''),
+                    'quantity': str(qty or '').strip(), 'ea': ea, 'status': status, 'days': days})
+    return out
+
+
+def _missing(d):
+    """"Mangler serviceoplysninger": ingen slutdato, eller en linje under Enheder og service uden servicelevel."""
+    return not d['end'] or (d['kind'] == KIND_SVC and not d['service_level'])
+
+
+def _expiry_match(d, exp):
+    days = d['days']
+    if exp == 'missing':
+        return _missing(d)
+    if days is None:
+        return False
+    return {'u30': 0 <= days <= 30, 'u90': 0 <= days <= 90, 'x90': -90 <= days < 0, 'x': days < 0}.get(exp, True)
+
+
+def _tab_match(d, tab):
+    if tab == 'collaboration':
+        return d['area'] == 'Collaboration'
+    if tab == 'network':
+        return d['area'] == 'Network'
+    if tab == 'security':
+        return d['area'] == 'Security'
+    if tab == 'ea':
+        return d['ea']
+    if tab == 'subscriptions':
+        return d['kind'] == KIND_SUB
+    if tab == 'other':
+        return d['area'] == AREA_OTHER
+    return True
+
+
+def _q_match(d, q):
+    return not q or any(q in str(d[k]).casefold() for k in ('product', 'description', 'serial', 'instance', 'sub_number',
+                                                            'company', 'account'))
+
+
+def overview(c, gu, args=None, today=None):
+    """Overblikket (tavle E1) for forhåndsvisningen. Al afgrænsning sker her: kontolisten kommer KUN fra GU'en
+    (preview_accounts); browserens kontovalg kan kun indsnævre den. Svaret har kun kundefelter – ingen priser."""
+    args = args or {}
+    today = (today or datetime.date.today()).isoformat()
+    gu = str(gu or '').strip()
+    accounts = preview_accounts(c, gu)
+    allowed = [a['account'] for a in accounts]
+    chosen = args.get('accounts')
+    if isinstance(chosen, list) and chosen:
+        want = {norm_account(a) for a in chosen[:500]}
+        shown = [a for a in allowed if a in want]   # en konto uden for listen giver blot ingen linjer
+    else:
+        shown = list(allowed)
+    lines = _overview_lines(c, shown, today)
+    ea_ids = {d['sub_number'].upper() for d in lines if d['ea'] and d['sub_number']}
+    ea_ids |= {e['sub_id'].upper() for e in _ea(c, shown)}
+    counts = {'devices': sum(1 for d in lines if d['kind'] == KIND_SVC),
+              'subscriptions': sum(1 for d in lines if d['kind'] == KIND_SUB),
+              'licenses': sum(1 for d in lines if d['kind'] == KIND_LIC),
+              'ea': len(ea_ids),
+              'u90': sum(1 for d in lines if _expiry_match(d, 'u90'))}
+    attention = []
+    u30 = [d for d in lines if _expiry_match(d, 'u30')]
+    if u30:
+        attention.append({'key': 'u30', 'n': len(u30), 'first': min(d['end'] for d in u30),
+                          'days': min(d['days'] for d in u30)})
+    x90 = [d for d in lines if _expiry_match(d, 'x90')]
+    if x90:
+        attention.append({'key': 'x90', 'n': len(x90), 'last': max(d['end'] for d in x90)})
+    miss = [d for d in lines if _missing(d)]
+    if miss:
+        attention.append({'key': 'missing', 'n': len(miss)})
+    # filtre
+    q = str(args.get('q', '') or '').strip().casefold()[:200]
+    status = str(args.get('status', '') or '')
+    exp = str(args.get('expiry', '') or '')
+    tab = str(args.get('tab', '') or 'all')
+    tab = tab if tab in TABS else 'all'
+    base = [d for d in lines if _q_match(d, q)]
+    if status in STATUS_LABELS:
+        base = [d for d in base if d['status'] == status]
+    if exp in EXPIRY:
+        base = [d for d in base if _expiry_match(d, exp)]
+    tabs = {t: sum(1 for d in base if _tab_match(d, t)) for t in TABS}
+    rows = [d for d in base if _tab_match(d, tab)]
+    sort = str(args.get('sort', '') or 'end')
+    sort = sort if sort in SORTS else 'end'
+    rows.sort(key=lambda d: (d['end'] or '9999-99-99', d['company'], d['product'], d['id']), reverse=(sort == '-end'))
+    try:
+        limit = max(PAGE, min(MAX_ROWS, int(args.get('limit') or PAGE)))
+    except (TypeError, ValueError):
+        limit = PAGE
+    shown_rows = [{k: d[k] for k in OVERVIEW_FIELDS} for d in rows[:limit]]
+    return {'user': {'name': PREVIEW_USER}, 'gu': gu, 'accounts': accounts, 'shown': shown, 'counts': counts,
+            'attention': attention, 'tabs': tabs, 'tab': tab, 'sort': sort, 'rows': shown_rows, 'total': len(rows),
+            'limit': limit, 'contact': contact(c), 'updated': _freshness(c), 'today': today}
+
+
+# Review AFL-221-2 (P1): serveren ved ikke, hvilket kundekort der er åbent i browseren, og retten til kundeportalen gælder alle
+# kunder (designspec F1). Derfor bindes forhåndsvisningen til en servervalideret kontekst: "Log ind" (start_preview) vælger
+# GU'en én gang, logger det og giver en nøgle, der kun gælder for den samme login-session. Alle senere kald (filtre, faner,
+# kontovalg, "Vis flere") bruger KUN nøglens GU – en GU i forespørgslen bruges aldrig. Nøglerne ligger kun i hukommelsen.
+PREVIEW_TTL = 8 * 3600          # som den længste login-session (#183)
+PREVIEW_MAX_PER_OWNER = 20
+_previews = {}
+_previews_lock = threading.Lock()
+
+
+def _owner_key(owner):
+    return hashlib.sha256(str(owner or '').encode()).hexdigest()
+
+
+def _prune(now):
+    for k in [k for k, r in _previews.items() if now - r['ts'] > PREVIEW_TTL]:
+        _previews.pop(k, None)
+
+
+def start_preview(c, actor, owner, gu, args=None, today=None):
+    """"Log ind" i forhåndsvisningen: GU'en skal findes i Ciscos seneste data. Logger handlingen (medarbejder, GU og tidspunkt
+    – kun ID'er) og returnerer Overblikket med en ny nøgle ('preview'). Intet skrives i portal_users/portal_grants."""
+    gu = str(gu or '').strip()[:100]
+    if not owner or not gu or not gu_accounts(c, gu):
+        raise NotFound('Kunden findes ikke i Ciscos seneste data')
+    token = secrets.token_urlsafe(24)
+    now = time.time()
+    ok = _owner_key(owner)
+    with _previews_lock:
+        _prune(now)
+        mine = sorted((r['ts'], k) for k, r in _previews.items() if r['owner'] == ok)
+        for _, k in mine[:max(0, len(mine) - PREVIEW_MAX_PER_OWNER + 1)]:
+            _previews.pop(k, None)
+        _previews[token] = {'owner': ok, 'gu': gu, 'ts': now}
+    activity.log(c, 'portal_login_preview', 'portal_gu', gu, actor=actor)
+    return dict(overview(c, gu, args, today), preview=token)
+
+
+def preview_view(c, owner, token, args=None, today=None):
+    """Filtre, faner og kontovalg i en startet forhåndsvisning. GU'en kommer KUN fra nøglen; en ukendt, udløbet eller
+    andens nøgle svarer som "findes ikke". Logger ikke."""
+    now = time.time()
+    with _previews_lock:
+        _prune(now)
+        r = _previews.get(str(token or '')[:100])
+        if not r or not owner or r['owner'] != _owner_key(owner):
+            raise NotFound('Forhåndsvisningen er udløbet – luk den og log ind igen')
+        gu = r['gu']
+    return dict(overview(c, gu, args, today), preview=str(token))
+
+
+def end_previews(owner=None):
+    """Glem nøglerne (alle eller én sessions) – fx i test."""
+    with _previews_lock:
+        if owner is None:
+            _previews.clear()
+        else:
+            ok = _owner_key(owner)
+            for k in [k for k, r in _previews.items() if r['owner'] == ok]:
+                _previews.pop(k, None)

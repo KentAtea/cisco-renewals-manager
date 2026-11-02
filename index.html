@@ -2632,7 +2632,7 @@ const userOf=id=>P.users.find(u=>u.id===Number(id));
 
 /* ---------------- Administration (fanen Kundeportal) ---------------- */
 async function mount(pane,d){P.gen++;P.d=d;P.edit=null;P.users=[];P.accounts=[];
- pane.innerHTML=`<div class="pt-admin" id="ptAdmin"><p class="hint kc360-hint">Kundebrugere under Cisco GU <b>${esc(d.gu)}</b>. Adgang gives pr. Cisco-kundekonto og vælges aktivt: GU'en giver ingen adgang, og nye konti kommer ikke med af sig selv. Kunden ser kun Ciscos data for de tildelte konti. <b>Testfase:</b> kun opdigtede kundebrugere – ingen kunde kan logge ind.</p><div id="ptBody"><p class="hint">Henter…</p></div><p id="ptMsg" class="hint" role="status" aria-live="polite"></p></div>`;
+ pane.innerHTML=`<div class="pt-admin" id="ptAdmin"><p class="hint kc360-hint">Kundebrugere under Cisco GU <b>${esc(d.gu)}</b>. Adgang gives pr. Cisco-kundekonto og vælges aktivt: GU'en giver ingen adgang, og nye konti kommer ikke med af sig selv. Kunden ser kun Ciscos data for de tildelte konti. <b>Testfase:</b> kun opdigtede kundebrugere – ingen kunde kan logge ind.</p><div class="pt-login-preview"><button type="button" data-pt="login">Log ind i kundeportal</button><span class="hint">Intern forhåndsvisning: sådan ser login og Overblik ud for kunden – med alle konti, der kun ligger under denne GU. Intet rigtigt kundelogin.</span></div><div id="ptBody"><p class="hint">Henter…</p></div><p id="ptMsg" class="hint" role="status" aria-live="polite"></p></div>`;
  const root=$('ptAdmin');root.addEventListener('click',onClick);root.addEventListener('submit',onSubmit);root.addEventListener('change',onChange);
  await load()}
 async function load(){const b=$('ptBody');if(!b||!P.d)return false;const gen=P.gen,gu=P.d.gu;
@@ -2674,6 +2674,7 @@ function render(){const b=$('ptBody');if(!b)return;const can=level()==='edit';
   (can?`<form class="pt-form" data-pt-form="contact"><p class="hint">Brug teamets fælles postkasse – aldrig en medarbejders egen adresse. Gælder for alle kundebrugere.</p><div class="pt-row"><label>Navn<input name="label" maxlength="80" required value="${esc(P.contact.label)}" placeholder="Fx Cisco Renewal-teamet"></label><label>Fælles e-mail<input name="email" type="email" maxlength="200" required value="${esc(P.contact.email)}"></label><label>Årsag<input name="reason" maxlength="300" required autocomplete="off"></label><button type="submit" class="primary">Gem kontakt</button></div></form>`:'')+`</section>`}
 function focusLater(sel){setTimeout(()=>{const x=document.querySelector(sel);if(x)x.focus()},0)}
 async function onClick(e){const t=e.target.closest('[data-pt]');if(!t)return;const a=t.dataset.pt,u=userOf(t.dataset.user);
+ if(a==='login'){if(window.crmPortalLogin&&P.d)window.crmPortalLogin.open(P.d,t);return}   // #219: intern login-forhåndsvisning
  if(a==='view'){openCustomer(u,t);return}
  if(a==='cancel'){const back=P.edit;P.edit=null;render();if(back)focusLater(`#ptAdmin [data-pt="${back.kind}"][data-user="${back.user}"]`);return}
  if(a==='grants'&&u){P.edit={kind:'grants',user:u.id,sel:new Set(u.grants.map(g=>g.account)),preview:null,rev:0};msg('');render();focusLater('.pt-grants-form input[type=checkbox]:not([disabled])');return}
@@ -4725,7 +4726,7 @@ dialog.crm-auth-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-auth-dlg .row{di
  const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
  const RO_TEXT=VA?`Du kan ikke ændre noget, mens du ser programmet som ${VA.name}. Vælg Tilbage til mig øverst for at arbejde som dig selv.`:'';
  // Kald, der ikke ændrer noget, og derfor må sendes under "Se som …" (samme liste som serverens VIEW_POST_OK)
- const VIEW_OK=['/api/calculate','/api/link-report/xlsx','/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts','/api/auth/touch','/api/auth/view-as/stop','/api/auth/logout','/api/auth/state'];
+ const VIEW_OK=['/api/calculate','/api/link-report/xlsx','/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts','/api/portal/login-preview','/api/auth/touch','/api/auth/view-as/stop','/api/auth/logout','/api/auth/state'];
 
  // ---------- toplinjen ----------
  window.crmAuthBar=()=>`<span class="crm-auth">${S0.is_admin&&!VA?'<button type="button" class="secondary" id="crmViewAs" aria-haspopup="dialog" aria-expanded="false"><svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Se som …</button>':''}<button type="button" class="crm-auth-me" id="crmAuthMe" title="Min profil">${E(S0.name)} (${E(S0.initials)})</button><button type="button" class="secondary" id="crmLogout">Log ud</button></span>`;
@@ -5877,6 +5878,229 @@ window.crmDkPreviewHtml=res=>{if(!res)return '';const many=(res.k1||[]).length+(
  // Data og import → QS-listen med Matchtilstand valgt (ejerens valg "én QS-liste")
  window.qsListOpen=m=>{S.want=m||'';if(S.built){if(S.cf)S.cf.reset();$('qsQ2').value='';$('qsExpiry').value=''}const a=document.querySelector('.sidebar a.nav-item[href="#qsPanel"]');if(a&&!a.hidden&&!a.closest('[hidden]'))a.click();else{setAppView('qslist','#qsPanel');history.replaceState(null,'','#qsPanel');qsListLoad()}};
  if(location.hash==='#qsPanel')setTimeout(()=>window.qsListLoad(),0);
+})();
+</script>
+<style id="cp-219">/* #219 (v1.47.0): kundeportal trin 1 – intern login-forhåndsvisning og Overblik (designspec AFL-I95-18 tavle A1, E1, A2).
+   Kun Atea-tokens. Fuld skærm i en <dialog> over programmet; båndet øverst siger altid, at det er en forhåndsvisning. */
+.cp-dialog{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--color-grey-25);color:var(--color-grey-700);font-family:var(--font-family,Inter,system-ui,sans-serif);overflow:hidden}
+.cp-dialog[open]{display:flex;flex-direction:column}
+.cp-dialog::backdrop{background:var(--color-grey-800)}
+.cp-band{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 16px;background:var(--color-yellow-100);color:var(--color-grey-800);font-size:14px;border-bottom:1px solid var(--color-yellow-400)}
+.cp-band button{min-height:40px}
+.cp-stage{flex:1;min-height:0;overflow:auto}
+.cp-login{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px 16px;box-sizing:border-box}
+.cp-card{background:var(--color-white);border:1px solid var(--color-grey-100);border-radius:8px;padding:28px 28px 22px;width:100%;max-width:400px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.cp-card h1{font-size:22px;margin:0;color:var(--color-grey-800)}.cp-card p{margin:0;font-size:14px}
+.cp-card label{display:flex;flex-direction:column;gap:4px;font-weight:500;font-size:14px}.cp-card input{min-height:40px;font-size:15px;box-sizing:border-box;width:100%}
+.cp-card button[type=submit]{min-height:44px;font-size:15px}
+.cp-logo{width:120px;height:36px;border:1px dashed var(--color-grey-400);border-radius:6px;display:flex;align-items:center;justify-content:center;font:600 12px/1 var(--font-family,Inter,sans-serif);color:var(--color-grey-600);letter-spacing:.08em}
+.cp-forgot{color:var(--color-grey-600);font-size:14px;text-decoration:underline dotted;cursor:not-allowed}
+.cp-note{background:var(--color-yellow-50);border:1px solid var(--color-yellow-200);border-radius:6px;padding:8px 10px;font-size:13px!important}
+.cp-app{display:flex;min-height:100%}
+.cp-nav{width:232px;flex:0 0 232px;background:var(--color-grey-800);color:var(--color-grey-50);display:flex;flex-direction:column;padding:16px 0}
+.cp-nav .cp-brand{padding:0 18px 16px;font-weight:600;font-size:16px;color:var(--color-white)}
+.cp-nav .cp-brand .cp-logo{border-color:var(--color-grey-400);color:var(--color-grey-200);margin-bottom:8px}
+.cp-nav h4{margin:14px 18px 4px;font-size:12px;letter-spacing:.06em;color:var(--color-grey-200);text-transform:uppercase}
+.cp-nav a,.cp-nav .cp-soon{display:flex;align-items:center;min-height:40px;padding:0 18px;color:var(--color-grey-50);text-decoration:none;font-size:14px}
+.cp-nav a[aria-current=page]{background:var(--color-grey-700);border-left:3px solid var(--color-green-500);padding-left:15px;font-weight:600}
+.cp-nav a:focus-visible{outline:2.5px solid var(--color-white);outline-offset:-3px}
+.cp-nav .cp-soon{color:var(--color-grey-200);cursor:not-allowed}.cp-nav .cp-soon small{margin-left:auto;font-size:12px}
+.cp-nav .cp-contact{margin-top:auto;padding:16px 18px 0;font-size:13px;color:var(--color-grey-200);border-top:1px solid var(--color-grey-700)}
+.cp-nav .cp-contact b{display:block;color:var(--color-white);font-weight:600}.cp-nav .cp-contact a{color:var(--color-white);padding:0;min-height:0;display:inline;text-decoration:underline}
+.cp-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.cp-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--color-white);border-bottom:1px solid var(--color-grey-100);padding:8px 20px;min-height:56px;box-sizing:border-box}
+.cp-top .cp-who{margin-left:auto;font-size:14px;color:var(--color-grey-700)}
+.cp-top button{min-height:40px}.cp-menu{display:none}
+.cp-acc{position:relative}.cp-acc-pop{position:absolute;z-index:5;top:calc(100% + 4px);left:0;background:var(--color-white);border:1px solid var(--color-grey-200);border-radius:8px;box-shadow:0 6px 24px #0002;padding:10px 12px;width:min(360px,calc(100vw - 32px));box-sizing:border-box}
+.cp-acc-pop label{display:flex;gap:8px;align-items:flex-start;min-height:40px;padding:4px 0;font-size:14px}.cp-acc-pop code{color:var(--color-grey-600);font-size:12px}
+.cp-acc-pop .cp-acc-list{max-height:280px;overflow:auto}.cp-acc-pop p{font-size:13px;color:var(--color-grey-600);margin:8px 0 0}
+.cp-work{padding:20px 24px 32px;max-width:1280px;width:100%;box-sizing:border-box}
+.cp-fresh{font-size:13px;color:var(--color-grey-600);margin:0 0 8px}
+.cp-work h2{margin:0;font-size:24px;color:var(--color-grey-800)}.cp-sub{margin:4px 0 18px;color:var(--color-grey-600)}
+.cp-box{background:var(--color-white);border:1px solid var(--color-grey-100);border-radius:8px;padding:16px 18px;margin:0 0 16px}
+.cp-box h3{margin:0 0 10px;font-size:16px;color:var(--color-grey-800)}
+.cp-attn{list-style:none;margin:0;padding:0}.cp-attn li{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--color-grey-100)}.cp-attn li:first-child{border-top:0}
+.cp-attn .cp-attn-txt{flex:1;min-width:200px}.cp-attn .cp-attn-txt b{display:block;color:var(--color-grey-800)}.cp-attn .cp-attn-txt span{font-size:13px;color:var(--color-grey-600)}
+.cp-attn button{min-height:40px}
+.cp-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.cp-kpi{background:var(--color-white);border:1px solid var(--color-grey-100);border-radius:8px;padding:12px 14px}
+.cp-kpi b{display:block;font-size:24px;color:var(--color-grey-800)}.cp-kpi span{font-size:13px;color:var(--color-grey-600)}
+.cp-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--color-grey-100);margin:0 0 12px}
+.cp-tabs [role=tab]{all:unset;cursor:pointer;padding:8px 12px;min-height:24px;font-size:14px;color:var(--color-grey-700);border-bottom:3px solid transparent;white-space:nowrap}
+.cp-tabs [role=tab][aria-selected=true]{border-bottom-color:var(--color-green-500);font-weight:600;color:var(--color-grey-800)}
+.cp-tabs [role=tab]:focus-visible{outline:2.5px solid var(--color-black);outline-offset:-2px}
+.cp-tabs .cp-n{color:var(--color-grey-600);font-weight:400;margin-left:4px}
+.cp-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:0 0 10px}
+.cp-filters label{display:flex;flex-direction:column;gap:3px;font-size:13px;font-weight:500}.cp-filters input,.cp-filters select{min-height:40px;box-sizing:border-box}
+.cp-filters input[type=search]{min-width:240px}.cp-filters button{min-height:40px}
+.cp-count{font-size:13px;color:var(--color-grey-600);margin:0 0 8px}
+.cp-tablewrap{overflow-x:auto}
+.cp-table{width:100%;border-collapse:collapse;font-size:14px}
+.cp-table th{text-align:left;font-weight:600;font-size:13px;color:var(--color-grey-700);padding:8px 10px;border-bottom:1px solid var(--color-grey-200);white-space:nowrap}
+.cp-table td{padding:8px 10px;border-bottom:1px solid var(--color-grey-100);vertical-align:top}
+.cp-table th button{all:unset;cursor:pointer}.cp-table th button:focus-visible{outline:2.5px solid var(--color-black)}
+.cp-table .cp-desc{font-size:13px;color:var(--color-grey-600)}
+.cp-none{color:var(--color-grey-600);text-decoration:underline dashed;text-underline-offset:3px}
+.cp-st{display:inline-flex;align-items:center;padding:1px 8px;border-radius:4px;font:500 12px/20px var(--font-family,Inter,sans-serif);white-space:nowrap}
+.cp-st-none{background:var(--color-white);border:1px dashed var(--color-grey-400);color:var(--color-grey-700)}
+.cp-st-x{background:var(--status-neutral-bg);color:var(--status-neutral-fg)}
+.cp-more{margin-top:10px}
+.cp-empty{padding:18px 0;color:var(--color-grey-600)}
+.cp-dialog [tabindex="-1"]:focus{outline:none}
+.cp-nav .cp-navclose{display:none;margin:0 18px 10px;min-height:44px;align-self:flex-start}
+.cp-dialog .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.pt-login-preview{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px}.pt-login-preview button{min-height:40px}
+@media(max-width:767px){
+ .cp-app{flex-direction:column}.cp-nav{display:none}
+ .cp-app.cp-menu-open .cp-nav{display:flex;position:fixed;z-index:10;top:0;bottom:0;left:0;width:min(300px,86vw);overflow:auto;box-shadow:0 0 0 100vmax #0006}
+ .cp-nav .cp-navclose{display:inline-flex}
+ .cp-menu{display:inline-flex}.cp-top{background:var(--color-grey-800);color:var(--color-white);padding:6px 16px;min-height:44px}
+ .cp-top .cp-who{color:var(--color-grey-50);margin-left:0;width:100%;order:9;font-size:13px}
+ .cp-top button,.cp-attn button,.cp-filters input,.cp-filters select,.cp-filters button,.cp-band button{min-height:44px}
+ .cp-work{padding:16px}.cp-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cp-kpis .cp-kpi:nth-child(n+3){display:none}
+ .cp-tabs{flex-wrap:nowrap;overflow-x:auto}.cp-tabs [role=tab]{min-height:28px}
+ .cp-filters input[type=search]{min-width:0;width:100%}.cp-filters label{flex:1 1 140px}
+ .cp-table thead{display:none}.cp-table,.cp-table tbody,.cp-table tr,.cp-table td{display:block;width:100%;box-sizing:border-box}
+ .cp-table tr{background:var(--color-white);border:1px solid var(--color-grey-100);border-radius:8px;margin:0 0 10px;padding:6px 0}
+ .cp-table td{border:0;padding:4px 12px;overflow-wrap:anywhere}
+ .cp-table td::before{content:attr(data-label);display:block;font-size:12px;color:var(--color-grey-600)}
+ .cp-tablewrap{overflow-x:visible}
+}
+</style>
+<script id="cp-219-js">/* #219 (v1.47.0): "Log ind i kundeportal" fra kundekartotekets fane Kundeportal (eneste indgang).
+   Login-siden (A1) er KUN en visning: e-mail og adgangskode kontrolleres ikke, gemmes ikke, sendes ikke og logges ikke
+   (adgangskodefeltet har intet name og læses aldrig; det tømmes ved Log ind). Forhåndsvisningen kører i medarbejderens
+   almindelige login-session (#183). Overblikket (E1) viser kun serverens svar fra /api/portal/login-preview: serveren
+   afgør kontolisten ud fra GU'en (konti kun under GU'en) – browserens kontovalg kan kun indsnævre den. Ingen priser. */
+(()=>{
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=n=>Number(n||0).toLocaleString('da-DK');
+const dk=s=>s&&String(s).length>=10?String(s).slice(8,10)+'-'+String(s).slice(5,7)+'-'+String(s).slice(0,4):'';
+const MONTHS=['januar','februar','marts','april','maj','juni','juli','august','september','oktober','november','december'];
+async function post(u,body){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+ let d={};try{d=await r.json()}catch(e){}if(!r.ok){const err=Error(d.error||'Noget gik galt');err.status=r.status;throw err}return d}
+const NONE='<span class="cp-none" aria-label="Ikke oplyst – Cisco har ingen værdi i eksporten">Ikke oplyst</span>';
+const val=v=>v?esc(v):NONE;
+const TABS=[['all','Alle'],['collaboration','Collaboration'],['network','Network'],['security','Security'],['ea','EA'],['subscriptions','Subscriptions'],['other','Øvrige']];
+const EXP=[['','Alle'],['u30','Udløber inden 30 dage'],['u90','Udløber inden 90 dage'],['x90','Udløbet seneste 90 dage'],['x','Udløbet'],['missing','Mangler serviceoplysninger']];
+const STATUS=['Aktiv','Udløber','Udløbet','Under EA','Ikke oplyst'];
+const S={d:null,opener:null,seq:0,args:null,v:null,timer:null,accOpen:false,menu:false,token:null};
+const fresh=()=>({q:'',status:'',expiry:'',tab:'all',sort:'end',limit:200,accounts:[]});
+function status(x){
+ if(x.status==='Aktiv')return '<span class="status status--booked">Aktiv</span>';
+ if(x.status==='Udløber')return `<span class="status status--risk">Udløber om ${num(x.days)} dag${x.days===1?'':'e'}</span>`;
+ if(x.status==='Udløbet')return '<span class="cp-st cp-st-x">Udløbet</span>';
+ if(x.status==='Under EA')return '<span class="status status--ea">Under EA</span>';
+ return '<span class="cp-st cp-st-none" aria-label="Ikke oplyst – Cisco har ingen slutdato">Ikke oplyst</span>'}
+function dialog(){let d=$('cpDialog');if(d)return d;d=document.createElement('dialog');d.id='cpDialog';d.className='cp-dialog';d.setAttribute('aria-labelledby','cpTitle');
+ d.innerHTML='<div class="cp-band" role="note"><span><b>Forhåndsvisning – ikke rigtigt kundelogin</b> · <span id="cpWhich"></span></span><button type="button" id="cpClose">Luk</button></div><div class="cp-stage" id="cpStage"></div>';
+ document.body.append(d);
+ $('cpClose').onclick=()=>d.close();
+ d.addEventListener('cancel',e=>{if(S.accOpen){e.preventDefault();accToggle(false,true)}else if(S.menu){e.preventDefault();menu(false,true)}});   // Escape lukker først kontovalget/menuen
+ d.addEventListener('close',()=>{clearTimeout(S.timer);S.seq++;S.v=null;S.token=null;const o=S.opener;S.opener=null;if(o&&o.isConnected)o.focus()});
+ d.addEventListener('click',onClick);d.addEventListener('change',onChange);d.addEventListener('keydown',onKey);
+ d.addEventListener('input',e=>{if(e.target.id!=='cpQ')return;clearTimeout(S.timer);const inp=e.target,seq=S.seq;
+  S.timer=setTimeout(()=>{if(seq!==S.seq||!d.open||!inp.isConnected)return;S.args.q=inp.value.trim();S.args.limit=200;load()},300)});
+ d.addEventListener('submit',e=>{if(e.target.id!=='cpLoginForm')return;e.preventDefault();
+  // Adgangskoden læses ikke og sendes ikke – feltet tømmes, så værdien ikke bliver liggende i siden.
+  const pw=$('cpPw');if(pw)pw.value='';login()});
+ return d}
+function open(d,opener){if(!d||!d.gu)return;const dl=dialog();S.d=d;S.opener=opener||null;S.seq++;S.v=null;S.token=null;S.args=fresh();S.accOpen=false;S.menu=false;
+ $('cpWhich').textContent='Kunde: '+(d.name||'')+' (Cisco GU '+d.gu+')';loginPage();if(!dl.open)dl.showModal();const e=$('cpEmail');if(e)e.focus()}
+function contactLine(){const k=(window.crmPortal&&window.crmPortal.state&&window.crmPortal.state.contact)||{};
+ return k.email?`Kontakt ${esc(k.label||'Atea Cisco Renewal-teamet')} på <a href="mailto:${esc(k.email)}">${esc(k.email)}</a>.`:'Kontakt Atea Cisco Renewal-teamet.'}
+function loginPage(){$('cpStage').innerHTML=`<div class="cp-login"><form class="cp-card" id="cpLoginForm" novalidate autocomplete="off">
+ <div class="cp-logo" role="img" aria-label="Pladsholder for logo">LOGO</div><h1 id="cpTitle">Atea Cisco-overblik</h1><p>Log ind for at se jeres Cisco-produkter hos Atea.</p>
+ <label>E-mail<input id="cpEmail" type="email" autocomplete="off" placeholder="navn@firma.dk"></label>
+ <label>Adgangskode<input id="cpPw" type="password" autocomplete="new-password"></label>
+ <button type="submit" class="primary">Log ind</button>
+ <span class="cp-forgot" aria-disabled="true" title="Findes ikke i forhåndsvisningen">Glemt adgangskode?</span>
+ <p>Har du ikke en bruger? Atea opretter brugere til portalen. ${contactLine()}</p>
+ <p class="cp-note">Forhåndsvisning: e-mail og adgangskode kontrolleres ikke, gemmes ikke og sendes ikke. <b>Log ind</b> åbner Overblik som "Kundeadministrator (forhåndsvisning)".</p></form></div>`}
+async function login(){$('cpStage').innerHTML='<div class="cp-login"><p class="cp-card" role="status">Logger ind i forhåndsvisningen …</p></div>';
+ S.args=fresh();await load(true)}
+async function load(start){const my=++S.seq;
+ // Review AFL-221-2: GU'en sendes kun ved "Log ind". Derefter bruger serveren KUN GU'en bag nøglen (S.token).
+ const body=start===true?{start:true,gu:S.d.gu,...S.args}:{preview:S.token,...S.args};
+ try{const v=await post('/api/portal/login-preview',body);if(my!==S.seq||!$('cpDialog').open)return;if(start===true)S.token=v.preview||null;S.v=v;
+  if(!$('cpMain'))frame(v);paint(v);if(start){const h=$('cpH');if(h)h.focus()}}
+ catch(e){if(my!==S.seq)return;const t=`<p class="cp-empty" role="alert">${esc(e.message)}</p>`;
+  if($('cpList'))$('cpList').innerHTML=t;else $('cpStage').innerHTML='<div class="cp-login"><div class="cp-card">'+t+'<button type="button" data-cp="logout">Tilbage til login</button></div></div>'}}
+function frame(v){const k=v.contact||{};
+ $('cpStage').innerHTML=`<div class="cp-app" id="cpApp"><nav class="cp-nav" id="cpNav" aria-label="Menu"><button type="button" class="cp-navclose" data-cp="menu">Luk menu</button><div class="cp-brand"><div class="cp-logo" role="img" aria-label="Pladsholder for logo">LOGO</div>Atea Cisco-overblik</div>
+ <a href="#cpMain" aria-current="page" data-cp="top">Overblik</a><h4>Mine produkter</h4>
+ ${['Enheder og service','Subscriptions','Licenser','EA-aftaler'].map(x=>`<span class="cp-soon" aria-disabled="true" title="Kommer i en senere version">${x}<small>senere</small></span>`).join('')}
+ <h4>Fra Atea</h4><span class="cp-soon" aria-disabled="true" title="Kommer i en senere version">Tilbud<small>senere</small></span>
+ <div class="cp-contact">Kontakt Atea<b>${esc(k.label||'Atea Cisco Renewal-teamet')}</b>${k.email?`<a href="mailto:${esc(k.email)}">${esc(k.email)}</a>`:''}</div></nav>
+ <div class="cp-main"><header class="cp-top"><button type="button" class="cp-menu" data-cp="menu" aria-expanded="false" aria-controls="cpNav">Menu</button><div class="cp-acc" id="cpAcc"></div>
+ <span class="cp-who">${esc(v.user.name)}</span><button type="button" data-cp="logout">Log ud</button></header>
+ <main class="cp-work" id="cpMain" tabindex="-1"><p class="cp-fresh" id="cpFresh"></p><h2 id="cpH" tabindex="-1">Overblik</h2><p class="cp-sub">Alle dine Cisco-produkter hos Atea på de konti, du har adgang til.</p>
+ <div id="cpAttn"></div><div class="cp-kpis" id="cpKpis" role="group" aria-label="Nøgletal"></div>
+ <section class="cp-box" aria-labelledby="cpListH"><h3 id="cpListH" class="sr-only">Alle produkter</h3><div class="cp-tabs" role="tablist" aria-label="Område" id="cpTabs"></div>
+ <div class="cp-filters"><label>Søg<input id="cpQ" type="search" maxlength="200" placeholder="Varenummer, serie-, instance- eller Subscription Number"></label>
+ <label>Status<select id="cpStatus"><option value="">Alle</option>${STATUS.map(x=>`<option>${x}</option>`).join('')}</select></label>
+ <label>Udløb<select id="cpExp">${EXP.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></label>
+ <button type="button" data-cp="reset">Nulstil</button></div><p class="cp-count" id="cpCount" role="status" aria-live="polite"></p><div id="cpList"></div></section></main></div></div>`}
+function accHtml(v){const all=v.accounts,shown=new Set(v.shown);
+ if(all.length<=1)return all.length?`<span>${esc(all[0].company||all[0].account)}</span>`:'<span>Ingen konti</span>';
+ return `<button type="button" data-cp="acc" aria-expanded="${S.accOpen}" aria-controls="cpAccPop">Viser ${num(v.shown.length)} konti ▾</button>`+
+  `<div class="cp-acc-pop" id="cpAccPop" ${S.accOpen?'':'hidden'}><label><input type="checkbox" data-acc-all ${v.shown.length===all.length?'checked':''}> <b>Alle mine konti (${num(all.length)})</b></label><div class="cp-acc-list">`+
+  all.map(a=>`<label><input type="checkbox" data-acc="${esc(a.account)}" ${shown.has(a.account)?'checked':''}> <span>${esc(a.company||'Konto')} <code>${esc(a.account)}</code></span></label>`).join('')+
+  `</div><p>Du har adgang til ${num(all.length)} konti${S.d&&S.d.name?' i '+esc(S.d.name):''}. Mangler du en konto, så kontakt Atea.</p></div>`}
+function attn(v){const g=v.attention||[];if(!g.length)return '';
+ const row=(tag,title,txt,key)=>`<li>${tag}<div class="cp-attn-txt"><b>${title}</b><span>${txt}</span></div><button type="button" data-exp="${key}">Vis linjerne</button></li>`;
+ return `<section class="cp-box" aria-labelledby="cpAttnH"><h3 id="cpAttnH">Kræver din opmærksomhed</h3><ul class="cp-attn">`+g.map(a=>{
+  if(a.key==='u30')return row(`<span class="status status--risk">Udløber om ${num(a.days)} dag${a.days===1?'':'e'}</span>`,`${num(a.n)} linje${a.n===1?'':'r'} udløber inden 30 dage`,'Første udløber '+dk(a.first),'u30');
+  if(a.key==='x90'){const m=a.last?MONTHS[+a.last.slice(5,7)-1]:'';return row('<span class="cp-st cp-st-x">Udløbet</span>',`${num(a.n)} linje${a.n===1?'':'r'} er udløbet inden for de seneste 90 dage`,m?'Senest i '+m:'','x90')}
+  return row('<span class="cp-st cp-st-none">Ikke oplyst</span>',`${num(a.n)} linje${a.n===1?'':'r'} mangler serviceoplysninger`,'Cisco har ingen slutdato eller servicelevel','missing')}).join('')+'</ul></section>'}
+function paint(v){const a=S.args,c=v.counts;
+ $('cpAcc').innerHTML=accHtml(v);
+ $('cpFresh').textContent=v.updated&&v.updated.cisco?'Data fra Ciscos eksport '+dk(v.updated.cisco):'Data fra Ciscos eksport';
+ $('cpAttn').innerHTML=attn(v);
+ const kpi=(n,l)=>`<div class="cp-kpi"><b>${num(n)}</b><span>${l}</span></div>`;
+ $('cpKpis').innerHTML=kpi(c.devices,'Enheder med service')+kpi(c.subscriptions,'Subscriptions')+kpi(c.licenses,'Licenser')+kpi(c.ea,'EA-aftaler')+kpi(c.u90,'Udløber inden 90 dage');
+ $('cpTabs').innerHTML=TABS.map(([k,l])=>`<button type="button" role="tab" data-tab="${k}" aria-selected="${v.tab===k}" tabindex="${v.tab===k?0:-1}" aria-controls="cpList">${l}<span class="cp-n">${num(v.tabs[k])}</span></button>`).join('');
+ if(document.activeElement!==$('cpQ'))$('cpQ').value=a.q;$('cpStatus').value=a.status;$('cpExp').value=a.expiry;
+ $('cpCount').textContent=v.total?(v.rows.length<v.total?`Viser ${num(v.rows.length)} af ${num(v.total)} linjer`:`${num(v.total)} linje${v.total===1?'':'r'}`):'0 linjer';
+ if(!v.accounts.length){$('cpList').innerHTML='<p class="cp-empty">Der er ingen konti, der kun ligger under denne GU i Ciscos seneste data.</p>';return}
+ if(!v.rows.length){$('cpList').innerHTML='<p class="cp-empty">Ingen linjer passer til filtrene. <button type="button" class="linkbtn" data-cp="reset">Nulstil</button></p>';return}
+ const sort=v.sort==='-end'?'descending':'ascending';
+ $('cpList').innerHTML=`<div class="cp-tablewrap"><table class="cp-table"><thead><tr><th>Varenummer og beskrivelse</th><th>Område</th><th>Serienummer / Instance-nummer</th><th>Servicelevel</th><th aria-sort="${sort}"><button type="button" data-cp="sort">Serviceperiode ${v.sort==='-end'?'▼':'▲'}</button></th><th>Last Day of Support</th><th>Konto</th><th>Status</th></tr></thead><tbody>`+
+  v.rows.map(x=>{const ids=x.kind==='Subscriptions'?`Subscription Number ${val(x.sub_number)}`:`${val(x.serial)}<div class="cp-desc">${x.instance?'Instance '+esc(x.instance):'Instance '+NONE}</div>`;
+   const per=x.start||x.end?`${x.start?dk(x.start):NONE} – ${x.end?dk(x.end):NONE}`:NONE;
+   return `<tr><td data-label="Varenummer og beskrivelse"><b>${val(x.product)}</b>${x.description?`<div class="cp-desc">${esc(x.description)}</div>`:''}<div class="cp-desc">${esc(x.kind)}</div></td><td data-label="Område">${esc(x.area)}${x.ea?' · EA':''}</td><td data-label="Serienummer / Instance-nummer">${ids}</td><td data-label="Servicelevel">${val(x.service_level)}</td><td data-label="Serviceperiode">${per}</td><td data-label="Last Day of Support">${x.ldos?dk(x.ldos):NONE}</td><td data-label="Konto">${esc(x.company||'')}<div class="cp-desc">${esc(x.account)}</div></td><td data-label="Status">${status(x)}</td></tr>`}).join('')+
+  `</tbody></table></div>`+(v.rows.length<v.total?`<div class="cp-more"><button type="button" data-cp="more">Vis flere linjer</button></div>`:'')}
+function menu(open,focus){S.menu=open;const a=$('cpApp'),b=document.querySelector('.cp-top [data-cp="menu"]');if(!a)return;a.classList.toggle('cp-menu-open',open);if(b)b.setAttribute('aria-expanded',String(open));
+ if(focus){const x=open?document.querySelector('#cpNav .cp-navclose'):b;if(x)x.focus()}}
+function accToggle(open,focus){S.accOpen=open;const p=$('cpAccPop'),b=document.querySelector('#cpAcc [data-cp="acc"]');if(p)p.hidden=!open;if(b){b.setAttribute('aria-expanded',String(open));if(focus&&!open)b.focus()}
+ if(open){const f=p&&p.querySelector('input');if(f)f.focus()}}
+async function onClick(e){const t=e.target.closest('[data-cp],[data-tab],[data-exp]');
+ if(S.accOpen&&!e.target.closest('#cpAcc'))accToggle(false);
+ if(!t)return;
+ if(t.dataset.tab){S.args.tab=t.dataset.tab;S.args.limit=200;await load();const n=document.querySelector(`#cpTabs [data-tab="${t.dataset.tab}"]`);if(n)n.focus();return}
+ if(t.dataset.exp){S.args.expiry=t.dataset.exp;S.args.tab='all';S.args.limit=200;await load();const l=$('cpList');if(l){l.setAttribute('tabindex','-1');l.focus()}return}
+ const k=t.dataset.cp;
+ if(k==='logout'){S.seq++;S.v=null;S.token=null;loginPage();$('cpEmail').focus();return}
+ if(k==='top'){e.preventDefault();$('cpH').focus();return}
+ if(k==='menu'){menu(!S.menu,true);return}
+ if(k==='acc'){accToggle(!S.accOpen);return}
+ if(k==='reset'){clearTimeout(S.timer);const acc=S.args.accounts;S.args=fresh();S.args.accounts=acc;$('cpQ').value='';await load();$('cpQ').focus();return}
+ if(k==='sort'){S.args.sort=S.args.sort==='-end'?'end':'-end';await load();const b=document.querySelector('#cpList [data-cp="sort"]');if(b)b.focus();return}
+ if(k==='more'){S.args.limit=(S.v?S.v.rows.length:200)+200;await load();return}}
+async function onChange(e){const t=e.target;
+ if(t.id==='cpStatus'){S.args.status=t.value;S.args.limit=200;await load();return}
+ if(t.id==='cpExp'){S.args.expiry=t.value;S.args.limit=200;await load();return}
+ if(t.matches('[data-acc-all],[data-acc]')&&S.v){const all=S.v.accounts.map(a=>a.account);let sel;
+  if(t.matches('[data-acc-all]'))sel=t.checked?all:[all[0]];
+  else{sel=[...document.querySelectorAll('#cpAccPop [data-acc]:checked')].map(x=>x.dataset.acc);if(!sel.length){t.checked=true;return}}   // mindst én konto
+  S.args.accounts=sel.length===all.length?[]:sel;S.args.limit=200;const id=t.dataset.acc||'';await load();
+  const n=id?document.querySelector(`#cpAccPop [data-acc="${CSS.escape(id)}"]`):document.querySelector('#cpAccPop [data-acc-all]');if(n)n.focus()}}
+function onKey(e){const t=e.target;if(t.getAttribute&&t.getAttribute('role')==='tab'&&(e.key==='ArrowRight'||e.key==='ArrowLeft'||e.key==='Home'||e.key==='End')){
+ const tabs=[...document.querySelectorAll('#cpTabs [role=tab]')],i=tabs.indexOf(t);
+ const j=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;e.preventDefault();tabs[j].click()}}
+window.crmPortalLogin={open,state:S};
 })();
 </script>
 </body></html>
