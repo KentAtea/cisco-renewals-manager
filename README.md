@@ -105,6 +105,25 @@ er godkendt af ejeren 01-11-2026. Ingen ændring af databasen, importreglerne, s
 - Hastighed ved 800.000 Cisco-linjer (opdigtede): første beregning ca. 10 sek., derefter husket indtil næste import; de
   afgrænsede lister ca. 0,2–1,1 sek.
 
+# v1.46.0 – Klik på firmanavn i Fornyelsesoverblikket (#213, 01-11-2026)
+**Klik på et firmanavn i Fornyelsesoverblikket, og listen viser kun det firmas linjer – uden at de øvrige filtre forsvinder.**
+Ønsket, versionen og designspec'en (med tillæg 1) er godkendt af ejeren 01-11-2026. Del af v1.46.0 sammen med Datakontrol
+(#208, PR #212). Ingen ændring af database, import, eksport eller rettigheder.
+
+- **Præcist firma:** klikket sætter kolonnefilteret Kunde til præcis det viste navn – det samme som at vælge navnet i
+  Kunde-overskriftens menu. "TESTKUNDE ALFA A/S" viser ikke "TESTKUNDE ALFA ApS", og produkttekst rammes ikke.
+- **Navnet ser ud som i PMC-arket:** almindelig tekst, understreget ved mus over, med værktøjstip "Vis kun linjer for <navn>".
+  Med tastaturet er navnet en knap med tydelig fokusramme (Enter/mellemrum).
+- **Det bevares:** fane, opgavekort, periode/kvartal, filterpanelet, søgning, sortering, andre kolonnefiltre, kolonnevalg og
+  "Fra Min uge". Listen går til side 1, og markeringen nulstilles (ingen skjulte valgte linjer).
+- **Fjern kun firmaet:** ✕ på mærket "Kunde: <navn>" fjerner kun firmafilteret. "✕ Fjern filtre" og "Nulstil" virker som før.
+  Antal-linjen siger "kun <navn>". Giver kombinationen ingen linjer: "Ingen linjer for <navn> passer til de øvrige filtre."
+  med knappen **Fjern firmafilteret**.
+- **Resten af rækken er uændret:** ＋ (minor-linjer), afkrydsning og tilbuds-/kladdelinks virker som før.
+- **Tidligere perioder** (de skrivebeskyttede rækker øverst i et periodevindue) følger nu også kolonnefilteret Kunde.
+  Periodekortenes tal er uændrede.
+- Smal skærm (375 px): navn, ＋ og mærkets ✕ er mindst 44 px høje; siden ruller ikke vandret.
+
 # v1.45.0 – Booket (Cisco): fornyelser, som Cisco allerede viser (#204, 01-11-2026)
 **Når Ciscos eksport har en ny periode med status SIGNED på samme kontrakt og instans, tæller linjen automatisk som Booket –
 vist som "Booket (Cisco)". Ingen medarbejder skal bekræfte.** Krav 1–8, versionen og designspec'en er godkendt af ejeren
