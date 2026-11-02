@@ -78,6 +78,32 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.47.0 – Kundeportal trin 1: "Log ind i kundeportal" som intern forhåndsvisning (#219, 02-11-2026)
+**Ny knap "Log ind i kundeportal" i kundekartotekets fane Kundeportal. En medarbejder kan se, hvordan login-siden og
+Overblikket i den kommende kundeportal "Atea Cisco-overblik" vil se ud for kunden – med de data, der ligger i programmet.**
+Krav og udviklingsstart er godkendt af ejeren 02-11-2026 (versionsnummer v1.47.0 samme dag). Det er kun en intern
+forhåndsvisning i det lokale program: intet rigtigt kundelogin, ingen adgangskode, ingen hosting og ingen kundeadgang.
+
+- **Eneste indgang:** knappen i fanen Kundeportal (pr. koncern/GU). Kræver ret til kundeportalen (se eller rette).
+- **Login-siden (tavle A1):** hvidt kort med logo-pladsholder, E-mail, Adgangskode og Log ind. Adgangskoden kontrolleres
+  ikke, gemmes ikke, sendes ikke til serveren og logges ikke. Log ind åbner Overblikket som den fiktive bruger
+  "Kundeadministrator (forhåndsvisning)". Ingen kundebruger og ingen tildelinger oprettes.
+- **Hvilke konti:** alle nuværende Cisco-konti, der i Ciscos seneste data kun ligger under den valgte GU. Konti under flere
+  GU'er er ikke med. Det er en undtagelse, der kun gælder denne forhåndsvisning – en rigtig kundebruger ser stadig kun de
+  konti, en medarbejder har tildelt. Serveren afgør kontolisten; kontovalget "Viser n konti" kan kun indsnævre den.
+- **Overblikket (tavle E1):** Kræver din opmærksomhed (udløber inden 30 dage, udløbet de seneste 90 dage, mangler
+  serviceoplysninger – med "Vis linjerne"), fem nøgletal og én samlet liste med fanerne Alle, Collaboration, Network,
+  Security, EA, Subscriptions og Øvrige, søgning, Status, Udløb og sortering efter serviceperioden.
+- **Opdeling:** har linjen et Subscription Number, står den under Subscriptions; ellers står Ciscos licenslinjer under
+  Licenser og Ciscos servicelinjer under Enheder og service (også hardware med serie- og instansnummer).
+- **Ingen priser** og ingen interne oplysninger (DG, kostpris, PMC/QS, interne statusser) – heller ikke i serverens svar.
+  Mangler en værdi hos Cisco, står der "Ikke oplyst".
+- **Båndet øverst** siger "Forhåndsvisning – ikke rigtigt kundelogin" med Luk tilbage til kundekartoteket. Handlingen står i
+  aktivitetsloggen (medarbejder, GU og tidspunkt).
+- **Endnu ikke med:** egne sider for Enheder og service, Subscriptions, Licenser og EA-aftaler (vises som "senere" i menuen),
+  Excel-eksport, delte tilbud og administration.
+- Tests: `tests/portal_219_test.py` og `tests/portal_219_ui_test.py` (opdigtede data).
+
 # v1.46.0 – Datakontrol: se, hvor dataene ser mærkelige ud (#208, 01-11-2026)
 **Ny kasse Datakontrol øverst i Indstillinger → Data og import. Den viser, hvor Ciscos eksport og PMC-arket ser mærkelige ud,
 og et klik åbner de konkrete linjer i den almindelige visning. Siden ændrer intet.** Krav, version og designspec (placering A)
