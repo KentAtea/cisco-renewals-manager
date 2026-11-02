@@ -30,9 +30,10 @@ import dktime   # v1.36.1 (#102): dansk dato til Ugens postmand ved deaktivering
 import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
 import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
+import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.45.0'
+VERSION='1.46.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -1409,13 +1410,19 @@ class Handler(BaseHTTPRequestHandler):
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
    if p=='/api/subscriptions/values':args['me']=self.profile_name() or ''   # v1.39.4: samme afgrænsning som listen
-   try:args=scoped_args(args);self.respond(200,ccwr_lines.column_values(DB,args) if p=='/api/ccwr/values' else subscriptions.column_values(DB,args))
+   try:args=scoped_args(args);self.respond(200,ccwr_lines.column_values(DB,self.dk_args(args)) if p=='/api/ccwr/values' else subscriptions.column_values(DB,args))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
+  elif p=='/api/datakontrol':   # #208: kun aflæsning; kun kontroller og tal fra moduler, profilen må se
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   allow=self.dk_allow()
+   if not any(allow.values()):self.respond(403,{'error':'Datakontrollen kræver Se-adgang til Fornyelsesoverblik eller Subscriptions.','forbidden':True});return
+   self.respond(200,datakontrol.report(DB,allow,refresh=args.get('refresh')=='1'));return
   elif p=='/api/ccwr':
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
-   try:self.respond(200,ccwr_lines.search(DB,scoped_args(args)))
+   try:self.respond(200,ccwr_lines.search(DB,self.dk_args(scoped_args(args))))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
   elif p in ('/api/ea2/kam','/api/ea2/kam-mail'):
@@ -1454,13 +1461,13 @@ class Handler(BaseHTTPRequestHandler):
    self.respond(200,ccwr_lines.sources(DB));return
   elif p=='/api/pmc/values':
    from urllib.parse import parse_qs
-   try:self.respond(200,pmc.column_values(DB,{k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}))
+   try:self.respond(200,pmc.column_values(DB,self.dk_args({k:v[0] for k,v in parse_qs(urlparse(self.path).query).items() if not str(k).startswith('_')},'pmc')))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
   elif p=='/api/pmc':
    from urllib.parse import parse_qs
-   filters={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
-   try:self.respond(200,pmc.search(DB,filters))
+   filters={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items() if not str(k).startswith('_')}
+   try:self.respond(200,pmc.search(DB,self.dk_args(filters,'pmc')))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
   elif re.fullmatch(r'/api/quotes/\d+',p):
@@ -1772,6 +1779,18 @@ class Handler(BaseHTTPRequestHandler):
    self.respond(200,res)
   finally:
    c.close()
+ def dk_allow(self):
+  """#208: Se-adgang pr. modul for Datakontrollen (profilen fra sessionen – under "Se som …" den viste profil)."""
+  with sqlite3.connect(DB) as c:
+   nm=self.profile_name();return {f:users.can(c,nm,f,'view') for f in ('renewal','subs')}
+ def dk_args(self,args,category=None):
+  """#208: dk=<kontrol> i en Cisco-visning eller PMC-arket afgrænser listen til Datakontrollens linjer. Linjerne findes af
+  serveren (datakontrol.restriction) – browseren sender kun kontrollens nummer."""
+  if not args.get('dk'):return args
+  kind,r,order=datakontrol.restriction(DB,args['dk'],category or args.get('category','service'),self.dk_allow())
+  args['_dk']=r
+  if order:args['_dk_order']=order
+  return args
  def need(self,func,level='edit'):
   with sqlite3.connect(DB) as c:users.require(c,self.profile_name(),func,level)
  def need_admin(self):
@@ -2025,6 +2044,9 @@ class Handler(BaseHTTPRequestHandler):
     finally:
      try:os.remove(tmp)
      except OSError:pass
+    # #208: advarsler for kontrol 1 og 6 (samme beregning som Datakontrol). Kun aflæsning – en fejl her standser ikke importen.
+    try:result['datakontrol']=datakontrol.preview(DB,result['token'])
+    except Exception as exc:log_failure('datakontrol-forhåndsvisning',exc);result['datakontrol']=None
     self.respond(200,result);return
    if p in ('/api/ccwr/confirm','/api/ccwr/cancel'):
     length=int(self.headers.get('Content-Length','0'))

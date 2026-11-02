@@ -282,7 +282,9 @@ with sync_playwright() as p:
     print('12) Ikke-administrator:')
     pg.evaluate(f"localStorage.setItem('crm_me',{json.dumps(REN)})"); pg.reload(); pg.wait_for_timeout(1200)
     pg.click('a.nav-item[href="#settingsPanel"]'); pg.wait_for_timeout(400)
-    check(pg.eval_on_selector_all('#settingsTabs [data-tab]', 'b=>b.map(x=>x.textContent)') == ['Min profil'], 'Bo ser ikke Brugere og adgang')
+    # #208 (placering A): med Se-adgang til Fornyelsesoverblik/Subscriptions ser Bo også fanen Data og import (kun Datakontrol)
+    tabs = pg.eval_on_selector_all('#settingsTabs [data-tab]', 'b=>b.map(x=>x.textContent)')
+    check('Brugere og adgang' not in tabs and tabs[0] == 'Min profil' and set(tabs) <= {'Min profil', 'Data og import'}, f'Bo ser ikke Brugere og adgang ({tabs})')
     check(api('GET', '/api/access', profile=REN)[0] == 403, 'Direkte API uden administrator: 403')
 
     check(not errs, f'Ingen JavaScript-fejl ({errs[:2]})')
