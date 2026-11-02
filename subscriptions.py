@@ -621,7 +621,7 @@ def search(db,args,_skip=None,_raw=False):
   filtered=sorted(filled,key=skey,reverse=desc)+empty
  try:offset=max(0,int(args.get('offset','0')))
  except ValueError:offset=0
- page=filtered[offset:offset+50]
+ page=filtered[offset:offset+colfilter.page_limit(args,50)]   # #222 del 2: Linjer pr. side
  # v1.23.0: tidligere perioders status og notice (historik) for de viste subscriptions
  with sqlite3.connect(db) as c:prev=periods.lookup(c,'sub',[x['sub_id'] for x in page])
  page=[dict(x,prev=prev.get(x['sub_id'],[])) for x in page]
@@ -667,4 +667,4 @@ def sheet(db,args):
   if sort in ('renewal','end','start'):v=iso_date(v) or v
   return (v=='',v.casefold())
  data.sort(key=key,reverse=rev)
- return {'rows':data[off:off+50],'total':len(data),'offset':off,'meta':meta}
+ return {'rows':data[off:off+colfilter.page_limit(args,50)],'total':len(data),'offset':off,'meta':meta}   # #222 del 2

@@ -26,6 +26,19 @@ def parse(raw, allowed):
     return out
 
 
+# #222 del 2 (Linjer pr. side): de sidestørrelser, en liste med sideskift må hente ad gangen. "Alle" i brugerfladen henter
+# flere sider à 1.000 efter hinanden (ingen skjult grænse). Uden (eller med ukendt) limit gælder listens hidtidige sidestørrelse.
+PAGE_SIZES = (100, 500, 1000)
+
+
+def page_limit(args, default):
+    try:
+        n = int((args or {}).get('limit') or 0)
+    except (TypeError, ValueError):
+        return default
+    return n if n in PAGE_SIZES else default
+
+
 def register(c):
     c.create_function('UNICODE_CASEFOLD', 1, lambda v: str(v or '').casefold(), deterministic=True)
 

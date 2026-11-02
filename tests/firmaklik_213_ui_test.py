@@ -28,8 +28,10 @@ def call(method, path, data=None, profile='', raw=None, headers=None):
 ADMIN = 'Anna'
 T = datetime.date.today()
 ALFA, ALFA2, OE, FYLD = 'TESTKUNDE ALFA A/S', 'TESTKUNDE ALFA ApS', "TESTKUNDE Ø&'S ÆBLE A/S", 'TESTKUNDE FYLD A/S'
-# (kunde, udløb om dage): 55 fyldlinjer først, så firmaerne står på side 2 (sortering efter slutdato)
-LINES = [(FYLD, 10 + i) for i in range(55)] + [(ALFA, 300), (ALFA, 301), (ALFA, 302), (ALFA2, 303), (OE, 304), (OE, 305)]
+# (kunde, udløb om dage): 105 fyldlinjer først, så firmaerne står på side 2 (sortering efter slutdato)
+# #222 del 2: standard er nu 100 linjer pr. side (før 50)
+PAGE = 100
+LINES = [(FYLD, 10 + i) for i in range(105)] + [(ALFA, 300), (ALFA, 301), (ALFA, 302), (ALFA2, 303), (OE, 304), (OE, 305)]
 TOTAL = len(LINES)
 INST = lambda n: str(213000 + n)
 
@@ -46,7 +48,7 @@ for n, (cust, days) in enumerate(LINES):
                  'End Date': (T + datetime.timedelta(days=days)).strftime('%d-%b-%Y'), 'PAK/Serial Number': 'FOCF%04d' % n, 'Instance Number': INST(n),
                  'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT', 'End Customer ID': '9%03d' % len(cust),
                  'End Customer Name': cust, 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'})
-FIRST_ALFA = 55
+FIRST_ALFA = 105   # første ALFA-linje efter fyldlinjerne
 rows.append({'Product /Offer Name': 'CAB-STACK', 'Subscription ID/Contract Number': '92%06d' % FIRST_ALFA, 'Status': 'ACTIVE',
              'End Date': (T + datetime.timedelta(days=300)).strftime('%d-%b-%Y'), 'PAK/Serial Number': 'FOCFM001', 'Instance Number': '213999',
              'Service SKU': 'CON-SNT-CAB', 'Service Level/Offer Type': 'SNT', 'End Customer ID': '9018', 'End Customer Name': ALFA,
@@ -79,8 +81,8 @@ with sync_playwright() as p:
     said = lambda: pg.evaluate("(document.getElementById('crmAnnounce')||{}).textContent||''")
     custs = lambda: pg.eval_on_selector_all('#rnRows tr[data-rid]:not(.rn-minor) .rn-cust', 'x=>x.map(e=>e.textContent)')
     chip = lambda: pg.inner_text('#rnColFilterBar') if pg.is_visible('#rnColFilterBar') else ''
-    wait_rows(50)
-    check(nrows() == 50, f'Teamets arbejdsliste: side 1 med 50 linjer ({nrows()})')
+    wait_rows(PAGE)
+    check(nrows() == PAGE, f'Teamets arbejdsliste: side 1 med {PAGE} linjer ({nrows()})')
 
     print('1) Firmanavnet ser ud som almindelig tekst (tillæg 1):')
     btn = pg.locator('#rnRows .rn-cust').first
@@ -93,8 +95,8 @@ with sync_playwright() as p:
           'Værktøjstip og aria-label')
 
     print('2) Klik fra side 2 med en valgt linje:')
-    pg.click('#rnNext'); wait_rows(TOTAL - 50)
-    check(nrows() == TOTAL - 50 and ALFA in custs(), f'Side 2 viser firmaerne ({nrows()} linjer)')
+    pg.click('#rnNext'); wait_rows(TOTAL - PAGE)
+    check(nrows() == TOTAL - PAGE and ALFA in custs(), f'Side 2 viser firmaerne ({nrows()} linjer)')
     pg.locator('#rnRows tr[data-rid] input[data-sel]').first.check(); pg.wait_for_timeout(200)
     check(pg.inner_text('#rnSel').startswith('1 af'), 'Én linje er valgt')
     a = pg.locator('#rnRows tr[data-rid] .rn-cust', has_text=re.compile('^' + re.escape(ALFA) + '$')).first
@@ -126,14 +128,14 @@ with sync_playwright() as p:
     pg.click('#rnClearSel')
 
     print('4) ✕ fjerner kun firmafilteret:')
-    pg.click('#rnColFilterBar [data-remove=customer]'); wait_rows(50)
-    check(nrows() == 50 and 'Kunde:' not in chip(), f'Firmafilteret er væk – side 1 med 50 linjer ({nrows()})')
+    pg.click('#rnColFilterBar [data-remove=customer]'); wait_rows(PAGE)
+    check(nrows() == PAGE and 'Kunde:' not in chip(), f'Firmafilteret er væk – side 1 med {PAGE} linjer ({nrows()})')
     pg.wait_for_timeout(300)
     check(said() == f'Firmafilteret er fjernet. Viser {TOTAL} linjer.' and pg.evaluate("document.activeElement.id") == 'rnMain', f'Oplæsning og fokus ({said()!r})')
 
     print('5) Kombination med sortering, filterpanel og søgning:')
-    pg.click('#rnTable th[data-col=end] .cf-btn'); pg.wait_for_timeout(300); pg.click('.cf-pop [data-act=desc]'); wait_rows(50)
-    pg.check('#rnFilters input[name=rnType][value=service]'); wait_rows(50)
+    pg.click('#rnTable th[data-col=end] .cf-btn'); pg.wait_for_timeout(300); pg.click('.cf-pop [data-act=desc]'); wait_rows(PAGE)
+    pg.check('#rnFilters input[name=rnType][value=service]'); wait_rows(PAGE)
     pg.fill('#rnQ', 'TESTKUNDE'); pg.wait_for_timeout(1200)
     tab_before = pg.get_attribute('#rnTabs [aria-selected=true]', 'data-tab')
     o = pg.locator('#rnRows tr[data-rid] .rn-cust', has_text=OE).first
@@ -143,7 +145,7 @@ with sync_playwright() as p:
           and pg.get_attribute('#rnTabs [aria-selected=true]', 'data-tab') == tab_before, 'Sortering, filterpanel, søgning og fane bevares')
     shw = pg.inner_text('#rnShowing')
     check('kun ' + OE in shw and 'kolonnefilter' in shw, f'Antal-linjen med sortering: "kun <navn> · kolonnefilter" ({shw!r})')
-    pg.click('#rnColFilterBar [data-remove=customer]'); wait_rows(50)
+    pg.click('#rnColFilterBar [data-remove=customer]'); wait_rows(PAGE)
     check('Sorteret: Slutdato ↓' in chip() and 'Kunde:' not in chip() and pg.is_checked('#rnFilters input[name=rnType][value=service]')
           and pg.input_value('#rnQ') == 'TESTKUNDE', 'Fjern firmafilteret: sortering, filterpanel og søgning er uændrede')
 
@@ -165,11 +167,11 @@ with sync_playwright() as p:
     pg.click('#rnColFilterBar [data-remove=customer]'); wait_rows(3)
     check('Fra Min uge' in pg.inner_text('#rnShowing') and 'Kunde:' not in chip(), '✕ fjerner kun firmafilteret – "Fra Min uge" står')
     print('7) Nulstil og tastatur:')
-    pg.click('#rnReset'); wait_rows(50)
+    pg.click('#rnReset'); wait_rows(PAGE)
     pg.locator('#rnRows tr[data-rid] .rn-cust', has_text=FYLD).first.click(); pg.wait_for_timeout(1500)
-    pg.click('#rnReset'); wait_rows(50)
+    pg.click('#rnReset'); wait_rows(PAGE)
     check('Kunde:' not in chip() and pg.is_hidden('#rnColFilterBar'), 'Nulstil fjerner også firmafilteret')
-    pg.click('#rnNext'); wait_rows(TOTAL - 50)
+    pg.click('#rnNext'); wait_rows(TOTAL - PAGE)
     first = pg.locator('#rnRows tr[data-rid]', has=pg.locator('.rn-fold')).first
     first.locator('input[data-sel]').focus(); pg.keyboard.press('Tab')
     f1 = pg.evaluate("document.activeElement.className"); pg.keyboard.press('Tab')
@@ -179,7 +181,7 @@ with sync_playwright() as p:
     check(ow.startswith('solid') and float(ow.split()[1][:-2]) >= 2, f'Tydelig fokusramme – --focus-outline 2,5 px (Chromium runder til hele px) ({ow})')
     pg.keyboard.press('Enter'); wait_rows(3)
     check(nrows() == 3 and set(custs()) == {ALFA}, 'Enter på navnet = klik')
-    pg.click('#rnReset'); wait_rows(50)
+    pg.click('#rnReset'); wait_rows(PAGE)
 
     print('7b) Sammen med Datakontrol (#208): afgrænsning "Kun i PMC" + firmaklik')
     # PMC-rækker uden Cisco-linje (opdigtede, udløb sidst, så side 2 i afsnit 8 er uændret): 2 for DELTA, 1 for EPSILON

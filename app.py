@@ -1334,6 +1334,9 @@ class Handler(BaseHTTPRequestHandler):
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True})
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
+  elif p=='/api/me/pagesize':   # #222 del 2: profilens Linjer pr. side pr. liste (serveren afgør profilen)
+   with sqlite3.connect(DB) as c:self.respond(200,users.get_pagesizes(c,self.profile_name()))
+   return
   elif p=='/api/me/cols':   # #158: profilens kolonnevalg (serveren afgør profilen)
    from urllib.parse import parse_qs
    view=parse_qs(urlparse(self.path).query).get('view',[''])[0]
@@ -1868,6 +1871,12 @@ class Handler(BaseHTTPRequestHandler):
      users.require(c,self.profile_name(),'home')
      if d.get('notice'):self.respond(200,users.note_new_cards(c,self.profile_name(),page))
      else:self.respond(200,users.set_layout(c,self.profile_name(),page,d.get('order'),d.get('hidden'),reset=bool(d.get('reset'))))
+    return
+   if p=='/api/me/pagesize':   # #222 del 2: Linjer pr. side på egen profil – kun et visningsvalg (ingen ID fra browseren)
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>500:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length))
+    with sqlite3.connect(DB) as c:self.respond(200,users.set_pagesize(c,self.profile_name(),str(d.get('list','')),d.get('size')))
     return
    if p=='/api/me/menu':   # #167: Min menu – skjulte menupunkter på egen profil (ingen ID fra browseren, ingen adgangsændring)
     length=int(self.headers.get('Content-Length','0'))

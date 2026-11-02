@@ -11,6 +11,7 @@ The scores are leads, never a Cisco EA eligibility decision. Minimum spend, suit
 programme rules must always be confirmed with Cisco.
 """
 import sqlite3, datetime, re, io, json, os, threading
+import colfilter   # #222 del 2: fælles sidestørrelser
 import navstate
 import qs
 import statuses
@@ -441,7 +442,7 @@ def opportunities(db, args):
     total_customers = len(rows)
     summary = {'customers_analysed': total_customers, 'candidates': len(out),
                'with_ea': with_ea_filtered, 'by_type': by_type}
-    return {'customers': out[offset:offset + 40], 'total': len(out), 'offset': offset, 'summary': summary,
+    return {'customers': out[offset:offset + colfilter.page_limit(args, 40)], 'total': len(out), 'offset': offset, 'summary': summary,
             'people': sorted(p for p in people if p), 'statuses': STATUSES, 'min_licenses': min_lic, 'min_devices': min_dev,
             'has_data': bool(rows),
             'disclaimer': 'Indikative scorer ud fra CCW-R, Subscriptions og PMC. Ikke en afgørelse om Cisco EA-kvalifikation: '
