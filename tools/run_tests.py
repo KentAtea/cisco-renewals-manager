@@ -136,7 +136,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('quote_187_ui_test', [], (S, F, B)),          # #187: tilbudslisten – sortering, kolonnefiltre, Kolonner …, massehandlinger kun på viste linjer, 375 px – egen tom database
     ('minor_sku_200_ui_test', [], (S, F, B)),      # #200: minor-linjer uden Service SKU i CCW-R-forhåndsvisningen, sikkerhedskopi før sletning, 375 px – egen tom database
     ('cisco_booked_204_ui_test', [], (S, F, B)),   # #204: Booket (Cisco) – mærke, SIGNED-række under hovedlinjen, Fravalgt vinder, 375 px – egen tom database
-    ('firmaklik_213_ui_test', [], (S, F, B)),      # #213: klik på firmanavn – præcist firma, side 1, markering nulstilles, øvrige filtre bevares, ✕, tom tilstand, tastatur, 375 px – egen tom database
+    ('firmaklik_213_ui_test', [], (S, F, B)),      # #213: klik på firmanavn – præcist firma, side 1, markering nulstilles, øvrige filtre bevares, ✕, tom tilstand, sammen med Datakontrol, tastatur, 375 px – egen tom database
     ('datakontrol_208_ui_test', [], (S, F, B)),    # #208: Datakontrol – placering A, adgang pr. modul, Se som, klik/✕/Tilbage, advarsler i CCW-R, 375 px – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database

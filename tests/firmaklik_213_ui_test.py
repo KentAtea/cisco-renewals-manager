@@ -1,9 +1,9 @@
 """#213 (v1.46.0): klik på firmanavn i Fornyelsesoverblikket – i brugerfladen.
 Klik sætter kolonnefilteret Kunde til præcis det viste navn: side 1, markering nulstilles, øvrige filtre/fane/sortering bevares,
 mærket "Kunde: <navn> ✕" fjerner kun firmafilteret, tom tilstand med "Fjern firmafilteret", ＋/markering påvirkes ikke,
-tastatur, oplæsning og 375 px. Designspec 6563253169 + tillæg 1 (navnet som almindelig tekst, understreget ved mus over).
+tastatur, oplæsning, samspil med Datakontrol (#208, "Kun i PMC") og 375 px. Designspec 6563253169 + tillæg 1 (navnet som almindelig tekst, understreget ved mus over).
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
-(TESTKUNDE ALFA A/S, TESTKUNDE ALFA ApS, TESTKUNDE Ø&'S ÆBLE A/S, TESTKUNDE FYLD A/S; Anna = administrator).
+(TESTKUNDE ALFA A/S, TESTKUNDE ALFA ApS, TESTKUNDE Ø&'S ÆBLE A/S, TESTKUNDE FYLD A/S, TESTKUNDE DELTA A/S, TESTKUNDE EPSILON A/S; Anna = administrator).
 Kør fra repo-roden: python tests/firmaklik_213_ui_test.py"""
 import crm_login   # #183: testene logger ind som de opdigtede brugere
 import sys, os, io, json, re, datetime, urllib.request, urllib.parse
@@ -180,6 +180,51 @@ with sync_playwright() as p:
     pg.keyboard.press('Enter'); wait_rows(3)
     check(nrows() == 3 and set(custs()) == {ALFA}, 'Enter på navnet = klik')
     pg.click('#rnReset'); wait_rows(50)
+
+    print('7b) Sammen med Datakontrol (#208): afgrænsning "Kun i PMC" + firmaklik')
+    # PMC-rækker uden Cisco-linje (opdigtede, udløb sidst, så side 2 i afsnit 8 er uændret): 2 for DELTA, 1 for EPSILON
+    import pmc
+    DELTA, EPS = 'TESTKUNDE DELTA A/S', 'TESTKUNDE EPSILON A/S'
+    pend = (T + datetime.timedelta(days=400)).strftime('%d-%m-%Y')
+    pmc.save_import('renewals.db', 'pmc213.xlsx', [
+        {'row_number': i + 1, 'customer': c, 'product': 'C9300-48P', 'serial': 'FOCP%03d' % i, 'instance': str(2139000 + i), 'service': 'SNT',
+         'expiry': pend, 'owner': '', 'customer_status': '', 'comment': '', 'opportunity': '100', 'selection': 'Tilvalgt', 'offer': ''}
+        for i, c in enumerate((DELTA, DELTA, EPS))], {}, {})
+    dkchip = lambda: pg.inner_text('#renewalPanel .dk-scope') if pg.locator('#renewalPanel .dk-scope').count() else ''
+    def to_dk():
+        pg.click('a.nav-item[href="#settingsPanel"]'); pg.wait_for_timeout(400)
+        pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_selector('#dkBlock .dk-item', timeout=30000)
+        if pg.locator('#dkRefresh').count(): pg.click('#dkRefresh'); pg.wait_for_timeout(1500)
+        pg.locator('#dkBlock .dk-item[data-dk="4"] a[data-dk-go]', has_text='Kun i PMC').click()
+        pg.wait_for_selector('#renewalPanel .dk-scope', timeout=30000); wait_rows(3)
+    to_dk()
+    check(nrows() == 3 and pg.input_value('#rnView') == 'pmc_only' and 'Viser 3 linjer' in dkchip(), f'Datakontrol → Kun i PMC: 3 linjer ({nrows()}, {dkchip()!r})')
+    pg.locator('#rnRows tr[data-rid] .rn-cust', has_text=DELTA).first.click(); wait_rows(2)
+    check(nrows() == 2 and set(custs()) == {DELTA}, f'Firmaklik inden for afgrænsningen: kun {DELTA} ({custs()})')
+    check(pg.input_value('#rnView') == 'pmc_only' and 'Datakontrol:' in dkchip() and 'Viser 2 linjer' in dkchip() and 'Kunde: ' + DELTA in chip(),
+          f'Begge mærker står; Datakontrol-mærkets tal = listen ({dkchip()!r})')
+    check(pg.locator('#rnRows tr.rn-prev, #rnRows tr[data-prev]').count() == 0, 'Ingen tidligere-periode-rækker i Datakontrol-afgrænsningen')
+    pg.locator('#rnRows tr[data-rid] .rn-cust', has_text=DELTA).first.click(); pg.wait_for_timeout(400)
+    check(nrows() == 2 and 'Datakontrol:' in dkchip(), 'Samme firma igen: afgrænsningen fra Datakontrol står')
+    pg.click('#rnColFilterBar [data-remove=customer]'); wait_rows(3)
+    check(nrows() == 3 and 'Datakontrol:' in dkchip() and 'Viser 3 linjer' in dkchip() and 'Kunde:' not in chip(),
+          f'✕ på firmamærket fjerner kun firmaet – Datakontrol-afgrænsningen står ({dkchip()!r})')
+    pg.locator('#rnRows tr[data-rid] .rn-cust', has_text=DELTA).first.click(); wait_rows(2)
+    pg.click('#renewalPanel [data-dk-clear]'); pg.wait_for_timeout(1500)
+    check(not dkchip() and pg.input_value('#rnView') == '' and 'Kunde: ' + DELTA in chip() and nrows() == 2 and set(custs()) == {DELTA},
+          f'✕ på Datakontrol-mærket fjerner kun afgrænsningen – firmafilteret står ({nrows()} linjer)')
+    to_dk()
+    check(nrows() == 3 and 'Kunde:' not in chip() and 'Viser 3 linjer' in dkchip(), 'Nyt klik i Datakontrol: firmafilteret fjernes, så tallet = listen')
+    pg.locator('#rnRows tr[data-rid] .rn-cust', has_text=EPS).first.click(); wait_rows(1)
+    pg.click('#renewalPanel [data-dk-back]'); pg.wait_for_timeout(800)
+    check(pg.is_visible('#dkBlock'), '"‹ Tilbage til Datakontrol" virker efter firmaklik')
+    pg.click('a.nav-item[href="#renewalPanel"]'); pg.wait_for_timeout(1500)
+    check(not dkchip() and pg.input_value('#rnView') == '' and 'Kunde: ' + EPS in chip() and nrows() == 1,
+          'Menupunktet: Datakontrol-afgrænsningen huskes ikke; firmafilteret følger de øvrige kolonnefiltre')
+    pg.locator('#rnRows tr[data-rid] .rn-cust', has_text=EPS).first.click(); pg.wait_for_timeout(300)
+    to_dk(); pg.locator('#rnRows tr[data-rid] .rn-cust', has_text=EPS).first.click(); wait_rows(1)
+    pg.click('#rnReset'); pg.wait_for_timeout(1500)
+    check(not dkchip() and 'Kunde:' not in chip() and pg.input_value('#rnView') == '', 'Nulstil fjerner både Datakontrol-afgrænsningen og firmafilteret')
     check(errs == [], f'Ingen JavaScript-fejl ({errs[:3]})')
 
     print('8) Smal skærm (375 px):')
