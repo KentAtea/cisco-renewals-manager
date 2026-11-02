@@ -107,8 +107,9 @@ def run():
     s2 = portal.start_preview(c, 'Anna', 'sess-A', 'GU200')
     check([a['account'] for a in s2['accounts']] == ['2001'] and not {'1001', '1002', '1003', '1004'} & {d['account'] for d in s2['rows']},
           'Ny start for GU200: kun GU200\'s konti (ingen GU100-linjer)')
-    check(c.execute("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview' AND entity_key='GU200'").fetchone()[0] == n_log + 1,
-          'Starten for GU200 står i aktivitetsloggen')
+    ev = c.execute("SELECT actor, entity_type, entity_key, ts FROM activity_log WHERE action='portal_login_preview' AND entity_key='GU200'").fetchall()
+    check(len(ev) == n_log + 1 and ev[-1][:3] == ('Anna', 'portal_gu', 'GU200') and ev[-1][3],
+          f'Starten for GU200 giver én hændelse med medarbejder, GU og tidspunkt ({ev[-1:]})')
     v1 = portal.preview_view(c, 'sess-A', tok, {'gu': 'GU200'})
     check(v1['gu'] == 'GU100', 'Den første nøgle (GU100) er uændret efter en start for GU200')
     portal.end_previews()

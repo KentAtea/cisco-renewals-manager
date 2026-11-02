@@ -99,10 +99,14 @@ st, js = call('POST', '/api/portal/login-preview', {'preview': tok}, ADMIN)
 check(st == 404, f'En anden medarbejders session kan ikke bruge nøglen ({st})')
 check(db_count("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview'") == log1, 'Kald med nøglen logger ikke')
 # Ejerens beslutning 02-11-2026 (review AFL-221-5): begge læserettigheder må starte en logget forhåndsvisning for enhver GU
-st, js = call('POST', '/api/portal/login-preview', {'start': True, 'gu': 'GU200'}, REN)
-check(st == 200 and [a['account'] for a in js['accounts']] == ['2001'] and not any(d['account'] in ('1001', '1002', '1003', '1004') for d in js['rows'])
-      and db_count("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview' AND entity_key='GU200'") == 1,
-      'Ny start for GU200 (begge rettigheder): kun GU200\'s data, og starten er logget')
+st, js = call('POST', '/api/portal/login-preview', {'start': True, 'gu': 'GU200', 'limit': 5000}, REN)
+check(st == 200 and js.get('preview') and js['gu'] == 'GU200' and [a['account'] for a in js['accounts']] == ['2001']
+      and js['rows'] and all(d['account'] == '2001' for d in js['rows']) and any(d['serial'] == 'FOCE0001' for d in js['rows'])
+      and not any(d['serial'] in ('FOCX0001', 'FOCX0002') for d in js['rows']),
+      'Ny start for GU200 (begge rettigheder): kun GU200\'s tildelbare konti og linjer (ikke konto under to GU\'er)')
+with sqlite3.connect(DB, timeout=30) as c:
+    ev = c.execute("SELECT actor, entity_type, entity_key, ts FROM activity_log WHERE action='portal_login_preview' AND entity_key='GU200'").fetchall()
+check(len(ev) == 1 and ev[0][0] == REN and ev[0][1] == 'portal_gu' and ev[0][3], f'Starten for GU200 giver én loghændelse med medarbejder, GU og tidspunkt ({ev})')
 st, js = call('POST', '/api/portal/login-preview', {'start': True, 'gu': 'GU200'}, ERIK)
 check(st == 403, f'Uden Se på kundekartoteket kan en start for GU200 ikke laves ({st})')
 log0 = db_count("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview'")
