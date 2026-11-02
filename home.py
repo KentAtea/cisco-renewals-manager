@@ -25,10 +25,12 @@ ACT_PICKS = {'none': ('none',), 'in_progress': ('in_progress',), 'both': ('none'
 
 
 def _act(items, today, unit):
-    """{valg: {'customers': højst 12 kunder, 'total': antal kunder}} for åbne fornyelser (Ikke behandlet / I gang), der er
+    """{valg: {'customers': højst 12 kunder, 'total': antal kunder[, 'rest': de øvrige kunder]}} for åbne fornyelser (Ikke behandlet / I gang), der er
     udløbet eller udløber inden 90 dage. unit='lines' (Fornyelsesoverblikket: linjer og værdi) eller 'subs' (Subscriptions:
     aftaler pr. subscription-ID – samme aftale tælles kun én gang, intet beløb). Sortering som før: udløbne først, så
-    tidligste dato, så højeste værdi."""
+    tidligste dato, så højeste værdi.
+    #222 del A: for Fornyelser (unit='lines') sendes også de øvrige kunder ('rest', samme sortering og afgrænsning), så
+    "Vis alle kunder" kan folde kassen ud uden et nyt datakald. Subscriptions-kassen er uændret (ikke besluttet)."""
     limit = today + datetime.timedelta(days=ACT_DAYS)
     base = sorted((x for x in items if x['state'] == 'open' and _cat(x) in ('none', 'in_progress') and x['date'] and x['date'] <= limit),
                   key=lambda x: x['date'])
@@ -56,6 +58,8 @@ def _act(items, today, unit):
             if unit == 'subs':
                 del g['value']
         out[pick] = {'customers': rows[:ACT_LIMIT], 'total': len(rows)}
+        if unit == 'lines':
+            out[pick]['rest'] = rows[ACT_LIMIT:]
     return out
 
 
