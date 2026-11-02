@@ -101,6 +101,16 @@ def run():
         ok = True
     portal.PREVIEW_TTL = old_ttl
     check(ok, 'En udløbet nøgle afvises')
+    # Ejerens beslutning 02-11-2026 (review AFL-221-5): en ny, logget start må vælge enhver GU – men kun den GU
+    tok = portal.start_preview(c, 'Anna', 'sess-A', 'GU100')['preview']
+    n_log = c.execute("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview' AND entity_key='GU200'").fetchone()[0]
+    s2 = portal.start_preview(c, 'Anna', 'sess-A', 'GU200')
+    check([a['account'] for a in s2['accounts']] == ['2001'] and not {'1001', '1002', '1003', '1004'} & {d['account'] for d in s2['rows']},
+          'Ny start for GU200: kun GU200\'s konti (ingen GU100-linjer)')
+    check(c.execute("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview' AND entity_key='GU200'").fetchone()[0] == n_log + 1,
+          'Starten for GU200 står i aktivitetsloggen')
+    v1 = portal.preview_view(c, 'sess-A', tok, {'gu': 'GU200'})
+    check(v1['gu'] == 'GU100', 'Den første nøgle (GU100) er uændret efter en start for GU200')
     portal.end_previews()
     q = portal.overview(c, 'GU100', {'q': 'FOCE'})
     check(q['total'] == 0, 'Søgning på anden kundes serienummer: intet')
