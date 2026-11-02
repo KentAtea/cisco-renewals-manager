@@ -25,7 +25,10 @@ import datetime
 import hashlib
 import json
 import re
+import secrets
 import sqlite3
+import threading
+import time
 
 import activity
 
@@ -617,12 +620,63 @@ def overview(c, gu, args=None, today=None):
             'limit': limit, 'contact': contact(c), 'updated': _freshness(c), 'today': today}
 
 
-def preview_login(c, actor, gu, args=None, today=None, start=False):
-    """Medarbejderens forhåndsvisning fra kundekartoteket. Ved "Log ind" (start=True) logges handlingen med medarbejder
-    og GU (kun ID'er). Filtre, faner og søgning giver ingen nye hændelser. Intet skrives i portal_users/portal_grants."""
+# Review AFL-221-2 (P1): serveren ved ikke, hvilket kundekort der er åbent i browseren, og retten til kundeportalen gælder alle
+# kunder (designspec F1). Derfor bindes forhåndsvisningen til en servervalideret kontekst: "Log ind" (start_preview) vælger
+# GU'en én gang, logger det og giver en nøgle, der kun gælder for den samme login-session. Alle senere kald (filtre, faner,
+# kontovalg, "Vis flere") bruger KUN nøglens GU – en GU i forespørgslen bruges aldrig. Nøglerne ligger kun i hukommelsen.
+PREVIEW_TTL = 8 * 3600          # som den længste login-session (#183)
+PREVIEW_MAX_PER_OWNER = 20
+_previews = {}
+_previews_lock = threading.Lock()
+
+
+def _owner_key(owner):
+    return hashlib.sha256(str(owner or '').encode()).hexdigest()
+
+
+def _prune(now):
+    for k in [k for k, r in _previews.items() if now - r['ts'] > PREVIEW_TTL]:
+        _previews.pop(k, None)
+
+
+def start_preview(c, actor, owner, gu, args=None, today=None):
+    """"Log ind" i forhåndsvisningen: GU'en skal findes i Ciscos seneste data. Logger handlingen (medarbejder, GU og tidspunkt
+    – kun ID'er) og returnerer Overblikket med en ny nøgle ('preview'). Intet skrives i portal_users/portal_grants."""
     gu = str(gu or '').strip()[:100]
-    if not gu:
-        raise NotFound('Kunden findes ikke')
-    if start:
-        activity.log(c, 'portal_login_preview', 'portal_gu', gu, actor=actor)
-    return overview(c, gu, args, today)
+    if not owner or not gu or not gu_accounts(c, gu):
+        raise NotFound('Kunden findes ikke i Ciscos seneste data')
+    token = secrets.token_urlsafe(24)
+    now = time.time()
+    ok = _owner_key(owner)
+    with _previews_lock:
+        _prune(now)
+        mine = sorted((r['ts'], k) for k, r in _previews.items() if r['owner'] == ok)
+        for _, k in mine[:max(0, len(mine) - PREVIEW_MAX_PER_OWNER + 1)]:
+            _previews.pop(k, None)
+        _previews[token] = {'owner': ok, 'gu': gu, 'ts': now}
+    activity.log(c, 'portal_login_preview', 'portal_gu', gu, actor=actor)
+    return dict(overview(c, gu, args, today), preview=token)
+
+
+def preview_view(c, owner, token, args=None, today=None):
+    """Filtre, faner og kontovalg i en startet forhåndsvisning. GU'en kommer KUN fra nøglen; en ukendt, udløbet eller
+    andens nøgle svarer som "findes ikke". Logger ikke."""
+    now = time.time()
+    with _previews_lock:
+        _prune(now)
+        r = _previews.get(str(token or '')[:100])
+        if not r or not owner or r['owner'] != _owner_key(owner):
+            raise NotFound('Forhåndsvisningen er udløbet – luk den og log ind igen')
+        gu = r['gu']
+    return dict(overview(c, gu, args, today), preview=str(token))
+
+
+def end_previews(owner=None):
+    """Glem nøglerne (alle eller én sessions) – fx i test."""
+    with _previews_lock:
+        if owner is None:
+            _previews.clear()
+        else:
+            ok = _owner_key(owner)
+            for k in [k for k, r in _previews.items() if r['owner'] == ok]:
+                _previews.pop(k, None)

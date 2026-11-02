@@ -5986,7 +5986,7 @@ const val=v=>v?esc(v):NONE;
 const TABS=[['all','Alle'],['collaboration','Collaboration'],['network','Network'],['security','Security'],['ea','EA'],['subscriptions','Subscriptions'],['other','Øvrige']];
 const EXP=[['','Alle'],['u30','Udløber inden 30 dage'],['u90','Udløber inden 90 dage'],['x90','Udløbet seneste 90 dage'],['x','Udløbet'],['missing','Mangler serviceoplysninger']];
 const STATUS=['Aktiv','Udløber','Udløbet','Under EA','Ikke oplyst'];
-const S={d:null,opener:null,seq:0,args:null,v:null,timer:null,accOpen:false,menu:false};
+const S={d:null,opener:null,seq:0,args:null,v:null,timer:null,accOpen:false,menu:false,token:null};
 const fresh=()=>({q:'',status:'',expiry:'',tab:'all',sort:'end',limit:200,accounts:[]});
 function status(x){
  if(x.status==='Aktiv')return '<span class="status status--booked">Aktiv</span>';
@@ -5999,7 +5999,7 @@ function dialog(){let d=$('cpDialog');if(d)return d;d=document.createElement('di
  document.body.append(d);
  $('cpClose').onclick=()=>d.close();
  d.addEventListener('cancel',e=>{if(S.accOpen){e.preventDefault();accToggle(false,true)}else if(S.menu){e.preventDefault();menu(false,true)}});   // Escape lukker først kontovalget/menuen
- d.addEventListener('close',()=>{clearTimeout(S.timer);S.seq++;S.v=null;const o=S.opener;S.opener=null;if(o&&o.isConnected)o.focus()});
+ d.addEventListener('close',()=>{clearTimeout(S.timer);S.seq++;S.v=null;S.token=null;const o=S.opener;S.opener=null;if(o&&o.isConnected)o.focus()});
  d.addEventListener('click',onClick);d.addEventListener('change',onChange);d.addEventListener('keydown',onKey);
  d.addEventListener('input',e=>{if(e.target.id!=='cpQ')return;clearTimeout(S.timer);const inp=e.target,seq=S.seq;
   S.timer=setTimeout(()=>{if(seq!==S.seq||!d.open||!inp.isConnected)return;S.args.q=inp.value.trim();S.args.limit=200;load()},300)});
@@ -6007,7 +6007,7 @@ function dialog(){let d=$('cpDialog');if(d)return d;d=document.createElement('di
   // Adgangskoden læses ikke og sendes ikke – feltet tømmes, så værdien ikke bliver liggende i siden.
   const pw=$('cpPw');if(pw)pw.value='';login()});
  return d}
-function open(d,opener){if(!d||!d.gu)return;const dl=dialog();S.d=d;S.opener=opener||null;S.seq++;S.v=null;S.args=fresh();S.accOpen=false;S.menu=false;
+function open(d,opener){if(!d||!d.gu)return;const dl=dialog();S.d=d;S.opener=opener||null;S.seq++;S.v=null;S.token=null;S.args=fresh();S.accOpen=false;S.menu=false;
  $('cpWhich').textContent='Kunde: '+(d.name||'')+' (Cisco GU '+d.gu+')';loginPage();if(!dl.open)dl.showModal();const e=$('cpEmail');if(e)e.focus()}
 function contactLine(){const k=(window.crmPortal&&window.crmPortal.state&&window.crmPortal.state.contact)||{};
  return k.email?`Kontakt ${esc(k.label||'Atea Cisco Renewal-teamet')} på <a href="mailto:${esc(k.email)}">${esc(k.email)}</a>.`:'Kontakt Atea Cisco Renewal-teamet.'}
@@ -6021,8 +6021,10 @@ function loginPage(){$('cpStage').innerHTML=`<div class="cp-login"><form class="
  <p class="cp-note">Forhåndsvisning: e-mail og adgangskode kontrolleres ikke, gemmes ikke og sendes ikke. <b>Log ind</b> åbner Overblik som "Kundeadministrator (forhåndsvisning)".</p></form></div>`}
 async function login(){$('cpStage').innerHTML='<div class="cp-login"><p class="cp-card" role="status">Logger ind i forhåndsvisningen …</p></div>';
  S.args=fresh();await load(true)}
-async function load(start){const my=++S.seq,gu=S.d.gu;
- try{const v=await post('/api/portal/login-preview',{gu,start:start===true,...S.args});if(my!==S.seq||!$('cpDialog').open)return;S.v=v;
+async function load(start){const my=++S.seq;
+ // Review AFL-221-2: GU'en sendes kun ved "Log ind". Derefter bruger serveren KUN GU'en bag nøglen (S.token).
+ const body=start===true?{start:true,gu:S.d.gu,...S.args}:{preview:S.token,...S.args};
+ try{const v=await post('/api/portal/login-preview',body);if(my!==S.seq||!$('cpDialog').open)return;if(start===true)S.token=v.preview||null;S.v=v;
   if(!$('cpMain'))frame(v);paint(v);if(start){const h=$('cpH');if(h)h.focus()}}
  catch(e){if(my!==S.seq)return;const t=`<p class="cp-empty" role="alert">${esc(e.message)}</p>`;
   if($('cpList'))$('cpList').innerHTML=t;else $('cpStage').innerHTML='<div class="cp-login"><div class="cp-card">'+t+'<button type="button" data-cp="logout">Tilbage til login</button></div></div>'}}
@@ -6080,7 +6082,7 @@ async function onClick(e){const t=e.target.closest('[data-cp],[data-tab],[data-e
  if(t.dataset.tab){S.args.tab=t.dataset.tab;S.args.limit=200;await load();const n=document.querySelector(`#cpTabs [data-tab="${t.dataset.tab}"]`);if(n)n.focus();return}
  if(t.dataset.exp){S.args.expiry=t.dataset.exp;S.args.tab='all';S.args.limit=200;await load();const l=$('cpList');if(l){l.setAttribute('tabindex','-1');l.focus()}return}
  const k=t.dataset.cp;
- if(k==='logout'){S.seq++;S.v=null;loginPage();$('cpEmail').focus();return}
+ if(k==='logout'){S.seq++;S.v=null;S.token=null;loginPage();$('cpEmail').focus();return}
  if(k==='top'){e.preventDefault();$('cpH').focus();return}
  if(k==='menu'){menu(!S.menu,true);return}
  if(k==='acc'){accToggle(!S.accOpen);return}

@@ -71,16 +71,34 @@ check(call('POST', '/api/access/save', {'rev': ov['rev'], 'changes': ch}, ADMIN)
 users0, grants0 = db_count('SELECT COUNT(*) FROM portal_users'), db_count('SELECT COUNT(*) FROM portal_grants')
 log0 = db_count("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview'")
 
-print('1) Ruten: kræver ret til kundeportalen, kontolisten afgøres af serveren:')
-st, js = call('POST', '/api/portal/login-preview', {'gu': 'GU100'}, EA)
+print('1) Ruten: kræver ret, GU\'en bindes til den startede forhåndsvisning (review AFL-221-2):')
+ERIK = 'Erik'
+call('POST', '/api/users/access', {'id': emps[ERIK], 'teams': [], 'is_admin': False, 'reset': True}, ADMIN)
+st, ov = call('GET', '/api/access', profile=ADMIN)
+call('POST', '/api/access/save', {'rev': ov['rev'], 'changes': [{'op': 'set_exception', 'employee_id': emps[ERIK], 'func': 'portal',
+     'level': 'view', 'reason': 'Test: kundeportal uden kundekartotek'}]}, ADMIN)
+st, js = call('POST', '/api/portal/login-preview', {'start': True, 'gu': 'GU100'}, EA)
 check(st == 403, f'Carl (uden kundeportal) får 403 ({st})')
-st, js = call('POST', '/api/portal/login-preview', {'gu': 'GU100', 'accounts': ['2001', '1005']}, REN)
-check(st == 200 and js['rows'] == [] and js['shown'] == [], 'Manipuleret kontovalg (anden GU / to GU\'er): ingen linjer')
-st, js = call('POST', '/api/portal/login-preview', {'gu': 'GU100', 'limit': 5000}, REN)
+st, js = call('POST', '/api/portal/login-preview', {'start': True, 'gu': 'GU100'}, ERIK)
+check(st == 403, f'Erik (kundeportal, men ikke kundekartotek) kan ikke starte forhåndsvisningen ({st})')
+st, js = call('POST', '/api/portal/login-preview', {'gu': 'GU200'}, REN)
+check(st == 404 and 'rows' not in js, f'Uden startet forhåndsvisning: en indsendt GU giver intet ({st})')
+st, js = call('POST', '/api/portal/login-preview', {'start': True, 'gu': 'GU100', 'limit': 5000}, REN)
+tok = js.get('preview')
 txt = json.dumps(js, ensure_ascii=False)
-check(st == 200 and [a['account'] for a in js['accounts']] == ['1001', '1002', '1003', '1004'], 'GU100: kun konti alene under GU\'en')
+check(st == 200 and tok and [a['account'] for a in js['accounts']] == ['1001', '1002', '1003', '1004'], 'Start for GU100: kun konti alene under GU\'en')
 check(T219.PRICE not in txt and 'TESTPARTNER' not in txt and 'INTERN-NOTE-XYZ' not in txt, 'Ingen priser eller interne tekster i svaret')
-check(db_count("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview'") == log0, 'Et kald uden "start" logger ikke')
+log1 = db_count("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview'")
+st, js = call('POST', '/api/portal/login-preview', {'preview': tok, 'gu': 'GU200', 'limit': 5000}, REN)
+check(st == 200 and js['gu'] == 'GU100' and '2001' not in [a['account'] for a in js['accounts']]
+      and not any(d['account'] == '2001' or d['serial'] == 'FOCE0001' for d in js['rows']),
+      'GU100-nøgle + manipuleret GU200: ingen GU200-konti eller -linjer')
+st, js = call('POST', '/api/portal/login-preview', {'preview': tok, 'accounts': ['2001', '1005']}, REN)
+check(st == 200 and js['rows'] == [] and js['shown'] == [], 'Manipuleret kontovalg (anden GU / to GU\'er): ingen linjer')
+st, js = call('POST', '/api/portal/login-preview', {'preview': tok}, ADMIN)
+check(st == 404, f'En anden medarbejders session kan ikke bruge nøglen ({st})')
+check(db_count("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview'") == log1, 'Kald med nøglen logger ikke')
+log0 = log1
 
 seen = []
 with sync_playwright() as p:
@@ -167,6 +185,10 @@ with sync_playwright() as p:
     pg.click('#cpList [data-cp="sort"]'); pg.wait_for_timeout(800)
     check(pg.get_attribute('#cpList th[aria-sort]', 'aria-sort') == 'descending', 'Klik → faldende')
 
+    bodies = [json.loads(d) for u, d in seen if '/api/portal/login-preview' in u and d]
+    later = [b for b in bodies if not b.get('start')]
+    check(later and all('gu' not in b and b.get('preview') for b in later),
+          f'Efter Log ind sender siden kun nøglen – aldrig en GU ({len(later)} kald)')
     print('6) Kontovalg (A2):')
     pg.click('[data-cp="acc"]'); pg.wait_for_timeout(300)
     labels = pg.eval_on_selector_all('#cpAccPop [data-acc]', 'b=>b.map(x=>x.dataset.acc)')

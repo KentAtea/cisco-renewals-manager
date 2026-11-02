@@ -1771,7 +1771,13 @@ class Handler(BaseHTTPRequestHandler):
     elif p=='/api/portal/login-preview':   # #219: intern forhåndsvisning – kontolisten afgøres KUN af GU'en på serveren
      args={k:data.get(k,'') for k in ('q','status','expiry','tab','sort','limit')}
      args['accounts']=data.get('accounts') if isinstance(data.get('accounts'),list) else []
-     res=portal.preview_login(c,actor,data.get('gu'),args,start=data.get('start') is True)
+     owner=auth.cookie_sid(self.headers)   # review AFL-221-2: nøglen gælder kun denne login-session
+     if data.get('start') is True:   # "Log ind" fra kundekartoteket: kræver også se-ret til kundekartoteket
+      try:users.require(c,nm,'customers','view')
+      except users.Forbidden as e:
+       c.execute('ROLLBACK');self.respond(403,{'error':str(e),'forbidden':True});return
+      res=portal.start_preview(c,actor,owner,data.get('gu'),args)
+     else:res=portal.preview_view(c,owner,data.get('preview'),args)   # GU'en kommer kun fra nøglen – en indsendt GU bruges ikke
     elif p=='/api/portal/device':res=portal.device(c,data.get('user'),data.get('id'))
     elif p=='/api/portal/users':res=portal.list_users(c,data.get('gu',''))
     elif p=='/api/portal/accounts':res={'accounts':portal.gu_accounts(c,data.get('gu',''))}

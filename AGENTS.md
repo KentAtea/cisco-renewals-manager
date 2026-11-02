@@ -847,6 +847,11 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   data kun ligger under GU'en (`portal.preview_accounts` = `gu_accounts` med `assignable`); browserens kontovalg kan kun
   indsnævre den. Den fiktive bruger gemmes ikke, og der oprettes ingen tildelinger; "Log ind" logges som
   `portal_login_preview` (entity `portal_gu`, kun GU-ID). `allowed_accounts` for rigtige kundebrugere er uændret.
+  GU'en bindes server-side (review AFL-221-2): kun "Log ind" (`start: true`, kræver også Se på kundekartoteket) vælger GU'en
+  via `portal.start_preview`, som giver en nøgle knyttet til login-sessionen (kun i hukommelsen, højst 8 timer). Alle øvrige
+  kald går gennem `portal.preview_view` og bruger KUN nøglens GU; en GU i forespørgslen bruges aldrig. Rettighedsmodellen har
+  ingen ret pr. kunde (ret `portal` gælder alle kunder), så en medarbejder kan starte en forhåndsvisning for enhver GU – men
+  kun med en ny, logget start.
   Kategoriregel (AFL-I95-19, `portal.kind_of`): Subscription Number (subscription-linje eller kontrakt SUB/SR) → Subscriptions;
   ellers Ciscos licenslinjer → Licenser; ellers Ciscos servicelinjer → Enheder og service. Område fra `ea_engine.classify_arch`.
 - **Kundetilbud og kostpris (#89, ejerens korrektion 26-10-2026):** Ateas kostpris, Ciscos indkøbsrabat, DB og DG kommer

@@ -67,11 +67,41 @@ def run():
     check({d['account'] for d in m['rows']} == {'1002'} and m['shown'] == ['1002'], 'Blandet valg: kun den tilladte konto')
     for bad in ("GU100' OR '1'='1", 'GU%', '', '   ', 'FINDES-IKKE'):
         try:
-            x = portal.preview_login(c, 'Anna', bad)
+            x = portal.start_preview(c, 'Anna', 'sess-A', bad)
             ok = x['rows'] == [] and x['accounts'] == []
         except portal.NotFound:
             ok = True
         check(ok, f'GU "{bad}" giver ingen data')
+
+    print('2b) Review AFL-221-2 (P1): GU\'en bindes til den startede forhåndsvisning:')
+    portal.end_previews()
+    st = portal.start_preview(c, 'Anna', 'sess-A', 'GU100')
+    tok = st['preview']
+    gu200_serials = {'FOCE0001'}
+    v = portal.preview_view(c, 'sess-A', tok, {'gu': 'GU200', 'limit': 5000})
+    check(v['gu'] == 'GU100' and [a['account'] for a in v['accounts']] == ['1001', '1002', '1003', '1004'],
+          'Nøgle for GU100 + forespørgsel med GU200: stadig kun GU100\'s konti')
+    check(not gu200_serials & {d['serial'] for d in v['rows']} and '2001' not in {d['account'] for d in v['rows']},
+          'Ingen GU200-linjer eller -konti')
+    m = portal.preview_view(c, 'sess-A', tok, {'accounts': ['2001', '1005']})
+    check(m['rows'] == [] and m['shown'] == [], 'Manipulerede konti (GU200 / to GU\'er) med GU100-nøglen: ingen linjer')
+    for who, t, why in (('sess-B', tok, 'en anden login-sessions nøgle'), ('sess-A', 'opdigtet', 'en opdigtet nøgle'),
+                        ('sess-A', '', 'ingen nøgle'), ('', tok, 'ingen session')):
+        try:
+            portal.preview_view(c, who, t)
+            ok = False
+        except portal.NotFound:
+            ok = True
+        check(ok, f'Afvist: {why}')
+    old_ttl = portal.PREVIEW_TTL
+    portal.PREVIEW_TTL = -1
+    try:
+        portal.preview_view(c, 'sess-A', tok); ok = False
+    except portal.NotFound:
+        ok = True
+    portal.PREVIEW_TTL = old_ttl
+    check(ok, 'En udløbet nøgle afvises')
+    portal.end_previews()
     q = portal.overview(c, 'GU100', {'q': 'FOCE'})
     check(q['total'] == 0, 'Søgning på anden kundes serienummer: intet')
 
@@ -90,7 +120,8 @@ def run():
     check(by['SUB0001']['ea'] and by['SUB0001']['status'] == 'Under EA', 'EA-subscription: Under EA')
 
     print('4) Ingen priser eller interne felter:')
-    full = portal.preview_login(c, 'Anna', 'GU100', {'limit': 5000})
+    full = portal.start_preview(c, 'Anna', 'sess-A', 'GU100', {'limit': 5000})
+    full.pop('preview')
     txt = json.dumps(full, ensure_ascii=False)
     check(PRICE not in txt, 'Ciscos pris (Monthly Cost) står ikke i svaret')
     leaks = [s for s in F.SECRET_TEXTS if s in txt] + [s for s in ('TESTPARTNER', 'intern.xlsx', 'example.com', 'CON-SNT-TEST') if s in txt]
@@ -131,8 +162,8 @@ def run():
     check(c.execute('SELECT COUNT(*) FROM portal_users').fetchone()[0] == users_before and
           c.execute('SELECT COUNT(*) FROM portal_grants').fetchone()[0] == grants_before, 'Intet i portal_users/portal_grants')
     n0 = c.execute("SELECT COUNT(*) FROM activity_log WHERE action='portal_login_preview'").fetchone()[0]
-    portal.preview_login(c, 'Anna', 'GU100', start=True)
-    portal.preview_login(c, 'Anna', 'GU100', {'q': 'x'})
+    t = portal.start_preview(c, 'Anna', 'sess-A', 'GU100')['preview']
+    portal.preview_view(c, 'sess-A', t, {'q': 'x'})
     rows = c.execute("SELECT actor, entity_type, entity_key, ts FROM activity_log WHERE action='portal_login_preview'").fetchall()
     check(len(rows) == n0 + 1 and rows[-1][:3] == ('Anna', 'portal_gu', 'GU100') and rows[-1][3],
           f'Én hændelse ved Log ind med medarbejder, GU og tidspunkt – filtre logger ikke ({rows})')

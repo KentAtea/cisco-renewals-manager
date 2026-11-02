@@ -91,6 +91,8 @@ forhåndsvisning i det lokale program: intet rigtigt kundelogin, ingen adgangsko
 - **Hvilke konti:** alle nuværende Cisco-konti, der i Ciscos seneste data kun ligger under den valgte GU. Konti under flere
   GU'er er ikke med. Det er en undtagelse, der kun gælder denne forhåndsvisning – en rigtig kundebruger ser stadig kun de
   konti, en medarbejder har tildelt. Serveren afgør kontolisten; kontovalget "Viser n konti" kan kun indsnævre den.
+  Koncernen vælges kun ved Log ind (som også kræver adgang til kundekartoteket); derefter bruger serveren kun den valgte
+  koncern, selv om en anden sendes med.
 - **Overblikket (tavle E1):** Kræver din opmærksomhed (udløber inden 30 dage, udløbet de seneste 90 dage, mangler
   serviceoplysninger – med "Vis linjerne"), fem nøgletal og én samlet liste med fanerne Alle, Collaboration, Network,
   Security, EA, Subscriptions og Øvrige, søgning, Status, Udløb og sortering efter serviceperioden.
