@@ -78,6 +78,52 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.46.0 – Datakontrol: se, hvor dataene ser mærkelige ud (#208, 01-11-2026)
+**Ny kasse Datakontrol øverst i Indstillinger → Data og import. Den viser, hvor Ciscos eksport og PMC-arket ser mærkelige ud,
+og et klik åbner de konkrete linjer i den almindelige visning. Siden ændrer intet.** Krav, version og designspec (placering A)
+er godkendt af ejeren 01-11-2026. Ingen ændring af databasen, importreglerne, status, kommentarer, bookinger eller tal.
+
+- **Fem kontroller** med antal og en kort forklaring ("Hvad betyder det?" og "Hvad gør jeg?"):
+  1. samme instans flere gange i Ciscos seneste eksport (fx RMA eller en ren dublet),
+  2. gammelt og nyt instansnummer på samme serienummer (fx en licens midt i en fornyelse),
+  3. én PMC-række koblet til flere Cisco-linjer,
+  4. linjer "Ikke i seneste eksport" og PMC-rækker "Kun i PMC",
+  6. den seneste komplette import var en lille fil: kunder, der helt mangler i den, er nu markeret "Ikke i seneste eksport"
+     (også linjer, der sidst blev set i en ældre import). Partielle importer ændrer ikke fundet; det står, til en ny komplet
+     import markerer linjer.
+  Kontrol 5 (subscriptions, hvor kilderne er uenige) kommer i en senere version.
+- **Tallet er altid antallet i listen.** Et klik åbner Cisco Service, Cisco Licenser, Cisco Subscriptions, PMC-arket eller
+  Fornyelsesoverblikket afgrænset til kontrollens linjer, med mærket "Datakontrol: …" (✕ fjerner kun afgrænsningen) og
+  "‹ Tilbage til Datakontrol". Afgrænsningen huskes ikke, når man går til et andet menupunkt.
+- **Samme regler som resten af programmet:** en fornyet linje (ACTIVE + SIGNED for næste periode, #204) er ikke en dublet, og
+  PMC-koblingen er den samme som i overblikket (#207). Minor-linjer er ikke med i kontrol 1 og 2.
+- **Adgang:** fanen Data og import vises nu også for alle med Se-adgang til Fornyelsesoverblik eller Subscriptions – uden
+  administrator kun med Datakontrollen. Importen er uændret kun for administratorer. Hver bruger ser kun kontroller og tal fra
+  de moduler, de har adgang til (også under "Se som …").
+- **CCW-R-forhåndsvisningen advarer** om kontrol 1 og 6, før man importerer – med de samme tal, som Datakontrollen viser
+  bagefter. Advarslerne følger valget af Line Category og standser ikke importen.
+- Hastighed ved 800.000 Cisco-linjer (opdigtede): første beregning ca. 10 sek., derefter husket indtil næste import; de
+  afgrænsede lister ca. 0,2–1,1 sek.
+
+# v1.46.0 – Klik på firmanavn i Fornyelsesoverblikket (#213, 01-11-2026)
+**Klik på et firmanavn i Fornyelsesoverblikket, og listen viser kun det firmas linjer – uden at de øvrige filtre forsvinder.**
+Ønsket, versionen og designspec'en (med tillæg 1) er godkendt af ejeren 01-11-2026. Del af v1.46.0 sammen med Datakontrol
+(#208, PR #212). Ingen ændring af database, import, eksport eller rettigheder.
+
+- **Præcist firma:** klikket sætter kolonnefilteret Kunde til præcis det viste navn – det samme som at vælge navnet i
+  Kunde-overskriftens menu. "TESTKUNDE ALFA A/S" viser ikke "TESTKUNDE ALFA ApS", og produkttekst rammes ikke.
+- **Navnet ser ud som i PMC-arket:** almindelig tekst, understreget ved mus over, med værktøjstip "Vis kun linjer for <navn>".
+  Med tastaturet er navnet en knap med tydelig fokusramme (Enter/mellemrum).
+- **Det bevares:** fane, opgavekort, periode/kvartal, filterpanelet, søgning, sortering, andre kolonnefiltre, kolonnevalg og
+  "Fra Min uge". Listen går til side 1, og markeringen nulstilles (ingen skjulte valgte linjer).
+- **Fjern kun firmaet:** ✕ på mærket "Kunde: <navn>" fjerner kun firmafilteret. "✕ Fjern filtre" og "Nulstil" virker som før.
+  Antal-linjen siger "kun <navn>". Giver kombinationen ingen linjer: "Ingen linjer for <navn> passer til de øvrige filtre."
+  med knappen **Fjern firmafilteret**.
+- **Resten af rækken er uændret:** ＋ (minor-linjer), afkrydsning og tilbuds-/kladdelinks virker som før.
+- **Tidligere perioder** (de skrivebeskyttede rækker øverst i et periodevindue) følger nu også kolonnefilteret Kunde.
+  Periodekortenes tal er uændrede.
+- Smal skærm (375 px): navn, ＋ og mærkets ✕ er mindst 44 px høje; siden ruller ikke vandret.
+
 # v1.46.0 – QS-liste under Fornyelsesoverblik (#214, 01-11-2026)
 **Nyt menupunkt QS-liste under Fornyelsesoverblik (efter Cisco Licenser). Listen viser linjerne fra QS-filen og om hver linje er
 koblet sikkert til Ciscos data – med samme betjening som de andre kildelister. Siden ændrer intet.** Krav (valg A), version,

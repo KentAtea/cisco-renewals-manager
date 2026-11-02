@@ -71,6 +71,12 @@ with sync_playwright() as p:
     pb.close()
     pc = page(EA)
     check(pc.locator('.sidebar a.nav-item[href="#qsPanel"]').is_hidden(), 'EA-profil uden Se på Fornyelsesoverblik ser intet menupunkt')
+    qs_calls = []
+    pc.on('response', lambda r: qs_calls.append(r.status) if '/api/qs/' in r.url else None)
+    L.nav(pc, '#settingsPanel'); pc.wait_for_timeout(1200)
+    if pc.locator('#settingsTabs [data-tab="data"]').count():
+        pc.click('#settingsTabs [data-tab="data"]'); pc.wait_for_timeout(800)
+    check(pc.locator('#qsBlock').is_hidden() and not qs_calls, f'Uden Se på Fornyelsesoverblik: ingen QS-boks og intet QS-kald i Indstillinger ({qs_calls})')
     pc.close()
 
     print('3) Data: CCW-R, PMC-ark og QS-fil:')
@@ -181,8 +187,18 @@ with sync_playwright() as p:
     lk = pa.inner_text('#qsLinks')
     check(all(x in lk for x in ('Uenig med PMC · 1', 'Kræver afklaring · 1', 'Kun i QS · 1', 'Sikkert matchet · 2', 'Åbn QS-listen')), f'Fire links med antal og "Åbn QS-listen" ({lk})')
     check(pa.locator('#qsState').count() == 0 and pa.locator('#qsList').count() == 0, 'Den lille QS-liste er erstattet (én QS-liste)')
+    # Samspil med Datakontrol (#208): begge kasser står i fanen Data og import, hver med sine egne tal
+    check(pa.locator('#dkBlock').is_visible() and pa.locator('#qsBlock').is_visible(), 'Data og import viser både Datakontrol og QS-boksen (administrator)')
+    check('Kun i PMC' not in lk, 'QS-boksens links blander ikke Datakontrollens "Kun i PMC" sammen med "Kun i QS"')
     pa.click('#qsLinks [data-qs-match="review"]'); pa.wait_for_function("document.getElementById('qsRows').dataset.state==='ready'&&document.querySelectorAll('#qsRows tr').length===1", timeout=15000)
     check(pa.input_value('#qsMatch') == 'review' and 'Kræver afklaring' in pa.inner_text('#qsRows'), 'Linket åbner QS-listen med Matchtilstand valgt og samme antal')
+    # Samspil med firmaklik (#213): QS-listens firmafilter følger ikke med til Fornyelsesoverblikket og omvendt
+    pa.click('#qsReset'); pa.wait_for_function("document.getElementById('qsRows').dataset.state==='ready'&&document.querySelectorAll('#qsRows tr').length===5", timeout=15000)
+    pa.click('#qsRows button.qs-cust[data-qs-cust="%s"]' % C2); pa.wait_for_function("document.getElementById('qsRows').dataset.state==='ready'&&document.querySelectorAll('#qsRows tr').length===1", timeout=10000)
+    check(pa.get_attribute('#qsRows button.qs-cust', 'title') == 'Vis kun linjer for ' + C2, 'Kundenavnet har samme værktøjstip som firmaklik i Fornyelsesoverblikket')
+    L.nav(pa, '#renewalPanel'); pa.wait_for_timeout(2500)
+    check(('Kunde: ' + C2) not in (pa.inner_text('#renewalPanel') if pa.locator('#renewalPanel').count() else ''), 'QS-listens firmafilter følger ikke med til Fornyelsesoverblikket')
+    L.nav(pa, '#qsPanel'); pa.wait_for_function("document.getElementById('qsRows').dataset.state==='ready'", timeout=15000)
     print('9) "Se som …" og Min menu:')
     st, x = call('POST', '/api/me/menu', {'hidden': ['qsPanel']}, REN)
     check(st == 200, f'Min menu kan skjule QS-liste ({st})')

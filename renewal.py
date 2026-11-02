@@ -1465,8 +1465,12 @@ def period_window(db, args):
     cats = set(_cats(args))
     # PR B: de skrivebeskyttede rækker fra tidligere perioder følger listens statusfilter (målingerne gør ikke). Review
     # AFL-157-2: filteret anvendes i period_status.window før visningsgrænsen, så intet match og intet antal går tabt.
+    # #213: de skrivebeskyttede rækker følger også listens kolonnefilter Kunde, så et firmaklik kun viser det firma.
+    # Kun visning: målingerne følger aldrig dette.
+    cf = colfilter.parse(args.get('cf', ''), CF_EXPR).get('customer')
+    keep = (lambda x: colfilter.match(x.get('customer'), cf)) if cf else None
     return period_status.window(db, rs, 'line', owner_ok, show_declined=str(args.get('declined', '')) != 'hide' or statuses.DECLINED in cats,
-                                types=types, cats=cats or None)
+                                types=types, cats=cats or None, keep=keep)
 
 
 def view_counts(c, mine=None):

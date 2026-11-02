@@ -610,9 +610,13 @@ def _where(filters,imp_id,mapping,skip_col=None):
    params.append(date.isoformat())
  if date_from and date_to and date_from>date_to:raise ValueError('Fra dato er efter Til dato')
  # v1.11.11: lines covered by an Enterprise Agreement are renewed through the EA – hidden unless asked for.
+ # #208: afgrænsning fra Datakontrol (kontrol 3) – id'erne sættes kun af serveren. Afgrænsningen viser alle kontrollens rækker,
+ # også dem under EA (som "Vis EA"), så antallet er det samme som på siden.
+ dk=filters.get('_dk')
+ if isinstance(dk,list):where.append('id IN (SELECT value FROM json_each(?))');params.append(json.dumps(dk))
  ea=str(filters.get('ea',''))
  if ea=='only':where.append("EASTATE(instance,serial,service)<>''")
- elif ea!='show':where.append("EASTATE(instance,serial,service)=''")
+ elif ea!='show' and not isinstance(dk,list):where.append("EASTATE(instance,serial,service)=''")
  # Excel-style column filters (selected values, excluded values or "contains").
  for col,f in _parse_column_filters(filters.get('cf','')).items():
   if col==skip_col:continue
