@@ -2,7 +2,8 @@
 Kontrollerer med opdigtede linjer: kort 1 = Status i kvartalet (samme procent og antal), kort 2's intervaller og kort 3's top 5 =
 /api/home, tryk på et tal åbner listen med præcis de linjer, tallet bygger på (antal i listen = tallet), "‹ Tilbage til Min uge"
 giver fokus tilbage på tallet, landingen fra tillæg 1 B (mærket "Fra Min uge: <kort> · <udsnit> ✕" og knapperne Alle · Booket ·
-Åbne · Fravalgt med samme antal som listen, fokus og ✕ – review AFL-226-2), kilde-skifteren Fornyelser | Subscriptions og tomme tilstande, standardplaceringen i Tilpas siden,
+Åbne · Fravalgt med samme antal som listen, fokus og ✕ – review AFL-226-2), landing på teamets tal, mens overblikket står på
+Min arbejdsliste, og at et menupunkt rydder Min uge-afgrænsningen i Fornyelsesoverblikket og Subscriptions (review AFL-226-4), kilde-skifteren Fornyelser | Subscriptions og tomme tilstande, standardplaceringen i Tilpas siden,
 tastatur og 375 px. Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE … A/S; Anna = administrator). Kør fra repo-roden: python tests/home_222_del4_ui_test.py"""
 import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
@@ -32,12 +33,13 @@ if call('GET', '/api/subscriptions?window=all&show_inactive=1&show_declined=1')[
 T = datetime.date.today()
 D = lambda n: T + datetime.timedelta(days=n)
 INST = lambda n: str(7224000 + n)
-# (kunde, udløb om dage, Status på kunden) – alle Annas
+# (kunde, udløb om dage, Status på kunden[, ansvarlig]) – Annas, undtagen to af Bos (kun i teamets tal)
 PLAN = [('TESTKUNDE X A/S', -10, ''), ('TESTKUNDE X A/S', 5, ''), ('TESTKUNDE X A/S', 12, 'Afventer kunden'), ('TESTKUNDE X A/S', 45, ''),
         ('TESTKUNDE Y A/S', -3, 'Afventer kunden'), ('TESTKUNDE Y A/S', 20, ''), ('TESTKUNDE Y A/S', 60, ''),
         ('TESTKUNDE Z A/S', 8, ''), ('TESTKUNDE Z A/S', 70, 'Afventer kunden'),
         ('TESTKUNDE W A/S', 25, ''), ('TESTKUNDE V A/S', 35, ''), ('TESTKUNDE U A/S', 50, ''),
-        ('TESTKUNDE BOOKET A/S', 15, 'Booket'), ('TESTKUNDE FRAVALGT A/S', 18, 'Kunden har fravalgt'), ('TESTKUNDE SENT A/S', 120, '')]
+        ('TESTKUNDE BOOKET A/S', 15, 'Booket'), ('TESTKUNDE FRAVALGT A/S', 18, 'Kunden har fravalgt'), ('TESTKUNDE SENT A/S', 120, ''),
+        ('TESTKUNDE BO A/S', 6, '', 'Bo'), ('TESTKUNDE BO A/S', 22, '', 'Bo')]
 HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_ccwr_services.xlsx', read_only=True).active.iter_rows(values_only=True)
                        if r and 'Product /Offer Name' in r) if h]
 xd = lambda d: (d - datetime.date(1899, 12, 30)).days
@@ -55,13 +57,13 @@ emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['em
 call('POST', '/api/users/access', {'id': emps[ADMIN], 'teams': ['renewal'], 'is_admin': True}, ADMIN)
 svc = book('LineDetails', [{'Product /Offer Name': 'C9300-24P', 'Subscription ID/Contract Number': '94%06d' % n, 'Status': 'ACTIVE', 'End Date': D(dd).strftime('%d-%b-%Y'),
                             'PAK/Serial Number': 'FKRT%04d' % n, 'Instance Number': INST(n), 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT',
-                            'End Customer ID': '94%03d' % n, 'End Customer Name': cu, 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'} for n, (cu, dd, _s) in enumerate(PLAN)], HDR, 4)
+                            'End Customer ID': '94%03d' % n, 'End Customer Name': cu, 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'} for n, (cu, dd, *_x) in enumerate(PLAN)], HDR, 4)
 st1, pv = call('POST', '/api/ccwr/preview', raw=svc, profile=ADMIN, headers={'X-Filename': 'svc.xlsx'})
 st2, _ = call('POST', '/api/ccwr/confirm', {'token': pv.get('token'), 'filename': 'svc.xlsx', 'force_category': 'service'}, ADMIN)
 PH = list(qs.HEADERS.values()) + ['Kommentar', 'Status på kunden', 'Tilbuds nr.']
 pmcx = book('Data', [{'TableName': 'Service', '[D Item Name]': 'C9300-24P', 'SerieNummer': 'FKRT%04d' % n, 'InstansId': INST(n), 'D Service Level': 'SNT',
-                      '[D Item End Date]': xd(D(dd)), 'Debitor Navn': cu, 'Service Ansvarlig': 'Anna', 'KAM': '', 'Servicetilstand': 'Tilvalgt',
-                      '[Adjusted Opportunity]': 1000 + n, 'Status på kunden': stt, 'Tilbuds nr.': ''} for n, (cu, dd, stt) in enumerate(PLAN)], PH, 0)
+                      '[D Item End Date]': xd(D(dd)), 'Debitor Navn': cu, 'Service Ansvarlig': (x or ['Anna'])[0], 'KAM': '', 'Servicetilstand': 'Tilvalgt',
+                      '[Adjusted Opportunity]': 1000 + n, 'Status på kunden': stt, 'Tilbuds nr.': ''} for n, (cu, dd, stt, *x) in enumerate(PLAN)], PH, 0)
 st3, _ = call('POST', '/api/pmc/import', raw=pmcx, profile=ADMIN, headers={'X-Filename': 'PMC%20test.xlsx'})
 check({st1, st2, st3} == {200}, f'CCW-R og PMC-ark indlæst ({st1}/{st2}/{st3})')
 H = call('GET', '/api/home?' + urllib.parse.urlencode({'me': ADMIN, 'focus': ''}), profile=ADMIN)[1]
@@ -199,6 +201,33 @@ with sync_playwright() as p:
     pg.click('#subPanel > .n222-scope [data-n222-clear]'); pg.wait_for_timeout(1200)
     check(pg.locator('#subPanel > .n222-scope').count() == 0 and pg.locator('.crm-back222').count() == 0, '✕ fjerner afgrænsningen i Subscriptions')
     go_home(); pg.click(seg + ' [data-src="renewal"]'); pg.wait_for_timeout(300)
+
+    print('5c) Fanen ved landing og menupunkt (review AFL-226-4):')
+    nav = lambda h: pg.evaluate("h=>document.querySelector('a.nav-item[href=\"'+h+'\"]').click()", h)
+    def rn_open(tab):
+        nav('#renewalPanel'); pg.wait_for_selector('#rnTabs-' + tab, timeout=30000); pg.click('#rnTabs-' + tab); return rn_count()
+    base = rn_open('team')   # teamets arbejdsliste uden afgrænsning
+    rn_open('me')            # overblikket står nu på Min arbejdsliste
+    nav('#homePanel'); pg.wait_for_selector('#homeTabs-team', timeout=30000); pg.click('#homeTabs-team')
+    pg.wait_for_function("document.querySelector('#homeMiss .home-nbar-row:nth-child(2) .home-nbar-t')&&document.querySelector('#homeMiss .home-nbar-row:nth-child(2) .home-nbar-t').textContent==='7'", timeout=30000)
+    pg.click('#homeMiss .home-nbar-row >> nth=1 >> .home-nbar-t .home-num'); n = rn_count()
+    sel = pg.evaluate("(document.querySelector('#rnTabs [aria-selected=\"true\"]')||{}).id")
+    check(n == 7 and sel == 'rnTabs-team', f'Teamets "Næste 30 dage" (7, også Bos linjer), mens overblikket stod på Min arbejdsliste: listen viser {n} på fanen {sel}')
+    nav('#homePanel'); pg.wait_for_timeout(800)
+    n2 = rn_open('team')
+    check(n2 == base and pg.locator('.n222-scope').count() == 0 and pg.locator('.crm-back222').count() == 0 and 'Fra Min uge' not in pg.inner_text('#rnCount'),
+          f'Menupunkt og tilbage til listen: ingen skjult Min uge-afgrænsning ({n2} = {base} linjer uden afgrænsning)')
+    nav('#homePanel'); pg.wait_for_selector('[data-n-src="missing"] [data-src="subs"]', state='visible', timeout=30000); pg.click('[data-n-src="missing"] [data-src="subs"]'); pg.wait_for_timeout(400)
+    pg.click('#homeMiss .home-nbar-row >> nth=1 >> .home-nbar-t .home-num')
+    pg.wait_for_function("!!document.querySelector('#subPanel > .n222-scope')", timeout=30000); pg.wait_for_timeout(500)
+    check(pg.evaluate("!!(subGo&&subGo.args&&subGo.args.cats)"), 'Subscriptions: landingen afgrænser med Min uges statusvalg og interval')
+    nav('#homePanel'); pg.wait_for_timeout(800); nav('#subPanel'); pg.wait_for_timeout(1500)
+    st = pg.evaluate("({go:subGo,n:window.subN222,cats:subArgs().get('cats'),to:subArgs().get('to'),bar:!!document.querySelector('#subPanel > .n222-scope')})")
+    check(st['go'] is None and st['n'] is None and not st['cats'] and not st['to'] and not st['bar'] and 'Fra Min' not in pg.inner_text('#subShowing'),
+          f'Subscriptions: menupunkt og tilbage til listen – ingen skjult Min uge-afgrænsning ({st})')
+    nav('#homePanel'); pg.wait_for_selector('#homeTabs-me', timeout=30000); pg.click('#homeTabs-me'); pg.wait_for_timeout(300)
+    pg.click('[data-n-src="missing"] [data-src="renewal"]'); pg.wait_for_timeout(300)
+    pg.wait_for_function("document.querySelectorAll('#homeMiss .home-num').length>0", timeout=30000)
 
     print('6) Tastatur og 375 px:')
     pg.focus('#homeTop .home-nbar-l > .home-num >> nth=1'); pg.keyboard.press('Enter'); n = rn_count()

@@ -1007,7 +1007,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   og knapperne Alle · Booket · Åbne · Fravalgt (`n222Bar` i `index.html`). Antallet ved knapperne kommer fra serveren for samme
   afgrænsning: periodens tal (`period.stats`) i kvartalsvisningen, ellers filterpanelets optælling (`renewal.facets`), og for
   Subscriptions målingen af aftalerne med alle fire statusser. "Viser n" i listen er dermed knappens tal. ✕ fjerner afgrænsningen;
-  et menupunkt eller "‹ Tilbage til Min uge" fjerner mærket. Intet gemmes. Kurven (kort 4) er ikke bygget (kræver en ny måling og ejerens ja).
+  et menupunkt eller "‹ Tilbage til Min uge" fjerner mærket og rydder Min uge-afgrænsningen i listen (review AFL-226-4). Landingen
+  sætter altid overblikkets fane efter kortet (teamets tal → Teamets arbejdsliste). Intet gemmes. Kurven (kort 4) er ikke bygget (kræver en ny måling og ejerens ja).
 - **Periodestatus og fælles optælling (#153, ejerens beslutninger 27-10-2026):** defineres i `period_status.py`; formlen
   kun i `statuses.measure`. Status og tal i et vindue (datointerval eller ét/flere Cisco-kvartaler, `home._quarter_bounds`)
   følger den konkrete fornyelse med udløb i vinduet – ikke bookingdatoen. En fornyelse = (art, linjens ident eller

@@ -2559,7 +2559,11 @@ window.n222Bar=(panelId,o)=>{const panel=el(panelId);if(!panel)return;let bar=pa
   b.setAttribute('aria-label',N222LBL[k]+(n==null?'':': '+num(n)+' '+(n===1?u[0]:u[1]))+' – '+o.card);b.onclick=()=>o.onPick(N222SETS[k],k)});
  bar.querySelector('[data-n222-count]').textContent=o.total==null?'':'Viser '+num(o.total)+' '+(o.total===1?u[0]:u[1]);
  bar.querySelector('[data-n222-clear]').onclick=()=>{o.onClear();n222back(false);if(window.CRM_UI)window.CRM_UI.announce('Afgrænsningen fra Min uge er fjernet')}};
-function n222clear(){document.querySelectorAll('.n222-scope').forEach(b=>b.remove());window.subN222=null;if(window.rnN222Clear)window.rnN222Clear()}
+// Landingen forlades (menupunkt, Tilbage eller et nyt tal): mærket fjernes, og Min uge-afgrænsningen ryddes også i listen, så den
+// ikke hænger usynligt ved, næste gang listen åbnes (review AFL-226-4)
+function n222clear(){document.querySelectorAll('.n222-scope').forEach(b=>b.remove());
+ if(window.subN222){window.subN222=null;if(typeof subResetAll==='function')subResetAll()}
+ if(window.rnN222Clear)window.rnN222Clear()}
 // Afgrænsningen huskes ikke, når siden forlades med et menupunkt (samme regel som Datakontrol)
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('.sidebar a.nav-item');if(a&&(document.querySelector('.n222-scope')||document.querySelector('.crm-back222')))n222back(false)},true);
 // Indlæser: pladsholdere i kortenes form, så siden ikke hopper
@@ -3563,7 +3567,7 @@ function done(msg){S.sel.clear();load();U.announce(msg);E('rnMain').focus()}
 function clearFilters(){E('rnQ').value='';for(const x of document.querySelectorAll('#rnFilters input[type=checkbox]'))x.checked=false;(document.querySelector('input[name="rnUdl"][value=""]')||{}).checked=true;
  for(const id of ['rnFrom','rnTo','rnOwner','rnCstat'])E(id).value='';if(S.cf)S.cf.reset();S.card='';S.kat='';S.quarters=[];S.offset=0;S.sel.clear();renderQ()}
 // v1.39.6 (#153, PR B): Min sides periodekort åbner overblikket med samme kvartal (quarters), fane (tab) og statusfilter (cats)
-window.rnGo=({customer='',from='',to='',status='',owner='',quarters=null,cats=null,tab='',n222=null}={})=>{clearFilters();S.n222=n222?{...n222,pst:null,fc:null}:null;   // #222 del 4: landing fra et tal på Min ugeS.tab=tab==='me'&&hasMe()?'me':'team';
+window.rnGo=({customer='',from='',to='',status='',owner='',quarters=null,cats=null,tab='',n222=null}={})=>{clearFilters();S.n222=n222?{...n222,pst:null,fc:null}:null;/* #222 del 4: landing fra et tal på Min uge */S.tab=tab==='me'&&hasMe()?'me':'team';
  const o=E('rnOwner');if(owner&&![...o.options].some(x=>x.value===owner))o.add(new Option(owner,owner));o.value=owner;
  if(quarters&&quarters.length){setUdl('q');S.quarters=quarters.slice();renderQ()}
  if(cats&&cats.length){document.querySelectorAll('#rnFilters input[name=rnCat]').forEach(x=>x.checked=cats.includes(x.value));if(cats.includes('declined'))E('rnShowDeclined').checked=true}
@@ -3579,7 +3583,7 @@ function rnN222(){const o=S.n222;if(!window.n222Bar)return;if(!o){window.n222Bar
  window.n222Bar('renewalPanel',{card:o.card,ctx:o.ctx,cats:checked('rnCat'),counts,total:S.total==null?null:S.total+(S.prevShown||0),unit:['linje','linjer'],
   onPick:set=>{document.querySelectorAll('#rnFilters input[name=rnCat]').forEach(x=>x.checked=set.includes(x.value));if(set.includes('declined'))E('rnShowDeclined').checked=true;changed()},
   onClear:()=>{S.n222=null;S.go=null;S.goLabel='';clearFilters();load();E('rnCount').setAttribute('tabindex','-1');E('rnCount').focus()}})}
-window.rnN222Clear=()=>{if(S.n222){S.n222=null;rnN222()}};
+window.rnN222Clear=()=>{if(!S.n222)return;S.n222=null;S.go=null;S.goLabel='';clearFilters();if(S.loaded)load();else rnN222()};
 window.rnSearch=q=>{S.go=null;S.goLabel='';S.dk=null;S.n222=null;clearFilters();E('rnQ').value=q;load()};
 // #208: Datakontrol kontrol 4 → "Alle linjer" med kategorien Kun i PMC (Mere → Kategori) og fravalgte vist – samme linjer som tallet
 window.rnDkGo=dk=>{S.go=null;S.goLabel='';S.n222=null;clearFilters();S.tab='all';S.kat=dk.kat;E('rnShowDeclined').checked=true;S.dk=dk;load()};
