@@ -78,6 +78,32 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.48.0 – Min uge med nye kort, Linjer pr. side og ny konkurrence (#222 del 1–4, 03-11-2026)
+**Samlet version af #222 del 1–4. Fokus er linjer og procent – ikke beløb.** Version og indhold er godkendt af ejeren
+02-11-2026; versionsklargøring og testpakke til ejerens egen afprøvning 03-11-2026. Kurven "Fremdrift gennem kvartalet"
+(kort 4, E2) er **ikke** med.
+
+- **Vis alle kunder (del 1):** "Kunder at tage fat i · Fornyelser" viser stadig højst 12 kunder. Ved flere står knappen
+  **Vis alle kunder** nederst til højre; den folder kassen ud på siden og skifter til **Fold sammen**. "Viser x af y kunder"
+  følger det, der vises. Filtre, rækkefølge og kundeklik er uændrede.
+- **Prognosen (del 1):** "Prognose · fornyelser pr. udløbsmåned" starter med **Antal linjer**. Værdi kan stadig vælges.
+- **Linjer pr. side (del 2):** alle lister med sideskift har valget **Linjer pr. side** (100 · 500 · 1.000 · Alle) over og
+  under listen. Standard er 100. Valget huskes pr. bruger og liste. "Alle" henter linjerne i bidder, og antallet står altid.
+  "Markér alle" markerer kun de viste linjer.
+- **Konkurrencen (del 3):** rangeres efter **Booket %**, hvor Fravalgt tæller med i grundlaget – samme procent som "Status i
+  kvartalet". Kortet er lille som standard (**Vis hele konkurrencen**), og der vises ingen beløb. Klik på et navn viser
+  "Grundlaget for <navn>" med de linjer og aftaler, procenten bygger på.
+- **Tre nye kort på Min uge (del 4):** **Kvartalets fremdrift**, **Hvad mangler jeg?** og **Mine største åbne kunder**.
+  Tryk på et tal eller en procent åbner listen bag tallet med mærket "Fra Min uge" og knapperne Alle · Booket · Åbne ·
+  Fravalgt. Kortene kan flyttes og skjules i **Tilpas siden**. "Mine største åbne kunder" står i fuld bredde, indtil
+  kurven findes (ejerens beslutning 03-11-2026).
+- **Uændret:** statusser, kommentarer, booking, import, eksport og rettigheder. Kun konkurrencens procent er ændret efter
+  ejerens beslutning. Ingen nye tabeller i databasen.
+
+Tests: `tests/home_222_del1_test.py`, `tests/home_222_del1_ui_test.py`, `tests/pagesize_222_test.py`,
+`tests/pagesize_222_ui_test.py`, `tests/fun_222_test.py`, `tests/fun_222_ui_test.py`, `tests/home_222_del4_test.py`,
+`tests/home_222_del4_ui_test.py` (alle nye).
+
 # v1.47.0 – Kundeportal trin 1: "Log ind i kundeportal" som intern forhåndsvisning (#219, 02-11-2026)
 **Ny knap "Log ind i kundeportal" i kundekartotekets fane Kundeportal. En medarbejder kan se, hvordan login-siden og
 Overblikket i den kommende kundeportal "Atea Cisco-overblik" vil se ud for kunden – med de data, der ligger i programmet.**
