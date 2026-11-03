@@ -33,26 +33,45 @@ def ratio(fg, bg):
         v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
         return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
     a, b = sorted((lum(fg), lum(bg)), reverse=True); return (a + 0.05) / (b + 0.05)
-# Review AFL-232-2 (P2): grafik-kontrast (krav 22). Omridset (data-f227="outline") skal have mindst 3:1 mod de lyse baggrunde,
-# billedet står på (væg, vindue og kortets hvide flade) – målt med den faktiske farve og den samlede gennemsigtighed.
-LIGHT = ('white', 'grey-25', 'grey-50', 'grey-100', 'blue-50', 'blue-100')
-OUTLINE_JS = """([s,light])=>{const v=document.querySelector(s+' svg'),cs=getComputedStyle(document.documentElement);
- const bg=light.map(n=>[n,cs.getPropertyValue('--color-'+n).trim()]);
- const out=[...v.querySelectorAll('[data-f227=outline]')].map(e=>{let op=1,blur=false;
-  for(let x=e;x&&x!==v;x=x.parentElement){const st=getComputedStyle(x);op*=parseFloat(st.opacity||1);if(x!==e&&x.getAttribute('filter'))blur=true}
-  const st=getComputedStyle(e);op*=parseFloat(st.strokeOpacity||1);return {stroke:st.stroke,width:parseFloat(st.strokeWidth),op,blur}});
- const d=document.createElement('div');document.body.append(d);const hex=bg.map(([n,c])=>{d.style.color=c;return [n,getComputedStyle(d).color]});d.remove();
- return {out,bg:hex}}"""
+# Review AFL-232-2 og AFL-232-6 (P2): grafik-kontrast (krav 22) målt på det faktisk tegnede billede – ikke mod flade farver.
+# Hvert omrids (data-f227="outline") tegnes alene oven på billedet uden omrids (4 × opløsning). Langs omridset sammenlignes
+# dets farve med de sammensatte flader lige under og lige uden for det: væg, vindue, skrivebordets gradient og årer, korkbrikken
+# og glasset. Alle synlige målepunkter skal have mindst 3:1.
+OUTLINE_JS = """async (sel)=>{
+ // Grafik-kontrast (krav 22) målt på det tegnede billede i 4 × opløsning. Hvert omrids (data-f227="outline") tegnes alene oven på
+ // billedet uden omrids; hvor det er synligt, sammenlignes dets farve med fladen lige under det og lige uden for det (væk fra
+ // genstandens midte) – dvs. de faktiske, sammensatte flader: væg, vindue, skrivebord, korkbrik og glas.
+ const v=document.querySelector(sel+' svg'),K=4,W=200*K,H=260*K,outs=[...v.querySelectorAll('[data-f227=outline]')];
+ const draw=async keep=>{const c=v.cloneNode(true);c.setAttribute('width',W);c.setAttribute('height',H);
+  [...c.querySelectorAll('[data-f227=outline]')].forEach((e,i)=>{if(i!==keep)e.setAttribute('visibility','hidden')});
+  c.querySelectorAll('text').forEach(e=>e.remove());
+  const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c));await img.decode();
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');x.drawImage(img,0,0,W,H);return x.getImageData(0,0,W,H).data};
+ const px=(d,x,y)=>{x=Math.max(0,Math.min(W-1,Math.floor(x*K)));y=Math.max(0,Math.min(H-1,Math.floor(y*K)));const i=(y*W+x)*4;return [d[i],d[i+1],d[i+2]]};
+ const lum=c=>{const v=c.map(x=>{x/=255;return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]};
+ const ratio=(a,b)=>{const [h,l]=[lum(a),lum(b)].sort((p,q)=>q-p);return (h+.05)/(l+.05)};
+ const off=await draw(-1),res=[];
+ for(let ei=0;ei<outs.length;ei++){const e=outs[ei],on=await draw(ei);
+  const col=getComputedStyle(e).stroke.match(/\d+/g).slice(0,3).map(Number),w=parseFloat(getComputedStyle(e).strokeWidth)||1;
+  let op=parseFloat(getComputedStyle(e).strokeOpacity||1);for(let x=e;x&&x!==v;x=x.parentElement)op*=parseFloat(getComputedStyle(x).opacity||1);
+  const M=v.getScreenCTM().inverse().multiply(e.getScreenCTM());
+  const g=e.closest('[data-f227=glass],[data-f227=laptop]')||v,bb=g.getBBox(),cx=bb.x+bb.width/2,cy=bb.y+bb.height/2;
+  const L=e.getTotalLength();
+  for(let s=0.25;s<L;s+=0.5){const p=new DOMPoint(...Object.values((({x,y})=>({x,y}))(e.getPointAtLength(s)))).matrixTransform(M);
+   const q=new DOMPoint(...Object.values((({x,y})=>({x,y}))(e.getPointAtLength(Math.min(L,s+0.25))))).matrixTransform(M);
+   if(ratio(px(on,p.x,p.y),px(off,p.x,p.y))<1.05)continue;   // ikke synligt her (klippet eller dækket, fx af skummet)
+   let nx=-(q.y-p.y),ny=q.x-p.x;const n=Math.hypot(nx,ny)||1;nx/=n;ny/=n;
+   if(nx*(p.x-cx)+ny*(p.y-cy)<0){nx=-nx;ny=-ny}   // udad, væk fra genstandens midte
+   const d=w/2+0.75,under=px(off,p.x,p.y),outer=px(off,p.x+nx*d,p.y+ny*d);
+   const fg=col.map((c,i)=>Math.round(op*c+(1-op)*under[i]));   // stregens farve lagt på fladen under den (gennemsigtighed medregnet)
+   const r1=ratio(fg,under),r2=ratio(fg,outer),r=Math.min(r1,r2);
+   res.push({el:ei,x:+p.x.toFixed(1),y:+p.y.toFixed(1),r:+r.toFixed(2),fg,bg:r1<=r2?under:outer})}}
+ return res}"""
 def graphic_contrast(pg, sel):
-    d = pg.evaluate(OUTLINE_JS, [sel, list(LIGHT)])
-    worst = None
-    for o in d['out']:
-        for name, bgc in d['bg']:
-            f, b = rgb(o['stroke']), rgb(bgc)
-            eff = [round(o['op'] * f[i] + (1 - o['op']) * b[i]) for i in range(3)]
-            r = ratio(eff, b)
-            if worst is None or r < worst[0]: worst = (r, name, o)
-    return d['out'], worst
+    """(antal målepunkter, laveste målepunkt, antal omrids) for kortets billede."""
+    res = pg.evaluate(OUTLINE_JS, sel)
+    n_out = pg.evaluate("s=>document.querySelectorAll(s+' svg [data-f227=outline]').length", sel)
+    return len(res), (min(res, key=lambda x: x['r']) if res else None), n_out
 
 LINES = {'Mandag': 'Velkommen tilbage efter weekenden! Glasset er tomt, og ugen er helt ny.',
          'Tirsdag': 'Godt i gang. Der er så småt kommet noget i glasset.',
@@ -174,9 +193,18 @@ with sync_playwright() as p:
     cols = pg.evaluate("s=>{const c=document.querySelector(s);return [getComputedStyle(c).backgroundColor,...['h3','.crm-friday-day','.crm-friday-line'].map(x=>getComputedStyle(c.querySelector(x)).color)]}", card)
     rs = [ratio(fg, cols[0]) for fg in cols[1:]]
     check(min(rs) >= 4.5, f'Tekstkontrast mindst 4,5:1 ({", ".join(f"{r:.1f}" for r in rs)})')
-    outs, worst = graphic_contrast(pg, card)
-    check(len(outs) == 3 and worst and worst[0] >= 3 and all(o['width'] >= 0.8 and not o['blur'] for o in outs),
-          f'Grafikkontrast: glassets omrids mindst 3:1 mod de lyse baggrunde (laveste {worst[0]:.1f}:1 mod {worst[1]}; {len(outs)} omrids)' if worst else 'Grafikkontrast: glassets omrids findes')
+    print('   Grafikkontrast pr. dag (krav 22):')
+    for when, day, foot, level in WEEK:   # samme side, uret sat til hver dag – billedet tegnes igen
+        pg.clock.set_fixed_time(z(when)); pg.evaluate('window.crmFriday.fill()'); pg.wait_for_timeout(100)
+        n, worst, n_out = graphic_contrast(pg, card)
+        what = 'bærbarens' if level is None else 'glassets'
+        check(n > 300 and worst and worst['r'] >= 3,
+              f'{WD[WEEK.index((when, day, foot, level))]}: {what} omrids mindst 3:1 mod de faktiske flader ({n} målepunkter, {n_out} omrids, laveste {worst["r"]:.2f}:1 ved ({worst["x"]}, {worst["y"]}) mod rgb{tuple(worst["bg"])})' if worst else f'{day}: omridset findes')
+    # kontrolmåling: målingen opdager et for svagt omrids (det tidligere grey-500 ved 45 %)
+    pg.evaluate("s=>document.querySelectorAll(s+' svg [data-f227=outline]').forEach(e=>{e.setAttribute('stroke-opacity','.45')})", card)
+    n, worst, _ = graphic_contrast(pg, card)
+    check(worst and worst['r'] < 3, f'Kontrol: et omrids ved 45 % opdages som for svagt ({worst["r"]:.2f}:1)' if worst else 'Kontrol: målingen virker')
+    pg.evaluate('s=>{const c=document.querySelector(s);c.dataset.day="";window.crmFriday.fill()}', card)
     ctxA.close()
 
     print('4) Fredag og weekend – billede, label og Caveat (krav 12–14 og 17):')
@@ -201,9 +229,8 @@ with sync_playwright() as p:
     a11y = pg.locator(card).aria_snapshot()
     check('Out of |' not in a11y and a11y.count('Out of office') == 1, f'Sedlens tekst læses ikke op særskilt {a11y!r}')
     pg.locator(card).screenshot(path='shots/home_227_weekend.png')
-    outs, worst = graphic_contrast(pg, card)
-    check(len(outs) == 1 and worst and worst[0] >= 3 and not outs[0]['blur'],
-          f'Grafikkontrast: bærbarens omrids mindst 3:1 mod de lyse baggrunde (laveste {worst[0]:.1f}:1 mod {worst[1]})' if worst else 'Grafikkontrast: bærbarens omrids findes')
+    n, worst, _ = graphic_contrast(pg, card)
+    check(n > 300 and worst and worst['r'] >= 3, f'Grafikkontrast efter dagsskiftet: bærbarens omrids mindst 3:1 ({n} målepunkter, laveste {worst["r"]:.2f}:1)' if worst else 'Grafikkontrast: bærbarens omrids findes')
     print('   Tilbagevenden til fanen:')
     pg.clock.pause_at(z('2026-11-09T07:30:00'))   # tiden springer frem (fanen har været i baggrunden) – uden at køre ventende timere
     before = txt(pg)['day']
