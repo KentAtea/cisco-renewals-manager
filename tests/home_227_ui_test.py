@@ -33,44 +33,55 @@ def ratio(fg, bg):
         v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
         return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
     a, b = sorted((lum(fg), lum(bg)), reverse=True); return (a + 0.05) / (b + 0.05)
-# Review AFL-232-2 og AFL-232-6 (P2): grafik-kontrast (krav 22) målt på det faktisk tegnede billede – ikke mod flade farver.
-# Hvert omrids (data-f227="outline") tegnes alene oven på billedet uden omrids (4 × opløsning). Langs omridset sammenlignes
-# dets farve med de sammensatte flader lige under og lige uden for det: væg, vindue, skrivebordets gradient og årer, korkbrikken
-# og glasset. Alle synlige målepunkter skal have mindst 3:1.
+# Review AFL-232-2, AFL-232-6 og AFL-232-9 (P2): grafik-kontrast (krav 22) målt på det faktisk tegnede billede – ikke mod flade
+# farver. Hvert omrids (data-f227="outline") måles for sig i 4 × opløsning:
+#  · Synlighed afgøres UDEN kontrast: omridset tegnes i en kontrolfarve (magenta, findes ikke i billedet), uigennemsigtigt, oven på
+#    resten af billedet. Kun hvor kontrolfarven kan ses, er omridset synligt; klippede og dækkede stykker (fx under skummet) tæller ikke.
+#  · Farven aflæses fra det rigtige billede (omridset alene med sine egne farver og gennemsigtighed) og sammenlignes med fladen lige
+#    under og lige uden for omridset i billedet uden omrids: væg, vindue, skrivebordets gradient og årer, korkbrikken og glasset.
+#  · Alle synlige målepunkter skal have mindst 3:1 – et svagt, synligt stykke kan altså ikke gemme sig bag de øvrige punkter.
 OUTLINE_JS = """async (sel)=>{
- // Grafik-kontrast (krav 22) målt på det tegnede billede i 4 × opløsning. Hvert omrids (data-f227="outline") tegnes alene oven på
- // billedet uden omrids; hvor det er synligt, sammenlignes dets farve med fladen lige under det og lige uden for det (væk fra
- // genstandens midte) – dvs. de faktiske, sammensatte flader: væg, vindue, skrivebord, korkbrik og glas.
  const v=document.querySelector(sel+' svg'),K=4,W=200*K,H=260*K,outs=[...v.querySelectorAll('[data-f227=outline]')];
- const draw=async keep=>{const c=v.cloneNode(true);c.setAttribute('width',W);c.setAttribute('height',H);
-  [...c.querySelectorAll('[data-f227=outline]')].forEach((e,i)=>{if(i!==keep)e.setAttribute('visibility','hidden')});
+ // keep = det omrids, der tegnes (-1 = intet); probe = tegn det i kontrolfarven, uigennemsigtigt
+ const draw=async (keep,probe)=>{const c=v.cloneNode(true);c.setAttribute('width',W);c.setAttribute('height',H);
+  [...c.querySelectorAll('[data-f227=outline]')].forEach((e,i)=>{if(i!==keep){e.setAttribute('visibility','hidden');return}
+   if(probe){e.setAttribute('stroke','#FF00FF');e.setAttribute('stroke-opacity','1');e.removeAttribute('opacity');e.style.cssText='';
+    for(let x=e.parentElement;x&&x!==c;x=x.parentElement){if(x.hasAttribute('opacity'))x.setAttribute('opacity','1')}}});
   c.querySelectorAll('text').forEach(e=>e.remove());
   const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c));await img.decode();
   const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');x.drawImage(img,0,0,W,H);return x.getImageData(0,0,W,H).data};
  const px=(d,x,y)=>{x=Math.max(0,Math.min(W-1,Math.floor(x*K)));y=Math.max(0,Math.min(H-1,Math.floor(y*K)));const i=(y*W+x)*4;return [d[i],d[i+1],d[i+2]]};
  const lum=c=>{const v=c.map(x=>{x/=255;return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]};
  const ratio=(a,b)=>{const [h,l]=[lum(a),lum(b)].sort((p,q)=>q-p);return (h+.05)/(l+.05)};
- const off=await draw(-1),res=[];
- for(let ei=0;ei<outs.length;ei++){const e=outs[ei],on=await draw(ei);
-  const col=getComputedStyle(e).stroke.match(/\d+/g).slice(0,3).map(Number),w=parseFloat(getComputedStyle(e).strokeWidth)||1;
-  let op=parseFloat(getComputedStyle(e).strokeOpacity||1);for(let x=e;x&&x!==v;x=x.parentElement)op*=parseFloat(getComputedStyle(x).opacity||1);
-  const M=v.getScreenCTM().inverse().multiply(e.getScreenCTM());
+ // kontrolfarven ses helt: pixlen er dækket af omridset. Kun delvist dækkede pixels ved et klip eller en ende (kantudglatning) tæller ikke.
+ const shows=c=>c[0]>=235&&c[2]>=235&&c[1]<=25;
+ const off=await draw(-1,false),res=[];let hidden=0;
+ for(let ei=0;ei<outs.length;ei++){const e=outs[ei],on=await draw(ei,false),probe=await draw(ei,true);
+  const w=parseFloat(getComputedStyle(e).strokeWidth)||1,M=v.getScreenCTM().inverse().multiply(e.getScreenCTM());
   const g=e.closest('[data-f227=glass],[data-f227=laptop]')||v,bb=g.getBBox(),cx=bb.x+bb.width/2,cy=bb.y+bb.height/2;
-  const L=e.getTotalLength();
-  for(let s=0.25;s<L;s+=0.5){const p=new DOMPoint(...Object.values((({x,y})=>({x,y}))(e.getPointAtLength(s)))).matrixTransform(M);
-   const q=new DOMPoint(...Object.values((({x,y})=>({x,y}))(e.getPointAtLength(Math.min(L,s+0.25))))).matrixTransform(M);
-   if(ratio(px(on,p.x,p.y),px(off,p.x,p.y))<1.05)continue;   // ikke synligt her (klippet eller dækket, fx af skummet)
+  const L=e.getTotalLength(),pt=s=>{const a=e.getPointAtLength(s);return new DOMPoint(a.x,a.y).matrixTransform(M)};
+  for(let s=0.25;s<L;s+=0.5){const p=pt(s),q=pt(Math.min(L,s+0.25));
+   if(!shows(px(probe,p.x,p.y))){hidden++;continue}   // klippet eller dækket – afgjort af kontrolfarven, ikke af kontrast
    let nx=-(q.y-p.y),ny=q.x-p.x;const n=Math.hypot(nx,ny)||1;nx/=n;ny/=n;
    if(nx*(p.x-cx)+ny*(p.y-cy)<0){nx=-nx;ny=-ny}   // udad, væk fra genstandens midte
-   const d=w/2+0.75,under=px(off,p.x,p.y),outer=px(off,p.x+nx*d,p.y+ny*d);
-   const fg=col.map((c,i)=>Math.round(op*c+(1-op)*under[i]));   // stregens farve lagt på fladen under den (gennemsigtighed medregnet)
+   const d=w/2+0.75,fg=px(on,p.x,p.y),under=px(off,p.x,p.y),outer=px(off,p.x+nx*d,p.y+ny*d);
    const r1=ratio(fg,under),r2=ratio(fg,outer),r=Math.min(r1,r2);
    res.push({el:ei,x:+p.x.toFixed(1),y:+p.y.toFixed(1),r:+r.toFixed(2),fg,bg:r1<=r2?under:outer})}}
- return res}"""
+ return {res,hidden}}"""
+# kontrol (AFL-232-9): et afgrænset stykke (y 60–70) af glassets venstre/højre side gøres næsten gennemsigtigt
+WEAKEN_JS = """s=>{const v=document.querySelector(s+' svg'),e=v.querySelector('[data-f227=outline]'),ns='http://www.w3.org/2000/svg';
+ const g=document.createElementNS(ns,'linearGradient');g.id='f227weak';g.setAttribute('gradientUnits','userSpaceOnUse');
+ g.setAttribute('x1','0');g.setAttribute('y1','0');g.setAttribute('x2','0');g.setAttribute('y2','260');
+ const col=e.getAttribute('stroke');
+ [[0,1],[60/260,1],[60/260,.04],[70/260,.04],[70/260,1],[1,1]].forEach(([o,a])=>{const st=document.createElementNS(ns,'stop');
+  st.setAttribute('offset',o);st.setAttribute('stop-color',col);st.setAttribute('stop-opacity',a);g.append(st)});
+ v.querySelector('defs').append(g);e.setAttribute('stroke','url(#f227weak)');return col}"""
 def graphic_contrast(pg, sel):
     """(antal målepunkter, laveste målepunkt, antal omrids) for kortets billede."""
-    res = pg.evaluate(OUTLINE_JS, sel)
+    d = pg.evaluate(OUTLINE_JS, sel)
+    res = d['res']
     n_out = pg.evaluate("s=>document.querySelectorAll(s+' svg [data-f227=outline]').length", sel)
+    graphic_contrast.last = d
     return len(res), (min(res, key=lambda x: x['r']) if res else None), n_out
 
 LINES = {'Mandag': 'Velkommen tilbage efter weekenden! Glasset er tomt, og ugen er helt ny.',
@@ -200,10 +211,19 @@ with sync_playwright() as p:
         what = 'bærbarens' if level is None else 'glassets'
         check(n > 300 and worst and worst['r'] >= 3,
               f'{WD[WEEK.index((when, day, foot, level))]}: {what} omrids mindst 3:1 mod de faktiske flader ({n} målepunkter, {n_out} omrids, laveste {worst["r"]:.2f}:1 ved ({worst["x"]}, {worst["y"]}) mod rgb{tuple(worst["bg"])})' if worst else f'{day}: omridset findes')
+    pg.clock.set_fixed_time(z(WEEK[2][0])); pg.evaluate('s=>{const c=document.querySelector(s);c.dataset.day="";window.crmFriday.fill()}', card)   # onsdag: glasset
     # kontrolmåling: målingen opdager et for svagt omrids (det tidligere grey-500 ved 45 %)
     pg.evaluate("s=>document.querySelectorAll(s+' svg [data-f227=outline]').forEach(e=>{e.setAttribute('stroke-opacity','.45')})", card)
     n, worst, _ = graphic_contrast(pg, card)
     check(worst and worst['r'] < 3, f'Kontrol: et omrids ved 45 % opdages som for svagt ({worst["r"]:.2f}:1)' if worst else 'Kontrol: målingen virker')
+    pg.evaluate('s=>{const c=document.querySelector(s);c.dataset.day="";window.crmFriday.fill()}', card)
+    # kontrol (review AFL-232-9): et afgrænset, synligt stykke (y 60–70) gøres næsten gennemsigtigt – målingen skal fange netop det
+    pg.evaluate('s=>{const c=document.querySelector(s);c.dataset.day="";window.crmFriday.fill()}', card)
+    pg.evaluate(WEAKEN_JS, card)
+    n, worst, _ = graphic_contrast(pg, card)
+    bad = [x for x in graphic_contrast.last['res'] if x['r'] < 3]
+    check(n > 300 and worst and worst['r'] < 3 and bad and all(59 <= x['y'] <= 71 and x['el'] == 0 for x in bad),
+          f'Kontrol: et svagt, synligt stykke af kanten (y 60–70) opdages, selv om resten er i orden ({len(bad)} af {n} målepunkter under 3:1, laveste {worst["r"]:.2f}:1)' if worst else 'Kontrol: målingen virker')
     pg.evaluate('s=>{const c=document.querySelector(s);c.dataset.day="";window.crmFriday.fill()}', card)
     ctxA.close()
 
