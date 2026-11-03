@@ -87,6 +87,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('fun_222_test', [], ()),   # #222 del 3: konkurrencen – Booket % efter #153, grundlaget bag hver deltager
     ('home_186_test', [], ()),   # #186: Min side – personligt layout pr. profil og side (serverdelen)
     ('home_222_del4_test', [], ()),   # #222 del 4: kortene Kvartalets fremdrift, Hvad mangler jeg? og største åbne kunder (serverdelen)
+    ('home_227_test', [], ()),   # #227: kortet Snart fredag – skjult som standard uden "Nyt", Vis/Skjul/flyt, sidens opbygning og skrifterne
     ('quote_187_test', [], ()),
     ('qs_185_test', [], ()),   # #185 (v1.44.0): QS-feltet Debitor Nummer gemmes som særskilt kildefelt (ikke match)   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
     ('qs_214_test', [], ()),   # #214 (v1.46.0): QS-listen – matchtilstand, Debitor Nummer som tekst, filtre, sortering, intet skrives
@@ -145,6 +146,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('fun_222_ui_test', [], (S, F, B)),            # #222 del 3: konkurrencen lille/udfoldet, navneklik med dialog – egen tom database
     ('home_186_ui_test', [], (S, F, B)),           # #186: Min side – Tilpas siden (træk, pile, tastatur, skjul/vis, Nyt, forlad-dialog, Se som, 375 px) – egen tom database
     ('home_222_del4_ui_test', [], (S, F, B)),      # #222 del 4: de tre kort, tryk på tal → listen, Tilbage til Min uge, 375 px – egen tom database
+    ('home_227_ui_test', [], (S, F, B)),           # #227: Snart fredag – hver ugedag, midnat (åben side og tilbagevenden), sommer-/vintertid, begge sider, Se som, 375 px – egen tom database
     ('quote_187_ui_test', [], (S, F, B)),          # #187: tilbudslisten – sortering, kolonnefiltre, Kolonner …, massehandlinger kun på viste linjer, 375 px – egen tom database
     ('minor_sku_200_ui_test', [], (S, F, B)),      # #200: minor-linjer uden Service SKU i CCW-R-forhåndsvisningen, sikkerhedskopi før sletning, 375 px – egen tom database
     ('cisco_booked_204_ui_test', [], (S, F, B)),   # #204: Booket (Cisco) – mærke, SIGNED-række under hovedlinjen, Fravalgt vinder, 375 px – egen tom database

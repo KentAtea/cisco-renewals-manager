@@ -120,6 +120,7 @@ ASSETS={
  '/assets/fonts/Inter-Medium.woff2':'font/woff2',
  '/assets/fonts/Inter-SemiBold.woff2':'font/woff2',
  '/assets/fonts/Inter-Bold.woff2':'font/woff2',
+ '/assets/fonts/Caveat-Bold.woff2':'font/woff2',   # #227: kun håndskriften i billedet på kortet Snart fredag (OFL, Caveat-LICENSE.txt)
 }
 D=decimal.Decimal
 CENT=D('0.01')

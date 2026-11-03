@@ -26,6 +26,10 @@ c.commit()
 NEW222 = ('progress', 'missing', 'topcust')
 ALL_HOME = users.LAYOUT_CARDS['home']
 users.LAYOUT_CARDS['home'] = tuple(x for x in ALL_HOME if x[0] not in NEW222)
+# #227: kortet Snart fredag (skjult som standard, uden "Nyt") testes i tests/home_227_test.py – mekanikken her uden det
+NEW227 = ('friday', 'ea_friday')
+users.LAYOUT_CARDS['home'] = tuple(x for x in users.LAYOUT_CARDS['home'] if x[0] not in NEW227)
+users.LAYOUT_CARDS['ea'] = tuple(x for x in users.LAYOUT_CARDS['ea'] if x[0] not in NEW227)
 HOME = [k for k, *_x in users.LAYOUT_CARDS['home']]
 EA = [k for k, *_x in users.LAYOUT_CARDS['ea']]
 

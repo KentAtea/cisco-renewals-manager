@@ -891,6 +891,7 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
 <div class="crm-hcard home-card" data-hcard="quotes" id="homeQuotesCard"><div class="home-card-head"><h3>Tilbud der afventer kunden <button type="button" class="home-count" id="homeQuotesN" data-go="quotes" hidden><span class="crm-count"></span></button></h3><button type="button" class="linkbtn" id="homeAllQuotes">Alle mine tilbud →</button></div><div id="homeQuotes"></div><p class="hint" id="homeDrafts"></p></div>
 <div class="crm-hcard home-card" data-hcard="forecast" data-w="half" id="homeForecastCard"><div class="home-card-head"><h3>Prognose · fornyelser pr. udløbsmåned</h3><div class="home-seg" role="group" aria-label="Vis antal eller værdi"><button type="button" data-mode="value" aria-pressed="false">Værdi</button><button type="button" data-mode="count" aria-pressed="true">Antal linjer</button></div></div><div class="home-legend"><span><i class="sw sw-booked"></i>Booket</span><span><i class="sw sw-open"></i>Udestående (Ikke behandlet + I gang)</span><span><i class="sw sw-lost"></i>Fravalgt</span></div><div id="homeChart" class="home-chart"></div><div id="homeTip" class="home-tip" hidden></div><details class="home-table"><summary>Vis som tabel</summary><div id="homeChartTable"></div></details><p class="hint" id="homeChartNote"></p></div><div class="crm-hcard home-card" data-hcard="targets" data-w="half" id="homeTargetsCard"><div class="home-card-head"><h3>Kvartalsmål · fornyelsespipeline</h3></div><div id="homeTargets"></div></div>
 <div class="crm-hcard home-card home-funcard" data-hcard="fun" id="homeFunCard"><div id="homeJoke" class="home-joke"></div><section id="homeFun" class="home-fun"></section></div>
+<div class="crm-hcard home-card crm-friday" data-hcard="friday" data-w="half" id="homeFridayCard" data-uhidden></div>
 </div>
 </section>
 <section class="panel" id="customerPanel"><h2>Kundekartotek</h2><p class="hint">Fælles kundeoplysninger på tværs af Subscriptions og gemte tilbud. Kunde- og kontaktdata indtastet her bevares ved nye importer.</p>
@@ -3879,8 +3880,9 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
   const fCard=!canF?'':`<div class="crm-hcard home-card" data-hcard="ea_finder" data-w="half" id="crmEaFinderCard"><h3>EA Opportunity Finder – udsnit</h3>${(ea.customers||[]).length?`<table class="home-list"><thead><tr><th>Kunde</th><th>Bedste mulighed</th><th>Næste udløb</th></tr></thead><tbody>${ea.customers.slice(0,8).map(x=>`<tr><td>${E(x.customer)}</td><td>${E(((x.candidates||[])[0]||{}).type||'')} ${x.best!=null?'· '+E(x.best):''}</td><td>${E(x.next_end||'')}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">Ingen EA-muligheder at vise (kræver Cisco-data).</p>'}
    <button type="button" class="secondary" id="crmEaFinder">Åbn EA Opportunity Finder</button></div>`;
   // #186: kortene står i ét gitter (rækkefølge og skjulte kort pr. profil); dagens joke er sit eget kort (fyldes af eaJoke)
-  box.innerHTML=(qCard||fCard?'':'<p class="home-empty" id="crmEaNone">Profilen har ikke adgang til EA-tilbud eller EA Opportunity Finder. Administratoren kan give adgang under Indstillinger → Brugere og adgang (testsimulering).</p>')+`<div class="crm-hl crm-ea-grid" id="crmEaLayout">${qCard}${fCard}<div class="crm-hcard" data-hcard="ea_joke" id="crmEaJokeCard"></div></div>
+  box.innerHTML=(qCard||fCard?'':'<p class="home-empty" id="crmEaNone">Profilen har ikke adgang til EA-tilbud eller EA Opportunity Finder. Administratoren kan give adgang under Indstillinger → Brugere og adgang (testsimulering).</p>')+`<div class="crm-hl crm-ea-grid" id="crmEaLayout">${qCard}${fCard}<div class="crm-hcard" data-hcard="ea_joke" id="crmEaJokeCard"></div><div class="crm-hcard home-card crm-friday" data-hcard="ea_friday" data-w="half" id="crmEaFridayCard" data-uhidden></div></div>
    <p class="hint">Første version af EA's Min side. Flere punkter og et EA-dashboard med intern konkurrence kommer i en senere opgave.</p>`;
+  if(window.crmFriday)window.crmFriday.fill();   // #227: kortet Snart fredag (skjult som standard – vises via Tilpas siden)
   const go=(href,kind)=>{const a=$qa('.sidebar .nav-item').find(x=>x.getAttribute('href')===href&&(!kind||x.dataset.qkind===kind));if(a)a.click()};
   const q1=$q('#crmEaQuotes');if(q1)q1.onclick=()=>go('#managePanel','ea');const f1=$q('#crmEaFinder');if(f1)f1.onclick=()=>go('#eaPanel');
  };
@@ -5725,7 +5727,7 @@ dialog.crm-hl-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-hl-dlg .row{displa
    if(a==='shownew'){const c=$q(`[data-hcard="${hl.dataset.k}"]`,g);note(g,'notice',null);if(c){c.tabIndex=-1;c.scrollIntoView({block:'center'});c.focus({preventScroll:true})}return}
    if(!cust)return;
    if(a==='cancel'){exit();say('Ændringerne er fortrudt.');const b=btn();if(b)b.focus();return}
-   if(a==='reset'){const L=cache[cust.page];cust.draft={order:[...L.default],hidden:new Set()};cust.picked=null;draw(cust.page,L);say('Standardopsætningen er sat. Tryk Færdig for at gemme.');return}
+   if(a==='reset'){const L=cache[cust.page];cust.draft={order:[...L.default],hidden:new Set(L.default_hidden||[])};cust.picked=null;draw(cust.page,L);say('Standardopsætningen er sat. Tryk Færdig for at gemme.');return}
    if(a==='done'){hl.disabled=true;try{await save()}finally{if(hl.isConnected)hl.disabled=false}return}}
   if(!cust)return;
   const sh=t.closest('[data-hc-show]');if(sh){show(sh.dataset.hcShow);return}
@@ -6461,6 +6463,218 @@ function onKey(e){const t=e.target;if(t.getAttribute&&t.getAttribute('role')==='
  const tabs=[...document.querySelectorAll('#cpTabs [role=tab]')],i=tabs.indexOf(t);
  const j=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;e.preventDefault();tabs[j].click()}}
 window.crmPortalLogin={open,state:S};
+})();
+</script>
+<style id="snart-fredag-227">/* #227 (godkendt design 03-11-2026, illustration v3): kortet Snart fredag på Min uge og EA – Min side. Kun visning af
+ ugedagen – ingen data, intet klik, ingen fokusplads. Kun farver fra assets/atea-tokens.css. Caveat kun i billedet (lokal fil, OFL). */
+@font-face{font-family:'Caveat';font-style:normal;font-weight:700;font-display:swap;src:url('/assets/fonts/Caveat-Bold.woff2') format('woff2')}
+.crm-friday .crm-friday-body{display:flex;gap:16px;align-items:center;min-width:0}
+.crm-friday svg{flex:none;width:132px;height:172px;border-radius:6px;display:block}
+.crm-friday .crm-friday-text{min-width:0;display:flex;flex-direction:column;gap:2px;font-family:var(--font-family)}
+.crm-friday .crm-friday-day{margin:0;font-size:20px;line-height:28px;font-weight:700;color:var(--color-grey-800)}
+.crm-friday .crm-friday-line{margin:0;font-size:13px;line-height:1.45;color:var(--color-grey-600);overflow-wrap:anywhere}
+.crm-friday .crm-friday-foot{margin:0;font-size:12px;color:var(--color-grey-600)}
+@media(max-width:767px){.crm-friday svg{width:104px;height:135px}.crm-friday .crm-friday-day{font-size:18px;line-height:24px}.crm-friday .crm-friday-body{gap:12px}}
+</style>
+<script>/* #227 (ejerens beslutninger 03-11-2026): Snart fredag – ølglasset fyldes fra mandag til fredag, Out of office i weekenden.
+ Dagen følger dansk tid (Europe/Copenhagen, også ved sommer-/vintertid) og skifter ved midnat – også når siden står åben, og når
+ man vender tilbage til fanen. Ingen oplæsning ved skiftet og ingen animation. Kortet er skjult som standard;
+ Vis/Skjul/flyt styres udelukkende af #186 (Tilpas siden). Ingen datakald. */
+(()=>{
+ // Atea-tokens (assets/atea-tokens.css) – værdien læses fra stylesheetet, så billedet aldrig får egne farver
+ const TOK={g25:'grey-25',g100:'grey-100',g200:'grey-200',g300:'grey-300',g400:'grey-400',g500:'grey-500',g600:'grey-600',g700:'grey-700',g800:'grey-800',
+  w:'white',y50:'yellow-50',y100:'yellow-100',y200:'yellow-200',y400:'yellow-400',y500:'yellow-500',y600:'yellow-600',y700:'yellow-700',
+  o200:'orange-200',o400:'orange-400',o600:'orange-600',o700:'orange-700',b50:'blue-50',b100:'blue-100',b200:'blue-200',
+  gr200:'green-200',gr400:'green-400',gr500:'green-500',gr600:'green-600',gr700:'green-700',g50:'grey-50'};
+ let T=null;
+ function tokens(){if(T)return T;const cs=getComputedStyle(document.documentElement);T={};
+  for(const [k,n] of Object.entries(TOK))T[k]=(cs.getPropertyValue('--color-'+n)||'').trim()||'currentColor';return T}
+ // dag for dag (index 0 = mandag) – tekster fra oplæg A (issuecomment-6599332593)
+ const DAYS=[
+  {day:'Mandag',line:'Velkommen tilbage efter weekenden! Glasset er tomt, og ugen er helt ny.',level:0,alt:'Tomt ølglas på kontorbord'},
+  {day:'Tirsdag',line:'Godt i gang. Der er så småt kommet noget i glasset.',level:.14,alt:'Ølglas på kontorbord med lidt i bunden'},
+  {day:'Onsdag',line:'Halvvejs! Herfra går det kun mod weekend.',level:.45,alt:'Ølglas på kontorbord, halvt fyldt'},
+  {day:'Torsdag',line:'Hold ud. Der er ikke længe til fredag.',level:.72,alt:'Ølglas på kontorbord, næsten fuldt'},
+  {day:'Så er det fredag!',line:'Godt arbejde i denne uge.',level:1,foam:true,foot:'Fredag',alt:'Fyldt ølglas med skum på kontorbord'},
+  {day:'Out of office',line:'Nyd weekenden, vi ses mandag.',weekend:true,foot:'Lørdag',alt:'Lukket bærbar med en seddel på kontorbord'},
+  {day:'Out of office',line:'Nyd weekenden, vi ses mandag.',weekend:true,foot:'Søndag',alt:'Lukket bærbar med en seddel på kontorbord'}];
+ const WD=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+ let FMT=null;
+ try{FMT=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Copenhagen',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})}catch(e){FMT=null}
+ // ugedag og tid på dagen i dansk tid
+ function when(d){d=d||new Date();
+  if(FMT){const o={};FMT.formatToParts(d).forEach(p=>o[p.type]=p.value);const h=+o.hour%24;
+   return {key:`${o.year}-${o.month}-${o.day}`,wd:WD.indexOf(o.weekday),ms:((h*60+(+o.minute))*60+(+o.second))*1000+d.getMilliseconds()}}
+  const p=n=>String(n).padStart(2,'0');   // reserve uden tidszonedata: pc'ens ur
+  return {key:`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`,wd:(d.getDay()+6)%7,ms:((d.getHours()*60+d.getMinutes())*60+d.getSeconds())*1000+d.getMilliseconds()}}
+ function state(d){const w=when(d);return Object.assign({key:w.key,weekday:w.wd},DAYS[w.wd])}
+
+ // ---------- illustration v3 (SVG 200 × 260, tegnet – ingen fotos) ----------
+ function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+ const GT=46,GB=196,GL0=64,GR0=136,GL1=74,GR1=126;
+ const xl=y=>GL0+(GL1-GL0)*(y-GT)/(GB-GT),xr=y=>GR0+(GR1-GR0)*(y-GT)/(GB-GT);
+ let SC=0;
+ function scene(D,seed){const T=tokens(),k='f227s'+(++SC),R=rng(seed),level=D.level||0;
+  const defs=`<defs>
+   <filter id="${k}b3" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="4.5"/></filter>
+   <filter id="${k}b1"><feGaussianBlur stdDeviation="1.2"/></filter>
+   <filter id="${k}b2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>
+   <filter id="${k}sh" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.5"/></filter>
+   <filter id="${k}grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.004 0.22" numOctaves="3" seed="${seed%5+2}"/>
+     <feColorMatrix type="matrix" values="0 0 0 0 0.557  0 0 0 0 0.286  0 0 0 0 0.11  0 0 0 1.6 -0.55"/></filter>
+   <filter id="${k}cork" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4"/>
+     <feColorMatrix type="matrix" values="0 0 0 0 0.557  0 0 0 0 0.286  0 0 0 0 0.11  0 0 0 2.2 -0.9"/></filter>
+   <linearGradient id="${k}wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.g25}"/><stop offset="1" stop-color="${T.g100}"/></linearGradient>
+   <linearGradient id="${k}win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.w}"/><stop offset=".6" stop-color="${T.b50}"/><stop offset="1" stop-color="${T.b100}"/></linearGradient>
+   <linearGradient id="${k}desk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.o400}"/><stop offset=".35" stop-color="${T.o600}"/><stop offset="1" stop-color="${T.o700}"/></linearGradient>
+   <linearGradient id="${k}deskL" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${T.w}" stop-opacity=".18"/><stop offset=".5" stop-color="${T.w}" stop-opacity=".05"/><stop offset="1" stop-color="${T.g800}" stop-opacity=".15"/></linearGradient>
+   <linearGradient id="${k}beer" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.y500}"/><stop offset=".55" stop-color="${T.y600}"/><stop offset="1" stop-color="${T.o600}"/></linearGradient>
+   <linearGradient id="${k}cyl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${T.o600}" stop-opacity=".55"/><stop offset=".2" stop-color="${T.y200}" stop-opacity=".25"/><stop offset=".45" stop-color="${T.w}" stop-opacity=".18"/><stop offset=".75" stop-color="${T.y600}" stop-opacity=".1"/><stop offset="1" stop-color="${T.o700}" stop-opacity=".6"/></linearGradient>
+   <linearGradient id="${k}foam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.w}"/><stop offset=".7" stop-color="${T.y50}"/><stop offset="1" stop-color="${T.y100}"/></linearGradient>
+   <linearGradient id="${k}glass" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${T.g700}" stop-opacity=".22"/><stop offset=".08" stop-color="${T.w}" stop-opacity=".55"/><stop offset=".2" stop-color="${T.w}" stop-opacity=".08"/><stop offset=".85" stop-color="${T.w}" stop-opacity=".05"/><stop offset=".95" stop-color="${T.w}" stop-opacity=".5"/><stop offset="1" stop-color="${T.g700}" stop-opacity=".25"/></linearGradient>
+   <linearGradient id="${k}alu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${T.g50}"/><stop offset=".55" stop-color="${T.g200}"/><stop offset="1" stop-color="${T.g300}"/></linearGradient>
+   <linearGradient id="${k}lid" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${T.g100}"/><stop offset=".5" stop-color="${T.g200}"/><stop offset="1" stop-color="${T.g400}"/></linearGradient>
+   <linearGradient id="${k}note" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${T.y200}"/><stop offset=".7" stop-color="${T.y400}"/><stop offset="1" stop-color="${T.y500}"/></linearGradient>
+   <linearGradient id="${k}gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.y200}"/><stop offset=".5" stop-color="${T.y600}"/><stop offset="1" stop-color="${T.y700}"/></linearGradient>
+   <clipPath id="${k}g"><path d="M${GL0+2} ${GT}L${GR0-2} ${GT}L${GR1-2} ${GB-12}L${GL1+2} ${GB-12}z"/></clipPath>
+   <clipPath id="${k}gall"><path d="M${GL0} ${GT}L${GR0} ${GT}L${GR1} ${GB}L${GL1} ${GB}z"/></clipPath>
+   <clipPath id="${k}odk"><rect x="-20" y="-20" width="240" height="170"/></clipPath>
+   <clipPath id="${k}olt"><path clip-rule="evenodd" d="M-20 150H220V197H-20zM54 200.5a46 11 0 1 0 92 0a46 11 0 1 0-92 0z"/></clipPath>
+   <clipPath id="${k}ock"><ellipse cx="100" cy="200.5" rx="46" ry="11"/></clipPath>
+   <clipPath id="${k}odk2"><rect x="-20" y="-20" width="240" height="170"/></clipPath>
+   <clipPath id="${k}olt2"><rect x="-20" y="150" width="240" height="140"/></clipPath>
+  </defs>`;
+  // baggrund: sløret kontor med vinduer og plante
+  let leaves='';for(let i=0;i<70;i++){const cx=2+R()*54,cy=34+R()*82,rx=3.5+R()*5,ry=2+R()*3,a=Math.round(R()*180);const c=[T.gr400,T.gr500,T.gr600,T.gr700,T.gr200][Math.floor(R()*5)];leaves+=`<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" transform="rotate(${a} ${cx.toFixed(1)} ${cy.toFixed(1)})" fill="${c}"/>`}
+  const bg=`<rect width="200" height="260" fill="url(#${k}wall)"/>
+   <g filter="url(#${k}b3)">
+     <rect x="58" y="-4" width="150" height="128" fill="url(#${k}win)"/>
+     <path d="M70 72h30v52H70zM104 64h22v60h-22zM150 80h40v44h-40z" fill="${T.b200}" opacity=".45"/>
+     ${[58,96,134,172,206].map(x=>`<rect x="${x-2}" y="-4" width="4" height="128" fill="${T.g600}" opacity=".75"/>`).join('')}
+     <rect x="58" y="40" width="150" height="3" fill="${T.g700}"/>
+     <path d="M70 100h44v28H70zM140 104h50v24h-50z" fill="${T.g800}" opacity=".75"/>
+     <path d="M10 104h36l-4 26H14z" fill="${T.g25}"/><path d="M10 104h36" stroke="${T.g200}" stroke-width="2"/>
+   </g>
+   <g filter="url(#${k}b2)" opacity=".92">${leaves}</g>`;
+  // skrivebord med årer
+  const desk=`<rect x="0" y="126" width="200" height="134" fill="url(#${k}desk)"/>
+   <rect x="0" y="126" width="200" height="134" filter="url(#${k}grain)" opacity=".7"/>
+   <rect x="0" y="126" width="200" height="134" fill="${T.g700}" opacity=".22"/>
+   <rect x="0" y="126" width="200" height="134" fill="url(#${k}deskL)"/>
+   <rect x="0" y="125.5" width="200" height="1.2" fill="${T.o200}" opacity=".7"/>`;
+  // ting på bordet: bærbar (hjørne), notesbog og pen
+  const laptopCorner=`<g filter="url(#${k}sh)" opacity=".45"><path d="M-4 216L48 202L62 262H-4z" fill="${T.g800}"/></g>
+   <path d="M-4 210L44 196L58 260H-4z" fill="url(#${k}alu)"/>
+   <path d="M0 216L38 205.5L46 238L2 252z" fill="${T.g700}" opacity=".85"/>
+   <path d="M0 216L38 205.5L39 209L1 219.5z" fill="${T.g500}" opacity=".6"/>
+   <path d="M-4 210L44 196" stroke="${T.w}" stroke-width="1.2" opacity=".85"/>
+   <path d="M44 196L58 260" stroke="${T.g400}" stroke-width=".8"/>`;
+  const book=`<g filter="url(#${k}sh)" opacity=".45"><path d="M126 250L196 222L214 262L140 270z" fill="${T.g800}"/></g>
+   <path d="M122 244L194 216L212 256L138 264z" fill="${T.g800}"/>
+   <path d="M122 244L194 216L195 219L123 247z" fill="${T.g25}"/><path d="M122 247.5L195 219.5" stroke="${T.g200}" stroke-width=".6"/>
+   <path d="M126 249L196 222" stroke="${T.g600}" stroke-width=".8"/>`;
+  const pen=`<g transform="rotate(-24 150 230)">
+   <rect x="96" y="226" width="92" height="7" rx="3.5" fill="${T.g800}"/>
+   <rect x="98" y="227" width="88" height="1.4" rx=".7" fill="${T.g400}" opacity=".6"/>
+   <rect x="150" y="225.5" width="5" height="8" fill="url(#${k}gold)"/><rect x="164" y="223.5" width="22" height="2.4" rx="1.2" fill="url(#${k}gold)"/>
+   <path d="M96 226L80 229.5L96 233z" fill="url(#${k}gold)"/></g>`;
+  let mid='';
+  if(!D.weekend){
+   const ft=GB-12-(GB-12-GT-6)*level;           // væskens top
+   const foamH=D.foam?0:(level>=.7?12:level>0?4:0);
+   let liquid='';
+   if(level>0){
+    let bub='';for(let i=0;i<70;i++){const y=ft+4+R()*(GB-16-ft);const x=xl(y)+5+R()*(xr(y)-xl(y)-10);bub+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(.3+R()*.9).toFixed(2)}" fill="${T.w}" opacity="${(.45+R()*.45).toFixed(2)}"/>`}
+    liquid=`<g clip-path="url(#${k}g)" data-f227="beer">
+      <rect x="60" y="${ft}" width="80" height="${GB-ft}" fill="url(#${k}beer)"/>
+      <rect x="60" y="${ft}" width="80" height="${GB-ft}" fill="url(#${k}cyl)"/>${bub}
+      ${foamH?`<rect x="60" y="${ft-foamH}" width="80" height="${foamH+2}" fill="url(#${k}foam)"/>
+        <ellipse cx="100" cy="${ft-foamH}" rx="${(xr(ft-foamH)-xl(ft-foamH))/2}" ry="3.5" fill="${T.w}"/>
+        ${Array.from({length:18},()=>`<circle cx="${(xl(ft)+4+R()*(xr(ft)-xl(ft)-8)).toFixed(1)}" cy="${(ft-foamH+2+R()*foamH).toFixed(1)}" r="${(.4+R()*.8).toFixed(2)}" fill="${T.y100}"/>`).join('')}
+        <rect x="60" y="${ft+1}" width="80" height="1.5" fill="${T.y200}" opacity=".8"/>`
+       :`<ellipse cx="100" cy="${ft}" rx="${(xr(ft)-xl(ft))/2-2}" ry="3" fill="${T.y200}"/>`}
+    </g>`}
+   // fredag: skum, der står over kanten
+   let crown='';
+   if(D.foam){const pts=[[70,44,9],[82,37,11],[96,33,12],[110,35,11],[124,39,10],[132,45,7],[88,30,8],[104,27,9],[116,31,7]];
+    crown=`<g data-f227="foam">${pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="${p[2]+1}" fill="${T.g200}" opacity=".55"/>`).join('')}
+      ${pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="${p[2]}" fill="url(#${k}foam)"/>`).join('')}
+      <path d="M64 44h72v18H66z" fill="url(#${k}foam)"/>
+      ${Array.from({length:26},()=>`<circle cx="${(66+R()*68).toFixed(1)}" cy="${(24+R()*36).toFixed(1)}" r="${(.4+R()*1).toFixed(2)}" fill="${T.y100}"/>`).join('')}
+      <path d="M80 30a10 10 0 0 1 14-6M100 24a8 8 0 0 1 10-2" fill="none" stroke="${T.w}" stroke-width="2" stroke-linecap="round"/>
+      <path d="M66 62h68" stroke="${T.y200}" stroke-width="1.6"/></g>`}
+   // dug på glasset
+   let drops='';for(let i=0;i<120;i++){const y=GT+6+R()*(GB-GT-18);const x=xl(y)+3+R()*(xr(y)-xl(y)-6);const r=.5+R()*1.5;
+    drops+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(2)}" fill="${T.w}" opacity=".32"/><path d="M${(x-r*.8).toFixed(1)} ${(y+r*.3).toFixed(1)}a${(r*.85).toFixed(2)} ${(r*.85).toFixed(2)} 0 0 0 ${(r*1.6).toFixed(2)} 0" fill="none" stroke="${T.g700}" stroke-opacity=".28" stroke-width=".5"/><circle cx="${(x-r*.35).toFixed(1)}" cy="${(y-r*.35).toFixed(1)}" r="${(r*.3).toFixed(2)}" fill="${T.w}" opacity=".9"/>`}
+   const coaster=`<g filter="url(#${k}sh)" opacity=".5"><ellipse cx="102" cy="206" rx="48" ry="11" fill="${T.o700}"/></g>
+    <ellipse cx="100" cy="203" rx="46" ry="11.5" fill="${T.o600}"/>
+    <ellipse cx="100" cy="200.5" rx="46" ry="11" fill="${T.o400}"/>
+    <ellipse cx="100" cy="200.5" rx="46" ry="11" filter="url(#${k}cork)" opacity=".85"/>
+    <ellipse cx="100" cy="200.5" rx="40" ry="8.5" fill="none" stroke="${T.o600}" stroke-opacity=".35"/>
+    <ellipse cx="100" cy="198" rx="30" ry="5.5" fill="${T.g800}" opacity=".18" filter="url(#${k}b1)"/>`;
+   // omridset (data-f227="outline"), krav 22 (review AFL-232-2 og AFL-232-6): mindst 3:1 mod de flader, det faktisk ligger på.
+   // Grey-800 over væg/vindue, øverst på bordet og om bunden og på korkbrikken; hvid på den mørke del af bordet (y ≥ 150), lige uden for
+   // glaskanten, hvor grey-800 er for svag. Målt i tests/home_227_ui_test.py (graphic_contrast).
+   const glass=`<path d="M${GL0} ${GT}L${GR0} ${GT}L${GR1} ${GB}L${GL1} ${GB}z" fill="${T.w}" opacity=".14"/>
+    ${liquid}
+    <path d="M${GL0} ${GT}L${GR0} ${GT}L${GR1} ${GB}L${GL1} ${GB}z" fill="url(#${k}glass)"/>
+    <g clip-path="url(#${k}gall)">${drops}
+      <path d="M${GL1} ${GB-12}L${GR1} ${GB-12}L${GR1} ${GB}L${GL1} ${GB}z" fill="${T.w}" opacity=".35"/>
+      <path d="M${GL1+2} ${GB-12}Q100 ${GB-7} ${GR1-2} ${GB-12}" fill="none" stroke="${T.w}" stroke-opacity=".8" stroke-width="1"/>
+    </g>
+    <path d="M71 56L79 186" stroke="${T.w}" stroke-width="3.2" stroke-linecap="round" opacity=".7"/>
+    <path d="M77 58L83 150" stroke="${T.w}" stroke-width="1" stroke-linecap="round" opacity=".55"/>
+    <path d="M129 58L122 184" stroke="${T.w}" stroke-width="1.4" stroke-linecap="round" opacity=".55"/>
+    <path data-f227="outline" d="M${GL0} ${GT}L${GL1} ${GB}M${GR0} ${GT}L${GR1} ${GB}" fill="none" stroke="${T.g800}" stroke-width="1" clip-path="url(#${k}odk)"/>
+    <path data-f227="outline" d="M${GL0-1} ${GT}L${GL1-1} ${GB}M${GR0+1} ${GT}L${GR1+1} ${GB}" fill="none" stroke="${T.w}" stroke-width="1" clip-path="url(#${k}olt)"/>
+    <path data-f227="outline" d="M${GL0-1} ${GT}L${GL1-1} ${GB}M${GR0+1} ${GT}L${GR1+1} ${GB}" fill="none" stroke="${T.g800}" stroke-width="1" clip-path="url(#${k}ock)"/>
+    <ellipse data-f227="outline" cx="100" cy="${GB}" rx="26" ry="4" fill="none" stroke="${T.g800}" stroke-width="1"/>
+    <ellipse cx="100" cy="${GT}" rx="36" ry="5" fill="none" stroke="${T.w}" stroke-width="1.6" opacity=".9"/>
+    <ellipse data-f227="outline" cx="100" cy="${GT}" rx="36" ry="5" fill="none" stroke="${T.g800}" stroke-width="1"/>
+    ${crown}`;
+   mid=`<g data-f227="glass">${coaster}${glass}</g>`;
+  } else {
+   // weekend: bærbarens låg set bagfra med en gul seddel
+   mid=`<g data-f227="laptop"><g filter="url(#${k}sh)" opacity=".5"><path d="M44 210L196 196L206 214L46 230z" fill="${T.g800}"/></g>
+    <path d="M54 88L204 74V198L46 214Q46 214 46 210L50 92Q50 88 54 88z" fill="url(#${k}lid)"/>
+    <path d="M60 92L160 82L110 200L52 206z" fill="${T.w}" opacity=".18"/>
+    <path d="M50 88L204 74" stroke="${T.w}" stroke-width="1.4" opacity=".9"/>
+    <path data-f227="outline" d="M54 87L204 73M45 214L49 92Q49 87 54 87" fill="none" stroke="${T.g800}" stroke-width="1" clip-path="url(#${k}odk2)"/>
+    <path data-f227="outline" d="M54 87L204 73M45 214L49 92Q49 87 54 87" fill="none" stroke="${T.w}" stroke-width="1" clip-path="url(#${k}olt2)"/>
+    <path d="M46 214L204 198v6L46 220z" fill="${T.g400}"/>
+    <ellipse cx="125" cy="140" rx="9" ry="10" fill="${T.g100}" opacity=".7"/>
+    <g transform="rotate(-7 118 132)">
+      <rect x="88" y="104" width="62" height="58" fill="${T.g800}" opacity=".2" filter="url(#${k}b1)" transform="translate(2 3)"/>
+      <rect x="88" y="104" width="62" height="58" fill="url(#${k}note)"/>
+      <path d="M88 104h62v6H88z" fill="${T.y500}" opacity=".5"/>
+      <path d="M150 150l-10 12h10z" fill="${T.y600}" opacity=".35"/>
+      <text aria-hidden="true" x="119" y="128" text-anchor="middle" font-family="Caveat,cursive" font-weight="700" font-size="17" fill="${T.g800}">Out of</text>
+      <text aria-hidden="true" x="119" y="147" text-anchor="middle" font-family="Caveat,cursive" font-weight="700" font-size="17" fill="${T.g800}">office</text>
+      <path d="M100 153q19 -3 38 0" fill="none" stroke="${T.g800}" stroke-width="1.4" stroke-linecap="round"/>
+    </g></g>`}
+  const friday=D.foam?`<g transform="rotate(-7 60 238)" data-f227="label">
+    <path d="M8 226q50 -6 104 -2l2 24q-52 4 -104 0z" fill="${T.y400}" opacity=".95"/>
+    <path d="M8 226q50 -6 104 -2" fill="none" stroke="${T.y500}" stroke-width="2"/>
+    <text aria-hidden="true" x="60" y="242" text-anchor="middle" font-family="Caveat,cursive" font-weight="700" font-size="16" fill="${T.g800}">Så er det fredag!</text></g>`:'';
+  return `<svg viewBox="0 0 200 260" role="img" aria-label="${D.alt}" focusable="false" data-level="${level}">${defs}${bg}${desk}${D.weekend?'':laptopCorner}${mid}${book}${pen}${friday}</svg>`}
+
+ // ---------- kortet ----------
+ function html(S){return `<div class="home-card-head"><h3>Snart fredag</h3></div><div class="crm-friday-body">${scene(S,11+S.weekday)}<div class="crm-friday-text"><p class="crm-friday-day">${S.day}</p><p class="crm-friday-line">${S.line}</p>${S.foot?`<p class="crm-friday-foot">${S.foot}</p>`:''}</div></div>`}
+ function fill(){const S=state();
+  document.querySelectorAll('.crm-friday[data-hcard]').forEach(c=>{if(c.dataset.day===S.key&&c.querySelector('.crm-friday-body'))return;
+   // under Tilpas siden står bjælken og "Nyt"-mærket først i kortet – de bevares
+   [...c.children].filter(x=>!x.classList.contains('crm-hc-bar')&&!x.classList.contains('crm-hc-new')).forEach(x=>x.remove());
+   const t=document.createElement('template');t.innerHTML=html(S);
+   const inert=!!c.querySelector(':scope>.crm-hc-bar');[...t.content.children].forEach(x=>{if(inert){x.inert=true;x.setAttribute('data-hl-inert','')}c.append(x)});
+   c.dataset.day=S.key;c.dataset.weekday=String(S.weekday)})}
+ // skift ved midnat i dansk tid: vent højst 15 minutter ad gangen og regn igen (sikkert ved sommer-/vintertid og ved en pc i dvale)
+ let timer=null;
+ function plan(){clearTimeout(timer);const w=when();const left=86400000-w.ms;timer=setTimeout(()=>{fill();plan()},Math.max(250,Math.min(left+250,15*60000)))}
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){fill();plan()}});
+ window.addEventListener('focus',()=>{fill();plan()});
+ window.addEventListener('pageshow',()=>{fill();plan()});
+ window.crmFriday={fill,state,when,days:DAYS};
+ fill();plan();
 })();
 </script>
 </body></html>

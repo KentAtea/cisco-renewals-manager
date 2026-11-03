@@ -61,7 +61,8 @@ OLD = ['tasks', 'period', 'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fu
 # Et layout gemt før v1.48.0 (uden de tre kort) – som det ligger i databasen
 c.execute("INSERT INTO user_prefs(employee_id,key,value) VALUES(1,'layout.home',?)", (json.dumps({'order': ['fun'] + OLD[:-1], 'hidden': ['quotes'], 'new_since': {}}),))
 L = users.get_layout(c, 'Anna', 'home', today=T)
-check(L['order'] == ['fun'] + OLD[:-1] + ['progress', 'missing', 'topcust'] and L['new'] == ['progress', 'missing', 'topcust'] and L['hidden'] == ['quotes'],
+# #227: Snart fredag står også nederst, men skjult og uden "Nyt" (tests/home_227_test.py)
+check(L['order'] == ['fun'] + OLD[:-1] + ['progress', 'missing', 'topcust', 'friday'] and L['new'] == ['progress', 'missing', 'topcust'] and L['hidden'] == ['quotes', 'friday'],
       f'Eget layout: de tre står nederst og synlige med "Nyt"; brugerens layout er uændret ({L["order"]})')
 L = users.get_layout(c, 'Bo', 'home', today=T)
 check(L['order'] == keys and L['new'] == [], 'Uden eget layout: standardpladsen uden "Nyt"')
