@@ -278,6 +278,49 @@ def set_menu(c, name, hidden, reset=False):
     return get_menu(c, name)
 
 
+# #222 del 2 (ejerens beslutning 02-11-2026): Linjer pr. side – profilens valg pr. liste med sideskift (100 · 500 · 1.000 · Alle).
+# Kun et visningsvalg: ændrer aldrig filtre, rettigheder, markeringer eller handlingers omfang. Ingen række = standard 100.
+# Én nøgle pr. liste ('pagesize.<liste>'), så to lister aldrig overskriver hinandens valg. Serveren afgør profilen.
+PAGE_LISTS = ('renewal', 'pmc', 'ccwr_service', 'ccwr_license', 'ccwr_subscription', 'kc_service', 'kc_license', 'kc_subscription',
+              'subs', 'kc_subs', 'subsheet', 'qs', 'ea')
+PAGE_CHOICES = (100, 500, 1000, 'all')
+PAGE_DEFAULT = 100
+
+
+def get_pagesizes(c, name):
+    """{'profile': navn eller '', 'sizes': {liste: 100|500|1000|'all'}} – kun gemte valg; resten følger standarden 100."""
+    p = profile(c, name)
+    if not p:
+        return {'profile': '', 'sizes': {}, 'default': PAGE_DEFAULT}
+    sizes = {}
+    for k, v in c.execute("SELECT key,value FROM user_prefs WHERE employee_id=? AND key LIKE 'pagesize.%'", (p['id'],)):
+        lst = k[len('pagesize.'):]
+        try:
+            val = json.loads(v)
+        except ValueError:
+            continue
+        if lst in PAGE_LISTS and val in PAGE_CHOICES:
+            sizes[lst] = val
+    return {'profile': p['name'], 'sizes': sizes, 'default': PAGE_DEFAULT}
+
+
+def set_pagesize(c, name, lst, size):
+    """Gem profilens Linjer pr. side for én liste. Standardvalget (100) fjerner den gemte række."""
+    if lst not in PAGE_LISTS:
+        raise ValueError('Ukendt liste')
+    if size not in PAGE_CHOICES:
+        raise ValueError('Ugyldigt antal linjer pr. side')
+    p = profile(c, name)
+    if not p:
+        raise Forbidden('Vælg din profil først. Linjer pr. side gemmes på profilen.')
+    if size == PAGE_DEFAULT:
+        c.execute('DELETE FROM user_prefs WHERE employee_id=? AND key=?', (p['id'], 'pagesize.' + lst))
+    else:
+        c.execute('INSERT INTO user_prefs(employee_id,key,value) VALUES(?,?,?) ON CONFLICT(employee_id,key) DO UPDATE SET value=excluded.value',
+                  (p['id'], 'pagesize.' + lst, json.dumps(size)))
+    return get_pagesizes(c, name)
+
+
 # #186 (ejerens beslutninger 31-10-2026, designspec forslag A): personligt layout på Min side – rækkefølge og skjulte kort
 # pr. profil og side (Min uge = 'home', EA – Min side = 'ea'). Kun et visningsvalg: rører aldrig tal, regler eller adgang.
 # Kort uden adgang findes hverken i svaret eller tæller med; deres gemte plads bevares, så de kommer tilbage på samme sted.

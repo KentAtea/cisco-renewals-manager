@@ -976,9 +976,10 @@ def list_lines(db, args):
             offset = max(0, int(args.get('offset') or 0))
         except ValueError:
             offset = 0
+        page = colfilter.page_limit(args, PAGE)   # #222 del 2: Linjer pr. side
         if offset >= total:
-            offset = max(0, (total - 1) // PAGE * PAGE)
-        cur = mem.execute(f'SELECT * FROM v{where} ORDER BY {order} LIMIT {PAGE} OFFSET ?', params + [offset])
+            offset = max(0, (total - 1) // page * page)
+        cur = mem.execute(f'SELECT * FROM v{where} ORDER BY {order} LIMIT {page} OFFSET ?', params + [offset])
         names = [x[0] for x in cur.description]
         rows = []
         for r in cur.fetchall():

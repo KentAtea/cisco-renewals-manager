@@ -1358,7 +1358,7 @@ def search(db, args):
         links = pmc.quote_links(db)
         clause, params, _ = _list_clause(c, args, db, links)   # ét nummer: præcist opslag, hvis det giver hits
         total, value, value_est = c.execute(f'SELECT COUNT(*),COALESCE(SUM(value),0),COALESCE(SUM(value_est_amt),0) FROM renewal_rows WHERE {clause}', params).fetchone()
-        rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
+        rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY {order_by} LIMIT ? OFFSET ?', params + [colfilter.page_limit(args, 50), offset])]   # #222 del 2
         if not single:
             dclause, dparams = _where(args, dash=True)
             dclause, dparams = _cat_clause(c, db, dclause, dparams, args, links)
