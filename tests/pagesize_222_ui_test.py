@@ -6,6 +6,8 @@ skjult ved Alle, Stop og Hent flere, valget gemt pr. profil og liste (også efte
 urørte), "Markér alle" i Fornyelsesoverblikket rammer kun de viste linjer, PMC-arket og Subscriptions-arket, tastatur og 375 px.
 Review AFL-224-2 (P2): ændres det filtrerede datasæt mellem to bidder ved Alle (ny CCW-R-import, der fjerner linjer og
 tilføjer nye foran i sorteringen), hentes listen forfra, så ingen linje springes over eller står to gange (X-CRM-Rev).
+Review AFL-224-5 (P2): ved Alle kasseres også et første (og eneste) svar, hvis X-CRM-Rev er 'x' eller mangler; listen hentes
+igen inden for loftet på 3 genstarter i træk, og bliver det ved, stopper hentningen uden at vise svaret.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE … A/S; Anna = administrator, Bo = Renewal). Kør fra repo-roden: python tests/pagesize_222_ui_test.py"""
 import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
@@ -218,6 +220,46 @@ with sync_playwright() as p:
     pg.reload(); pg.wait_for_timeout(1000); open_panel('#ciscoServicePanel', svc_ready); pg.wait_for_timeout(800)
     check(bar('ccwr_service')['sel'] == ['all', 'all'] and pg.locator(SVC).count() >= 1000, f'Cisco Service åbner med Alle ({bar("ccwr_service")["sel"]})')
     check(call('GET', '/api/me/pagesize', profile=REN)[1]['sizes'] == {}, 'Bo har ikke fået Annas valg')
+
+    print('5b) Alle – et enkelt sidesvar med X-CRM-Rev = x eller uden headeren kasseres (review AFL-224-5):')
+    QS_ = 'TESTKUNDE 01'
+    hits = {'n': 0}
+    def tamper(mode, times):
+        def h(route):
+            u = route.request.url
+            if 'q=TESTKUNDE' not in u:
+                route.continue_(); return
+            hits['n'] += 1
+            resp = route.fetch()
+            hd = {k: v for k, v in resp.headers.items() if k.lower() != 'x-crm-rev'}
+            if hits['n'] > times: hd['X-CRM-Rev'] = resp.headers.get('x-crm-rev', '')
+            elif mode == 'x': hd['X-CRM-Rev'] = 'x'
+            route.fulfill(response=resp, headers=hd)
+        return h
+    def run(mode, times):
+        hits['n'] = 0
+        h = tamper(mode, times); pg.route('**/api/ccwr?*', h)
+        pg.fill('#ccwr_service_q', QS_); pg.wait_for_timeout(2500)
+        return h
+    check(bar('ccwr_service')['sel'] == ['all', 'all'], 'Cisco Service står på Alle')
+    for mode, label in (('x', 'X-CRM-Rev = x'), ('none', 'uden X-CRM-Rev')):
+        h = run(mode, 1)
+        wait_n(SVC, 100); pg.wait_for_timeout(400)
+        got = shown()
+        check(hits['n'] == 2 and len(got) == 100 and len(set(got)) == 100 and bar('ccwr_service')['top'] == 'Viser alle 100 linjer',
+              f"Ét sidesvar {label}: kasseret og hentet igen – {hits['n']} kald, {len(got)} linjer, {bar('ccwr_service')['top']!r}")
+        pg.unroute('**/api/ccwr?*', h)
+        pg.fill('#ccwr_service_q', ''); pg.wait_for_function("document.querySelectorAll(%s).length>=1000" % json.dumps(SVC), timeout=60000); pg.wait_for_timeout(500)
+    h = run('x', 99)
+    pg.wait_for_function("(document.querySelector('.crm-pagebar[data-pagebar=\"ccwr_service\"] .crm-pagebar-n').textContent||'').includes('ændret under hentningen')", timeout=60000)
+    pg.wait_for_timeout(1500)
+    b5 = bar('ccwr_service')
+    check(hits['n'] == 4 and not SER.search(' '.join(pg.eval_on_selector_all(SVC, 'x=>x.map(r=>r.textContent)'))) and b5['more'] and not b5['stop'],
+          f"Bliver ved med x: stop efter 1 + 3 genstarter ({hits['n']} kald), intet af svaret vises, Hent flere vises ({b5['top']!r})")
+    pg.unroute('**/api/ccwr?*', h)
+    pg.click('.crm-pagebar[data-pagebar="ccwr_service"] .crm-pagebar-more'); wait_n(SVC, 100); pg.wait_for_timeout(400)
+    check(len(set(shown())) == 100 and bar('ccwr_service')['top'] == 'Viser alle 100 linjer', f"Hent flere henter forfra, når svaret er gyldigt ({bar('ccwr_service')['top']!r})")
+    pg.fill('#ccwr_service_q', ''); pg.wait_for_timeout(1500)
 
     print('6) Fornyelsesoverblikket – Markér alle rammer kun de viste linjer:')
     open_panel('#renewalPanel', "document.querySelectorAll('#rnRows tr [data-sel]').length>1")

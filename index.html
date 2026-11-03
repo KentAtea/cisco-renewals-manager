@@ -994,7 +994,8 @@ window.crmPager=function(list,{bar,before,unit,onChange,onMore}){
  const io='IntersectionObserver' in window?new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))check()},{rootMargin:'0px 0px 600px 0px'}):null;
  if(io)io.observe(bar);
  function render(){const isAll=P.size==='all',n=P.rows.length,t=P.total,u=t===1?unit[0]:unit[1],lim=P.limit();
-  topN.textContent=!P.used?'':!t?'Viser 0 '+unit[1]:isAll?(n>=t?'Viser alle '+N(t)+' '+u:'Viser '+N(n)+' af '+N(t)+' '+u+(P.busy&&P.more?' · henter flere …':P.stale?' · listen blev ændret under hentningen – Hent flere henter den forfra':'')):
+  const stl=isAll&&P.stale?' · listen blev ændret under hentningen – Hent flere henter den forfra':'';
+  topN.textContent=!P.used?'':!t?'Viser 0 '+unit[1]+stl:isAll?(n>=t&&!P.stale?'Viser alle '+N(t)+' '+u:'Viser '+N(n)+' af '+N(t)+' '+u+(P.busy&&P.more?' · henter flere …':stl)):
    'Viser '+N(Math.min(t,P.offset+1))+'–'+N(Math.min(t,P.offset+n))+' af '+N(t)+' '+u;
   const pages=Math.max(1,Math.ceil(t/lim)),pg=Math.min(pages,Math.floor(P.offset/lim)+1);
   page.textContent=isAll?'':'Side '+N(pg)+' af '+N(pages);page.hidden=isAll;
@@ -1021,10 +1022,13 @@ window.crmPager=function(list,{bar,before,unit,onChange,onMore}){
   from:()=>P.rows.length,
   ok:t=>t===P.tok,
   take(rows,more,res){const rv=res&&res.headers?res.headers.get('X-CRM-Rev'):null;
-   if(!more){P.rev=rv;P.rows=(rows||[]).slice();return P.rows}
-   if(rv==null||rv==='x'||rv!==P.rev){P.changed=true;return P.rows}   // ændret siden første bid: bidden bruges ikke
+   // Ved Alle skal også første bid have et gyldigt nummer: mangler det, eller er det 'x' (ændret, mens svaret blev beregnet),
+   // kasseres svaret og hentes igen (review AFL-224-5) – også når listen kun er ét svar. Andre sidestørrelser er én side ad gangen.
+   if(!more){if(P.size==='all'&&(rv==null||rv===''||rv==='x')){P.changed=true;P.rev=null;P.rows=[];return P.rows}
+    P.rev=rv;P.rows=(rows||[]).slice();return P.rows}
+   if(rv==null||rv===''||rv==='x'||rv!==P.rev){P.changed=true;return P.rows}   // ændret siden første bid: bidden bruges ikke
    P.restarts=0;P.rows=P.rows.concat(rows||[]);return P.rows},
-  done(total,offset){P.busy=false;P.more=false;if(P.changed){P.changed=false;restart();return}
+  done(total,offset){P.busy=false;P.more=false;if(P.changed){P.changed=false;P.total=+total||0;P.offset=0;restart();return}
    P.total=+total||0;P.offset=P.size==='all'?0:(+offset||0);if(P.rows.length>=P.total)P.restarts=0;render();check()},
   fail(){P.busy=false;P.more=false;render()},
   _pref(){const v=prefs[list]!=null?parse(prefs[list]):DEF;if(v===P.size)return;P.size=v;setSel();if(P.used&&onChange){P.stopped=false;onChange()}},

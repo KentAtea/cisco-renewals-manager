@@ -983,7 +983,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   En ny liste med sideskift skal bruge `crmPager` og have sin nøgle i `users.PAGE_LISTS`.
   Sammenhængende "Alle" (review AFL-224-2): hvert GET-svar fra `/api/` har databasens ændringsnummer `X-CRM-Rev`
   (`app.data_rev` = SQLites `PRAGMA data_version` på en fast, kun-læsende forbindelse; 'x', hvis noget blev gemt, mens svaret blev
-  beregnet). En bid tages kun med, når nummeret er det samme som ved første bid; ellers hentes listen forfra (højst 3 gange i træk,
+  beregnet). Første bid kræver et gyldigt nummer (mangler det, eller er det 'x', kasseres svaret – også når listen kun er ét
+  svar, review AFL-224-5), og en senere bid tages kun med, når nummeret er det samme; ellers hentes listen forfra (højst 3 gange i træk,
   derefter Stop med besked). En liste giver derfor svaret med til `PG.take(rows,more,svar)`, og en listes GET-rute må ikke selv
   skrive i databasen ved hver hentning.
 - **Periodestatus og fælles optælling (#153, ejerens beslutninger 27-10-2026):** defineres i `period_status.py`; formlen
