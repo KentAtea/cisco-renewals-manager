@@ -66,12 +66,23 @@ st3, _ = call('POST', '/api/pmc/import', raw=pmcx, profile=ADMIN, headers={'X-Fi
 check({st1, st2, st3} == {200}, f'CCW-R og PMC-ark indlæst ({st1}/{st2}/{st3})')
 home = lambda me: call('GET', '/api/home?' + urllib.parse.urlencode({'me': me, 'focus': ''}), profile=ADMIN)[1]
 H_TEAM, H_ME = home(''), home(ADMIN)
-allnames = lambda h, pick: [g['customer'] for g in h['act']['renewal'][pick]['customers'] + h['act']['renewal'][pick].get('rest', [])]
+# Review AFL-223-2: alle kunder sendes én gang i kompakt form (act.renewal.all); den fulde liste for et statusvalg regnes som
+# på siden (samme sortering som home._act: udløbne først, tidligste dato, højeste værdi, så grundlagets rækkefølge)
+def allnames(h, pick):
+    A = h['act']['renewal']; ix = {f: i for i, f in enumerate(A['all']['fields'])}; cats = {'both': ('none', 'in_progress')}.get(pick, (pick,))
+    out = []
+    for r in A['all']['rows']:
+        n = sum(r[ix[c]] for c in cats)
+        if n:
+            out.append((-(sum(r[ix['overdue_' + c]] for c in cats) > 0), min(r[ix['first_' + c]] for c in cats if r[ix[c]]),
+                        -sum(r[ix['value_' + c]] for c in cats), min(r[ix['pos_' + c]] for c in cats if r[ix[c]]), r[ix['customer']]))
+    return [x[-1] for x in sorted(out)]
 top = lambda h, pick: [g['customer'] for g in h['act']['renewal'][pick]['customers']]
 R = H_TEAM['act']['renewal']['both']
-check(R['total'] == 15 and len(R['customers']) == 12 and len(R['rest']) == 3 and 'TESTKUNDE BOOKET UI222 A/S' not in allnames(H_TEAM, 'both')
-      and 'TESTKUNDE SENT UI222 A/S' not in allnames(H_TEAM, 'both'), f"/api/home: 12 + 3 = 15 kunder, Booket og dag 95 er ikke med ({R['total']}, {len(R.get('rest', []))})")
-check('rest' not in H_TEAM['act']['subs']['both'], 'Subscriptions-kassen sender ingen ekstra kunder (uændret)')
+check(R['total'] == 15 and len(R['customers']) == 12 and 'rest' not in R and len(H_TEAM['act']['renewal']['all']['rows']) == 15
+      and allnames(H_TEAM, 'both')[:12] == [g['customer'] for g in R['customers']] and 'TESTKUNDE BOOKET UI222 A/S' not in allnames(H_TEAM, 'both')
+      and 'TESTKUNDE SENT UI222 A/S' not in allnames(H_TEAM, 'both'), f"/api/home: 15 kunder én gang i kompakt form; top 12 som før; Booket og dag 95 er ikke med ({R['total']})")
+check('all' not in H_TEAM['act']['subs'] and 'rest' not in H_TEAM['act']['subs']['both'], 'Subscriptions-kassen sender ingen ekstra kunder (uændret)')
 
 with sync_playwright() as p:
     br = p.chromium.launch()
@@ -148,7 +159,8 @@ with sync_playwright() as p:
     def cut(n):
         def m(d):
             for k in ('none', 'in_progress', 'both'):
-                X = d['act']['renewal'][k]; a = (X['customers'] + X.get('rest', []))[:n]; X.update(customers=a[:12], rest=a[12:], total=len(a))
+                X = d['act']['renewal'][k]; X.update(customers=X['customers'][:n], total=min(n, X['total']))
+            A = d['act']['renewal']; A['all']['rows'] = A['all']['rows'][:n]
         return m
     for n in (12, 5, 0):
         pg.route('**/api/home?*', patched(cut(n))); pg.click('#homeRefresh'); pg.wait_for_timeout(1500)

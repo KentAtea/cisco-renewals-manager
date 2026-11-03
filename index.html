@@ -2325,14 +2325,24 @@ function actChips(box){const host=document.querySelector(`[data-act-box="${box}"
 // #222 del A: Fornyelser-kassen kan foldes ud på siden ("Vis alle kunder") og tilbage ("Fold sammen"). Kun visning: de øvrige
 // kunder kommer i samme /api/home-svar ('rest', samme sortering og afgrænsning). Tilstanden bevares ved statusvalg og Mine/Teamets tal.
 let ACT_OPEN=false;
-function actMore(R){const b=el('homeActRMore');if(!b)return;const more=!!(R&&R.rest&&R.rest.length);b.hidden=!more;
+// Review AFL-223-2: serveren sender alle kunder én gang i kompakt form (act.renewal.all); her regnes valgets fulde liste med samme
+// tal og rækkefølge som serverens top 12 (home._act / home._act_all). Python-afrunding (halvt til lige) som serveren.
+const pyRound=v=>{const f=Math.floor(v),d=v-f;return d>0.5?f+1:d<0.5?f:(f%2===0?f:f+1)};
+function actAllRows(A,cats){const R=A&&A.all;if(!R)return null;const ix=Object.fromEntries(R.fields.map((f,i)=>[f,i]));
+ const out=[];for(const r of R.rows){const g={customer:r[ix.customer],n:0,none:0,in_progress:0,overdue:0,value:0,first:'',pos:Infinity};
+  for(const c of cats){const n=r[ix[c]];if(!n)continue;g[c]=n;g.n+=n;g.overdue+=r[ix['overdue_'+c]];g.value+=r[ix['value_'+c]];const f=r[ix['first_'+c]];
+   if(!g.first||f<g.first)g.first=f;g.pos=Math.min(g.pos,r[ix['pos_'+c]])}
+  if(g.n)out.push(g)}
+ out.sort((a,b)=>((b.overdue>0)-(a.overdue>0))||(a.first<b.first?-1:a.first>b.first?1:0)||(b.value-a.value)||(a.pos-b.pos));
+ return out.map(g=>({customer:g.customer,n:g.n,none:g.none,in_progress:g.in_progress,overdue:g.overdue,value:pyRound(g.value),first:g.first}))}
+function actMore(R){const b=el('homeActRMore');if(!b)return;const more=!!(R&&R.total>R.customers.length);b.hidden=!more;
  b.setAttribute('aria-expanded',String(more&&ACT_OPEN));b.querySelector('[data-more-t]').textContent=more&&ACT_OPEN?'Fold sammen':'Vis alle kunder';b.querySelector('[data-more-i]').textContent=more&&ACT_OPEN?'▴':'▾'}
 function actBox(d,box){const subs=box==='subs',list=el(subs?'homeSubsCustomers':'homeCustomers'),foot=el(subs?'homeActSFoot':'homeActRFoot'),A=d.act&&d.act[box];
  actChips(box);const cats=ACT_CATS(box);foot.textContent='';if(!subs)actMore(null);
  if(!subs&&!d.pmc_loaded){list.innerHTML='<div class="home-empty">Importér PMC-arket under Indstillinger for at se kunder.</div>';return}
  if(!A){list.innerHTML='';return}
  if(!cats.length){list.innerHTML='<div class="crm-note" role="status"><b>Vælg mindst én status</b><br>Slå “Ikke behandlet” eller “I gang” til for at se kunder.</div>';return}
- const R=A[cats.length===2?'both':cats[0]],rows=!subs&&ACT_OPEN&&R.rest?R.customers.concat(R.rest):R.customers,unit=subs?['aftale','aftaler']:['linje','linjer'];if(!subs)actMore(R);
+ const R=A[cats.length===2?'both':cats[0]],all=!subs&&ACT_OPEN&&R.total>R.customers.length?actAllRows(A,cats):null,rows=all||R.customers,unit=subs?['aftale','aftaler']:['linje','linjer'];if(!subs)actMore(A.all?R:null);
  if(!rows.length){list.innerHTML=`<div class="home-empty">Ingen kunder med de valgte statusser har ${subs?'aftaler, der er udløbet eller fornyes':'linjer, der er udløbet eller udløber'} inden 90 dage.</div>`;foot.textContent=`Viser 0 af 0 kunder`;return}
  const st=r=>(r.none?`<span class="crm-status status--neutral">${num(r.none)} Ikke behandlet</span>`:'')+(r.in_progress?`<span class="crm-status status--pending">${num(r.in_progress)} I gang</span>`:'');
  list.innerHTML=`<table class="home-list"><thead><tr><th>Kunde</th><th class="num">${subs?'Aftaler':'Linjer'}</th><th>Status</th><th>${subs?'Første fornyelse':'Første udløb'}</th>${subs?'':'<th class="num">Værdi*</th>'}</tr></thead><tbody>${rows.map(r=>`<tr data-act-row="${box}"><td class="c-cust"><button type="button" class="home-act-cust" data-act-kind="${box}" data-customer="${esc(r.customer)}" aria-label="${esc(r.customer)} – åbn ${subs?'Subscriptions-overblikket':'Fornyelsesoverblikket'}">${esc(r.customer)}<span class="home-act-arr" aria-hidden="true">›</span></button>${r.overdue?`<span class="crm-status status--risk">${num(r.overdue)} udløbet</span>`:''}</td><td class="num c-n">${num(r.n)}<span class="home-act-u"> ${r.n===1?unit[0]:unit[1]}</span></td><td class="c-stat">${st(r)}</td><td class="c-date"><span class="home-act-m">${subs?'Første fornyelse':'Første udløb'} </span>${dk(r.first)}<span class="home-act-days">${actDays(r.first,d.today)}</span></td>${subs?'':`<td class="num c-val">${kr(r.value)}</td>`}</tr>`).join('')}</tbody></table>`;
