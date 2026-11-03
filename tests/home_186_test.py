@@ -21,6 +21,11 @@ c.executemany('INSERT INTO employees(id,display_name,initials,aliases) VALUES(?,
               [(1, 'Anna', 'ANDA', '[]'), (2, 'Bo', 'BO', '[]'), (3, 'Carl', 'CA', '[]')])
 users.setup(c)
 c.commit()
+# #222 del 4: tre nye kort (progress, missing, topcust). Mekanikken testes her med de oprindelige 8 kort; de nye kort (standardplads,
+# adgang og "Nyt" hos brugere med eget layout) testes i tests/home_222_del4_test.py
+NEW222 = ('progress', 'missing', 'topcust')
+ALL_HOME = users.LAYOUT_CARDS['home']
+users.LAYOUT_CARDS['home'] = tuple(x for x in ALL_HOME if x[0] not in NEW222)
 HOME = [k for k, *_x in users.LAYOUT_CARDS['home']]
 EA = [k for k, *_x in users.LAYOUT_CARDS['ea']]
 

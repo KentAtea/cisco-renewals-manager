@@ -90,6 +90,36 @@ def _act_all(base, today):
     return {'fields': ACT_ALL_FIELDS, 'rows': list(groups.values())}
 
 
+# #222 del 4 (designspec AFL-I222-2 afsnit 4–5): "Hvad mangler jeg?" og "Mine største åbne kunder" bygger på præcis samme
+# grundlag som "Kunder at tage fat i" (_act: åbne fornyelser – Ikke behandlet / I gang – udløbet eller ≤ 90 dage; aftaler én gang).
+# Intervaller uden overlap, i dag = dag 0: udløbet (før i dag) · næste 30 dage (dag 0–30) · 31–90 dage (dag 31–90).
+TOP_N = 5
+
+
+def _open_cards(items, today, unit):
+    limit = today + datetime.timedelta(days=ACT_DAYS)
+    base = sorted((x for x in items if x['state'] == 'open' and _cat(x) in ('none', 'in_progress') and x['date'] and x['date'] <= limit),
+                  key=lambda x: x['date'])
+    buckets = {k: {'none': 0, 'in_progress': 0} for k in ('overdue', 'd30', 'd90')}
+    groups, seen = collections.OrderedDict(), set()
+    for x in base:
+        if unit == 'subs':
+            key = str(x.get('sub_id') or '').strip().upper()
+            if key and key in seen:
+                continue
+            seen.add(key)
+        cat, days = _cat(x), (x['date'] - today).days
+        buckets['overdue' if days < 0 else 'd30' if days <= 30 else 'd90'][cat] += 1
+        g = groups.setdefault(x['customer'], {'customer': x['customer'], 'n': 0, 'none': 0, 'in_progress': 0, 'overdue': 0, 'first': x['date'].isoformat()})
+        g['n'] += 1
+        g[cat] += 1
+        g['overdue'] += x['date'] < today
+    # Rangering efter antal åbne (ingen beløb); lige mange: tidligste udløb, derefter navn
+    top = sorted(groups.values(), key=lambda g: (-g['n'], g['first'], g['customer'].casefold()))[:TOP_N]
+    total = sum(sum(b.values()) for b in buckets.values())
+    return {'buckets': buckets, 'total': total, 'top': top, 'top_n': sum(g['n'] for g in top), 'customers': len(groups)}
+
+
 def setup(db):
     with sqlite3.connect(db) as c:
         c.execute('CREATE TABLE IF NOT EXISTS home_targets (owner TEXT NOT NULL, quarter TEXT NOT NULL, amount REAL NOT NULL, changed TEXT, PRIMARY KEY(owner, quarter))')
@@ -257,6 +287,11 @@ def overview(db, args, allow=None, _basis=None):
     act = {'to': (today + datetime.timedelta(days=ACT_DAYS)).isoformat(), 'days': ACT_DAYS, 'limit': ACT_LIMIT,
            'renewal': _act(lines, today, 'lines'), 'subs': _act([x for x in sub_box if not me or x['owner'] == me], today, 'subs')}
     customers = act['renewal']['both']['customers']
+    # #222 del 4: tal til kortene "Hvad mangler jeg?" og "Mine største åbne kunder" (samme grundlag og afgrænsning som act)
+    open_cards = {'today': today.isoformat(), 'overdue_to': (today - datetime.timedelta(days=1)).isoformat(),
+                  'd30_to': (today + datetime.timedelta(days=30)).isoformat(), 'd90_from': (today + datetime.timedelta(days=31)).isoformat(),
+                  'to': act['to'], 'renewal': _open_cards(lines, today, 'lines'),
+                  'subs': _open_cards([x for x in sub_box if not me or x['owner'] == me], today, 'subs')}
 
     # ---- Forecast per month: 2 months back, 12 ahead ----
     first = datetime.date(today.year, today.month, 1)
@@ -385,14 +420,16 @@ def overview(db, args, allow=None, _basis=None):
         customers, forecast, undated, quarters, ea_hidden, lines = [], [], 0, [], 0, []
         fun_data = {'hidden': True}
         act['renewal'] = None   # #178: ingen oplysninger fra et modul uden adgang
+        open_cards['renewal'] = None   # #222 del 4
     if not access['subs']:
         subs = {'total': 0, 'expired': 0, 'next30': 0, 'all': 0}
         act['subs'] = None
+        open_cards['subs'] = None   # #222 del 4
     out = {'fun': fun_data, 'me': me, 'today': today.isoformat(), 'week': today.isocalendar()[1], 'owners': owners,
             'pmc_loaded': bool(imp) or (use_new and bool(all_lines)), 'source': source,
             'lic_lines': sum(x['kind'] == 'license' for x in lines),
             'pmc_import': {'filename': imp['filename'], 'imported': imp['imported']} if imp else None,
-            'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'act': act, 'forecast': forecast, 'undated': undated,
+            'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'act': act, 'open_cards': open_cards, 'forecast': forecast, 'undated': undated,
             'quarters': quarters, 'subscriptions': subs, 'quotes': {'waiting': waiting[:15], 'waiting_total': len(waiting), 'drafts': drafts},
             'stale': [{'source': x['source'], 'age_days': x['age_days'], 'detail': x.get('detail', '')} for x in stale],
             'access': access,

@@ -23,7 +23,9 @@ def call(method, path, data=None, profile=''):
         with op.open(req, timeout=120) as r: return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b'{}')
 ADMIN, REN, EAU = 'Anna', 'Bo', 'Carl'
-HOME = ['tasks', 'period', 'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun']
+# #222 del 4: tre nye kort (Kvartalets fremdrift, Hvad mangler jeg?, Mine største åbne kunder) lige efter Status i kvartalet
+HOME = ['tasks', 'period', 'progress', 'missing', 'topcust', 'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun']
+NH = len(HOME)
 layout = lambda prof, page='home': call('GET', '/api/me/layout?page=' + page, profile=prof)[1]
 
 print('0) Opdigtede brugere og serveren:')
@@ -36,7 +38,7 @@ check(st == 401, f'Uden login kan intet gemmes ({st})')
 st, d = call('POST', '/api/me/layout', {'page': 'home', 'order': HOME[::-1], 'hidden': [], 'profile': REN, 'employee_id': emps[REN]}, EAU)
 check(st == 200 and d['profile'] == EAU and not layout(REN)['saved'], 'Et navn/ID fra browseren ignoreres – layoutet gemmes på den indloggede profil')
 call('POST', '/api/me/layout', {'page': 'home', 'reset': True}, EAU)
-check(layout(ADMIN)['order'] == HOME and not layout(ADMIN)['saved'], 'Standard: kort 1–8 i specens rækkefølge, intet gemt')
+check(layout(ADMIN)['order'] == HOME and not layout(ADMIN)['saved'], f'Standard: kort 1–{NH} i specens rækkefølge, intet gemt')
 
 with sync_playwright() as p:
     br = p.chromium.launch()
@@ -70,7 +72,7 @@ with sync_playwright() as p:
     msg = pg.inner_text('.crm-hl-msg')
     check('Du tilpasser din side.' in msg and 'Gendan standard' in msg and 'Annullér' in msg and 'Færdig' in msg, 'Beskeden øverst med Gendan standard · Annullér · Færdig')
     check(focused(pg)[1] and pg.evaluate("document.activeElement.classList.contains('crm-hl-msg')"), 'Fokus går til beskeden')
-    check(pg.locator('#homeLayout .crm-hc-bar').count() == 8, 'Hvert kort har en bjælke (8)')
+    check(pg.locator('#homeLayout .crm-hc-bar').count() == NH, f'Hvert kort har en bjælke ({NH})')
     check(pg.evaluate("[...document.querySelectorAll('#homeLayout>[data-hcard]>:not(.crm-hc-bar):not(.crm-hc-new)')].every(e=>e.inert)"), 'Indholdet kan ikke klikkes eller fokuseres (inert)')
     check(pg.get_attribute(bar('tasks', '[data-hc=up]'), 'aria-disabled') == 'true' and pg.get_attribute(bar('fun', '[data-hc=down]'), 'aria-disabled') == 'true'
           and pg.get_attribute(bar('tasks', '[data-hc=down]'), 'aria-disabled') == 'false', 'Første ↑ og sidste ↓ er grå (aria-disabled)')
@@ -94,15 +96,15 @@ with sync_playwright() as p:
 
     print('3) Flyt med pile og tastatur:')
     pg.click(bar('tasks', '[data-hc=down]')); pg.wait_for_timeout(200)
-    check(order(pg)[:2] == ['period', 'tasks'] and focused(pg) == ['tasks', 'down'] and said(pg) == 'Flyttet til plads 2 af 8.',
+    check(order(pg)[:2] == ['period', 'tasks'] and focused(pg) == ['tasks', 'down'] and said(pg) == f'Flyttet til plads 2 af {NH}.',
           f'↓ flytter én plads; fokus bliver på samme knap; oplæsning ({order(pg)[:2]}, {focused(pg)}, "{said(pg)}")')
     pg.focus(bar('fun', '.crm-hc-handle')); pg.keyboard.press('Space'); pg.wait_for_timeout(150)
-    check(said(pg) == 'Konkurrence og dagens joke er taget op. Plads 8 af 8.' and pg.get_attribute(bar('fun', '.crm-hc-handle'), 'aria-pressed') == 'true',
+    check(said(pg) == f'Konkurrence og dagens joke er taget op. Plads {NH} af {NH}.' and pg.get_attribute(bar('fun', '.crm-hc-handle'), 'aria-pressed') == 'true',
           f'Mellemrum på håndtaget tager kortet op ("{said(pg)}")')
     pg.keyboard.press('ArrowUp'); pg.keyboard.press('ArrowUp'); pg.wait_for_timeout(150)
-    check(said(pg) == 'Flyttet til plads 6 af 8.' and focused(pg) == ['fun', 'drag'], f'Pil op flytter; fokus bliver på håndtaget ("{said(pg)}")')
+    check(said(pg) == f'Flyttet til plads {NH - 2} af {NH}.' and focused(pg) == ['fun', 'drag'], f'Pil op flytter; fokus bliver på håndtaget ("{said(pg)}")')
     pg.keyboard.press('Space'); pg.wait_for_timeout(150)
-    check(said(pg) == 'Lagt på plads 6 af 8.' and order(pg)[5] == 'fun', f'Mellemrum slipper ("{said(pg)}")')
+    check(said(pg) == f'Lagt på plads {NH - 2} af {NH}.' and order(pg)[NH - 3] == 'fun', f'Mellemrum slipper ("{said(pg)}")')
     pg.focus(bar('quotes', '.crm-hc-handle')); before = order(pg)
     pg.keyboard.press('Enter'); pg.keyboard.press('ArrowDown'); pg.keyboard.press('ArrowRight'); pg.wait_for_timeout(100)
     moved = order(pg); pg.keyboard.press('Escape'); pg.wait_for_timeout(150)
@@ -124,7 +126,7 @@ with sync_playwright() as p:
     check(drop.count() == 1 and drop.inner_text().startswith('Slip her · plads') and pg.locator('[data-hcard="targets"].crm-hc-lifted').count() == 1,
           f'Kortet løftes, og slip-pladsen vises ("{drop.inner_text() if drop.count() else ""}")')
     pg.mouse.up(); pg.wait_for_timeout(200)
-    check(order(pg)[0] == 'targets' and pg.locator('.crm-hc-drop').count() == 0 and said(pg) == 'Lagt på plads 1 af 8.', f'Slip: kortet står øverst ({order(pg)[:3]}, "{said(pg)}")')
+    check(order(pg)[0] == 'targets' and pg.locator('.crm-hc-drop').count() == 0 and said(pg) == f'Lagt på plads 1 af {NH}.', f'Slip: kortet står øverst ({order(pg)[:3]}, "{said(pg)}")')
     hb = pg.locator(bar('targets', '.crm-hc-handle')).bounding_box(); cur = order(pg)
     pg.mouse.move(hb['x'] + 5, hb['y'] + 5); pg.mouse.down(); pg.mouse.move(hb['x'] + 60, hb['y'] + 400, steps=8); pg.keyboard.press('Escape'); pg.mouse.up(); pg.wait_for_timeout(200)
     check(order(pg) == cur and pg.locator('.crm-hc-drop').count() == 0, 'Escape under træk: kortet går tilbage')
@@ -210,13 +212,13 @@ with sync_playwright() as p:
     check(em.is_visible() and 'Alle kort er skjult.' in em.inner_text() and 'Tryk Tilpas siden for at vise dem igen.' in em.inner_text() and shown(pg) == [],
           'Alle kort skjult: tom tilstand med Tilpas siden')
     em.locator('[data-hl=start]').click(); pg.wait_for_timeout(300)
-    check(pg.is_visible('.crm-hl-msg') and not pg.is_visible('.crm-hl-empty') and 'Skjulte kort (8)' in pg.inner_text('.crm-hl-hidden'), 'Knappen i den tomme tilstand starter tilpasning')
+    check(pg.is_visible('.crm-hl-msg') and not pg.is_visible('.crm-hl-empty') and f'Skjulte kort ({NH})' in pg.inner_text('.crm-hl-hidden'), 'Knappen i den tomme tilstand starter tilpasning')
     pg.click('.crm-hl-msg [data-hl=reset]'); pg.click('.crm-hl-msg [data-hl=done]'); pg.wait_for_timeout(600)
 
     print('10) Nyt kort hos en bruger med eget layout:')
     with sqlite3.connect('renewals.db') as c:   # et nyt kort = et kort, der ikke står i det gemte layout (fx tilføjet i en ny version)
         c.execute("INSERT INTO user_prefs(employee_id,key,value) VALUES(?,?,?) ON CONFLICT(employee_id,key) DO UPDATE SET value=excluded.value",
-                  (emps[ADMIN], 'layout.home', json.dumps({'order': ['quotes'] + HOME[:4] + HOME[5:7], 'hidden': [], 'new_since': {}})))
+                  (emps[ADMIN], 'layout.home', json.dumps({'order': ['quotes'] + [k for k in HOME if k not in ('quotes', 'fun')], 'hidden': [], 'new_since': {}})))
     pg.reload(); pg.wait_for_timeout(2000)
     nt = pg.locator('.crm-hl-notes [data-role=notice]')
     check(order(pg)[-1] == 'fun' and 'fun' in shown(pg) and pg.locator('[data-hcard="fun"] > .crm-hc-new').inner_text() == 'Nyt', 'Nyt kort: nederst og synligt med mærket "Nyt"')
@@ -263,7 +265,7 @@ with sync_playwright() as p:
     check(sizes and all(w >= 44 and h >= 44 for w, h in sizes), f'Håndtag, ↑, ↓ og Skjul er mindst 44 × 44 px ({min(sizes) if sizes else None})')
     check(pm.evaluate('document.documentElement.scrollWidth') <= 375, 'Ingen vandret rulning')
     pm.click(bar('act_s', '[data-hc=up]')); pm.wait_for_timeout(150)
-    check(order(pm)[2] == 'act_s', 'Pilene virker på smal skærm')
+    check(order(pm)[HOME.index('act_s') - 1] == 'act_s', 'Pilene virker på smal skærm')
     pm.screenshot(path='shots/home_186_375.png')
     pm.click('.crm-hl-msg [data-hl=cancel]'); pm.wait_for_timeout(300)
     check(pm.evaluate('document.documentElement.scrollWidth') <= 375, 'Ingen vandret rulning efter tilpasning')
