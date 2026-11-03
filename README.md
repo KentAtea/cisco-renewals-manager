@@ -78,6 +78,26 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.49.0 – Snart fredag: valgfrit kort med ugedagen på Min uge og EA – Min side (#227, 03-11-2026)
+**Et lille, humoristisk og valgfrit kort, der kun viser ugedagen: et ølglas på et kontorbord, der fyldes fra mandag til
+fredag, og en lukket bærbar med sedlen "Out of office" i weekenden.** Selvstændig version efter v1.48.0. Design, krav,
+version og udviklingsstart er godkendt af ejeren 03-11-2026.
+
+- **Skjult som standard:** kortet hedder **Snart fredag** og er skjult hos alle – også hos dem, der allerede har tilpasset
+  deres side. Det slås til under **Tilpas siden → Skjulte kort → Vis** på Min uge og på EA – Min side, hver for sig, og kan
+  flyttes og skjules som de andre kort. Det får ikke mærket "Nyt" og ingen besked. Gendan standard skjuler det igen.
+- **Dag for dag:** mandag tomt glas · tirsdag lidt i glasset · onsdag halvt · torsdag næsten fuldt · fredag fuldt med skum og
+  "Så er det fredag!" · lørdag og søndag "Out of office". Dagen står altid som tekst ved siden af billedet.
+- **Skift ved midnat** efter dansk tid – også når siden står åben, når man vender tilbage til fanen og ved sommer-/vintertid.
+- **Billedet** er tegnet (ingen fotos) med Atea-farver. Håndskriften i billedet bruger skrifttypen Caveat, som ligger med
+  programmet sammen med sin licens (OFL); al øvrig tekst er Inter. Intet hentes fra nettet.
+- **Tilgængelighed:** billedet har en kort beskrivelse til skærmlæsere, ingen oplæsning ved dagsskift, ingen klik eller
+  fokus. Kontrast mindst 4,5:1 for tekst og 3:1 for billedets omrids. Ved smal skærm (375 px) fuld bredde.
+- **Uændret:** tal, øvrige kort, klik, statusvalg og adgang. Ingen nye tabeller; kun kortvalget gemmes på profilen som før.
+
+Tests: `tests/home_227_test.py` og `tests/home_227_ui_test.py` (nye); `tests/home_186_test.py`, `tests/home_186_ui_test.py`
+og `tests/home_222_del4_test.py` er tilpasset det nye, skjulte kort.
+
 # v1.48.0 – Min uge med nye kort, Linjer pr. side og ny konkurrence (#222 del 1–4, 03-11-2026)
 **Samlet version af #222 del 1–4. Fokus er linjer og procent – ikke beløb.** Version og indhold er godkendt af ejeren
 02-11-2026; versionsklargøring og testpakke til ejerens egen afprøvning 03-11-2026. Kurven "Fremdrift gennem kvartalet"
