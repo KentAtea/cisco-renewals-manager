@@ -26,7 +26,14 @@ ADMIN, REN, EAU = 'Anna', 'Bo', 'Carl'
 # #222 del 4: tre nye kort (Kvartalets fremdrift, Hvad mangler jeg?, Mine største åbne kunder) lige efter Status i kvartalet
 HOME = ['tasks', 'period', 'progress', 'missing', 'topcust', 'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun']
 NH = len(HOME)
-layout = lambda prof, page='home': call('GET', '/api/me/layout?page=' + page, profile=prof)[1]
+# #227: kortet Snart fredag er skjult som standard og testes i tests/home_227_ui_test.py. Her testes mekanikken med de øvrige kort
+# som før: kortet tælles ikke med i rækkefølger, synlige kort og bjælker, men står altid i Skjulte kort.
+X227 = ('friday', 'ea_friday')
+def layout(prof, page='home'):
+    d = call('GET', '/api/me/layout?page=' + page, profile=prof)[1]
+    for k in ('order', 'hidden', 'default'):
+        if isinstance(d.get(k), list): d[k] = [x for x in d[k] if x not in X227]
+    return d
 
 print('0) Opdigtede brugere og serveren:')
 emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['employees']}
@@ -48,8 +55,8 @@ with sync_playwright() as p:
         pg = ctx.new_page(); pg.errs = []; pg.on('pageerror', lambda e: pg.errs.append(str(e)))
         pg.goto(B + '/#homePanel'); pg.wait_for_timeout(2000)
         return ctx, pg
-    order = lambda pg, g='#homeLayout': pg.eval_on_selector_all(g + '>[data-hcard]', 'x=>x.map(e=>e.dataset.hcard)')
-    shown = lambda pg, g='#homeLayout': pg.eval_on_selector_all(g + '>[data-hcard]', 'x=>x.filter(e=>e.offsetParent!==null).map(e=>e.dataset.hcard)')
+    order = lambda pg, g='#homeLayout': [k for k in pg.eval_on_selector_all(g + '>[data-hcard]', 'x=>x.map(e=>e.dataset.hcard)') if k not in X227]
+    shown = lambda pg, g='#homeLayout': [k for k in pg.eval_on_selector_all(g + '>[data-hcard]', 'x=>x.filter(e=>e.offsetParent!==null).map(e=>e.dataset.hcard)') if k not in X227]
     said = lambda pg: pg.evaluate("(document.getElementById('crmAnnounce')||{}).textContent||''")
     bar = lambda k, sel: f'[data-hcard="{k}"] > .crm-hc-bar {sel}'
     focused = lambda pg: pg.evaluate("(()=>{const a=document.activeElement;const c=a&&a.closest('[data-hcard]');return [c?c.dataset.hcard:'',a?(a.dataset.hc||a.id||a.dataset.hl||a.dataset.hcShow||a.className):'']})()")
@@ -72,13 +79,13 @@ with sync_playwright() as p:
     msg = pg.inner_text('.crm-hl-msg')
     check('Du tilpasser din side.' in msg and 'Gendan standard' in msg and 'Annullér' in msg and 'Færdig' in msg, 'Beskeden øverst med Gendan standard · Annullér · Færdig')
     check(focused(pg)[1] and pg.evaluate("document.activeElement.classList.contains('crm-hl-msg')"), 'Fokus går til beskeden')
-    check(pg.locator('#homeLayout .crm-hc-bar').count() == NH, f'Hvert kort har en bjælke ({NH})')
+    check(pg.locator('#homeLayout>[data-hcard]:not([data-hcard=friday])>.crm-hc-bar').count() == NH, f'Hvert kort har en bjælke ({NH})')
     check(pg.evaluate("[...document.querySelectorAll('#homeLayout>[data-hcard]>:not(.crm-hc-bar):not(.crm-hc-new)')].every(e=>e.inert)"), 'Indholdet kan ikke klikkes eller fokuseres (inert)')
     check(pg.get_attribute(bar('tasks', '[data-hc=up]'), 'aria-disabled') == 'true' and pg.get_attribute(bar('fun', '[data-hc=down]'), 'aria-disabled') == 'true'
           and pg.get_attribute(bar('tasks', '[data-hc=down]'), 'aria-disabled') == 'false', 'Første ↑ og sidste ↓ er grå (aria-disabled)')
     check(pg.get_attribute(bar('act_r', '.crm-hc-handle'), 'aria-label') == 'Flyt Kunder at tage fat i · Fornyelser'
           and pg.get_attribute(bar('act_r', '[data-hc=hide]'), 'aria-label') == 'Skjul Kunder at tage fat i · Fornyelser', 'Knapperne har navne (Flyt … / Skjul …)')
-    check('Skjulte kort (0)' in pg.inner_text('.crm-hl-hidden') and 'Ingen skjulte kort.' in pg.inner_text('.crm-hl-hidden'), 'Skjulte kort (0): "Ingen skjulte kort."')
+    check('Skjulte kort (1)' in pg.inner_text('.crm-hl-hidden') and 'Snart fredag' in pg.inner_text('.crm-hl-hidden'), 'Skjulte kort (1): kun "Snart fredag" (#227, skjult som standard)')
     check(pg.is_visible('#crmHlPm') and pg.inner_text('#crmHlPm') == 'Skjul Ugens postmand', 'Ugens postmand har sin egen Skjul-knap i sidehovedet')
     # Review AFL-197-2 (P3): Tab-rækkefølge = beskedens knapper → Ugens postmand → kortenes knapper (specens afsnit 10)
     seq = []
@@ -138,7 +145,7 @@ with sync_playwright() as p:
     print('5) Skjul og vis, Ugens postmand og halve kort:')
     vis0 = [k for k in order(pg) if k in shown(pg)]
     pg.click(bar('forecast', '[data-hc=hide]')); pg.wait_for_timeout(200)
-    check('forecast' not in shown(pg) and 'Skjulte kort (1)' in pg.inner_text('.crm-hl-hidden') and said(pg) == 'Prognose er skjult.',
+    check('forecast' not in shown(pg) and 'Skjulte kort (2)' in pg.inner_text('.crm-hl-hidden') and said(pg) == 'Prognose er skjult.',
           f'Skjul: kortet flyttes til Skjulte kort ("{said(pg)}")')
     nxt = vis0[vis0.index('forecast') + 1] if vis0[-1] != 'forecast' else ''
     check(focused(pg) == ([nxt, 'drag'] if nxt else ['', 'forecast']),
@@ -200,7 +207,7 @@ with sync_playwright() as p:
     print('9) Gendan standard og alle kort skjult:')
     crm_login.nav(pg, '#homePanel'); pg.wait_for_timeout(1500)
     start(pg); pg.click('.crm-hl-msg [data-hl=reset]'); pg.wait_for_timeout(200)
-    check(order(pg) == HOME and 'Skjulte kort (0)' in pg.inner_text('.crm-hl-hidden') and pg.inner_text('#crmHlPm') == 'Skjul Ugens postmand' and layout(ADMIN)['saved'],
+    check(order(pg) == HOME and 'Skjulte kort (1)' in pg.inner_text('.crm-hl-hidden') and pg.inner_text('#crmHlPm') == 'Skjul Ugens postmand' and layout(ADMIN)['saved'],
           'Gendan standard: standardrækkefølge, alle kort vises – først gemt ved Færdig')
     pg.click('.crm-hl-msg [data-hl=done]'); pg.wait_for_timeout(600)
     check(not layout(ADMIN)['saved'] and order(pg) == HOME, 'Færdig efter Gendan standard: det gemte valg er fjernet')
@@ -212,7 +219,7 @@ with sync_playwright() as p:
     check(em.is_visible() and 'Alle kort er skjult.' in em.inner_text() and 'Tryk Tilpas siden for at vise dem igen.' in em.inner_text() and shown(pg) == [],
           'Alle kort skjult: tom tilstand med Tilpas siden')
     em.locator('[data-hl=start]').click(); pg.wait_for_timeout(300)
-    check(pg.is_visible('.crm-hl-msg') and not pg.is_visible('.crm-hl-empty') and f'Skjulte kort ({NH})' in pg.inner_text('.crm-hl-hidden'), 'Knappen i den tomme tilstand starter tilpasning')
+    check(pg.is_visible('.crm-hl-msg') and not pg.is_visible('.crm-hl-empty') and f'Skjulte kort ({NH + 1})' in pg.inner_text('.crm-hl-hidden'), 'Knappen i den tomme tilstand starter tilpasning')
     pg.click('.crm-hl-msg [data-hl=reset]'); pg.click('.crm-hl-msg [data-hl=done]'); pg.wait_for_timeout(600)
 
     print('10) Nyt kort hos en bruger med eget layout:')
@@ -250,7 +257,7 @@ with sync_playwright() as p:
     eo = lambda: order(pe, '#crmEaLayout')
     check(pe.is_visible('#crmEaHome') and eo() == ['ea_quotes', 'ea_finder', 'ea_joke'] and pe.is_visible('#crmEaJoke'), f'EA-kort i standardrækkefølge, dagens joke i sit kort ({eo()})')
     pe.click('#homeCustomize'); pe.wait_for_timeout(300)
-    check(pe.locator('#crmEaLayout .crm-hc-bar').count() == 3 and pe.locator('#crmHlPm').count() == 0, 'Tilpasning med tre kort; ingen Ugens postmand på EA')
+    check(pe.locator('#crmEaLayout>[data-hcard]:not([data-hcard=ea_friday])>.crm-hc-bar').count() == 3 and pe.locator('#crmHlPm').count() == 0, 'Tilpasning med tre kort; ingen Ugens postmand på EA')
     pe.click('[data-hcard="ea_joke"] > .crm-hc-bar [data-hc=up]'); pe.click('[data-hcard="ea_joke"] > .crm-hc-bar [data-hc=up]'); pe.click('.crm-hl-msg [data-hl=done]'); pe.wait_for_timeout(600)
     pe.reload(); pe.wait_for_timeout(2000)
     check(eo()[0] == 'ea_joke' and layout(EAU, 'ea')['saved'] and not layout(EAU, 'home')['saved'], 'Gemt for EA – Min side; Min uge er uændret')

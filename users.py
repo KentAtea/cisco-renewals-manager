@@ -341,11 +341,18 @@ LAYOUT_CARDS = {
              ('quotes', 'Tilbud der afventer kunden', 'full', ('quotes_renewal', 'quotes_ea')),
              ('forecast', 'Prognose', 'half', ('renewal',)),
              ('targets', 'Kvartalsmål', 'half', ('renewal',)),
-             ('fun', 'Konkurrence og dagens joke', 'full', ())),
+             ('fun', 'Konkurrence og dagens joke', 'full', ()),
+             # #227: valgfrit kort uden data – skjult som standard (LAYOUT_HIDDEN)
+             ('friday', 'Snart fredag', 'half', ())),
     'ea': (('ea_quotes', 'EA-tilbud', 'half', ('quotes_ea',)),
            ('ea_finder', 'EA Opportunity Finder – udsnit', 'half', ('ea_finder',)),
-           ('ea_joke', 'Dagens joke', 'full', ())),
+           ('ea_joke', 'Dagens joke', 'full', ()),
+           ('ea_friday', 'Snart fredag', 'half', ())),
 }
+# #227 (ejerens beslutninger 03-11-2026): kort, der er skjult som standard hos alle profiler – både uden gemt layout og hos
+# profiler med et gemt layout, hvor kortet endnu ikke står. De slås til under Tilpas siden → Skjulte kort → Vis og får hverken
+# mærket "Nyt" eller besked øverst (bevidst undtagelse fra reglen om nye kort). Gendan standard skjuler dem igen.
+LAYOUT_HIDDEN = {'home': ('friday',), 'ea': ('ea_friday',)}
 # Kort med fast plads: kan skjules, men ikke flyttes (Ugens postmand i sidehovedet – kun Min uge).
 LAYOUT_FIXED = {'home': (('postman', 'Ugens postmand'),), 'ea': ()}
 LAYOUT_PAGE_NAMES = {'home': 'Min uge', 'ea': 'EA – Min side'}
@@ -396,7 +403,7 @@ def _today(today=None):
 def get_layout(c, name, page, today=None):
     """{'profile','page','saved','cards':[{key,label,width}],'fixed':[{key,label}],'order','hidden','new','notice','default'}.
     order = de flytbare kort, profilen har adgang til, i profilens rækkefølge (nye kort nederst). new = kort med mærket "Nyt";
-    notice = nye kort, hvis besked ikke er vist endnu (vises én gang)."""
+    notice = nye kort, hvis besked ikke er vist endnu (vises én gang). default_hidden = kort, der er skjult i standarden (#227)."""
     import datetime as _dt
     _layout_page(page)
     allowed, fixed = _layout_allowed(c, name, page)
@@ -405,6 +412,9 @@ def get_layout(c, name, page, today=None):
            'cards': [{'key': k, 'label': labels[k][0], 'width': labels[k][1]} for k in allowed],
            'fixed': [{'key': k, 'label': lbl} for k, lbl in LAYOUT_FIXED[page]],
            'default': list(allowed), 'order': list(allowed), 'hidden': [], 'new': [], 'notice': []}
+    off = [k for k in LAYOUT_HIDDEN[page] if k in allowed]   # #227: skjult som standard
+    out['default_hidden'] = list(off)
+    out['hidden'] = list(off)
     p = profile(c, name)
     if not p:
         return out
@@ -415,8 +425,11 @@ def get_layout(c, name, page, today=None):
     t = _today(today)
     order = [k for k in st['order'] if k in allowed]
     fresh = [k for k in allowed if k not in st['order']]
+    quiet = [k for k in fresh if k in off]   # #227: et nyt kort, der er skjult som standard – skjult, uden "Nyt" og uden besked
     new = []
     for k in fresh:
+        if k in quiet:
+            continue
         d = st['new_since'].get(k)
         try:
             age = (t - _dt.date.fromisoformat(d)).days if d else 0
@@ -424,8 +437,8 @@ def get_layout(c, name, page, today=None):
             age = 0
         if age < LAYOUT_NEW_DAYS:
             new.append(k)
-    out.update(saved=True, order=order + fresh, hidden=[k for k in st['hidden'] if k in allowed or k in fixed],
-               new=new, notice=[k for k in fresh if k not in st['new_since']])
+    out.update(saved=True, order=order + fresh, hidden=list(dict.fromkeys([k for k in st['hidden'] if k in allowed or k in fixed] + quiet)),
+               new=new, notice=[k for k in fresh if k not in st['new_since'] and k not in quiet])
     return out
 
 
@@ -462,7 +475,8 @@ def set_layout(c, name, page, order, hidden, reset=False):
     # = standard: HELE rækkefølgen (også kort uden adgang med en bevaret plads) står som standard, og intet er skjult.
     # Review AFL-197-2 (P2): et kort uden adgang med en personlig plads må ikke miste den, fordi de synlige står som standard.
     default = [k for k, *_x in LAYOUT_CARDS[page] if k in new_order]
-    if new_order == default and not new_hidden:
+    # #227: standarden har kortene i LAYOUT_HIDDEN skjult
+    if new_order == default and set(new_hidden) == {k for k in LAYOUT_HIDDEN[page] if k in new_order}:
         c.execute('DELETE FROM user_prefs WHERE employee_id=? AND key=?', (p['id'], 'layout.' + page))
     else:
         _layout_write(c, p['id'], page, new_order, new_hidden, since)
