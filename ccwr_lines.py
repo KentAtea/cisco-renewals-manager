@@ -850,7 +850,7 @@ def search(db, args):
             f'SELECT COUNT(*),COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE {clause}', params).fetchone()))
         # #175: først de 50 linjers rowid fra det smalle indeks (filtre og sortering kræver ikke originalrækken), derefter kun
         # de 50 linjer fra tabellen – samme filter, sortering og side som før
-        ids = [r[0] for r in c.execute(f'SELECT rowid FROM ccwr_lines WHERE {clause} ORDER BY {order_by} LIMIT 50 OFFSET ?', params + [offset])]
+        ids = [r[0] for r in c.execute(f'SELECT rowid FROM ccwr_lines WHERE {clause} ORDER BY {order_by} LIMIT ? OFFSET ?', params + [colfilter.page_limit(args, 50), offset])]   # #222 del 2
         got = {r['rowid']: dict(r) for r in c.execute(f'SELECT rowid,{",".join(cols)} FROM ccwr_lines WHERE rowid IN ({",".join("?" * len(ids))})', ids)} if ids else {}
         rows = [got[i] for i in ids if i in got]
         for r in rows:

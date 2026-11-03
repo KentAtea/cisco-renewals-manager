@@ -83,6 +83,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('ccwr_speed_test', [], ()),   # #175: hastighed og resultat-lighed i Cisco-visningerne (60.000 opdigtede linjer, egen database)
     ('home_178_test', [], ()),   # #178: Min side – statusvalg i "Kunder at tage fat i" og ny Subscriptions-kasse (serverdelen)
     ('home_222_del1_test', [], ()),   # #222 del 1: Vis alle kunder (øvrige kunder i /api/home) og prognosens standard Antal linjer
+    ('pagesize_222_test', [], ()),   # #222 del 2: Linjer pr. side – page_limit, gemt pr. profil og liste, alle lister bruger bjælken
     ('home_186_test', [], ()),   # #186: Min side – personligt layout pr. profil og side (serverdelen)
     ('quote_187_test', [], ()),
     ('qs_185_test', [], ()),   # #185 (v1.44.0): QS-feltet Debitor Nummer gemmes som særskilt kildefelt (ikke match)   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
@@ -138,6 +139,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('cols_174_ui_test', [], (S, F, B)),           # #174: rene Cisco-visninger, lang kolonneliste, Find enhed, 375 px – egen tom database
     ('home_178_ui_test', [], (S, F, B)),           # #178: Min side – to kasser med statusvalg, klik videre, 375 px – egen tom database
     ('home_222_del1_ui_test', [], (S, F, B)),      # #222 del 1: Vis alle kunder / Fold sammen og prognosens standard – egen tom database
+    ('pagesize_222_ui_test', [], (S, F, B)),       # #222 del 2: Linjer pr. side over og under listerne, Alle i bidder, Stop, gemt pr. liste – egen tom database
     ('home_186_ui_test', [], (S, F, B)),           # #186: Min side – Tilpas siden (træk, pile, tastatur, skjul/vis, Nyt, forlad-dialog, Se som, 375 px) – egen tom database
     ('quote_187_ui_test', [], (S, F, B)),          # #187: tilbudslisten – sortering, kolonnefiltre, Kolonner …, massehandlinger kun på viste linjer, 375 px – egen tom database
     ('minor_sku_200_ui_test', [], (S, F, B)),      # #200: minor-linjer uden Service SKU i CCW-R-forhåndsvisningen, sikkerhedskopi før sletning, 375 px – egen tom database

@@ -6,6 +6,7 @@ import navstate
 import periods
 import statuses
 import eastate, xml.etree.ElementTree as ET
+import colfilter   # #222 del 2: fælles sidestørrelser
 import baskets as baskets_mod   # v1.31.0 (#59)
 from pathlib import Path
 NS={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main','r':'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
@@ -655,8 +656,8 @@ def search(db,filters):
   if not imp:return {'import':None,'total':0,'rows':[],'customers':0,'owners':[]}
   clause,params=_where(filters,imp['id'],mapping)
   total=c.execute('SELECT COUNT(*) FROM pmc_rows WHERE '+clause,params).fetchone()[0]
-  offset=max(0,min(100000,int(filters.get('offset',0) or 0)))
-  limit=20000 if str(filters.get('all',''))=='1' else 50
+  offset=max(0,int(filters.get('offset',0) or 0))   # #222 del 2: ingen loftgrænse – "Alle" henter side efter side
+  limit=20000 if str(filters.get('all',''))=='1' else colfilter.page_limit(filters,50)
   order='customer,expiry,product'
   sort=str(filters.get('sort',''))
   if sort in COLUMN_EXPR:
