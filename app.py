@@ -1488,6 +1488,15 @@ class Handler(BaseHTTPRequestHandler):
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
    if args.get('me'):args['me']=self.profile_name()   # #183: "Mine tal" er altid den indloggede (eller viste) medarbejder – aldrig et navn fra browseren
    self.respond(200,home.overview(DB,args,allow=allow));return
+  elif p=='/api/home/fun-basis':   # #222 del 3: grundlaget bag én deltagers resultat i konkurrencen – kun aflæsning
+   from urllib.parse import parse_qs
+   try:
+    with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,self.profile_name())
+    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+    self.respond(200,home.fun_basis(DB,args,allow=allow))
+   except (users.Forbidden,PermissionError) as e:self.respond(403,{'error':str(e),'forbidden':True})
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
   elif p=='/api/datasources':
    self.respond(200,ccwr_lines.sources(DB));return
   elif p=='/api/pmc/values':

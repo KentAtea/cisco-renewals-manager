@@ -155,7 +155,7 @@ def _employees(c):
     return mapping, names
 
 
-def overview(db, args, allow=None):
+def overview(db, args, allow=None, _basis=None):
     """allow (v1.25.0): None = ingen rettigheder slået til (alt vises); ellers de funktioner, profilen må se. Kort uden
     adgang sendes tomme, og tilbud medtages kun for de tilbudstyper, profilen må se."""
     me = str(args.get('me', '')).strip()[:120]
@@ -365,6 +365,8 @@ def overview(db, args, allow=None):
     # Only the six quarters shown can be picked; old or unknown values are ignored, and at least one quarter is always in focus.
     requested = {q.strip() for q in str(args.get('focus', '')).split(',') if q.strip()}
     focus = [q for q in options if q in requested] or [cur_q]
+    if _basis is not None:   # #222 del 3: grundlaget bag én deltagers resultat (samme linjer som konkurrencen)
+        return _fun_basis(all_lines + sub_all, _basis, focus, canon, allow, subs_hidden, today)
     try:
         fun_data = fun.compute(db, me, all_lines + sub_all, today, focus, [(_quarter_bounds(q)) for q in focus], canon,
                                labels=[_quarter_label(q) for q in focus], source=source,
@@ -396,6 +398,34 @@ def overview(db, args, allow=None):
             'access': access,
             'joke': jokes.today()}   # v1.25.1: dagens joke uafhængigt af adgang (ingen data)
     return out
+
+
+def _fun_basis(lines, owner, focus, canon, allow, subs_hidden, today):
+    """#222 del 3: "Grundlaget for <navn>" – præcis de fornyelser, deltagerens tal i konkurrencen bygger på (fun.basis), adskilt i
+    Fornyelser (linjer) og Subscriptions (aftaler). Kun aflæsning. Uden adgang til Subscriptions er aftalerne heller ikke med i
+    konkurrencens tal for profilen (home.overview), så tallene stemmer stadig – det siges i svaret."""
+    owner = canon(owner)
+    bounds = [_quarter_bounds(q) for q in focus]
+    sel = fun.basis(lines, owner, bounds)
+    row = fun._row(owner, sel)
+    items = []
+    for x in sorted(sel, key=lambda x: (x.get('kind') == 'subscription', x['date'] or datetime.date.max, str(x.get('customer') or '').casefold())):
+        items.append({'kind': 'subscription' if x.get('kind') == 'subscription' else 'line', 'customer': x.get('customer') or '',
+                      'product': x.get('product') or '', 'end': x['date'].isoformat() if x['date'] else '', 'cat': fun._cat(x),
+                      'status': x.get('status') or '', 'sub_id': x.get('sub_id') or '', 'period': x.get('period') or ''})
+    return {'owner': owner, 'focus': focus, 'quarter': ' + '.join(_quarter_label(q) for q in focus), 'row': row, 'items': items,
+            'counted': row['basis'] >= fun.MIN_BASIS, 'min_basis': fun.MIN_BASIS, 'subs_hidden': bool(subs_hidden),
+            'cat_labels': {k: statuses.LABELS[k] for k in statuses.ORDER}}
+
+
+def fun_basis(db, args, allow=None):
+    """#222 del 3: GET /api/home/fun-basis?owner=…&focus=… – kræver samme adgang som konkurrencen (Fornyelsesoverblik)."""
+    owner = str(args.get('owner', '')).strip()[:120]
+    if not owner:
+        raise ValueError('Vælg en deltager')
+    if allow is not None and 'renewal' not in allow:
+        raise PermissionError('Konkurrencen kræver Se-adgang til Fornyelsesoverblik.')
+    return overview(db, {'focus': args.get('focus', ''), 'me': ''}, allow, _basis=owner)
 
 
 def set_target(db, data):

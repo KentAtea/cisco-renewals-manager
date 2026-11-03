@@ -15,6 +15,33 @@ BOOKED = statuses.BOOKED  # v1.24.0: fælles statuskategorier
 
 # v1.25.1 (issue #24): Dagens joke kommer fra jokes.py (lokal samling, ingen gentagelse inden for 90 dage).
 
+# #222 del 3 (ejerens beslutning 02-11-2026): konkurrencen rangerer efter Booket % af de fornyelser, der udløber i de valgte
+# kvartaler, med Fravalgt i grundlaget – samme formel som "Status i kvartalet" og #153 (statuses.measure). Grundlaget er
+# deltagerens linjer (service og licenser) og aftaler (subscriptions – én pr. aftale og periode, som i Min uges kvartalstal).
+# Deltageren findes på den fælles ansvarlig-identitet (canon), aldrig på et visningsnavn alene. Intet skrives ved aflæsning.
+MIN_BASIS = 3
+
+
+def _cat(x):
+    return x.get('cat') or statuses.category(x.get('status'))
+
+
+def _in_focus(bounds):
+    return lambda d: bool(d) and any(a <= d <= b for a, b in bounds)
+
+
+def basis(all_lines, owner, bounds):
+    """Deltagerens grundlag: præcis de fornyelser, konkurrencens tal for deltageren bygger på."""
+    f = _in_focus(bounds)
+    return [x for x in all_lines if x['owner'] == owner and f(x['date'])]
+
+
+def _row(owner, sel):
+    m = statuses.measure(_cat(x) for x in sel)
+    return {'owner': owner, 'booked': m['booked'], 'total': m['basis'], 'basis': m['basis'], 'declined': m['declined'], 'none': m['none'],
+            'in_progress': m['in_progress'], 'missing': m['missing'], 'pct': m['booked_percent'],
+            'lines': sum(x.get('kind') != 'subscription' for x in sel), 'subs': sum(x.get('kind') == 'subscription' for x in sel)}
+
 
 def _canon_events(c, canon, since):
     try:
@@ -49,21 +76,21 @@ def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or
     fælles øjebliksbillede skrives altid fra det fulde grundlag; streak (som bygger på øjebliksbilledet) vises da ikke."""
     if isinstance(quarters, str):  # older callers: one quarter
         quarters, bounds = [quarters], [bounds]
-    in_focus = lambda d: bool(d) and any(a <= d <= b for a, b in bounds)
+    in_focus = _in_focus(bounds)
     owners = sorted({x['owner'] for x in all_lines if x['owner']}, key=str.casefold)
     out = {'joke': jokes.today(), 'quarter': ' + '.join(labels or quarters), 'me': me, 'source': source}
 
-    # 1) Top 3 – booked % of own lines expiring in the current quarter (lost/declined lines do not count).
+    # 1) Top 3 – #222 del 3: Booket % efter #153 (Fravalgt tæller med i grundlaget; tidligere talt fra). Mindst 3 i grundlaget.
     board = []
     for o in owners:
-        sel = [x for x in all_lines if x['owner'] == o and in_focus(x['date']) and x['state'] != 'lost']
-        if len(sel) >= 3:
-            b = sum(x['state'] == 'booked' for x in sel)
-            board.append({'owner': o, 'booked': b, 'total': len(sel), 'pct': round(100 * b / len(sel), 1)})
+        r = _row(o, basis(all_lines, o, bounds))
+        if r['basis'] >= MIN_BASIS:
+            board.append(r)
     board.sort(key=lambda r: (-r['pct'], -r['booked'], r['owner'].casefold()))
     for i, r in enumerate(board, 1):
         r['rank'] = i
-    out['leaderboard'] = {'top': board[:3], 'me': next((r for r in board if r['owner'] == me), None), 'n': len(board)}
+    out['leaderboard'] = {'top': board[:3], 'me': next((r for r in board if r['owner'] == me), None), 'n': len(board), 'min_basis': MIN_BASIS,
+                          'rule': 'booked_percent_153'}
 
     monday = today - datetime.timedelta(days=today.weekday())
     with sqlite3.connect(db) as c:
@@ -142,7 +169,9 @@ def compute(db, me, all_lines, today, quarters, bounds, canon=lambda v: str(v or
                    # v1.21.2: "Mangler at booke" i de valgte kvartaler (Helles fokus); licenser tælles som antal
                    'missing_lines': len(open_l), 'missing_value': round(sum(x['value'] for x in open_l)),
                    'missing_lic': sum(x.get('kind') == 'license' for x in open_l),
-                   'missing_sub': sum(x.get('kind') == 'subscription' for x in open_l)}
+                   'missing_sub': sum(x.get('kind') == 'subscription' for x in open_l),
+                   # #222 del 3: teamets linjer og aftaler efter #153 (Fravalgt i grundlaget) – vises i stedet for beløb
+                   'measure': statuses.measure(_cat(x) for x in q_lines)}
 
     # v1.21.2: konkurrencen ovenfor er en FORNYELSESPIPELINE (udløbsdato + status). Faktiske bookinger (bookingdato
     # og -beløb) holdes adskilt og vises først, når der findes et verificeret datagrundlag – se bookings.py.
