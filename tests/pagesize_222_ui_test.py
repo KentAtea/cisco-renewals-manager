@@ -87,13 +87,23 @@ def rev_of(path):
     req = urllib.request.Request(B + path, headers={'X-CRM-Token': TOKEN})
     with op.open(req, timeout=300) as r: return r.headers.get('X-CRM-Rev')
 Q1000 = '/api/ccwr?' + urllib.parse.urlencode({'category': 'service', 'offset': 0, 'limit': 1000})
-r1, r2 = rev_of(Q1000), rev_of(Q1000.replace('offset=0', 'offset=1000'))
-call('POST', '/api/me/pagesize', {'list': 'qs', 'size': 500}, ADMIN); r3 = rev_of(Q1000); call('POST', '/api/me/pagesize', {'list': 'qs', 'size': 100}, ADMIN)
+import time
+def quiet(u):
+    # Et POST-svar kan nå frem, før ruten har afsluttet sin gemning (svaret sendes inde i with-blokken). En hentning, der falder
+    # sammen med gemningen, får da korrekt 'x'. Vent derfor på et roligt nummer (to ens svar uden 'x'), før der sammenlignes.
+    for _ in range(40):
+        a, b = rev_of(u), rev_of(u)
+        if a == b and a not in (None, 'x'): return a
+        time.sleep(0.25)
+    return None
+r1 = quiet(Q1000); r2 = rev_of(Q1000.replace('offset=0', 'offset=1000'))
+call('POST', '/api/me/pagesize', {'list': 'qs', 'size': 500}, ADMIN); r3 = quiet(Q1000); call('POST', '/api/me/pagesize', {'list': 'qs', 'size': 100}, ADMIN)
 check(r1 and r1 != 'x' and r1 == r2 and r3 not in (None, 'x', r1), f'Serveren: ændringsnummeret (X-CRM-Rev) er ens for to bidder uden ændring og skifter efter en gemt ændring ({r1}/{r2}/{r3})')
 LISTS = {'Fornyelsesoverblik': '/api/renewal?limit=1000', 'PMC-ark': '/api/pmc?offset=0&limit=1000', 'Cisco Service': Q1000,
          'Subscriptions-overblik': '/api/subscriptions?window=all&offset=0&limit=1000', 'Subscriptions-ark': '/api/subscriptions/sheet?offset=0&limit=1000',
          'QS-listen': '/api/qs/lines?offset=0&limit=1000', 'EA-listen': '/api/ea2?offset=0&limit=1000'}
 stable = {}
+quiet(Q1000)   # gemningen fra kontrollen ovenfor er færdig
 for nm, u in LISTS.items():
     rev_of(u)   # første kald må gerne bygge listen (fx overblikket efter import)
     stable[nm] = (rev_of(u), rev_of(u))
