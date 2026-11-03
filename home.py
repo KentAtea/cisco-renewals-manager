@@ -25,10 +25,13 @@ ACT_PICKS = {'none': ('none',), 'in_progress': ('in_progress',), 'both': ('none'
 
 
 def _act(items, today, unit):
-    """{valg: {'customers': højst 12 kunder, 'total': antal kunder}} for åbne fornyelser (Ikke behandlet / I gang), der er
+    """{valg: {'customers': højst 12 kunder, 'total': antal kunder[, 'rest': de øvrige kunder]}} for åbne fornyelser (Ikke behandlet / I gang), der er
     udløbet eller udløber inden 90 dage. unit='lines' (Fornyelsesoverblikket: linjer og værdi) eller 'subs' (Subscriptions:
     aftaler pr. subscription-ID – samme aftale tælles kun én gang, intet beløb). Sortering som før: udløbne først, så
-    tidligste dato, så højeste værdi."""
+    tidligste dato, så højeste værdi.
+    #222 del A: for Fornyelser (unit='lines') sendes også alle kunder én gang i kompakt form ('all', se _act_all), så "Vis alle
+    kunder" kan folde kassen ud uden et nyt datakald. Subscriptions-kassen er uændret (ikke besluttet).
+    Review AFL-223-2 (P2): før stod alle kunder tre gange (ét fuldt udsnit pr. statusvalg) – nu én række pr. kunde."""
     limit = today + datetime.timedelta(days=ACT_DAYS)
     base = sorted((x for x in items if x['state'] == 'open' and _cat(x) in ('none', 'in_progress') and x['date'] and x['date'] <= limit),
                   key=lambda x: x['date'])
@@ -56,7 +59,35 @@ def _act(items, today, unit):
             if unit == 'subs':
                 del g['value']
         out[pick] = {'customers': rows[:ACT_LIMIT], 'total': len(rows)}
+    if unit == 'lines':
+        out['all'] = _act_all(base, today)
     return out
+
+
+# #222 del A (review AFL-223-2): én kompakt række pr. kunde i "Kunder at tage fat i · Fornyelser". Ud fra den regner siden selv
+# hvert statusvalgs fulde liste med præcis samme tal og rækkefølge som _act (udløbne først, tidligste dato, højeste værdi; lige
+# kunder i den rækkefølge, deres første linje i valget står i grundlaget = 'pos'). Testen i tests/home_222_del1_test.py
+# sammenligner med _act's egne lister.
+ACT_ALL_FIELDS = ('customer', 'none', 'in_progress', 'first_none', 'first_in_progress', 'overdue_none', 'overdue_in_progress',
+                  'value_none', 'value_in_progress', 'pos_none', 'pos_in_progress', 'value_both')
+# Review AFL-223-5 (P2): 'value_both' er kundens værdi for "begge valgt" lagt sammen linje for linje i grundlagets datoorden –
+# præcis som _act gør. Siden må aldrig lægge de to delsummer sammen (flydende afrunding kan give en anden sum og dermed en
+# anden rækkefølge, når værdierne ligger meget tæt).
+
+
+def _act_all(base, today):
+    groups = collections.OrderedDict()
+    for i, x in enumerate(base):
+        cat = _cat(x)
+        g = groups.setdefault(x['customer'], [x['customer'], 0, 0, '', '', 0, 0, 0.0, 0.0, -1, -1, 0.0])
+        k = 0 if cat == 'none' else 1
+        if not g[1 + k]:
+            g[3 + k], g[9 + k] = x['date'].isoformat(), i
+        g[1 + k] += 1
+        g[5 + k] += x['date'] < today
+        g[7 + k] += x.get('value') or 0.0
+        g[11] += x.get('value') or 0.0
+    return {'fields': ACT_ALL_FIELDS, 'rows': list(groups.values())}
 
 
 # #222 del 4 (designspec AFL-I222-2 afsnit 4–5): "Hvad mangler jeg?" og "Mine største åbne kunder" bygger på præcis samme
@@ -154,7 +185,7 @@ def _employees(c):
     return mapping, names
 
 
-def overview(db, args, allow=None):
+def overview(db, args, allow=None, _basis=None):
     """allow (v1.25.0): None = ingen rettigheder slået til (alt vises); ellers de funktioner, profilen må se. Kort uden
     adgang sendes tomme, og tilbud medtages kun for de tilbudstyper, profilen må se."""
     me = str(args.get('me', '')).strip()[:120]
@@ -369,6 +400,8 @@ def overview(db, args, allow=None):
     # Only the six quarters shown can be picked; old or unknown values are ignored, and at least one quarter is always in focus.
     requested = {q.strip() for q in str(args.get('focus', '')).split(',') if q.strip()}
     focus = [q for q in options if q in requested] or [cur_q]
+    if _basis is not None:   # #222 del 3: grundlaget bag én deltagers resultat (samme linjer som konkurrencen)
+        return _fun_basis(all_lines + sub_all, _basis, focus, canon, allow, subs_hidden, today)
     try:
         fun_data = fun.compute(db, me, all_lines + sub_all, today, focus, [(_quarter_bounds(q)) for q in focus], canon,
                                labels=[_quarter_label(q) for q in focus], source=source,
@@ -402,6 +435,34 @@ def overview(db, args, allow=None):
             'access': access,
             'joke': jokes.today()}   # v1.25.1: dagens joke uafhængigt af adgang (ingen data)
     return out
+
+
+def _fun_basis(lines, owner, focus, canon, allow, subs_hidden, today):
+    """#222 del 3: "Grundlaget for <navn>" – præcis de fornyelser, deltagerens tal i konkurrencen bygger på (fun.basis), adskilt i
+    Fornyelser (linjer) og Subscriptions (aftaler). Kun aflæsning. Uden adgang til Subscriptions er aftalerne heller ikke med i
+    konkurrencens tal for profilen (home.overview), så tallene stemmer stadig – det siges i svaret."""
+    owner = canon(owner)
+    bounds = [_quarter_bounds(q) for q in focus]
+    sel = fun.basis(lines, owner, bounds)
+    row = fun._row(owner, sel)
+    items = []
+    for x in sorted(sel, key=lambda x: (x.get('kind') == 'subscription', x['date'] or datetime.date.max, str(x.get('customer') or '').casefold())):
+        items.append({'kind': 'subscription' if x.get('kind') == 'subscription' else 'line', 'customer': x.get('customer') or '',
+                      'product': x.get('product') or '', 'end': x['date'].isoformat() if x['date'] else '', 'cat': fun._cat(x),
+                      'status': x.get('status') or '', 'sub_id': x.get('sub_id') or '', 'period': x.get('period') or ''})
+    return {'owner': owner, 'focus': focus, 'quarter': ' + '.join(_quarter_label(q) for q in focus), 'row': row, 'items': items,
+            'counted': row['basis'] >= fun.MIN_BASIS, 'min_basis': fun.MIN_BASIS, 'subs_hidden': bool(subs_hidden),
+            'cat_labels': {k: statuses.LABELS[k] for k in statuses.ORDER}}
+
+
+def fun_basis(db, args, allow=None):
+    """#222 del 3: GET /api/home/fun-basis?owner=…&focus=… – kræver samme adgang som konkurrencen (Fornyelsesoverblik)."""
+    owner = str(args.get('owner', '')).strip()[:120]
+    if not owner:
+        raise ValueError('Vælg en deltager')
+    if allow is not None and 'renewal' not in allow:
+        raise PermissionError('Konkurrencen kræver Se-adgang til Fornyelsesoverblik.')
+    return overview(db, {'focus': args.get('focus', ''), 'me': ''}, allow, _basis=owner)
 
 
 def set_target(db, data):

@@ -69,6 +69,20 @@ def db_checkpoint(db, tries=10):
  return False
 ROOT=Path(__file__).parent
 DB=ROOT/'renewals.db'
+# #222 del 2 (review AFL-224-2): databasens ændringsnummer til "Linjer pr. side = Alle". En fast, kun-læsende forbindelse spørger
+# SQLite om PRAGMA data_version, som skifter, når en anden forbindelse (også en anden tråd eller proces) har gemt en ændring.
+# Forbindelsen åbner aldrig en transaktion og holder ingen lås (WAL-checkpoint, sikkerhedskopi og opdatering påvirkes ikke).
+_REV_LOCK=threading.Lock();_REV={}
+def data_rev(db=None):
+ """Returnér et nummer, der er ens for to kald, hvis og kun hvis ingen ændring er gemt i databasen imellem (None ved fejl)."""
+ db=str(db or DB)
+ with _REV_LOCK:
+  try:
+   c=_REV.get(db)
+   if c is None:c=_REV[db]=_sqlite_connect(db,timeout=30,check_same_thread=False,isolation_level=None)
+   return c.execute('PRAGMA data_version').fetchall()[0][0]
+  except sqlite3.Error:
+   _REV.pop(db,None);return None
 # v1.29.0 (#52): samme kode på Windows og Mac. Kun start af hjælpeprocesser og navnet på PDF-installationen afhænger af styresystemet.
 IS_MAC=sys.platform=='darwin'
 PDF_INSTALLER='INSTALL_PDF_MAC.command' if IS_MAC else 'INSTALL_PDF.bat'
@@ -1139,8 +1153,13 @@ def scoped_args(args):
  return args
 
 class Handler(BaseHTTPRequestHandler):
+ _rev0=None
  def respond(self,code,obj):
-  b=json.dumps(obj,ensure_ascii=False).encode();self.send_response(code);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+  b=json.dumps(obj,ensure_ascii=False).encode();self.send_response(code);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
+  # #222 del 2 (review AFL-224-2): ændringsnummeret, hvis intet blev gemt i databasen, mens svaret blev beregnet; ellers 'x'
+  # (passer aldrig). "Alle" sammenligner det for hver bid og henter listen forfra, hvis databasen er ændret imellem.
+  if self._rev0 is not None:r=data_rev();self.send_header('X-CRM-Rev',str(self._rev0) if r==self._rev0 else 'x')
+  self.end_headers();self.wfile.write(b)
  def guard(self,need_token):
   """Reject requests that do not come from the program's own page (v1.11.6)."""
   host=(self.headers.get('Host') or '').strip().lower()
@@ -1165,6 +1184,7 @@ class Handler(BaseHTTPRequestHandler):
    except Exception:pass
  def _get(self):
   p=urlparse(self.path).path
+  self._rev0=data_rev() if p.startswith('/api/') else None   # #222 del 2: ændringsnummer FØR data læses (se respond)
   self._sess=None;users.bind(None)   # #183: intet arves fra en tidligere forespørgsel på samme forbindelse
   if not self.guard(False):return
   # #183: kun login-siden og dens filer (Atea-styling, skrifttyper, logoer) må hentes uden login. Alt andet – også '/'
@@ -1334,6 +1354,9 @@ class Handler(BaseHTTPRequestHandler):
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True})
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
+  elif p=='/api/me/pagesize':   # #222 del 2: profilens Linjer pr. side pr. liste (serveren afgør profilen)
+   with sqlite3.connect(DB) as c:self.respond(200,users.get_pagesizes(c,self.profile_name()))
+   return
   elif p=='/api/me/cols':   # #158: profilens kolonnevalg (serveren afgør profilen)
    from urllib.parse import parse_qs
    view=parse_qs(urlparse(self.path).query).get('view',[''])[0]
@@ -1465,6 +1488,15 @@ class Handler(BaseHTTPRequestHandler):
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
    if args.get('me'):args['me']=self.profile_name()   # #183: "Mine tal" er altid den indloggede (eller viste) medarbejder – aldrig et navn fra browseren
    self.respond(200,home.overview(DB,args,allow=allow));return
+  elif p=='/api/home/fun-basis':   # #222 del 3: grundlaget bag én deltagers resultat i konkurrencen – kun aflæsning
+   from urllib.parse import parse_qs
+   try:
+    with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,self.profile_name())
+    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+    self.respond(200,home.fun_basis(DB,args,allow=allow))
+   except (users.Forbidden,PermissionError) as e:self.respond(403,{'error':str(e),'forbidden':True})
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
   elif p=='/api/datasources':
    self.respond(200,ccwr_lines.sources(DB));return
   elif p=='/api/pmc/values':
@@ -1815,6 +1847,7 @@ class Handler(BaseHTTPRequestHandler):
   with sqlite3.connect(DB) as c:users.require_admin(c,self.profile_name())
  def do_POST(self):
   p=urlparse(self.path).path
+  self._rev0=None
   self._sess=None;users.bind(None)   # #183: intet arves fra en tidligere forespørgsel på samme forbindelse
   if not self.guard(True):return
   if p.startswith('/api/auth/'):   # #183: login m.m. – egen kontrol pr. rute
@@ -1868,6 +1901,12 @@ class Handler(BaseHTTPRequestHandler):
      users.require(c,self.profile_name(),'home')
      if d.get('notice'):self.respond(200,users.note_new_cards(c,self.profile_name(),page))
      else:self.respond(200,users.set_layout(c,self.profile_name(),page,d.get('order'),d.get('hidden'),reset=bool(d.get('reset'))))
+    return
+   if p=='/api/me/pagesize':   # #222 del 2: Linjer pr. side på egen profil – kun et visningsvalg (ingen ID fra browseren)
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>500:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length))
+    with sqlite3.connect(DB) as c:self.respond(200,users.set_pagesize(c,self.profile_name(),str(d.get('list','')),d.get('size')))
     return
    if p=='/api/me/menu':   # #167: Min menu – skjulte menupunkter på egen profil (ingen ID fra browseren, ingen adgangsændring)
     length=int(self.headers.get('Content-Length','0'))
