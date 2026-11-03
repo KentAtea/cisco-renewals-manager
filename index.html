@@ -121,6 +121,10 @@ body:not([data-view="home"]) #homePanel{display:none!important}
 .home-act-cust{all:unset;box-sizing:border-box;cursor:pointer;font-weight:600;color:var(--color-text-link);padding:4px 0;overflow-wrap:anywhere}.home-act-cust:hover{text-decoration:underline}.home-act-cust:focus-visible{outline:var(--focus-outline);outline-offset:2px}
 .home-act-cust .home-act-arr{display:none}.home-act-u,.home-act-m{display:none}.home-act-days{display:block;font-size:12px;color:var(--color-grey-600)}
 .home-act-foot{margin:8px 0 0}
+/* #222 del A: Vis alle kunder / Fold sammen nederst til højre i Fornyelser-kassen (folder ud på siden) */
+.home-act-footrow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:8px 0 0}.home-act-footrow .home-act-foot{margin:0;flex:1 1 220px}
+.home-act-more{margin-left:auto;min-height:40px;white-space:nowrap}
+@media(max-width:600px){.home-act-more{min-height:44px;width:100%}}
 @media(max-width:600px){.home-act .home-list thead{display:none}.home-act .home-list,.home-act .home-list tbody{display:block}
  .home-act .home-list tr{display:flex;flex-wrap:wrap;gap:2px 0;padding:8px 0;border-bottom:1px solid var(--color-grey-50)}
  .home-act .home-list td{border:0;padding:0;text-align:left!important}
@@ -844,9 +848,9 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
 <div class="crm-hl" id="homeLayout">
 <section class="crm-hcard home-tasks" data-hcard="tasks" id="homeTasks" aria-labelledby="homeTaskH"><h3 class="crm-h3" id="homeTaskH">Dine opgaver</h3><div class="crm-cards" id="homeKpis" aria-busy="true"></div><div class="crm-chips home-chips" id="homeChips"></div><p class="hint" id="homeKpiNote"></p></section>
 <section class="crm-hcard" data-hcard="period" id="homePeriodCard" aria-labelledby="homePeriodH"><div id="homePeriod" hidden><div class="crm-period-head"><h3 class="crm-h3" id="homePeriodH">Status i kvartalet</h3></div><p class="crm-basis" id="homePBasis"></p><div class="crm-cards" id="homePCards"></div><p class="crm-basis" id="homePSubs"></p></div></section>
-<div class="crm-hcard home-card home-act" data-hcard="act_r" data-w="half" id="homeActR"><div class="home-card-head"><h3 id="homeActRH">Kunder at tage fat i · Fornyelser</h3><span class="hint">Linjer udløbet eller ≤ 90 dage</span></div><div class="crm-chips home-act-chips" role="group" aria-label="Vis kunder med status – Fornyelser" data-act-box="renewal"></div><div id="homeCustomers"></div><p class="hint home-act-foot" id="homeActRFoot" aria-live="polite"></p></div><div class="crm-hcard home-card home-act" data-hcard="act_s" data-w="half" id="homeActS"><div class="home-card-head"><h3 id="homeActSH">Kunder at tage fat i · Subscriptions</h3><span class="hint">Aftaler udløbet eller fornyes ≤ 90 dage</span></div><div class="crm-chips home-act-chips" role="group" aria-label="Vis kunder med status – Subscriptions" data-act-box="subs"></div><div id="homeSubsCustomers"></div><p class="hint home-act-foot" id="homeActSFoot" aria-live="polite"></p></div>
+<div class="crm-hcard home-card home-act" data-hcard="act_r" data-w="half" id="homeActR"><div class="home-card-head"><h3 id="homeActRH">Kunder at tage fat i · Fornyelser</h3><span class="hint">Linjer udløbet eller ≤ 90 dage</span></div><div class="crm-chips home-act-chips" role="group" aria-label="Vis kunder med status – Fornyelser" data-act-box="renewal"></div><div id="homeCustomers"></div><div class="home-act-footrow"><p class="hint home-act-foot" id="homeActRFoot" aria-live="polite"></p><button type="button" class="home-act-more" id="homeActRMore" aria-expanded="false" aria-controls="homeCustomers" hidden><span data-more-t>Vis alle kunder</span> <span aria-hidden="true" data-more-i>▾</span></button></div></div><div class="crm-hcard home-card home-act" data-hcard="act_s" data-w="half" id="homeActS"><div class="home-card-head"><h3 id="homeActSH">Kunder at tage fat i · Subscriptions</h3><span class="hint">Aftaler udløbet eller fornyes ≤ 90 dage</span></div><div class="crm-chips home-act-chips" role="group" aria-label="Vis kunder med status – Subscriptions" data-act-box="subs"></div><div id="homeSubsCustomers"></div><p class="hint home-act-foot" id="homeActSFoot" aria-live="polite"></p></div>
 <div class="crm-hcard home-card" data-hcard="quotes" id="homeQuotesCard"><div class="home-card-head"><h3>Tilbud der afventer kunden <button type="button" class="home-count" id="homeQuotesN" data-go="quotes" hidden><span class="crm-count"></span></button></h3><button type="button" class="linkbtn" id="homeAllQuotes">Alle mine tilbud →</button></div><div id="homeQuotes"></div><p class="hint" id="homeDrafts"></p></div>
-<div class="crm-hcard home-card" data-hcard="forecast" data-w="half" id="homeForecastCard"><div class="home-card-head"><h3>Prognose · fornyelser pr. udløbsmåned</h3><div class="home-seg" role="group" aria-label="Vis antal eller værdi"><button type="button" data-mode="value" aria-pressed="true">Værdi</button><button type="button" data-mode="count" aria-pressed="false">Antal linjer</button></div></div><div class="home-legend"><span><i class="sw sw-booked"></i>Booket</span><span><i class="sw sw-open"></i>Udestående (Ikke behandlet + I gang)</span><span><i class="sw sw-lost"></i>Fravalgt</span></div><div id="homeChart" class="home-chart"></div><div id="homeTip" class="home-tip" hidden></div><details class="home-table"><summary>Vis som tabel</summary><div id="homeChartTable"></div></details><p class="hint" id="homeChartNote"></p></div><div class="crm-hcard home-card" data-hcard="targets" data-w="half" id="homeTargetsCard"><div class="home-card-head"><h3>Kvartalsmål · fornyelsespipeline</h3></div><div id="homeTargets"></div></div>
+<div class="crm-hcard home-card" data-hcard="forecast" data-w="half" id="homeForecastCard"><div class="home-card-head"><h3>Prognose · fornyelser pr. udløbsmåned</h3><div class="home-seg" role="group" aria-label="Vis antal eller værdi"><button type="button" data-mode="value" aria-pressed="false">Værdi</button><button type="button" data-mode="count" aria-pressed="true">Antal linjer</button></div></div><div class="home-legend"><span><i class="sw sw-booked"></i>Booket</span><span><i class="sw sw-open"></i>Udestående (Ikke behandlet + I gang)</span><span><i class="sw sw-lost"></i>Fravalgt</span></div><div id="homeChart" class="home-chart"></div><div id="homeTip" class="home-tip" hidden></div><details class="home-table"><summary>Vis som tabel</summary><div id="homeChartTable"></div></details><p class="hint" id="homeChartNote"></p></div><div class="crm-hcard home-card" data-hcard="targets" data-w="half" id="homeTargetsCard"><div class="home-card-head"><h3>Kvartalsmål · fornyelsespipeline</h3></div><div id="homeTargets"></div></div>
 <div class="crm-hcard home-card home-funcard" data-hcard="fun" id="homeFunCard"><div id="homeJoke" class="home-joke"></div><section id="homeFun" class="home-fun"></section></div>
 </div>
 </section>
@@ -2347,7 +2351,7 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const addDays=n=>{const d=new Date();d.setDate(d.getDate()+n);return iso(d)};
 const dk=s=>s&&s.length>=10?s.slice(8,10)+'-'+s.slice(5,7)+'-'+s.slice(0,4):s||'';
 const BOOKED=[...CRM_STATUS.booked],LOST=[...CRM_STATUS.declined];  // v1.24.0: fælles statuskategorier (LOST = kategorien Fravalgt)
-let data=null,mode='value';
+let data=null,mode='count';   // #222 del C: prognosen starter på Antal linjer (beløbsgrundlaget er endnu ikke komplet); Værdi kan vælges
 const getMe=()=>{try{return localStorage.getItem('crm_me')||''}catch(e){return ''}};
 const setMe=v=>{try{localStorage.setItem('crm_me',v)}catch(e){}};
 const homeScope=()=>{try{return localStorage.getItem('crm_home_scope')==='team'?'team':'me'}catch(e){return 'me'}};
@@ -2417,12 +2421,29 @@ const actDays=(iso,today)=>{const a=Date.UTC(+iso.slice(0,4),+iso.slice(5,7)-1,+
  return n<0?'for '+num(-n)+(n===-1?' dag':' dage')+' siden':n===0?'i dag':'om '+num(n)+(n===1?' dag':' dage')};
 function actChips(box){const host=document.querySelector(`[data-act-box="${box}"]`);if(!host)return;
  host.innerHTML=[['none','Ikke behandlet','status--neutral'],['in_progress','I gang','status--pending']].map(([k,l,c])=>`<button type="button" class="crm-chip" data-act-pick="${k}" aria-pressed="${ACT_PICK[box].has(k)}"><span class="home-sq ${c}" aria-hidden="true"></span>${l}</button>`).join('')}
+// #222 del A: Fornyelser-kassen kan foldes ud på siden ("Vis alle kunder") og tilbage ("Fold sammen"). Kun visning: de øvrige
+// kunder kommer i samme /api/home-svar ('rest', samme sortering og afgrænsning). Tilstanden bevares ved statusvalg og Mine/Teamets tal.
+let ACT_OPEN=false;
+// Review AFL-223-2: serveren sender alle kunder én gang i kompakt form (act.renewal.all); her regnes valgets fulde liste med samme
+// tal og rækkefølge som serverens top 12 (home._act / home._act_all). Python-afrunding (halvt til lige) som serveren.
+const pyRound=v=>{const f=Math.floor(v),d=v-f;return d>0.5?f+1:d<0.5?f:(f%2===0?f:f+1)};
+function actAllRows(A,cats){const R=A&&A.all;if(!R)return null;const ix=Object.fromEntries(R.fields.map((f,i)=>[f,i]));
+ const out=[];for(const r of R.rows){const g={customer:r[ix.customer],n:0,none:0,in_progress:0,overdue:0,value:0,first:'',pos:Infinity};
+  for(const c of cats){const n=r[ix[c]];if(!n)continue;g[c]=n;g.n+=n;g.overdue+=r[ix['overdue_'+c]];g.value=r[ix['value_'+c]];const f=r[ix['first_'+c]];
+   if(!g.first||f<g.first)g.first=f;g.pos=Math.min(g.pos,r[ix['pos_'+c]])}
+  // Review AFL-223-5: begge valgt = serverens egen sum (lagt sammen linje for linje i datoorden), aldrig summen af delsummerne
+  if(cats.length>1)g.value=r[ix.value_both];
+  if(g.n)out.push(g)}
+ out.sort((a,b)=>((b.overdue>0)-(a.overdue>0))||(a.first<b.first?-1:a.first>b.first?1:0)||(b.value-a.value)||(a.pos-b.pos));
+ return out.map(g=>({customer:g.customer,n:g.n,none:g.none,in_progress:g.in_progress,overdue:g.overdue,value:pyRound(g.value),first:g.first}))}
+function actMore(R){const b=el('homeActRMore');if(!b)return;const more=!!(R&&R.total>R.customers.length);b.hidden=!more;
+ b.setAttribute('aria-expanded',String(more&&ACT_OPEN));b.querySelector('[data-more-t]').textContent=more&&ACT_OPEN?'Fold sammen':'Vis alle kunder';b.querySelector('[data-more-i]').textContent=more&&ACT_OPEN?'▴':'▾'}
 function actBox(d,box){const subs=box==='subs',list=el(subs?'homeSubsCustomers':'homeCustomers'),foot=el(subs?'homeActSFoot':'homeActRFoot'),A=d.act&&d.act[box];
- actChips(box);const cats=ACT_CATS(box);foot.textContent='';
+ actChips(box);const cats=ACT_CATS(box);foot.textContent='';if(!subs)actMore(null);
  if(!subs&&!d.pmc_loaded){list.innerHTML='<div class="home-empty">Importér PMC-arket under Indstillinger for at se kunder.</div>';return}
  if(!A){list.innerHTML='';return}
  if(!cats.length){list.innerHTML='<div class="crm-note" role="status"><b>Vælg mindst én status</b><br>Slå “Ikke behandlet” eller “I gang” til for at se kunder.</div>';return}
- const R=A[cats.length===2?'both':cats[0]],rows=R.customers,unit=subs?['aftale','aftaler']:['linje','linjer'];
+ const R=A[cats.length===2?'both':cats[0]],all=!subs&&ACT_OPEN&&R.total>R.customers.length?actAllRows(A,cats):null,rows=all||R.customers,unit=subs?['aftale','aftaler']:['linje','linjer'];if(!subs)actMore(A.all?R:null);
  if(!rows.length){list.innerHTML=`<div class="home-empty">Ingen kunder med de valgte statusser har ${subs?'aftaler, der er udløbet eller fornyes':'linjer, der er udløbet eller udløber'} inden 90 dage.</div>`;foot.textContent=`Viser 0 af 0 kunder`;return}
  const st=r=>(r.none?`<span class="crm-status status--neutral">${num(r.none)} Ikke behandlet</span>`:'')+(r.in_progress?`<span class="crm-status status--pending">${num(r.in_progress)} I gang</span>`:'');
  list.innerHTML=`<table class="home-list"><thead><tr><th>Kunde</th><th class="num">${subs?'Aftaler':'Linjer'}</th><th>Status</th><th>${subs?'Første fornyelse':'Første udløb'}</th>${subs?'':'<th class="num">Værdi*</th>'}</tr></thead><tbody>${rows.map(r=>`<tr data-act-row="${box}"><td class="c-cust"><button type="button" class="home-act-cust" data-act-kind="${box}" data-customer="${esc(r.customer)}" aria-label="${esc(r.customer)} – åbn ${subs?'Subscriptions-overblikket':'Fornyelsesoverblikket'}">${esc(r.customer)}<span class="home-act-arr" aria-hidden="true">›</span></button>${r.overdue?`<span class="crm-status status--risk">${num(r.overdue)} udløbet</span>`:''}</td><td class="num c-n">${num(r.n)}<span class="home-act-u"> ${r.n===1?unit[0]:unit[1]}</span></td><td class="c-stat">${st(r)}</td><td class="c-date"><span class="home-act-m">${subs?'Første fornyelse':'Første udløb'} </span>${dk(r.first)}<span class="home-act-days">${actDays(r.first,d.today)}</span></td>${subs?'':`<td class="num c-val">${kr(r.value)}</td>`}</tr>`).join('')}</tbody></table>`;
@@ -2531,6 +2552,7 @@ el('homePanel').addEventListener('click',async e=>{
  const ap=e.target.closest('[data-act-pick]');if(ap){const box=ap.parentElement.dataset.actBox,k=ap.dataset.actPick,P=ACT_PICK[box];if(P.has(k))P.delete(k);else P.add(k);   // #178: kun visning – intet nyt datakald
   if(data)actBox(data,box);const f=document.querySelector(`[data-act-box="${box}"] [data-act-pick="${k}"]`);if(f)f.focus();const ft=el(box==='subs'?'homeActSFoot':'homeActRFoot').textContent;
   if(window.CRM_UI)window.CRM_UI.announce(ACT_CATS(box).length?ft.split(' · ')[0]:'Vælg mindst én status');return}
+ const mo=e.target.closest('#homeActRMore');if(mo){ACT_OPEN=!ACT_OPEN;if(data)actBox(data,'renewal');mo.focus();if(!ACT_OPEN)mo.scrollIntoView({block:'nearest'});return}   // #222 del A: kun visning
  const ac=e.target.closest('[data-act-kind]')||(e.target.closest('tr[data-act-row]')||{querySelector:()=>null}).querySelector('[data-act-kind]');
  if(ac&&data&&data.act){const box=ac.dataset.actKind,cats=ACT_CATS(box),cust=ac.dataset.customer;if(!cats.length)return;
   if(box==='subs')goSubsAct(cust,cats,data.act.to);else goPmc({to:data.act.to,status:'open',customer:cust,cats});return}

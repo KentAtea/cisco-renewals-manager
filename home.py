@@ -25,10 +25,13 @@ ACT_PICKS = {'none': ('none',), 'in_progress': ('in_progress',), 'both': ('none'
 
 
 def _act(items, today, unit):
-    """{valg: {'customers': højst 12 kunder, 'total': antal kunder}} for åbne fornyelser (Ikke behandlet / I gang), der er
+    """{valg: {'customers': højst 12 kunder, 'total': antal kunder[, 'rest': de øvrige kunder]}} for åbne fornyelser (Ikke behandlet / I gang), der er
     udløbet eller udløber inden 90 dage. unit='lines' (Fornyelsesoverblikket: linjer og værdi) eller 'subs' (Subscriptions:
     aftaler pr. subscription-ID – samme aftale tælles kun én gang, intet beløb). Sortering som før: udløbne først, så
-    tidligste dato, så højeste værdi."""
+    tidligste dato, så højeste værdi.
+    #222 del A: for Fornyelser (unit='lines') sendes også alle kunder én gang i kompakt form ('all', se _act_all), så "Vis alle
+    kunder" kan folde kassen ud uden et nyt datakald. Subscriptions-kassen er uændret (ikke besluttet).
+    Review AFL-223-2 (P2): før stod alle kunder tre gange (ét fuldt udsnit pr. statusvalg) – nu én række pr. kunde."""
     limit = today + datetime.timedelta(days=ACT_DAYS)
     base = sorted((x for x in items if x['state'] == 'open' and _cat(x) in ('none', 'in_progress') and x['date'] and x['date'] <= limit),
                   key=lambda x: x['date'])
@@ -56,7 +59,35 @@ def _act(items, today, unit):
             if unit == 'subs':
                 del g['value']
         out[pick] = {'customers': rows[:ACT_LIMIT], 'total': len(rows)}
+    if unit == 'lines':
+        out['all'] = _act_all(base, today)
     return out
+
+
+# #222 del A (review AFL-223-2): én kompakt række pr. kunde i "Kunder at tage fat i · Fornyelser". Ud fra den regner siden selv
+# hvert statusvalgs fulde liste med præcis samme tal og rækkefølge som _act (udløbne først, tidligste dato, højeste værdi; lige
+# kunder i den rækkefølge, deres første linje i valget står i grundlaget = 'pos'). Testen i tests/home_222_del1_test.py
+# sammenligner med _act's egne lister.
+ACT_ALL_FIELDS = ('customer', 'none', 'in_progress', 'first_none', 'first_in_progress', 'overdue_none', 'overdue_in_progress',
+                  'value_none', 'value_in_progress', 'pos_none', 'pos_in_progress', 'value_both')
+# Review AFL-223-5 (P2): 'value_both' er kundens værdi for "begge valgt" lagt sammen linje for linje i grundlagets datoorden –
+# præcis som _act gør. Siden må aldrig lægge de to delsummer sammen (flydende afrunding kan give en anden sum og dermed en
+# anden rækkefølge, når værdierne ligger meget tæt).
+
+
+def _act_all(base, today):
+    groups = collections.OrderedDict()
+    for i, x in enumerate(base):
+        cat = _cat(x)
+        g = groups.setdefault(x['customer'], [x['customer'], 0, 0, '', '', 0, 0, 0.0, 0.0, -1, -1, 0.0])
+        k = 0 if cat == 'none' else 1
+        if not g[1 + k]:
+            g[3 + k], g[9 + k] = x['date'].isoformat(), i
+        g[1 + k] += 1
+        g[5 + k] += x['date'] < today
+        g[7 + k] += x.get('value') or 0.0
+        g[11] += x.get('value') or 0.0
+    return {'fields': ACT_ALL_FIELDS, 'rows': list(groups.values())}
 
 
 def setup(db):
