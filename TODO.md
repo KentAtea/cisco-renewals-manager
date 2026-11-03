@@ -220,6 +220,27 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Kundematch – #230 (ejerens beslutninger 03-11-2026, v1.50.0)
+
+- Beslutning 1–4 (issue #230): nyt debitornummer uden mulig kunde → nyt kundekort automatisk; flere debitornumre pr. kort,
+  ét kort pr. nummer, intet flyttes automatisk; ændret Debitor Navn på kendt nummer → nyt hovednavn automatisk, gammelt navn
+  som alias, logget; køen er sektionen Kundematch i Datakontrol under Data og import, Kundekartoteket viser antal og link.
+- Designspec (issuecomment-6616944396) godkendt; spørgsmål 1: første debitornummer = hoveddebitor, "Brug som hovednavn"
+  skifter; spørgsmål 2: se = Se på Kundekartotek, afgøre = Koncernstruktur (se og rette).
+- Implementeringsvalg (forelagt i PR'en):
+  - Kundekortet = koncernen/den manuelle kunde i Kundekartoteket. Hovednavnet er kun det viste navn; kortets nøgle ændres
+    aldrig, så kontakter, noter og navnekoblinger (også koncern) følger med ved et navneskift.
+  - Ligner det nye navn på et kendt nummer PRÆCIS en anden kunde, skiftes intet automatisk (rækken "Nummer på en anden
+    kunde"). Ellers gælder beslutning 3.
+  - "Ligner": samme navn uden juridisk form (A/S, ApS …), æ/ø/å og store/små bogstaver – eller hvert ord ligner et ord i
+    det andet navn (mindst 80 %). Kun forslag.
+  - Linker en afgørelse det første debitornummer til et kort, bliver Debitor Navn hovednavn (spec-svar 1). Dialogen siger det.
+  - Et nummer, der har været knyttet til et kort (fjernet eller fortrudt), eller hvis forslag er afvist, får aldrig et nyt
+    kort automatisk – det står i køen som "Ingen kunde valgt".
+  - Data fra QS-importer før v1.50.0 behandles ved den næste QS-import (læsning skriver aldrig). Kundematch viser imens,
+    hvor mange der får et nyt kundekort ved næste import.
+- Ikke med (#228/#229/#235): ansvarlig på tværs af konti og manuel ansvarlig bygger på denne kundeidentitet senere.
+
 ## Datakontrol – #208 (ejerens beslutninger 01-11-2026, v1.46.0)
 
 - Første version: kontrol 1, 2, 3, 4 og 6. Kontrol 5 (subscriptions, hvor kilderne er uenige) udsat – kræver, at hver kildes
