@@ -1,7 +1,8 @@
 """#222 del 4 i brugerfladen: kortene Kvartalets fremdrift, Hvad mangler jeg? og Mine største åbne kunder på Min uge.
 Kontrollerer med opdigtede linjer: kort 1 = Status i kvartalet (samme procent og antal), kort 2's intervaller og kort 3's top 5 =
 /api/home, tryk på et tal åbner listen med præcis de linjer, tallet bygger på (antal i listen = tallet), "‹ Tilbage til Min uge"
-giver fokus tilbage på tallet, kilde-skifteren Fornyelser | Subscriptions og tomme tilstande, standardplaceringen i Tilpas siden,
+giver fokus tilbage på tallet, landingen fra tillæg 1 B (mærket "Fra Min uge: <kort> · <udsnit> ✕" og knapperne Alle · Booket ·
+Åbne · Fravalgt med samme antal som listen, fokus og ✕ – review AFL-226-2), kilde-skifteren Fornyelser | Subscriptions og tomme tilstande, standardplaceringen i Tilpas siden,
 tastatur og 375 px. Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE … A/S; Anna = administrator). Kør fra repo-roden: python tests/home_222_del4_ui_test.py"""
 import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
@@ -83,6 +84,22 @@ with sync_playwright() as p:
     def rn_count():
         pg.wait_for_function("document.body.dataset.view==='renewal'&&/\\d/.test(document.getElementById('rnCount').textContent)", timeout=30000); pg.wait_for_timeout(1500)
         t = pg.inner_text('#rnCount'); m = re.search(r'([\d.]+) linjer', t); return int(m.group(1).replace('.', '')) if m else -1
+    def bar():
+        return pg.evaluate("""(()=>{const b=document.querySelector('#renewalPanel > .n222-scope');if(!b||b.offsetParent===null)return null;
+          return {chip:b.querySelector('[data-n222-chip]').textContent,btn:[...b.querySelectorAll('[data-n222-set]')].map(x=>[x.dataset.n222Set,x.textContent,x.getAttribute('aria-pressed')]),
+                  count:b.querySelector('[data-n222-count]').textContent,first:b.previousElementSibling&&b.previousElementSibling.classList.contains('crm-back222')}})()""")
+    def bar_ready(want=None):
+        pg.wait_for_function("""w=>{const b=document.querySelector('#renewalPanel > .n222-scope');if(!b)return false;const c=b.querySelector('[data-n222-count]').textContent;
+          return /\\d/.test(c)&&[...b.querySelectorAll('[data-n222-set]')].every(x=>/\\d/.test(x.textContent))&&(!w||c===w)}""", arg=want, timeout=30000); pg.wait_for_timeout(300)
+        return bar()
+    lines = lambda n: f'Viser {n} ' + ('linje' if n == 1 else 'linjer')
+    def buttons_match(tag):
+        b = bar_ready(); counts = {k: int(re.search(r'(\d+)$', t).group(1)) for k, t, _ in b['btn']}
+        for k, n in counts.items():
+            pg.click(f'#renewalPanel > .n222-scope [data-n222-set="{k}"]'); b2 = bar_ready(lines(n)); n_list = rn_count()
+            pressed = [x[0] for x in b2['btn'] if x[2] == 'true']; foc = pg.evaluate("document.activeElement&&(document.activeElement.dataset.n222Set||document.activeElement.id||document.activeElement.tagName)")
+            check(n_list == n and pressed == [k] and foc == k, f'{tag}: {k} = {n} – listen viser {n_list}, valgt {pressed}, fokus på {foc!r}')
+        return counts
     def back():
         pg.click('#renewalPanel .crm-back222'); pg.wait_for_function("document.activeElement&&document.activeElement.matches('.home-num')", timeout=15000); pg.wait_for_timeout(200)
         return pg.evaluate("document.activeElement.getAttribute('aria-label')")
@@ -101,7 +118,20 @@ with sync_playwright() as p:
     pg.click('#homeProg .home-num >> nth=0')
     n = rn_count()
     check(n == M['booked'], f'Tryk på procenten: listen viser de {M["booked"]} bookede linjer ({n})')
+    print('2b) Landingen (tillæg 1 B, review AFL-226-2):')
+    b = bar_ready(lines(M['booked']))
+    check(b['chip'] == f"Fra Min uge: Kvartalets fremdrift · {Q['label']}" and b['first'], f"Mærket under \"‹ Tilbage til Min uge\" ({b['chip']!r})")
+    check([x[1] for x in b['btn']] == [f"Alle {M['basis']}", f"Booket {M['booked']}", f"Åbne {M['missing']}", f"Fravalgt {M['declined']}"]
+          and [x[0] for x in b['btn'] if x[2] == 'true'] == ['booked'] and b['count'] == lines(M['booked']),
+          f"Knapperne = kortets tal, Booket valgt, \"{lines(M['booked'])}\" ({[x[1] for x in b['btn']]}, {b['count']!r})")
+    buttons_match('Kvartalets fremdrift')
+    pg.click('#renewalPanel > .n222-scope [data-n222-clear]'); pg.wait_for_timeout(1500)
+    check(bar() is None and pg.locator('#renewalPanel .crm-back222').count() == 0 and pg.evaluate("document.activeElement.id") == 'rnCount',
+          '✕ fjerner afgrænsningen (mærke og Tilbage) og sætter fokus på antallet')
+    go_home()
+    pg.click('#homeProg .home-num >> nth=0'); rn_count()
     check(back() == lbl, '"‹ Tilbage til Min uge": fokus tilbage på tallet')
+    check(pg.locator('.n222-scope').count() == 0, 'Tilbage til Min uge fjerner mærket')
     pg.click(f'#homeProg .home-num[aria-label^="Vis de {M["missing"]} åbne"]'); n = rn_count()
     check(n == M['missing'], f'Åbne: {M["missing"]} linjer ({n})')
     back()
@@ -112,6 +142,11 @@ with sync_playwright() as p:
     check('12' in pg.inner_text('#homeMiss .crm-basis'), '12 åbne linjer i alt')
     pg.click('#homeMiss .home-nbar-row >> nth=1 >> .seg-none .home-num'); n = rn_count()
     check(n == 4, f'Næste 30 dage · Ikke behandlet: 4 linjer i listen ({n})')
+    b = bar_ready(lines(4))
+    check(b['chip'] == 'Fra Min uge: Hvad mangler jeg? · Næste 30 dage · Ikke behandlet' and not [x for x in b['btn'] if x[2] == 'true'],
+          f"Mærket med interval og status; ingen af de fire knapper er valgt ({b['chip']!r})")
+    c2 = buttons_match('Næste 30 dage')
+    check(c2 == {'all': 7, 'booked': 1, 'open': 5, 'declined': 1}, f'Intervallets grundlag: 7 = 1 booket + 5 åbne + 1 fravalgt ({c2})')
     back()
     pg.click('#homeMiss .home-nbar-row >> nth=0 >> .home-nbar-t .home-num'); n = rn_count()
     check(n == 2, f'Allerede udløbet: 2 linjer ({n})')
@@ -122,7 +157,9 @@ with sync_playwright() as p:
     check(names == ['TESTKUNDE X A/S', 'TESTKUNDE Y A/S', 'TESTKUNDE Z A/S', 'TESTKUNDE W A/S', 'TESTKUNDE V A/S'], f'Top 5 ({names})')
     check('Top 5 efter antal åbne linjer · 11 af 12' in pg.inner_text('#homeTop'), 'Fod: Top 5 · 11 af 12')
     pg.click('#homeTop .home-nbar-l > .home-num >> nth=0'); n = rn_count()
-    check(n == 4 and 'TESTKUNDE X A/S' in pg.inner_text('#rnCount'), f'Kundeklik: kundens 4 åbne linjer ({n})')
+    b = bar_ready(lines(4))
+    check(n == 4 and b['chip'] == 'Fra Min uge: Mine største åbne kunder · TESTKUNDE X A/S' and [x[0] for x in b['btn'] if x[2] == 'true'] == ['open'],
+          f"Kundeklik: kundens 4 åbne linjer, mærket med kunden og Åbne valgt ({n}, {b['chip']!r})")
     back()
 
     print('5) Kilde Fornyelser | Subscriptions og tomme tilstande:')
@@ -135,6 +172,34 @@ with sync_playwright() as p:
     check('Ingen åbne kunder.' in pg.inner_text('#homeTop'), 'Ingen åbne kunder (Subscriptions)')
     pg.click(seg + ' [data-src="renewal"]'); pg.click('[data-n-src="topcust"] [data-src="renewal"]'); pg.wait_for_timeout(300)
 
+    print('5b) Subscriptions: landingen med mærket og knapperne (aftaler):')
+    SH = [c.value for c in openpyxl.load_workbook('testdata/synth_internt_subscriptions.xlsx').worksheets[0][1]]
+    bx = io.BytesIO(); wb = xlsxwriter.Workbook(bx, {'in_memory': True}); ws = wb.add_worksheet('Subscription Details-Header'); ws.write_row(0, 0, SH)
+    for i, dd in enumerate((10, 15, 40)):
+        v = [''] * len(SH); v[0], v[1], v[2], v[3], v[12], v[13], v[17] = 'TESTKUNDE SUB A/S', 'E3-N-AIR', 'SubN%03d' % i, 'Anna', 'SubN%03d' % i, 'ACTIVE', D(dd).strftime('%d %b %Y')
+        ws.write_row(1 + i, 0, v)
+    wb.close()
+    st4, _ = call('POST', '/api/subscriptions/import', raw=bx.getvalue(), profile=ADMIN, headers={'X-Filename': 'ark.xlsx'})
+    pg.reload(); pg.wait_for_timeout(800); go_home()
+    pg.click(seg + ' [data-src="subs"]'); pg.wait_for_timeout(400)
+    sb = pg.eval_on_selector_all('#homeMiss .home-nbar-row', 'x=>x.map(r=>r.querySelector(".home-nbar-t").textContent)')
+    check(st4 == 200 and sb == ['0', '2', '1'], f'Tre opdigtede aftaler: 0 udløbet · 2 inden 30 dage · 1 i 31–90 dage ({st4}, {sb})')
+    pg.click('#homeMiss .home-nbar-row >> nth=1 >> .home-nbar-t .home-num')
+    pg.wait_for_function("""(()=>{const b=document.querySelector('#subPanel > .n222-scope');return b&&/\\d/.test(b.querySelector('[data-n222-count]').textContent)&&
+      [...b.querySelectorAll('[data-n222-set]')].every(x=>/\\d/.test(x.textContent))})()""", timeout=30000); pg.wait_for_timeout(500)
+    sbar = pg.evaluate("""(()=>{const b=document.querySelector('#subPanel > .n222-scope');return {chip:b.querySelector('[data-n222-chip]').textContent,
+      btn:[...b.querySelectorAll('[data-n222-set]')].map(x=>[x.dataset.n222Set,x.textContent,x.getAttribute('aria-pressed')]),count:b.querySelector('[data-n222-count]').textContent}})()""")
+    check(sbar['chip'] == 'Fra Min uge: Hvad mangler jeg? · Næste 30 dage' and [x[1] for x in sbar['btn']] == ['Alle 2', 'Booket 0', 'Åbne 2', 'Fravalgt 0']
+          and [x[0] for x in sbar['btn'] if x[2] == 'true'] == ['open'] and sbar['count'] == 'Viser 2 aftaler',
+          f"Subscriptions: mærket, knapperne med aftaler og \"Viser 2 aftaler\" ({sbar})")
+    check('Fra Min side' not in pg.inner_text('#subShowing'), 'Den gamle tekst "Fra Min side …" er erstattet af mærket')
+    pg.click('#subPanel > .n222-scope [data-n222-set="booked"]')
+    pg.wait_for_function("document.querySelector('#subPanel > .n222-scope [data-n222-count]').textContent==='Viser 0 aftaler'", timeout=30000)
+    check(pg.get_attribute('#subPanel > .n222-scope [data-n222-set="booked"]', 'aria-pressed') == 'true', 'Booket 0: listen viser 0 aftaler')
+    pg.click('#subPanel > .n222-scope [data-n222-clear]'); pg.wait_for_timeout(1200)
+    check(pg.locator('#subPanel > .n222-scope').count() == 0 and pg.locator('.crm-back222').count() == 0, '✕ fjerner afgrænsningen i Subscriptions')
+    go_home(); pg.click(seg + ' [data-src="renewal"]'); pg.wait_for_timeout(300)
+
     print('6) Tastatur og 375 px:')
     pg.focus('#homeTop .home-nbar-l > .home-num >> nth=1'); pg.keyboard.press('Enter'); n = rn_count()
     check(n == 3, f'Enter på en kunde åbner listen ({n})')
@@ -143,6 +208,12 @@ with sync_playwright() as p:
     check(pg.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'), 'Ingen vandret rulning')
     hs = pg.evaluate("[...document.querySelectorAll('#homeProg .home-num,#homeMiss .home-num,#homeTop .home-num')].filter(e=>e.offsetParent!==null).map(e=>Math.round(e.getBoundingClientRect().height))")
     check(hs and min(hs) >= 44, f'Tal mindst 44 px høje ({min(hs) if hs else None})')
+    pg.click('#homeProg .home-num >> nth=0'); rn_count(); b = bar_ready()
+    check(pg.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'), 'Landingen: ingen vandret rulning ved 375 px')
+    hb = pg.evaluate("[...document.querySelectorAll('#renewalPanel > .n222-scope button')].map(e=>Math.round(e.getBoundingClientRect().height))")
+    check(hb and min(hb) >= 44, f'Landingen: knapper og ✕ mindst 44 px ({hb})')
+    pg.evaluate("document.querySelector('a.nav-item[href=\"#homePanel\"]').click()"); pg.wait_for_timeout(800)   # menuen er en skuffe ved 375 px
+    check(pg.locator('.n222-scope').count() == 0 and pg.locator('.crm-back222').count() == 0, 'Et menupunkt fjerner mærket og Tilbage')
     check(not errs, f'Ingen JavaScript-fejl ({errs[:2]})')
     br.close()
 

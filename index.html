@@ -373,6 +373,8 @@ dialog.eaa-dlg::backdrop{background:rgba(20,30,40,.45)}.eaa-dlg .dh{display:flex
  .fun-dlg-table td{display:flex;gap:8px;border:0;padding:2px 0}.fun-dlg-table td::before{content:attr(data-l);min-width:110px;color:var(--color-grey-600);font-size:12px}
  .fun-grid{grid-template-columns:1fr}}
 /* #222 del 4: kortene Kvartalets fremdrift, Hvad mangler jeg? og Mine største åbne kunder – tal, der kan trykkes på */
+.n222-scope{margin:0 0 12px}.n222-scope .n222-seg{margin:0}.n222-scope .crm-chip{min-height:40px}.n222-scope [data-n222-count]{font-size:14px}
+@media(max-width:600px){.n222-scope .crm-chip{min-height:44px}.n222-scope .dk-chip button{min-height:44px}}
 .home-n222 .home-seg{margin:0 0 8px}.home-n-help{margin:8px 0 0}
 .home-num{all:unset;box-sizing:border-box;cursor:pointer;min-width:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;padding:0 4px;
  text-decoration:underline dotted var(--color-teal-500) 2px;text-underline-offset:4px;color:inherit;font-weight:700}
@@ -1780,14 +1782,30 @@ function subRender(d){const U=window.CRM_UI,ed=subCanEdit(),st=d.stats||{},all=s
    U.stateRow('empty',SUB_NCOLS,{text:'Ingen aftaler passer til filtrene.',action:'Nulstil filtre',actionId:'subEmptyReset'})));
  const er=subEl('subEmptyReset');if(er)er.onclick=subResetAll;const es=subEl('subEmptyShowDeclined');if(es)es.onclick=()=>{subEl('subShowDeclined').checked=true;subChanged()};
  const off=subPG.isAll()?0:subOffset,from=d.total?off+1:0,to=Math.min(d.total,off+d.rows.length);   // #222 del 2: de viste aftaler
- subEl('subShowing').innerHTML=(subGo?subEsc(subGo.label)+' (Nulstil for at fjerne) · ':'')+'Viser <b>'+subNum(d.total+pv)+'</b> '+(d.total+pv===1?'aftale':'aftaler')+(subCard?' · '+subEsc(SUB_GROUP_LABEL[subCard]||SUB_PCARD_LABEL[subCard]||subCard):'')+(d.total>d.rows.length?' · '+subNum(from)+'–'+subNum(to)+' på denne side':'')+
+ subEl('subShowing').innerHTML=(subGo&&subGo.label?subEsc(subGo.label)+' (Nulstil for at fjerne) · ':'')+'Viser <b>'+subNum(d.total+pv)+'</b> '+(d.total+pv===1?'aftale':'aftaler')+(subCard?' · '+subEsc(SUB_GROUP_LABEL[subCard]||SUB_PCARD_LABEL[subCard]||subCard):'')+(d.total>d.rows.length?' · '+subNum(from)+'–'+subNum(to)+' på denne side':'')+
   (pv?' · '+subNum(pv)+' fra en afsluttet periode kan ikke rettes her':'')+(hid?' · '+subNum(hid)+' fravalgte skjult · <button type="button" class="crm-link" data-sub-show-declined="1">Vis dem</button>':'');
  subEl('subCount').textContent=d.total+' subscriptions · viser '+from+'–'+to+(d.search_all?' · søgningen gælder alle tidsvinduer':'');
  subEl('subPrev').disabled=subOffset===0;subEl('subNext').disabled=subOffset+subPG.limit()>=d.total;subPG.done(d.total,subOffset);
  subEl('subReadonly').hidden=ed;
  // Detaljepanelet følger de nye data (samme aftale), ellers beholdes den viste aftale
  if(subOpen)subDetailRender(true)
- subSelUI()}
+ subSelUI();subN222Render(d,pv)}
+// #222 del 4 (tillæg 1 B): mærket "Fra Min uge" og knapperne Alle · Booket · Åbne · Fravalgt (aftaler)
+const SUB_N222_CARD={booked:'p_booked',open:'p_missing',declined:'p_declined'};
+async function subN222Render(d,pv){const o=window.subN222;if(!o||!window.n222Bar){if(window.n222Bar)window.n222Bar('subPanel',null);return}
+ let cats,counts;
+ if(o.mode==='q'){const m=(d.period&&d.period.stats)||{};counts={all:m.basis,booked:m.booked,open:m.missing,declined:m.declined};
+  cats=subCard===''?(subEl('subShowDeclined').checked?window.N222SETS.all:['none','in_progress','booked']):subCard==='p_booked'?['booked']:subCard==='p_missing'?['none','in_progress']:subCard==='p_declined'?['declined']:['booked','declined']}
+ else{cats=String((subGo&&subGo.args.cats)||'').split(',').filter(Boolean);
+  // Antallet ved knapperne: samme afgrænsning med alle fire statusser (serverens måling af aftalerne, én pr. aftale)
+  const key=JSON.stringify({...(subGo?subGo.args:{}),cats:''});if(!o.all||o.key!==key){o.key=key;o.all={};
+   try{const r=await fetch('/api/subscriptions?'+subArgs({cats:window.N222SETS.all.join(','),show_declined:'1',offset:'0',limit:'100'})),x=await r.json();
+    if(r.ok&&x.measure)o.all={all:x.measure.basis,booked:x.measure.booked,open:x.measure.missing,declined:x.measure.declined}}catch(e){}
+   if(window.subN222!==o)return}
+  counts=o.all}
+ window.n222Bar('subPanel',{card:o.card,ctx:o.ctx,cats,counts,total:d.total+(pv||0),unit:['aftale','aftaler'],
+  onPick:(set,k)=>{if(o.mode==='q')subCard=k==='all'?'':SUB_N222_CARD[k];else subGo.args.cats=set.join(',');if(set.includes('declined'))subEl('subShowDeclined').checked=true;subChanged()},
+  onClear:()=>{window.subN222=null;subResetAll();const f=subEl('subShowing');if(f){f.setAttribute('tabindex','-1');f.focus()}}})}
 const SUB_PCARD_LABEL={p_booked:'Booket',p_done:'Færdigbehandlet',p_declined:'Fravalgt',p_missing:'Mangler booking'};
 const subPeriodLabel=p=>{const l=(p&&p.labels)||[];return l.length>1?l.slice(0,-1).join(', ')+' og '+l[l.length-1]:l[0]||''};
 // En tidligere periodes resultat (designspec #153 afsnit 3): skrivebeskyttet, oprindelig fornyelsesdato + "Ny fornyelse til …"
@@ -1859,7 +1877,7 @@ loadEmployees();
 window.subOnMe=()=>{if(!subData)return;if(!subTabUser)subTab='';subLoad(true)};
 function subChanged(){subOffset=0;subSel.clear();subLoad()}
 function subSetTab(k,kb){subTab=k;subTabUser=true;window.CRM_UI.store.set('crm.subs.tab',k);subChanged();if(kb)setTimeout(()=>window.CRM_UI.focusTab(subEl('subTabs'),k),0)}
-function subResetAll(){subGo=null;subCard='';subWindow='counts';subQuarters=[];for(const id of ['subSearch','subAgent','subStatus','subSource','subFrom','subTo'])subEl(id).value='';subEl('subShowInactive').checked=false;subEl('subShowDeclined').checked=false;subInactiveBeforeSearch=null;if(window.subCF)subCF.reset();subChanged()}
+function subResetAll(){subGo=null;window.subN222=null;subCard='';subWindow='counts';subQuarters=[];for(const id of ['subSearch','subAgent','subStatus','subSource','subFrom','subTo'])subEl(id).value='';subEl('subShowInactive').checked=false;subEl('subShowDeclined').checked=false;subInactiveBeforeSearch=null;if(window.subCF)subCF.reset();subChanged()}
 for(const id of ['subAgent','subFrom','subTo','subSource','subShowInactive'])subEl(id).onchange=subChanged;
 subEl('subShowDeclined').onchange=()=>{if(!subEl('subShowDeclined').checked&&SUB_AUTO_DECL.has(subCard))subCard='';subChanged()};
 subEl('subShowing').addEventListener('click',e=>{if(e.target.closest('[data-sub-show-declined]')){subEl('subShowDeclined').checked=true;subChanged()}});
@@ -2411,22 +2429,24 @@ const homeScope=()=>{try{return localStorage.getItem('crm_home_scope')==='team'?
 const homeOwner=()=>homeScope()==='team'?'':getMe();   // v1.25.0: filter for Min side (tom = hele teamet)
 
 function ensureOption(select,value){if(value&&![...select.options].some(o=>o.value===value)){const o=document.createElement('option');o.value=value;o.textContent=value;select.append(o)}select.value=value}
-function goPmc({from='',to='',status=null,customer='',cats=null}){
+function goPmc({from='',to='',status=null,customer='',cats=null,n222=null}){
  // v1.21.1: when Min uge reads the new overview, the links open Fornyelsesoverblikket (same filters) instead of the PMC sheet
- if(data&&data.source==='Fornyelsesoverblik'&&window.rnGo){setAppView('renewal','#renewalPanel');history.replaceState(null,'','#renewalPanel');window.rnGo({customer,from,to,status:cats?'':status||'',cats,owner:homeOwner()});window.scrollTo(0,0);return}
+ if(data&&data.source==='Fornyelsesoverblik'&&window.rnGo){setAppView('renewal','#renewalPanel');history.replaceState(null,'','#renewalPanel');window.rnGo({customer,from,to,status:cats?'':status||'',cats,owner:homeOwner(),n222});window.scrollTo(0,0);return}
  const me=homeOwner();pmcEl('pmcSearch').value='';pmcEl('pmcExpiry').value='';pmcEl('pmcEa').value='';pmcEl('pmcDateFrom').value=from;pmcEl('pmcDateTo').value=to;ensureOption(pmcEl('pmcOwner'),me);
  pmcGo=cats&&cats.length?{cats:cats.join(','),label:['Fra Min side',customer,ACT_LABEL(cats),'udløb til og med '+dk(to)].join(' · ')}:null;   // #178: samme beregnede statusser som tallene
  pmcCF.reset();if(status==='open'&&!pmcGo)pmcColFilters.customer_status={out:[...BOOKED,...LOST]};if(status==='none')pmcColFilters.customer_status={in:['']};if(status)pmcColFilters.selection={out:['Fravalgt','fravalgt','FRAVALGT']};if(customer)pmcColFilters.customer={in:[customer]};pmcCF.refresh();
  pmcOffset=0;setAppView('pmc','#pmcPanel');history.replaceState(null,'','#pmcPanel');pmcLoad();window.scrollTo(0,0)}
 // v1.39.6 (#153, PR B): Min sides Subscriptions-linje åbner Subscriptions med samme Cisco-kvartal
 // #222 del 3: også en anden deltager (navneklik i konkurrencen) og flere kvartaler
-function goSubsQ(q,owner){const me=owner!==undefined?owner:homeOwner();subGo=null;subCard='';subOffset=0;try{subWindow='q';subQuarters=Array.isArray(q)?q.slice():[q];subTab='team';subTabUser=true;subSel.clear()}catch(e){}ensureOption(subEl('subAgent'),me);subEl('subAgent').value=me;setAppView('subscriptions','#subPanel');history.replaceState(null,'','#subPanel');subLoad();window.scrollTo(0,0)}
+function goSubsQ(q,owner,n222){const me=owner!==undefined?owner:homeOwner();subGo=null;subCard='';subOffset=0;try{subWindow='q';subQuarters=Array.isArray(q)?q.slice():[q];subTab='team';subTabUser=true;subSel.clear()}catch(e){}
+ window.subN222=n222?{...n222,mode:'q'}:null;if(n222)subEl('subShowDeclined').checked=true;/* #222 del 4: Alle = hele grundlaget, også Fravalgt */ensureOption(subEl('subAgent'),me);subEl('subAgent').value=me;setAppView('subscriptions','#subPanel');history.replaceState(null,'','#subPanel');subLoad();window.scrollTo(0,0)}
 function goSubs(){const me=homeOwner();subGo=null;subCard='focus';subOffset=0;try{subWindow='counts';subTab='team';subTabUser=true;subSel.clear()}catch(e){}ensureOption(subEl('subAgent'),me);setAppView('subscriptions','#subPanel');history.replaceState(null,'','#subPanel');subLoad();window.scrollTo(0,0)}
 // #178: kunden fra "Kunder at tage fat i · Subscriptions" – samme kunde, statusvalg og 90-dages afgrænsning som tallene
 // #222 del 4: også et interval (from–to) og uden kunde
-function goSubsAct(customer,cats,to,from){const me=homeOwner();subCard='';subOffset=0;try{subWindow='counts';subQuarters=[];subTab='team';subTabUser=true;subSel.clear()}catch(e){}
+function goSubsAct(customer,cats,to,from,n222){const me=homeOwner();subCard='';subOffset=0;try{subWindow='counts';subQuarters=[];subTab='team';subTabUser=true;subSel.clear()}catch(e){}
  for(const id of ['subSearch','subStatus','subSource','subFrom','subTo'])subEl(id).value='';subEl('subShowInactive').checked=false;subEl('subShowDeclined').checked=false;if(window.subCF)subCF.reset();
- subGo={args:Object.assign({customer,cats:cats.join(','),to},from?{from}:{}),label:['Fra Min side',customer,ACT_LABEL(cats),from?'fornyes '+dk(from)+' – '+dk(to):'udløbet eller fornyes til og med '+dk(to)].filter(Boolean).join(' · ')};
+ subGo={args:Object.assign({customer,cats:cats.join(','),to},from?{from}:{}),label:n222?'':['Fra Min side',customer,ACT_LABEL(cats),from?'fornyes '+dk(from)+' – '+dk(to):'udløbet eller fornyes til og med '+dk(to)].filter(Boolean).join(' · ')};
+ window.subN222=n222?{...n222,mode:'go',all:null}:null;   // #222 del 4: mærket og knapperne erstatter teksten "Fra Min side …"
  ensureOption(subEl('subAgent'),me);subEl('subAgent').value=me;setAppView('subscriptions','#subPanel');history.replaceState(null,'','#subPanel');subLoad();window.scrollTo(0,0)}
 function goQuotes(){const me=homeOwner();setAppView('quotes','#managePanel');history.replaceState(null,'','#managePanel');const o=document.getElementById('historyOwner');if(o){ensureOption(o,me);o.dispatchEvent(new Event('input'))}}
 
@@ -2474,12 +2494,12 @@ function n222(d,A){N222.seq=0;N222.renders=(N222.renders||0)+1;Object.keys(N222)
    el('homeProgSrc').textContent='Fornyelser · udløb i '+q.label;
    const arc=(t)=>{const r=78,cx=90,cy=90,x=cx+r*Math.cos(t),y=cy-r*Math.sin(t);return [x.toFixed(1),y.toFixed(1)]},[x1,y1]=arc(ang);
    const svg='<svg viewBox="0 0 180 100" role="img" aria-label="'+(b?'Booket '+String(m.booked_percent).replace('.',',')+' procent, '+num(m.booked)+' af '+num(b)+' linjer':'Ingen linjer i kvartalet')+'"><path d="M12 90 A78 78 0 0 1 168 90" stroke="var(--color-grey-100)" stroke-width="16" fill="none" stroke-linecap="round"/>'+(b&&pct>0?'<path d="M12 90 A78 78 0 0 1 '+x1+' '+y1+'" stroke="var(--color-green-500)" stroke-width="16" fill="none" stroke-linecap="round"/>':'')+'</svg>';
-   const go=(cats,txt)=>({t:'rnq',q:q.quarter,cats,card:'Kvartalets fremdrift',label:txt});
+   const go=(cats,txt)=>({t:'rnq',q:q.quarter,cats,card:'Kvartalets fremdrift',label:txt,ctx:q.label});
    box1.innerHTML=b?'<div class="home-prog"><div class="home-gauge">'+svg+n222btn(P(m.booked_percent),'Vis de '+num(m.booked)+' bookede linjer – Kvartalets fremdrift, '+q.label,go(['booked'],'Booket'))+'<small>Booket</small></div>'+
      '<div class="home-prog-txt"><p>'+n222btn(num(m.booked),'Vis de '+num(m.booked)+' bookede linjer',go(['booked'],'Booket'))+' af '+n222btn(num(b),'Vis alle '+num(b)+' linjer i kvartalet',go(['none','in_progress','booked','declined'],'Alle'))+' linjer booket</p>'+
      '<p>Åbne – mangler booking: '+n222btn(num(m.missing),'Vis de '+num(m.missing)+' åbne linjer',go(['none','in_progress'],'Åbne'))+' (Ikke behandlet '+n222btn(num(m.none),'Vis de '+num(m.none)+' linjer, der ikke er behandlet',go(['none'],'Ikke behandlet'))+' · I gang '+n222btn(num(m.in_progress),'Vis de '+num(m.in_progress)+' linjer i gang',go(['in_progress'],'I gang'))+')</p>'+
      '<p>Fravalgt '+n222btn(num(m.declined),'Vis de '+num(m.declined)+' fravalgte linjer',go(['declined'],'Fravalgt'))+' (tæller med i de '+num(b)+')</p>'+
-     (A.subs&&ms.basis?'<p>Subscriptions: '+n222btn(num(ms.booked)+' af '+num(ms.basis),'Vis aftalerne i kvartalet i Subscriptions-overblikket',{t:'subsq',q:q.quarter})+' aftaler booket ('+P(ms.booked_percent)+') · '+num(ms.missing)+' åbne</p>':'')+'</div></div>'
+     (A.subs&&ms.basis?'<p>Subscriptions: '+n222btn(num(ms.booked)+' af '+num(ms.basis),'Vis aftalerne i kvartalet i Subscriptions-overblikket',{t:'subsq',q:q.quarter,card:'Kvartalets fremdrift',ctx:q.label})+' aftaler booket ('+P(ms.booked_percent)+') · '+num(ms.missing)+' åbne</p>':'')+'</div></div>'
     :'<div class="home-n-empty" role="status"><b>–</b><br>Ingen linjer udløber i '+esc(q.label)+'.</div>'}}
  // Kort 2 og 3: kilde Fornyelser | Subscriptions (kun med adgang til begge)
  const OC=d.open_cards||{},both=!!(OC.renewal&&OC.subs);
@@ -2492,32 +2512,56 @@ function n222(d,A){N222.seq=0;N222.renders=(N222.renders||0)+1;Object.keys(N222)
  const box2=el('homeMiss');if(box2){const {s,C,u,name}=cardSrc('missing');el('homeMissSrc').textContent=name+' · '+who+' åbne · udløbet eller ≤ 90 dage';
   if(!C){box2.innerHTML='';}else if(!C.total)box2.innerHTML='<div class="crm-note crm-note--ok" role="status"><b>Intet åbent.</b><br>Ingen '+u[1]+' med Ikke behandlet eller I gang er udløbet eller udløber inden 90 dage.</div>';
   else{const mx=Math.max(1,...IV.map(([k])=>C.buckets[k].none+C.buckets[k].in_progress));
-   box2.innerHTML='<div class="home-nbars">'+IV.map(([k,l,dl,from,to])=>{const b=C.buckets[k],t=b.none+b.in_progress,g=cats=>({t:s==='subs'?'subs':'rn',from,to,cats,card:'Hvad mangler jeg?',label:l});
+   box2.innerHTML='<div class="home-nbars">'+IV.map(([k,l,dl,from,to])=>{const b=C.buckets[k],t=b.none+b.in_progress,g=cats=>({t:s==='subs'?'subs':'rn',from,to,cats,card:'Hvad mangler jeg?',label:l,ctx:l});
     const seg=(n,cls,cats,cl)=>n?'<span class="'+cls+'" style="flex:'+n+' 0 0">'+n222btn(num(n),l+': '+num(n)+' '+(n===1?u[0]:u[1])+' '+cl+'. Vis dem',g(cats))+'</span>':'';
     return '<div class="home-nbar-row"><div class="home-nbar-l">'+l+'<small>'+dl+'</small></div><div class="home-nbar" style="width:'+Math.max(t?12:0,Math.round(100*t/mx))+'%">'+seg(b.none,'seg-none',['none'],'Ikke behandlet')+seg(b.in_progress,'seg-ip',['in_progress'],'I gang')+(t?'':'<span class="hint" style="padding:0 8px;align-self:center">0</span>')+'</div><div class="home-nbar-t">'+(t?n222btn(num(t),l+': alle '+num(t)+' åbne '+u[1]+'. Vis dem',g(['none','in_progress'])):'0')+'</div></div>'}).join('')+'</div>'+
     '<div class="home-n-legend"><span><i style="background:var(--color-grey-400)"></i>Ikke behandlet</span><span><i style="background:var(--color-yellow-500);box-shadow:inset 0 0 0 1px var(--color-yellow-700)"></i>I gang</span></div>'+
-    '<p class="crm-basis">'+n222btn(num(C.total),'Vis alle '+num(C.total)+' åbne '+u[1],{t:s==='subs'?'subs':'rn',from:'',to:OC.to,cats:['none','in_progress'],card:'Hvad mangler jeg?',label:'Alle åbne'})+' åbne '+u[1]+'</p>'}}
+    '<p class="crm-basis">'+n222btn(num(C.total),'Vis alle '+num(C.total)+' åbne '+u[1],{t:s==='subs'?'subs':'rn',from:'',to:OC.to,cats:['none','in_progress'],card:'Hvad mangler jeg?',label:'Alle åbne',ctx:'udløbet eller ≤ 90 dage'})+' åbne '+u[1]+'</p>'}}
  // Kort 3 · Mine største åbne kunder
  const box3=el('homeTop');if(box3){const {s,C,u,name}=cardSrc('topcust');el('homeTopH').textContent=homeOwner()?'Mine største åbne kunder':'Teamets største åbne kunder';el('homeTopSrc').textContent=name+' · flest åbne '+u[1];
   if(!C)box3.innerHTML='';else if(!C.top.length)box3.innerHTML='<div class="home-n-empty" role="status">Ingen åbne kunder.</div>';
   else{const mx=Math.max(1,...C.top.map(r=>r.n));
-   box3.innerHTML='<div class="home-nbars">'+C.top.map(r=>{const g=cats=>({t:s==='subs'?'subs':'rn',from:'',to:OC.to,cats,customer:r.customer,card:'Mine største åbne kunder',label:r.customer});
+   box3.innerHTML='<div class="home-nbars">'+C.top.map(r=>{const g=cats=>({t:s==='subs'?'subs':'rn',from:'',to:OC.to,cats,customer:r.customer,card:'Mine største åbne kunder',label:r.customer,ctx:r.customer});
     const seg=(n,cls,cats,cl)=>n?'<span class="'+cls+'" style="flex:'+n+' 0 0">'+n222btn(num(n),r.customer+': '+num(n)+' '+cl+'. Vis dem',g(cats))+'</span>':'';
     return '<div class="home-nbar-row"><div class="home-nbar-l">'+n222btn(esc(r.customer),r.customer+': '+num(r.n)+' åbne '+(r.n===1?u[0]:u[1])+'. Vis dem',g(['none','in_progress']))+(r.overdue?' <span class="crm-status status--risk">'+num(r.overdue)+' udløbet</span>':'')+'</div><div class="home-nbar" style="width:'+Math.max(12,Math.round(100*r.n/mx))+'%">'+seg(r.none,'seg-none',['none'],'Ikke behandlet')+seg(r.in_progress,'seg-ip',['in_progress'],'I gang')+'</div><div class="home-nbar-t">'+n222btn(num(r.n),r.customer+': alle '+num(r.n)+' åbne '+u[1]+'. Vis dem',g(['none','in_progress']))+'</div></div>'}).join('')+'</div>'+
     '<p class="crm-basis">Top '+num(C.top.length)+' efter antal åbne '+u[1]+' · '+num(C.top_n)+' af '+num(C.total)+'</p>'}}}
 // Tryk på et tal: listen med præcis de linjer, tallet bygger på (samme afgrænsning som tallet), og "‹ Tilbage til Min uge"
-function n222go(id){const x=N222[id];if(!x)return;N222.back=id;
- if(x.t==='rnq'){setAppView('renewal','#renewalPanel');history.replaceState(null,'','#renewalPanel');window.rnGo({quarters:[x.q],cats:x.cats,owner:homeOwner()});window.scrollTo(0,0)}
- else if(x.t==='subsq')goSubsQ(x.q);
- else if(x.t==='subs')goSubsAct(x.customer||'',x.cats,x.to,x.from||'');
- else goPmc({from:x.from||'',to:x.to||'',status:'open',customer:x.customer||'',cats:x.cats});
- n222back(true)}
-function n222back(show){document.querySelectorAll('.crm-back222').forEach(b=>b.remove());if(!show)return;
+function n222go(id){const x=N222[id];if(!x)return;n222clear();N222.back=id;const n2={card:x.card,ctx:x.ctx||x.label||''};
+ n222back(true);   // først "‹ Tilbage til Min uge", så mærket og knapperne under den (tillæg 1 B)
+ if(x.t==='rnq'){setAppView('renewal','#renewalPanel');history.replaceState(null,'','#renewalPanel');window.rnGo({quarters:[x.q],cats:x.cats,owner:homeOwner(),n222:n2});window.scrollTo(0,0)}
+ else if(x.t==='subsq')goSubsQ(x.q,undefined,n2);
+ else if(x.t==='subs')goSubsAct(x.customer||'',x.cats,x.to,x.from||'',n2);
+ else goPmc({from:x.from||'',to:x.to||'',status:'open',customer:x.customer||'',cats:x.cats,n222:n2})}
+function n222back(show){document.querySelectorAll('.crm-back222').forEach(b=>b.remove());if(!show){n222clear();return}
  ['renewalPanel','subPanel','pmcPanel'].forEach(p=>{const panel=el(p);if(!panel)return;const b=document.createElement('button');b.type='button';b.className='crm-link crm-back222';b.textContent='‹ Tilbage til Min uge';
   b.onclick=()=>{const id=N222.back,r0=N222.renders||0;n222back(false);const a=document.querySelector('a.nav-item[href="#homePanel"]');if(a)a.click();
    // Vent, til Min uge er tegnet igen (ellers erstattes tallet lige efter, at det har fået fokus), og sæt så fokus på tallet
    let n=0;const t=setInterval(()=>{const f=(N222.renders||0)>r0&&document.querySelector('[data-n222="'+id+'"]');if(f||++n>100){clearInterval(t);if(f){f.focus();f.scrollIntoView({block:'nearest'})}}},100)};
   panel.prepend(b)})}
+// #222 del 4 (tillæg 1 B, review AFL-226-2): landingen efter tryk på et tal – mærket "Fra Min uge: <kort> · <udsnit> ✕" og knapperne
+// Alle · Booket · Åbne · Fravalgt, så hele grundlaget bag et tal (fx en procent) kan ses. Antallet ved hver knap kommer fra serveren
+// for netop den afgrænsning (periodens tal i kvartalsvisningen, ellers samme optælling som filterpanelet), så "Viser n" i listen er
+// det samme tal som knappen. Kun visning: intet gemmes. ✕ fjerner afgrænsningen fra Min uge. Forlades siden, forsvinder mærket.
+const N222SETS={all:['none','in_progress','booked','declined'],booked:['booked'],open:['none','in_progress'],declined:['declined']};
+const N222LBL={all:'Alle',booked:'Booket',open:'Åbne',declined:'Fravalgt'},N222CAT={none:'Ikke behandlet',in_progress:'I gang',booked:'Booket',declined:'Fravalgt'};
+window.n222setOf=cats=>{const k=(cats||[]).slice().sort().join(',');return Object.keys(N222SETS).find(x=>N222SETS[x].slice().sort().join(',')===k)||''};
+window.N222SETS=N222SETS;
+window.n222Bar=(panelId,o)=>{const panel=el(panelId);if(!panel)return;let bar=panel.querySelector(':scope > .n222-scope');
+ if(!o){if(bar)bar.remove();return}
+ if(!bar){bar=document.createElement('div');bar.className='n222-scope';const back=panel.querySelector(':scope > .crm-back222');if(back)back.after(bar);else panel.prepend(bar);
+  bar.innerHTML='<div class="dk-chipline"><span class="dk-chip status--info"><span data-n222-chip></span> <button type="button" data-n222-clear aria-label="Fjern afgrænsningen fra Min uge">✕</button></span>'+
+   '<span class="crm-chips n222-seg" role="group" aria-label="Vis en del af grundlaget">'+Object.keys(N222SETS).map(k=>'<button type="button" class="crm-chip" data-n222-set="'+k+'" aria-pressed="false"></button>').join('')+'</span>'+
+   '<span class="hint" data-n222-count aria-live="polite"></span></div>'}
+ // Teksterne opdateres på stedet (elementerne bevares), så fokus bliver på den knap, man trykkede på
+ const act=window.n222setOf(o.cats),c=o.counts||{},u=o.unit||['linje','linjer'];
+ bar.querySelector('[data-n222-chip]').textContent='Fra Min uge: '+o.card+' · '+o.ctx+(act?'':' · '+(o.cats||[]).map(k=>N222CAT[k]||k).join(' + '));
+ bar.querySelectorAll('[data-n222-set]').forEach(b=>{const k=b.dataset.n222Set,n=c[k];b.textContent=N222LBL[k]+(n==null?'':' '+num(n));b.setAttribute('aria-pressed',String(k===act));
+  b.setAttribute('aria-label',N222LBL[k]+(n==null?'':': '+num(n)+' '+(n===1?u[0]:u[1]))+' – '+o.card);b.onclick=()=>o.onPick(N222SETS[k],k)});
+ bar.querySelector('[data-n222-count]').textContent=o.total==null?'':'Viser '+num(o.total)+' '+(o.total===1?u[0]:u[1]);
+ bar.querySelector('[data-n222-clear]').onclick=()=>{o.onClear();n222back(false);if(window.CRM_UI)window.CRM_UI.announce('Afgrænsningen fra Min uge er fjernet')}};
+function n222clear(){document.querySelectorAll('.n222-scope').forEach(b=>b.remove());window.subN222=null;if(window.rnN222Clear)window.rnN222Clear()}
+// Afgrænsningen huskes ikke, når siden forlades med et menupunkt (samme regel som Datakontrol)
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('.sidebar a.nav-item');if(a&&(document.querySelector('.n222-scope')||document.querySelector('.crm-back222')))n222back(false)},true);
 // Indlæser: pladsholdere i kortenes form, så siden ikke hopper
 function homePlaceholders(){if(el('homeKpis').children.length)return;el('homeKpis').setAttribute('aria-busy','true');
  el('homeKpis').innerHTML=['Udløbet uden booking','Udløber inden 30 dage','Mangler status (≤ 90 dage)','Subscriptions kræver handling'].map(t=>`<div class="crm-card home-task home-ph" aria-hidden="true"><span class="crm-card-n">–</span><span class="crm-card-t">${t}</span><span class="crm-card-h">Indlæser…</span></div>`).join('')}
@@ -3457,7 +3501,7 @@ async function load(more){more=more===true;const tk=PG.begin(more);   // #222 de
   tb.innerHTML=d.rows.length||prev.length?prev.map(prevRowHtml).join('')+d.rows.map(r=>rowHtml(r)+signedRowHtml(r)).join(''):(S.tab==='me'&&!hasMe()&&!E('rnQ').value.trim()?U.stateRow('empty',21,{text:'Vælg din testprofil øverst for at se de linjer, hvor du er ansvarlig.'}):
    d.period&&!d.period.stats.basis?U.stateRow('empty',21,{text:'Ingen fornyelser udløber i '+periodLabel(d.period)+'.',action:'Nulstil',actionId:'rnEmptyReset'}):
    hid&&!S.card&&!S.kat?U.stateRow('empty',21,{text:'Alle '+N(hid)+' linjer'+(d.period?' i perioden':' i visningen')+' er fravalgt og skjult.',action:'Vis fravalgte',actionId:'rnEmptyShowDeclined'}):
-   firm()?U.stateRow('empty',21,{text:'Ingen linjer for '+firm()+' passer til de øvrige filtre.',action:'Fjern firmafilteret',actionId:'rnEmptyFirm'}):U.stateRow('empty',21,{text:filterCount()||S.card||S.kat||E('rnQ').value.trim()?'Ingen linjer passer til filtrene.':'Ingen linjer i denne visning.',action:'Nulstil',actionId:'rnEmptyReset'}));tb.removeAttribute('aria-busy');renderDash(d.dashboard);showing(d);loadFacets();
+   firm()?U.stateRow('empty',21,{text:'Ingen linjer for '+firm()+' passer til de øvrige filtre.',action:'Fjern firmafilteret',actionId:'rnEmptyFirm'}):U.stateRow('empty',21,{text:filterCount()||S.card||S.kat||E('rnQ').value.trim()?'Ingen linjer passer til filtrene.':'Ingen linjer i denne visning.',action:'Nulstil',actionId:'rnEmptyReset'}));tb.removeAttribute('aria-busy');renderDash(d.dashboard);showing(d);if(S.n222)S.n222.pst=d.period?d.period.stats:null;rnN222();loadFacets();
   if(window.crmDkShown)window.crmDkShown('renewal',S.dk&&S.kat===S.dk.kat?S.dk:null,d.total);   // #208
   E('rnCount').textContent=(S.go&&S.goLabel?S.goLabel+' (Nulstil for at fjerne) · ':'')+N(d.total)+' linjer'+(d.value?' · '+N(d.value)+' i kendt listepris (PMC)':'')+(d.value_est?' · + '+N(d.value_est)+' anslået (ikke lagt sammen)':'')+' · viser '+(d.total?N(d.offset+1)+'–'+N(Math.min(d.offset+d.rows.length,d.total)):'0');
   E('rnPrev').disabled=S.offset<=0;E('rnNext').disabled=S.offset+PG.limit()>=S.total;PG.done(d.total,S.offset);E('rnBuilt').textContent=d.built?'Opdateret '+d.built.replace('T',' ').slice(0,16)+'.':'';selUI();
@@ -3467,7 +3511,7 @@ async function load(more){more=more===true;const tk=PG.begin(more);   // #222 de
 async function loadFacets(){const my=S.fseq=(S.fseq||0)+1;if(S.fctl)S.fctl.abort();const ctl=S.fctl=new AbortController();
  try{const a=args();a.delete('offset');const r=await fetch('/api/renewal/facets?'+a,{signal:ctl.signal}),d=await r.json();if(my!==S.fseq||!r.ok)return;
   const put=(k,v)=>{const el=document.querySelector('#rnFilters [data-fc="'+k+'"]');if(el)el.textContent=v==null?'':N(v)};
-  for(const[k,v]of Object.entries(d.udl||{}))put('udl:'+k,v);for(const[k,v]of Object.entries(d.type||{}))put('type:'+k,v);for(const[k,v]of Object.entries(d.cat||{}))put('cat:'+k,v);put('ea',d.ea);put('minor',d.minor);put('declined',(d.cat||{}).declined);
+  for(const[k,v]of Object.entries(d.udl||{}))put('udl:'+k,v);for(const[k,v]of Object.entries(d.type||{}))put('type:'+k,v);for(const[k,v]of Object.entries(d.cat||{}))put('cat:'+k,v);put('ea',d.ea);put('minor',d.minor);put('declined',(d.cat||{}).declined);if(S.n222){S.n222.fc=d.cat||{};rnN222()}
   if(d.quarters){S.qopts=d.quarters;const keep=document.activeElement&&document.activeElement.name==='rnQtr'?document.activeElement.value:'';U.quarterList(E('rnQList'),{opts:S.qopts,sel:S.quarters,name:'rnQtr'});if(keep){const x=E('rnQList').querySelector('input[value="'+CSS.escape(keep)+'"]');if(x)x.focus()}}
   const cs=E('rnCstat'),pv=cs.value;cs.innerHTML='<option value="">Alle</option>'+(d.cstat||[]).map(x=>'<option value="'+H(x.value)+'">'+H(x.label)+' ('+N(x.n)+')</option>').join('');if(pv&&![...cs.options].some(o=>o.value===pv))cs.add(new Option(pv==='__none'?'(tom)':pv,pv));cs.value=pv}
  catch(e){}}
@@ -3519,7 +3563,7 @@ function done(msg){S.sel.clear();load();U.announce(msg);E('rnMain').focus()}
 function clearFilters(){E('rnQ').value='';for(const x of document.querySelectorAll('#rnFilters input[type=checkbox]'))x.checked=false;(document.querySelector('input[name="rnUdl"][value=""]')||{}).checked=true;
  for(const id of ['rnFrom','rnTo','rnOwner','rnCstat'])E(id).value='';if(S.cf)S.cf.reset();S.card='';S.kat='';S.quarters=[];S.offset=0;S.sel.clear();renderQ()}
 // v1.39.6 (#153, PR B): Min sides periodekort åbner overblikket med samme kvartal (quarters), fane (tab) og statusfilter (cats)
-window.rnGo=({customer='',from='',to='',status='',owner='',quarters=null,cats=null,tab=''}={})=>{clearFilters();S.tab=tab==='me'&&hasMe()?'me':'team';
+window.rnGo=({customer='',from='',to='',status='',owner='',quarters=null,cats=null,tab='',n222=null}={})=>{clearFilters();S.n222=n222?{...n222,pst:null,fc:null}:null;   // #222 del 4: landing fra et tal på Min ugeS.tab=tab==='me'&&hasMe()?'me':'team';
  const o=E('rnOwner');if(owner&&![...o.options].some(x=>x.value===owner))o.add(new Option(owner,owner));o.value=owner;
  if(quarters&&quarters.length){setUdl('q');S.quarters=quarters.slice();renderQ()}
  if(cats&&cats.length){document.querySelectorAll('#rnFilters input[name=rnCat]').forEach(x=>x.checked=cats.includes(x.value));if(cats.includes('declined'))E('rnShowDeclined').checked=true}
@@ -3527,12 +3571,20 @@ window.rnGo=({customer='',from='',to='',status='',owner='',quarters=null,cats=nu
  S.go={};if(customer)S.go.customer=customer;if(from)S.go.efrom=from;if(to)S.go.eto=to;if(status)S.go.state=status;
  // #178: fra "Kunder at tage fat i" – kunde + de valgte statusser (filterpanelets Status på kunden) + udløb
  const CL={none:'Ikke behandlet',in_progress:'I gang'};
- S.goLabel=['Fra Min uge',customer,from||to?'udløb '+(from?DK(from):'')+' – '+(to?DK(to):''):'',status==='open'?'kun åbne':status==='none'?'uden status':'',cats&&cats.length?cats.map(k=>CL[k]||k).join(' + '):''].filter(Boolean).join(' · ');load()};
-window.rnSearch=q=>{S.go=null;S.goLabel='';S.dk=null;clearFilters();E('rnQ').value=q;load()};
+ S.goLabel=S.n222?'':['Fra Min uge',customer,from||to?'udløb '+(from?DK(from):'')+' – '+(to?DK(to):''):'',status==='open'?'kun åbne':status==='none'?'uden status':'',cats&&cats.length?cats.map(k=>CL[k]||k).join(' + '):''].filter(Boolean).join(' · ');load()};
+// #222 del 4 (tillæg 1 B): mærket "Fra Min uge" og knapperne Alle · Booket · Åbne · Fravalgt. I kvartalsvisningen er antallet periodens
+// tal (samme som kortet); ellers filterpanelets optælling for samme afgrænsning (renewal.facets, samme regler som listen).
+function rnN222(){const o=S.n222;if(!window.n222Bar)return;if(!o){window.n222Bar('renewalPanel',null);return}
+ const m=o.pst,f=o.fc,counts=m?{all:m.basis,booked:m.booked,open:m.missing,declined:m.declined}:f?{all:(f.none||0)+(f.in_progress||0)+(f.booked||0)+(f.declined||0),booked:f.booked||0,open:(f.none||0)+(f.in_progress||0),declined:f.declined||0}:{};
+ window.n222Bar('renewalPanel',{card:o.card,ctx:o.ctx,cats:checked('rnCat'),counts,total:S.total==null?null:S.total+(S.prevShown||0),unit:['linje','linjer'],
+  onPick:set=>{document.querySelectorAll('#rnFilters input[name=rnCat]').forEach(x=>x.checked=set.includes(x.value));if(set.includes('declined'))E('rnShowDeclined').checked=true;changed()},
+  onClear:()=>{S.n222=null;S.go=null;S.goLabel='';clearFilters();load();E('rnCount').setAttribute('tabindex','-1');E('rnCount').focus()}})}
+window.rnN222Clear=()=>{if(S.n222){S.n222=null;rnN222()}};
+window.rnSearch=q=>{S.go=null;S.goLabel='';S.dk=null;S.n222=null;clearFilters();E('rnQ').value=q;load()};
 // #208: Datakontrol kontrol 4 → "Alle linjer" med kategorien Kun i PMC (Mere → Kategori) og fravalgte vist – samme linjer som tallet
-window.rnDkGo=dk=>{S.go=null;S.goLabel='';clearFilters();S.tab='all';S.kat=dk.kat;E('rnShowDeclined').checked=true;S.dk=dk;load()};
+window.rnDkGo=dk=>{S.go=null;S.goLabel='';S.n222=null;clearFilters();S.tab='all';S.kat=dk.kat;E('rnShowDeclined').checked=true;S.dk=dk;load()};
 window.rnDkClear=reload=>{if(!S.dk)return;S.kat='';S.dk=null;if(reload){S.offset=0;load()}};
-E('rnReset').onclick=()=>{S.go=null;S.goLabel='';S.dk=null;clearFilters();load();U.announce('Filtrene er nulstillet')};
+E('rnReset').onclick=()=>{S.go=null;S.goLabel='';S.dk=null;S.n222=null;clearFilters();load();U.announce('Filtrene er nulstillet')};
 // #222 del 2: Linjer pr. side (100 · 500 · 1.000 · Alle) over og under listen – nyt valg går til side 1, markeringer følger de viste linjer
 const PG=crmPager('renewal',{bar:E('rnPrev').closest('.pmc-pager'),unit:['linje','linjer'],onChange:()=>{S.offset=0;load()},onMore:()=>load(true)});
 E('rnPrev').onclick=()=>{S.offset=Math.max(0,S.offset-PG.limit());load()};E('rnNext').onclick=()=>{if(S.offset+PG.limit()<S.total){S.offset+=PG.limit();load()}};
