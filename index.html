@@ -6607,6 +6607,7 @@ window.crmPortalLogin={open,state:S};
     <ellipse cx="100" cy="200.5" rx="46" ry="11" filter="url(#${k}cork)" opacity=".85"/>
     <ellipse cx="100" cy="200.5" rx="40" ry="8.5" fill="none" stroke="${T.o600}" stroke-opacity=".35"/>
     <ellipse cx="100" cy="198" rx="30" ry="5.5" fill="${T.g800}" opacity=".18" filter="url(#${k}b1)"/>`;
+   // omridset (data-f227="outline") er fuld grey-500 – mindst 3:1 mod de lyse baggrunde (krav 22, review AFL-232-2)
    const glass=`<path d="M${GL0} ${GT}L${GR0} ${GT}L${GR1} ${GB}L${GL1} ${GB}z" fill="${T.w}" opacity=".14"/>
     ${liquid}
     <path d="M${GL0} ${GT}L${GR0} ${GT}L${GR1} ${GB}L${GL1} ${GB}z" fill="url(#${k}glass)"/>
@@ -6617,10 +6618,10 @@ window.crmPortalLogin={open,state:S};
     <path d="M71 56L79 186" stroke="${T.w}" stroke-width="3.2" stroke-linecap="round" opacity=".7"/>
     <path d="M77 58L83 150" stroke="${T.w}" stroke-width="1" stroke-linecap="round" opacity=".55"/>
     <path d="M129 58L122 184" stroke="${T.w}" stroke-width="1.4" stroke-linecap="round" opacity=".55"/>
-    <path d="M${GL0} ${GT}L${GL1} ${GB}M${GR0} ${GT}L${GR1} ${GB}" stroke="${T.g500}" stroke-opacity=".45" stroke-width="1"/>
-    <ellipse cx="100" cy="${GB}" rx="26" ry="4" fill="none" stroke="${T.g500}" stroke-opacity=".4"/>
+    <path data-f227="outline" d="M${GL0} ${GT}L${GL1} ${GB}M${GR0} ${GT}L${GR1} ${GB}" fill="none" stroke="${T.g500}" stroke-width="1"/>
+    <ellipse data-f227="outline" cx="100" cy="${GB}" rx="26" ry="4" fill="none" stroke="${T.g500}" stroke-width="1"/>
     <ellipse cx="100" cy="${GT}" rx="36" ry="5" fill="none" stroke="${T.w}" stroke-width="1.6" opacity=".9"/>
-    <ellipse cx="100" cy="${GT}" rx="36" ry="5" fill="none" stroke="${T.g400}" stroke-width=".5" opacity=".6"/>
+    <ellipse data-f227="outline" cx="100" cy="${GT}" rx="36" ry="5" fill="none" stroke="${T.g500}" stroke-width=".8"/>
     ${crown}`;
    mid=`<g data-f227="glass">${coaster}${glass}</g>`;
   } else {
@@ -6629,6 +6630,7 @@ window.crmPortalLogin={open,state:S};
     <path d="M54 88L204 74V198L46 214Q46 214 46 210L50 92Q50 88 54 88z" fill="url(#${k}lid)"/>
     <path d="M60 92L160 82L110 200L52 206z" fill="${T.w}" opacity=".18"/>
     <path d="M50 88L204 74" stroke="${T.w}" stroke-width="1.4" opacity=".9"/>
+    <path data-f227="outline" d="M54 88L204 74M46 214L50 92Q50 88 54 88" fill="none" stroke="${T.g500}" stroke-width="1"/>
     <path d="M46 214L204 198v6L46 220z" fill="${T.g400}"/>
     <ellipse cx="125" cy="140" rx="9" ry="10" fill="${T.g100}" opacity=".7"/>
     <g transform="rotate(-7 118 132)">

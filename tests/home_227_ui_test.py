@@ -26,6 +26,33 @@ layout = lambda prof, page='home': call('GET', '/api/me/layout?page=' + page, pr
 UTC = datetime.timezone.utc
 def z(s): return datetime.datetime.fromisoformat(s).replace(tzinfo=UTC)
 os.makedirs('shots', exist_ok=True)
+def rgb(c): return [int(x) for x in re.findall(r'\d+', c)[:3]]
+def ratio(fg, bg):
+    def lum(c):
+        v = [x / 255 for x in (rgb(c) if isinstance(c, str) else c)]
+        v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+    a, b = sorted((lum(fg), lum(bg)), reverse=True); return (a + 0.05) / (b + 0.05)
+# Review AFL-232-2 (P2): grafik-kontrast (krav 22). Omridset (data-f227="outline") skal have mindst 3:1 mod de lyse baggrunde,
+# billedet står på (væg, vindue og kortets hvide flade) – målt med den faktiske farve og den samlede gennemsigtighed.
+LIGHT = ('white', 'grey-25', 'grey-50', 'grey-100', 'blue-50', 'blue-100')
+OUTLINE_JS = """([s,light])=>{const v=document.querySelector(s+' svg'),cs=getComputedStyle(document.documentElement);
+ const bg=light.map(n=>[n,cs.getPropertyValue('--color-'+n).trim()]);
+ const out=[...v.querySelectorAll('[data-f227=outline]')].map(e=>{let op=1,blur=false;
+  for(let x=e;x&&x!==v;x=x.parentElement){const st=getComputedStyle(x);op*=parseFloat(st.opacity||1);if(x!==e&&x.getAttribute('filter'))blur=true}
+  const st=getComputedStyle(e);op*=parseFloat(st.strokeOpacity||1);return {stroke:st.stroke,width:parseFloat(st.strokeWidth),op,blur}});
+ const d=document.createElement('div');document.body.append(d);const hex=bg.map(([n,c])=>{d.style.color=c;return [n,getComputedStyle(d).color]});d.remove();
+ return {out,bg:hex}}"""
+def graphic_contrast(pg, sel):
+    d = pg.evaluate(OUTLINE_JS, [sel, list(LIGHT)])
+    worst = None
+    for o in d['out']:
+        for name, bgc in d['bg']:
+            f, b = rgb(o['stroke']), rgb(bgc)
+            eff = [round(o['op'] * f[i] + (1 - o['op']) * b[i]) for i in range(3)]
+            r = ratio(eff, b)
+            if worst is None or r < worst[0]: worst = (r, name, o)
+    return d['out'], worst
 
 LINES = {'Mandag': 'Velkommen tilbage efter weekenden! Glasset er tomt, og ugen er helt ny.',
          'Tirsdag': 'Godt i gang. Der er så småt kommet noget i glasset.',
@@ -144,15 +171,12 @@ with sync_playwright() as p:
           f'Billedet har en kort beskrivelse til skærmlæsere')
     fonts = pg.evaluate("s=>['h3','.crm-friday-day','.crm-friday-line'].map(x=>getComputedStyle(document.querySelector(s+' '+x)).fontFamily)", card)
     check(all(f.startswith('Inter') for f in fonts), f'Overskrift, dag og linje er Inter ({fonts[0]})')
-    def ratio(fg, bg):
-        def lum(c):
-            v = [int(x) / 255 for x in re.findall(r'\d+', c)[:3]]
-            v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
-            return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
-        a, b = sorted((lum(fg), lum(bg)), reverse=True); return (a + 0.05) / (b + 0.05)
     cols = pg.evaluate("s=>{const c=document.querySelector(s);return [getComputedStyle(c).backgroundColor,...['h3','.crm-friday-day','.crm-friday-line'].map(x=>getComputedStyle(c.querySelector(x)).color)]}", card)
     rs = [ratio(fg, cols[0]) for fg in cols[1:]]
     check(min(rs) >= 4.5, f'Tekstkontrast mindst 4,5:1 ({", ".join(f"{r:.1f}" for r in rs)})')
+    outs, worst = graphic_contrast(pg, card)
+    check(len(outs) == 3 and worst and worst[0] >= 3 and all(o['width'] >= 0.8 and not o['blur'] for o in outs),
+          f'Grafikkontrast: glassets omrids mindst 3:1 mod de lyse baggrunde (laveste {worst[0]:.1f}:1 mod {worst[1]}; {len(outs)} omrids)' if worst else 'Grafikkontrast: glassets omrids findes')
     ctxA.close()
 
     print('4) Fredag og weekend – billede, label og Caveat (krav 12–14 og 17):')
@@ -177,6 +201,9 @@ with sync_playwright() as p:
     a11y = pg.locator(card).aria_snapshot()
     check('Out of |' not in a11y and a11y.count('Out of office') == 1, f'Sedlens tekst læses ikke op særskilt {a11y!r}')
     pg.locator(card).screenshot(path='shots/home_227_weekend.png')
+    outs, worst = graphic_contrast(pg, card)
+    check(len(outs) == 1 and worst and worst[0] >= 3 and not outs[0]['blur'],
+          f'Grafikkontrast: bærbarens omrids mindst 3:1 mod de lyse baggrunde (laveste {worst[0]:.1f}:1 mod {worst[1]})' if worst else 'Grafikkontrast: bærbarens omrids findes')
     print('   Tilbagevenden til fanen:')
     pg.clock.pause_at(z('2026-11-09T07:30:00'))   # tiden springer frem (fanen har været i baggrunden) – uden at køre ventende timere
     before = txt(pg)['day']
