@@ -959,10 +959,14 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
  "Alle" henter listen i bidder à 1.000, mens man ruller (eller med "Hent flere"), og tælleren viser altid, hvor mange der er
  hentet af hvor mange – ingen skjult grænse. Stop standser hentningen; de hentede linjer bliver stående.
  Brug i en liste: const PG=crmPager('<liste>',{bar:<.pmc-pager>,unit:['linje','linjer'],onChange,onMore}); i load(more):
- const tk=PG.begin(more) · offset more?PG.from():offset · limit PG.limit() · if(!PG.ok(tk))return · rows=PG.take(rows,more) ·
- PG.done(total,offset) (ved fejl PG.fail()). */
+ const tk=PG.begin(more) · offset more?PG.from():offset · limit PG.limit() · if(!PG.ok(tk))return · rows=PG.take(rows,more,svar) ·
+ PG.done(total,offset) (ved fejl PG.fail()).
+ Sammenhængende "Alle" (review AFL-224-2): serveren sender databasens ændringsnummer (X-CRM-Rev) med hvert svar ('x' = ændret,
+ mens svaret blev beregnet). En bid tages kun med, hvis nummeret er det samme som ved første bid; ellers er listen ændret mellem
+ bidderne (import, rettelse, status …), og den hentes forfra fra første bid – så ingen linje springes over eller står to gange.
+ Ændres listen igen og igen, standser hentningen efter MAXRE forsøg med en besked; Hent flere starter så forfra. */
 (function(){
-const SIZES=[100,500,1000,'all'],CHUNK=1000,DEF=100;
+const SIZES=[100,500,1000,'all'],CHUNK=1000,DEF=100,MAXRE=3;
 const N=n=>Number(n||0).toLocaleString('da-DK');
 const all={};let prefs={},ready=false;
 const parse=v=>v==='all'?'all':(SIZES.includes(+v)?+v:DEF);
@@ -974,7 +978,8 @@ function mkSel(list,where){const l=document.createElement('label');l.className='
  l.innerHTML='<span class="crm-pager-l" id="'+lid+'">Linjer pr. side</span><select data-pagesize="'+list+'" data-where="'+where+'" aria-labelledby="'+lid+'">'+SIZES.map(v=>'<option value="'+v+'">'+(v==='all'?'Alle':N(v))+'</option>').join('')+'</select>';return l}
 window.crmPager=function(list,{bar,before,unit,onChange,onMore}){
  unit=unit||['linje','linjer'];
- const P={list,size:ready&&prefs[list]?parse(prefs[list]):DEF,rows:[],tok:0,busy:false,more:false,stopped:false,total:0,offset:0,used:false};
+ const P={list,size:ready&&prefs[list]?parse(prefs[list]):DEF,rows:[],tok:0,busy:false,more:false,stopped:false,total:0,offset:0,used:false,
+  rev:null,changed:false,restarts:0,stale:false};
  const nav=bar.querySelector(':scope>div'),btns=nav?nav.querySelectorAll('button'):[],prev=btns[0],next=btns[1];
  bar.classList.add('crm-pager');
  const page=document.createElement('span');page.className='crm-pager-page';if(next)next.before(page);
@@ -989,31 +994,38 @@ window.crmPager=function(list,{bar,before,unit,onChange,onMore}){
  const io='IntersectionObserver' in window?new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))check()},{rootMargin:'0px 0px 600px 0px'}):null;
  if(io)io.observe(bar);
  function render(){const isAll=P.size==='all',n=P.rows.length,t=P.total,u=t===1?unit[0]:unit[1],lim=P.limit();
-  topN.textContent=!P.used?'':!t?'Viser 0 '+unit[1]:isAll?(n>=t?'Viser alle '+N(t)+' '+u:'Viser '+N(n)+' af '+N(t)+' '+u+(P.busy&&P.more?' · henter flere …':'')):
+  topN.textContent=!P.used?'':!t?'Viser 0 '+unit[1]:isAll?(n>=t?'Viser alle '+N(t)+' '+u:'Viser '+N(n)+' af '+N(t)+' '+u+(P.busy&&P.more?' · henter flere …':P.stale?' · listen blev ændret under hentningen – Hent flere henter den forfra':'')):
    'Viser '+N(Math.min(t,P.offset+1))+'–'+N(Math.min(t,P.offset+n))+' af '+N(t)+' '+u;
   const pages=Math.max(1,Math.ceil(t/lim)),pg=Math.min(pages,Math.floor(P.offset/lim)+1);
   page.textContent=isAll?'':'Side '+N(pg)+' af '+N(pages);page.hidden=isAll;
   if(prev)prev.hidden=isAll;if(next)next.hidden=isAll;
-  const left=isAll&&P.used&&n<t;stop.hidden=!(left&&!P.stopped&&io);moreB.hidden=!(left&&(P.stopped||!io));moreB.disabled=P.busy}
+  const left=isAll&&P.used&&(n<t||P.stale);stop.hidden=!(left&&!P.stopped&&io);moreB.hidden=!(left&&(P.stopped||!io));moreB.disabled=P.busy}
  // Bunden af listen er tæt på skærmen? Måles direkte (efter at listen er tegnet), ikke ud fra en ældre måling
  // Listerne ruller i deres egen kasse (.tablewrap): der skal både være rullet tæt på bunden af kassen, og bunden skal være på skærmen
  const near=()=>{if(!bar.isConnected||bar.offsetParent===null)return false;const r=bar.getBoundingClientRect();if(!(r.top<innerHeight+600&&r.bottom>-600))return false;
   return wrap===bar||wrap.scrollHeight<=wrap.clientHeight+1||wrap.scrollTop+wrap.clientHeight>=wrap.scrollHeight-600};
  if(wrap!==bar)wrap.addEventListener('scroll',()=>{if(P.size==='all')check()},{passive:true});
  function check(){setTimeout(()=>{if(P.size==='all'&&!P.busy&&!P.stopped&&P.used&&P.rows.length<P.total&&near()&&onMore)onMore()},0)}
- sels.forEach(s=>s.addEventListener('change',()=>{const v=parse(s.value);if(v===P.size)return;P.size=v;setSel();save(list,v);P.stopped=false;
+ sels.forEach(s=>s.addEventListener('change',()=>{const v=parse(s.value);if(v===P.size)return;P.size=v;setSel();save(list,v);P.stopped=false;P.restarts=0;P.stale=false;
   if(wrap!==bar)wrap.scrollTop=0;   // ny sidestørrelse = første side, øverst i listen
   if(window.CRM_UI)window.CRM_UI.announce('Linjer pr. side: '+(v==='all'?'Alle':N(v))+'. Viser første side.');if(onChange)onChange()}));
  stop.addEventListener('click',()=>{P.stopped=true;render();moreB.focus()});
- moreB.addEventListener('click',()=>{P.stopped=false;render();if(onMore&&!P.busy)onMore()});
+ moreB.addEventListener('click',()=>{P.stopped=false;if(P.stale){P.stale=false;P.restarts=0;render();if(onChange)onChange();return}render();if(onMore&&!P.busy)onMore()});
+ // Listen er ændret mellem to bidder: start forfra fra første bid (højst MAXRE gange i træk, derefter Stop med besked)
+ function restart(){P.restarts++;if(P.restarts>MAXRE){P.stopped=true;P.stale=true;render();if(window.CRM_UI)window.CRM_UI.announce('Listen blev ændret under hentningen. Vælg Hent flere for at hente den forfra.');return}
+  if(window.CRM_UI)window.CRM_UI.announce('Listen blev ændret under hentningen og hentes forfra.');setTimeout(()=>{if(onChange)onChange()},0)}
  Object.assign(P,{
   limit:()=>P.size==='all'?CHUNK:P.size,
   isAll:()=>P.size==='all',
-  begin(more){if(!more){P.tok++;P.rows=[];P.stopped=false}P.busy=true;P.more=!!more;P.used=true;if(more)render();return P.tok},
+  begin(more){if(!more){P.tok++;P.rows=[];P.stopped=false;P.stale=false;P.changed=false}P.busy=true;P.more=!!more;P.used=true;if(more)render();return P.tok},
   from:()=>P.rows.length,
   ok:t=>t===P.tok,
-  take(rows,more){P.rows=more?P.rows.concat(rows||[]):(rows||[]).slice();return P.rows},
-  done(total,offset){P.busy=false;P.more=false;P.total=+total||0;P.offset=P.size==='all'?0:(+offset||0);render();check()},
+  take(rows,more,res){const rv=res&&res.headers?res.headers.get('X-CRM-Rev'):null;
+   if(!more){P.rev=rv;P.rows=(rows||[]).slice();return P.rows}
+   if(rv==null||rv==='x'||rv!==P.rev){P.changed=true;return P.rows}   // ændret siden første bid: bidden bruges ikke
+   P.restarts=0;P.rows=P.rows.concat(rows||[]);return P.rows},
+  done(total,offset){P.busy=false;P.more=false;if(P.changed){P.changed=false;restart();return}
+   P.total=+total||0;P.offset=P.size==='all'?0:(+offset||0);if(P.rows.length>=P.total)P.restarts=0;render();check()},
   fail(){P.busy=false;P.more=false;render()},
   _pref(){const v=prefs[list]!=null?parse(prefs[list]):DEF;if(v===P.size)return;P.size=v;setSel();if(P.used&&onChange){P.stopped=false;onChange()}},
   top,bar,sels});
@@ -1470,7 +1482,7 @@ function pmcEnsureLoaded(){if(window.pmcLoadedOnce||window.pmcLoadPending>0)retu
 async function pmcLoad(more){window.pmcLoadPending=(window.pmcLoadPending||0)+1;try{return await pmcLoadInner(more===true)}finally{window.pmcLoadPending--}}
 async function pmcLoadInner(more){const tk=pmcPG.begin(more);   // #222 del 2: more = næste bid ved Linjer pr. side = Alle
  const q=new URLSearchParams({q:pmcEl('pmcSearch').value,owner:pmcEl('pmcOwner').value,expiry:pmcEl('pmcExpiry').value,ea:pmcEl('pmcEa').value,from:pmcEl('pmcDateFrom').value,to:pmcEl('pmcDateTo').value,offset:more?pmcPG.from():pmcOffset,limit:pmcPG.limit(),...pmcExtraParams()});
- try{const r=await fetch('/api/pmc?'+q),d=await r.json();if(!pmcPG.ok(tk))return;if(!r.ok)throw Error(d.error||'Kunne ikke hente PMC-data');window.pmcLoadedOnce=true;d.rows=pmcPG.take(d.rows,more);
+ try{const r=await fetch('/api/pmc?'+q),d=await r.json();if(!pmcPG.ok(tk))return;if(!r.ok)throw Error(d.error||'Kunne ikke hente PMC-data');window.pmcLoadedOnce=true;d.rows=pmcPG.take(d.rows,more,r);
  pmcTotal=d.total;pmcCurrentRows=d.rows;const imported=d.import;if(window.crmDkShown)window.crmDkShown('pmc',window.pmcDk,d.total);   // #208
  pmcEl('pmcImportStatus').textContent=imported?`${imported.filename} · ${imported.row_count.toLocaleString('da-DK')} linjer · importeret ${imported.imported}`:'Ingen PMC-fil indlæst endnu';
  pmcEl('pmcStats').innerHTML=imported?`<div class="pmc-stat"><small>PMC-linjer</small><b>${imported.row_count.toLocaleString('da-DK')}</b></div><div class="pmc-stat"><small>Kunder</small><b>${d.customers.toLocaleString('da-DK')}</b></div><div class="pmc-stat"><small>Fundet med filtre</small><b>${d.total.toLocaleString('da-DK')}</b></div>${d.ea_total?`<div class="pmc-stat" title="Linjer under en Cisco EA (EA-subscription, Related Subscription ID, EAEMB eller True Forward). Vælg ‘Vis også linjer under EA’ for at se dem."><small>Under EA${pmcEl('pmcEa').value===''?' (skjult)':''}</small><b>${d.ea_total.toLocaleString('da-DK')}</b></div>`:''}`:'';
@@ -1669,7 +1681,7 @@ async function subLoad(keepSel,more){if(!window.CRM_UI){setTimeout(()=>subLoad(k
  subEl('subListRegion').setAttribute('aria-busy','true');
  const args=subArgs({offset:String(more?subPG.from():subOffset),limit:String(subPG.limit()),...(window.subCF?subCF.params():{})});
  try{const r=await fetch('/api/subscriptions?'+args);const d=await r.json();if(seq!==subSeq||!subPG.ok(tk))return;if(!r.ok)throw Error(d.error||'Hentning fejlede');
-  d.rows=subPG.take(d.rows,more);subData=d;subLast=d.rows;const vis=new Set(d.rows.map(x=>x.sub_id));for(const k of [...subSel])if(!vis.has(k))subSel.delete(k);   // ingen skjulte markeringer
+  d.rows=subPG.take(d.rows,more,r);subData=d;subLast=d.rows;const vis=new Set(d.rows.map(x=>x.sub_id));for(const k of [...subSel])if(!vis.has(k))subSel.delete(k);   // ingen skjulte markeringer
   subRender(d)}
  catch(e){if(seq!==subSeq)return;subPG.fail();
   // #161: er detaljerne åbne, bevares listen og detaljerne (fokus og ikke-gemt tekst); fejlen vises under listen
@@ -2094,7 +2106,7 @@ window.ccwrLoad=async function(view,more){
   const sig=JSON.stringify(d.raw_cols||[]);
   if(!S.built||S.sig!==sig){const again=S.built,keep=again?{v:Object.fromEntries(CC_FILTERS.map(f=>[f,val(f)])),f:{...(S.cf?S.cf.f:{})},sort:{...(S.cf?S.cf.sort:{col:'',dir:''})}}:null;
    S.sig=sig;build(view,d.raw_cols||[],keep);if(again)return ccwrLoad(view)}   // samme linjer – siden bevares
-  if(!pg){pg=S.pg;tk=pg.begin(false)}d.rows=pg.take(d.rows,more);if(more)d.offset=0;
+  if(!pg){pg=S.pg;tk=pg.begin(false)}d.rows=pg.take(d.rows,more,r);if(more)d.offset=0;
   S.total=d.total;
   fillSelect($c(id('status')),d.statuses,'Alle statusser');fillSelect($c(id('level')),d.levels,CFG[cat].levelAll);fillSelect($c(id('subtype')),d.subtypes||[],'Alle produktgrupper');
   const st=d.stats,cards=[['Linjer i seneste eksport',st.lines],[S.scope?'Selskaber i visningen':'Kunder i visningen',st.customers],['Udløber inden 90 dage',st.expiring_90]];
@@ -2292,7 +2304,7 @@ window.eaLoad=async function(more){
  more=more===true;const pg=st.pg,tk=pg.begin(more);   // #222 del 2: more = næste bid ved Linjer pr. side = Alle
  const box=$e('ea2Cards');if(!more)box.innerHTML='<p class="hint">Analyserer licenser, enheder, subscriptions og PMC …</p>';
  try{const qp=new URLSearchParams(params());qp.set('limit',pg.limit());if(more)qp.set('offset',pg.from());
-  const r=await fetch('/api/ea2?'+qp);const d=await r.json();if(!pg.ok(tk))return;if(!r.ok)throw Error(d.error||'Kunne ikke hente EA-data');d.customers=pg.take(d.customers,more);if(more)d.offset=0;st.data=d;
+  const r=await fetch('/api/ea2?'+qp);const d=await r.json();if(!pg.ok(tk))return;if(!r.ok)throw Error(d.error||'Kunne ikke hente EA-data');d.customers=pg.take(d.customers,more,r);if(more)d.offset=0;st.data=d;
   fill('ea2Owner',d.people,'Hele teamet');fill('ea2Status',d.statuses,'Alle EA-statusser');
   const by=d.summary.by_type,act=activeQuick();
   const cards=[['all','Koncerner analyseret',d.summary.customers_analysed,'Vis alle kandidater'],['all','Kandidater med filtrene',d.summary.candidates,'Vis alle kandidater'],['has','Har allerede EA',d.summary.with_ea,'Vis koncerner med eksisterende EA (fornyelse/udvidelse)'],
@@ -2680,7 +2692,7 @@ function rowHtml(x,d){const ca=typeof canonicalAgent==='function'?canonicalAgent
  '<td><textarea class="sub-edit" data-id="'+esc(x.sub_id)+'" data-field="notice" rows="2" style="min-width:240px">'+esc(x.notice)+'</textarea></td><td>'+esc(x.po)+'</td></tr>'}
 async function subsLoad(more){const rows=E('kcsRows');if(!rows||!S.pg)return;more=more===true;const pg=S.pg,tk=pg.begin(more);   // #222 del 2
  try{const r=await fetch('/api/subscriptions?'+new URLSearchParams({...subsArgs(),offset:String(more?pg.from():S.offset),limit:String(pg.limit()),...(S.cf?S.cf.params():{})}));const d=await r.json();if(!pg.ok(tk)||pg!==S.pg)return;if(!r.ok)throw Error(d.error||'Hentning fejlede');
-  d.rows=pg.take(d.rows,more);S.total=d.total;
+  d.rows=pg.take(d.rows,more,r);S.total=d.total;
   E('kcsStats').innerHTML=[['Subscriptions',d.stats.total,'total'],['Booket',d.stats.booked,'booked'],['I gang',d.stats.in_progress,'in_progress'],['Fravalgt',d.stats.declined,'declined'],['Ikke håndteret',d.stats.unhandled,'unhandled'],['Cancelled',d.stats.cancelled,'cancelled'],['Expired',d.stats.expired,'expired']].map(([a,b,k])=>'<button type="button" class="pmc-stat sub-card" data-card="'+k+'" aria-pressed="'+(S.card===k)+'" title="Vis de '+b+' subscriptions bag tallet"><b>'+b+'</b><small>'+a+'</small></button>').join('')+
    '<button type="button" data-card="focus" class="pmc-stat sub-focus-card sub-card" aria-pressed="'+(S.card==='focus')+'" title="Vis kritiske subscriptions"><b>'+d.focus_total+'</b><small>⚠ Kræver handling · 30 dage</small><small>'+d.focus_expired_total+' udløbet · '+d.focus_next30_total+' næste 30 dage</small></button>';
   E('kcsDeclined').checked=S.declined;
@@ -3276,7 +3288,7 @@ async function load(more){more=more===true;const tk=PG.begin(more);   // #222 de
  // v1.21.3: kun den nyeste søgning må vise sit resultat – en ældre, langsommere søgning afbrydes og ignoreres
  const my=S.seq=(S.seq||0)+1;if(S.ctl)S.ctl.abort();const ctl=S.ctl=new AbortController();
  try{const a0=args();a0.set('limit',PG.limit());if(more)a0.set('offset',PG.from());const r=await fetch('/api/renewal?'+a0,{signal:ctl.signal}),d=await r.json();if(my!==S.seq||!PG.ok(tk))return;if(!r.ok)throw Error(d.error||'Hentning fejlede');S.loaded=true;
-  d.rows=PG.take(d.rows,more);if(more)d.offset=0;if(S.build&&d.build&&S.build!==d.build)S.sel.clear();
+  d.rows=PG.take(d.rows,more,r);if(more)d.offset=0;if(S.build&&d.build&&S.build!==d.build)S.sel.clear();
   const qNow=a0.get('q')||'';if(S.shownQ!==undefined&&S.shownQ!==qNow)S.sel.clear();S.shownQ=qNow;   /* ny søgning: ingen gamle markeringer */
   S.build=d.build||'';S.multi=d.multi||null;renderMulti(d.multi);S.total=d.total;S.rows=d.rows;S.statuses=d.statuses||[];
   S.vc=d.vcounts||null;S.vcMe=d.vcounts_me||null;renderTabs();renderCards();renderFix();renderKat();renderKpis();
@@ -3431,7 +3443,7 @@ const E=id=>document.getElementById(id),H=s=>String(s??'').replace(/[&<>"']/g,c=
 const S={offset:0,total:0,sort:'end',dir:'',timer:null};
 const D=(iso,raw)=>H(iso?iso.slice(8,10)+'-'+iso.slice(5,7)+'-'+iso.slice(0,4):raw);   // #161: læsbar dato (fx et Excel-serietal); ellers arkets egen værdi
 async function load(more){more=more===true;const tb=E('ssRows'),tk=PG.begin(more);   // #222 del 2: more = næste bid ved Alle
- try{const r=await fetch('/api/subscriptions/sheet?'+new URLSearchParams({q:E('ssQ').value,offset:more?PG.from():S.offset,limit:PG.limit(),sort:S.sort,dir:S.dir})),d=await r.json();if(!PG.ok(tk))return;if(!r.ok)throw Error(d.error||'Hentning fejlede');S.total=d.total;d.rows=PG.take(d.rows,more);
+ try{const r=await fetch('/api/subscriptions/sheet?'+new URLSearchParams({q:E('ssQ').value,offset:more?PG.from():S.offset,limit:PG.limit(),sort:S.sort,dir:S.dir})),d=await r.json();if(!PG.ok(tk))return;if(!r.ok)throw Error(d.error||'Hentning fejlede');S.total=d.total;d.rows=PG.take(d.rows,more,r);
  E('ssMeta').textContent=d.meta&&d.meta.filename?'Fil: '+d.meta.filename+' · indlæst '+String(d.meta.imported).replace('T',' ').slice(0,16)+'.':'Intet ark gemt endnu – indlæs jeres subscription-Excel under Subscriptions-overblikket.';
  tb.innerHTML=d.rows.length?d.rows.map(x=>'<tr><td>'+H(x.customer)+'</td><td>'+H(x.sub_id)+'</td><td>'+H(x.offer)+'</td><td>'+H(x.agent)+'</td><td>'+H(x.status)+'</td><td>'+H(x.notice)+'</td><td>'+D(x.renewal_iso,x.renewal)+'</td><td>'+D(x.end_iso,x.end)+'</td><td>'+H(x.monthly)+'</td><td>'+H(x.currency)+'</td><td>'+H(x.po)+'</td></tr>').join(''):'<tr><td colspan="11">Ingen rækker.</td></tr>';
  E('ssCount').textContent=d.total.toLocaleString('da-DK')+' rækker';E('ssPrev').disabled=S.offset<=0;E('ssNext').disabled=S.offset+PG.limit()>=S.total;PG.done(d.total,S.offset);
@@ -5987,11 +5999,11 @@ window.crmDkPreviewHtml=res=>{if(!res)return '';const many=(res.k1||[]).length+(
   const rows=$('qsRows'),ncol=QS_COLS.length;
   if(!more){rows.dataset.state='loading';rows.innerHTML='<tr class="crm-state-row"><td colspan="'+ncol+'" class="crm-state" role="status">Henter QS-linjer … Det kan tage lidt tid med mange linjer.</td></tr>'}
   const args=new URLSearchParams({q:$('qsQ2').value.trim(),match:$('qsMatch').value,expiry:$('qsExpiry').value,offset:String(more?S.pg.from():S.offset),limit:String(S.pg.limit()),...S.cf.params()});
-  let d;
-  try{const r=await fetch('/api/qs/lines?'+args);d=await r.json();if(!r.ok)throw Error(d.error||'Hentning fejlede')}
+  let d,r;
+  try{r=await fetch('/api/qs/lines?'+args);d=await r.json();if(!r.ok)throw Error(d.error||'Hentning fejlede')}
   catch(err){if(my!==S.busy)return;S.pg.fail();if(more){CRM_UI.announce('Flere QS-linjer kunne ikke hentes: '+err.message);return}$('qsMsg').innerHTML='';rows.dataset.state='error';rows.innerHTML='<tr class="crm-state-row"><td colspan="'+ncol+'" class="crm-state" role="alert"><div class="qs-err">QS-listen kunne ikke hentes. <button type="button" class="linkbtn" data-qs-act="retry">Prøv igen</button></div></td></tr>';$('qsCount').textContent='';return}
   if(my!==S.busy||!S.pg.ok(tk))return;
-  d.rows=S.pg.take(d.rows,more);if(more)d.offset=0;
+  d.rows=S.pg.take(d.rows,more,r);if(more)d.offset=0;
   const body=$('qsBody'),msg=$('qsMsg');
   if(!d.import){body.hidden=true;$('qsImpMeta').textContent='';
    rows.dataset.state='ready';msg.innerHTML='<div class="qs-empty"><b>Der er ingen QS-data endnu.</b> QS-listen viser linjerne fra QS-filen, når den er importeret.<p>'+(isAdmin()?'<button type="button" class="secondary" data-qs-act="import">Gå til import</button>':'Bed en administrator om at importere QS-filen.')+'</p></div>';return}

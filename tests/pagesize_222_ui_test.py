@@ -4,6 +4,8 @@ Kontrollerer med 1.230 opdigtede linjer: standard 100 på alle lister (bjælke o
 og bevarer søgning, Alle henter i bidder à 1.000 mens man ruller ("Viser 1.000 af 1.230" → "Viser alle 1.230"), Forrige/Næste
 skjult ved Alle, Stop og Hent flere, valget gemt pr. profil og liste (også efter genindlæsning; andre lister og andre profiler
 urørte), "Markér alle" i Fornyelsesoverblikket rammer kun de viste linjer, PMC-arket og Subscriptions-arket, tastatur og 375 px.
+Review AFL-224-2 (P2): ændres det filtrerede datasæt mellem to bidder ved Alle (ny CCW-R-import, der fjerner linjer og
+tilføjer nye foran i sorteringen), hentes listen forfra, så ingen linje springes over eller står to gange (X-CRM-Rev).
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE … A/S; Anna = administrator, Bo = Renewal). Kør fra repo-roden: python tests/pagesize_222_ui_test.py"""
 import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
@@ -52,11 +54,16 @@ print('0) Opdigtede data:')
 emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['employees']}
 call('POST', '/api/users/access', {'id': emps[ADMIN], 'teams': ['renewal'], 'is_admin': True}, ADMIN)
 call('POST', '/api/users/access', {'id': emps[REN], 'teams': ['renewal'], 'is_admin': False, 'reset': True}, ADMIN)
-svc = book('LineDetails', [{'Product /Offer Name': 'C9300-24P', 'Subscription ID/Contract Number': '9%07d' % n, 'Status': 'ACTIVE', 'End Date': D(v[1]).strftime('%d-%b-%Y'),
-                            'PAK/Serial Number': 'FPGS%05d' % n, 'Instance Number': INST(n), 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT',
-                            'End Customer ID': '9%04d' % (n // 10), 'End Customer Name': v[0], 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'} for n, v in L.items()], HDR, 4)
-st1, pv = call('POST', '/api/ccwr/preview', raw=svc, profile=ADMIN, headers={'X-Filename': 'svc.xlsx'})
-st2, _ = call('POST', '/api/ccwr/confirm', {'token': pv.get('token'), 'filename': 'svc.xlsx', 'force_category': 'service'}, ADMIN)
+def svc_line(n, cust, days, serial=None, inst=None, contract=None):
+    return {'Product /Offer Name': 'C9300-24P', 'Subscription ID/Contract Number': contract or '9%07d' % n, 'Status': 'ACTIVE', 'End Date': D(days).strftime('%d-%b-%Y'),
+            'PAK/Serial Number': serial or 'FPGS%05d' % n, 'Instance Number': inst or INST(n), 'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT',
+            'End Customer ID': '9%04d' % (n // 10), 'End Customer Name': cust, 'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
+svc = book('LineDetails', [svc_line(n, v[0], v[1]) for n, v in L.items()], HDR, 4)
+def ccwr_import(data, name):
+    a, pv = call('POST', '/api/ccwr/preview', raw=data, profile=ADMIN, headers={'X-Filename': name})
+    b, _ = call('POST', '/api/ccwr/confirm', {'token': pv.get('token'), 'filename': name, 'force_category': 'service'}, ADMIN)
+    return a, b
+st1, st2 = ccwr_import(svc, 'svc.xlsx')
 PH = list(qs.HEADERS.values()) + ['Kommentar', 'Status på kunden', 'Tilbuds nr.']
 pmcx = book('Data', [{'TableName': 'Service', '[D Item Name]': 'C9300-24P', 'SerieNummer': 'FPGS%05d' % n, 'InstansId': INST(n), 'D Service Level': 'SNT',
                       '[D Item End Date]': xd(D(v[1])), 'Debitor Navn': v[0], 'Service Ansvarlig': v[2], 'KAM': '', 'Servicetilstand': 'Tilvalgt',
@@ -74,6 +81,22 @@ check(call('GET', '/api/me/pagesize', profile=ADMIN)[1].get('sizes') == {}, 'Int
 api = call('GET', '/api/ccwr?' + urllib.parse.urlencode({'category': 'service', 'offset': 0, 'limit': 500}), profile=ADMIN)[1]
 api_bad = call('GET', '/api/ccwr?' + urllib.parse.urlencode({'category': 'service', 'offset': 0, 'limit': 5000}), profile=ADMIN)[1]
 check(len(api['rows']) == 500 and api['total'] == NL and len(api_bad['rows']) == 50, f"Serveren: limit 500 giver 500; et ukendt antal giver den gamle side på 50 ({len(api['rows'])}/{len(api_bad['rows'])})")
+def rev_of(path):
+    req = urllib.request.Request(B + path, headers={'X-CRM-Token': TOKEN})
+    with op.open(req, timeout=300) as r: return r.headers.get('X-CRM-Rev')
+Q1000 = '/api/ccwr?' + urllib.parse.urlencode({'category': 'service', 'offset': 0, 'limit': 1000})
+r1, r2 = rev_of(Q1000), rev_of(Q1000.replace('offset=0', 'offset=1000'))
+call('POST', '/api/me/pagesize', {'list': 'qs', 'size': 500}, ADMIN); r3 = rev_of(Q1000); call('POST', '/api/me/pagesize', {'list': 'qs', 'size': 100}, ADMIN)
+check(r1 and r1 != 'x' and r1 == r2 and r3 not in (None, 'x', r1), f'Serveren: ændringsnummeret (X-CRM-Rev) er ens for to bidder uden ændring og skifter efter en gemt ændring ({r1}/{r2}/{r3})')
+LISTS = {'Fornyelsesoverblik': '/api/renewal?limit=1000', 'PMC-ark': '/api/pmc?offset=0&limit=1000', 'Cisco Service': Q1000,
+         'Subscriptions-overblik': '/api/subscriptions?window=all&offset=0&limit=1000', 'Subscriptions-ark': '/api/subscriptions/sheet?offset=0&limit=1000',
+         'QS-listen': '/api/qs/lines?offset=0&limit=1000', 'EA-listen': '/api/ea2?offset=0&limit=1000'}
+stable = {}
+for nm, u in LISTS.items():
+    rev_of(u)   # første kald må gerne bygge listen (fx overblikket efter import)
+    stable[nm] = (rev_of(u), rev_of(u))
+check(all(a == b and a not in (None, 'x') for a, b in stable.values()),
+      f'Hentning af en liste ændrer ikke selv databasen – ændringsnummeret er stabilt på alle listernes ruter (de ni lister bruger disse) ({stable})')
 
 with sync_playwright() as p:
     br = p.chromium.launch()
@@ -149,6 +172,47 @@ with sync_playwright() as p:
     check(pg.locator(SVC).count() == 1000, 'Efter Stop hentes der ikke flere ved rulning')
     pg.click('.crm-pagebar[data-pagebar="ccwr_service"] .crm-pagebar-more'); wait_n(SVC, NL)
     check(bar('ccwr_service')['top'] == 'Viser alle 1.230 linjer', 'Hent flere henter resten')
+
+    print('4b) Alle – datasættet ændres mellem to bidder (review AFL-224-2):')
+    SER = re.compile(r'FPG[SN]\d{5}')
+    shown = lambda: [(SER.search(t) or [None])[0] for t in pg.eval_on_selector_all(SVC, 'x=>x.map(r=>r.textContent)')]
+    def api_all():
+        out, off = [], 0
+        while True:
+            d = call('GET', '/api/ccwr?' + urllib.parse.urlencode({'category': 'service', 'offset': off, 'limit': 1000}), profile=ADMIN)[1]
+            out += d['rows']; off += 1000
+            if off >= d['total']: return out, d['total']
+    key = lambda r: (SER.search(json.dumps(r)) or [None])[0]
+    pg.evaluate('window.scrollTo(0,0)')
+    pick('ccwr_service', 'top', '500'); wait_n(SVC, 500); pick('ccwr_service', 'top', 'all'); wait_n(SVC, 1000)
+    pg.click('.crm-pagebar[data-pagebar="ccwr_service"] .crm-pagebar-stop')
+    before = shown()
+    # Ny import: 10 af de viste linjer forsvinder, og 30 nye linjer med tidligere slutdato kommer FORAN i sorteringen (netto +20)
+    gone = set(range(0, 200, 20))
+    NEW = 30
+    changed = [svc_line(n, v[0], v[1]) for n, v in L.items() if n not in gone] + \
+              [svc_line(5000 + k, 'TESTKUNDE NY %02d PG A/S' % k, 3, serial='FPGN%05d' % k, inst=str(7950000 + k), contract='8%07d' % k) for k in range(NEW)]
+    c1, c2 = ccwr_import(book('LineDetails', changed, HDR, 4), 'svc2.xlsx')
+    full, tot2 = api_all()
+    exp = [key(r) for r in full]
+    naive = before + [key(r) for r in call('GET', '/api/ccwr?' + urllib.parse.urlencode({'category': 'service', 'offset': 1000, 'limit': 1000}), profile=ADMIN)[1]['rows']]
+    check((c1, c2) == (200, 200) and tot2 == NL - len(gone) + NEW and len(set(exp)) == tot2,
+          f'Ændret datasæt indlæst mellem bidderne: {tot2} linjer ({c1}/{c2})')
+    check(len(naive) != len(set(naive)) or set(naive) != set(exp),
+          f'Uden beskyttelse ville offset-hentningen give dobbelte/manglende linjer ({len(naive) - len(set(naive))} dobbelte, {len(set(exp) - set(naive))} mangler)')
+    reqs.clear()
+    pg.click('.crm-pagebar[data-pagebar="ccwr_service"] .crm-pagebar-more')
+    pg.wait_for_function("document.querySelectorAll(%s).length>=1000" % json.dumps(SVC), timeout=60000); pg.wait_for_timeout(800)
+    pg.eval_on_selector('#ccwr_service_next', 'e=>{const b=e.closest(".pmc-pager"),w=b.previousElementSibling;b.scrollIntoView();w.scrollTop=w.scrollHeight}')
+    wait_n(SVC, tot2); pg.wait_for_timeout(600)
+    got = shown()
+    check(any('offset=0' in u and 'limit=1000' in u for u in reqs), 'Ændringen opdages, og listen hentes forfra fra første bid')
+    check(len(got) == tot2 and len(set(got)) == tot2, f'Ingen dobbelte linjer efter ændringen ({len(got)} rækker, {len(set(got))} forskellige)')
+    check(set(got) == set(exp) and got == exp, f'Ingen linjer sprunget over: præcis serverens {tot2} linjer i samme rækkefølge ({len(set(exp) - set(got))} mangler)')
+    check(not any(k in got for k in ('FPGS%05d' % n for n in gone)) and all('FPGN%05d' % k in got for k in range(NEW)), 'Fjernede linjer er væk, og de nye linjer står i listen')
+    check(bar('ccwr_service')['top'] == 'Viser alle %s linjer' % f'{tot2:,}'.replace(',', '.'), f"Tælleren: {bar('ccwr_service')['top']!r}")
+    r1, r2 = ccwr_import(svc, 'svc.xlsx')
+    check((r1, r2) == (200, 200) and api_all()[1] == NL, f'De oprindelige {NL} linjer er indlæst igen til resten af testen')
 
     print('5) Gemt pr. liste – også efter genindlæsning:')
     pg.reload(); pg.wait_for_timeout(1000); open_panel('#ciscoServicePanel', svc_ready); pg.wait_for_timeout(800)
