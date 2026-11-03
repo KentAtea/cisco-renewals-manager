@@ -69,20 +69,24 @@ def _act(items, today, unit):
 # kunder i den rækkefølge, deres første linje i valget står i grundlaget = 'pos'). Testen i tests/home_222_del1_test.py
 # sammenligner med _act's egne lister.
 ACT_ALL_FIELDS = ('customer', 'none', 'in_progress', 'first_none', 'first_in_progress', 'overdue_none', 'overdue_in_progress',
-                  'value_none', 'value_in_progress', 'pos_none', 'pos_in_progress')
+                  'value_none', 'value_in_progress', 'pos_none', 'pos_in_progress', 'value_both')
+# Review AFL-223-5 (P2): 'value_both' er kundens værdi for "begge valgt" lagt sammen linje for linje i grundlagets datoorden –
+# præcis som _act gør. Siden må aldrig lægge de to delsummer sammen (flydende afrunding kan give en anden sum og dermed en
+# anden rækkefølge, når værdierne ligger meget tæt).
 
 
 def _act_all(base, today):
     groups = collections.OrderedDict()
     for i, x in enumerate(base):
         cat = _cat(x)
-        g = groups.setdefault(x['customer'], [x['customer'], 0, 0, '', '', 0, 0, 0.0, 0.0, -1, -1])
+        g = groups.setdefault(x['customer'], [x['customer'], 0, 0, '', '', 0, 0, 0.0, 0.0, -1, -1, 0.0])
         k = 0 if cat == 'none' else 1
         if not g[1 + k]:
             g[3 + k], g[9 + k] = x['date'].isoformat(), i
         g[1 + k] += 1
         g[5 + k] += x['date'] < today
         g[7 + k] += x.get('value') or 0.0
+        g[11] += x.get('value') or 0.0
     return {'fields': ACT_ALL_FIELDS, 'rows': list(groups.values())}
 
 

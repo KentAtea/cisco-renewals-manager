@@ -75,7 +75,7 @@ def allnames(h, pick):
         n = sum(r[ix[c]] for c in cats)
         if n:
             out.append((-(sum(r[ix['overdue_' + c]] for c in cats) > 0), min(r[ix['first_' + c]] for c in cats if r[ix[c]]),
-                        -sum(r[ix['value_' + c]] for c in cats), min(r[ix['pos_' + c]] for c in cats if r[ix[c]]), r[ix['customer']]))
+                        -(r[ix['value_both']] if len(cats) > 1 else r[ix['value_' + cats[0]]]), min(r[ix['pos_' + c]] for c in cats if r[ix[c]]), r[ix['customer']]))
     return [x[-1] for x in sorted(out)]
 top = lambda h, pick: [g['customer'] for g in h['act']['renewal'][pick]['customers']]
 R = H_TEAM['act']['renewal']['both']

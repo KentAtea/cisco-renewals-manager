@@ -2330,8 +2330,10 @@ let ACT_OPEN=false;
 const pyRound=v=>{const f=Math.floor(v),d=v-f;return d>0.5?f+1:d<0.5?f:(f%2===0?f:f+1)};
 function actAllRows(A,cats){const R=A&&A.all;if(!R)return null;const ix=Object.fromEntries(R.fields.map((f,i)=>[f,i]));
  const out=[];for(const r of R.rows){const g={customer:r[ix.customer],n:0,none:0,in_progress:0,overdue:0,value:0,first:'',pos:Infinity};
-  for(const c of cats){const n=r[ix[c]];if(!n)continue;g[c]=n;g.n+=n;g.overdue+=r[ix['overdue_'+c]];g.value+=r[ix['value_'+c]];const f=r[ix['first_'+c]];
+  for(const c of cats){const n=r[ix[c]];if(!n)continue;g[c]=n;g.n+=n;g.overdue+=r[ix['overdue_'+c]];g.value=r[ix['value_'+c]];const f=r[ix['first_'+c]];
    if(!g.first||f<g.first)g.first=f;g.pos=Math.min(g.pos,r[ix['pos_'+c]])}
+  // Review AFL-223-5: begge valgt = serverens egen sum (lagt sammen linje for linje i datoorden), aldrig summen af delsummerne
+  if(cats.length>1)g.value=r[ix.value_both];
   if(g.n)out.push(g)}
  out.sort((a,b)=>((b.overdue>0)-(a.overdue>0))||(a.first<b.first?-1:a.first>b.first?1:0)||(b.value-a.value)||(a.pos-b.pos));
  return out.map(g=>({customer:g.customer,n:g.n,none:g.none,in_progress:g.in_progress,overdue:g.overdue,value:pyRound(g.value),first:g.first}))}

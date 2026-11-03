@@ -68,6 +68,31 @@ for label, its in datasets():
     check(all(want[p][:12] == [[g['customer'], g['n'], g['none'], g['in_progress'], g['overdue'], g['value'], g['first']] for g in A[p]['customers']] for p in CATS),
           f'{label}: serverens top 12 = begyndelsen af den fulde liste')
 
+print('2b) Review AFL-223-5: blandede statusser og decimalværdier – udfoldet liste = serverens rækkefølge:')
+# X: Ikke behandlet 0,1 · I gang 0,1 · Ikke behandlet 1,1 (i datoorden) – serverens sum er 1,3, men delsummerne lagt sammen giver
+# 1,3000000000000003. Y har én linje på 1,3 og samme første dato og står først i grundlaget. Serveren: Y før X (lige værdi ->
+# grundlagets rækkefølge). Lagde siden delsummerne sammen, kom X forkert først.
+check((0.1 + 0.1) + 1.1 != (0.1 + 1.1) + 0.1, 'Forudsætning: summen afhænger af rækkefølgen (flydende tal)')
+mix = [it('TESTKUNDE Y A/S', 5, 'none', 1.3), it('TESTKUNDE X A/S', 5, 'none', 0.1), it('TESTKUNDE X A/S', 6, 'in_progress', 0.1),
+       it('TESTKUNDE X A/S', 7, 'none', 1.1)]
+rnd2 = random.Random(2235)
+for c in range(60):   # flere kunder med blandede statusser og værdier med decimaler, tæt på hinanden
+    for k in range(rnd2.randint(2, 5)):
+        mix.append(it('TESTKUNDE M%02d A/S' % c, rnd2.choice([-3, 2, 2, 9]), rnd2.choice(['none', 'in_progress']), rnd2.choice([0.1, 0.2, 0.3, 1.1, 0.7, 2.675, 0.15])))
+F = full(mix)
+order = [g['customer'] for g in F['both']['customers']]
+check(order.index('TESTKUNDE X A/S') == order.index('TESTKUNDE Y A/S') + 1, 'Serveren: Y lige før X (lige værdi, grundlagets rækkefølge)')
+A = home._act(mix, T, 'lines')
+ix = {f: i for i, f in enumerate(A['all']['fields'])}
+rx = next(r for r in A['all']['rows'] if r[0] == 'TESTKUNDE X A/S')
+check(rx[ix['value_both']] == 1.3 and rx[ix['value_none']] + rx[ix['value_in_progress']] != 1.3,
+      'value_both = serverens sum i datoorden (1,3) – summen af delsummerne ville afvige')
+if node and src:
+    prog = src + '\nconst A=' + json.dumps({'all': A['all']}) + ';const C=' + json.dumps(CATS) + ';const o={};for(const p in C)o[p]=actAllRows(A,C[p]).map(g=>[g.customer,g.n,g.none,g.in_progress,g.overdue,g.value,g.first]);console.log(JSON.stringify(o))'
+    got = json.loads(subprocess.run([node, '-e', prog], capture_output=True, text=True, check=True).stdout)
+    want = {p: [[g['customer'], g['n'], g['none'], g['in_progress'], g['overdue'], g['value'], g['first']] for g in F[p]['customers']] for p in CATS}
+    check(got == want, 'Sidens udfoldede liste har præcis serverens rækkefølge og tal for alle tre statusvalg')
+
 print('3) Svarstørrelse (review AFL-223-2):')
 rnd = random.Random(5)
 big = []
