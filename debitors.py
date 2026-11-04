@@ -188,6 +188,70 @@ def load_cards(c):
     return debs, aliases
 
 
+def _account_name(name):
+    """#228: et kontonavn sammenlignes med kortets navne uden forskel på store/små bogstaver og mellemrum – ingen lighed."""
+    return ' '.join(str(name or '').casefold().split())
+
+
+def account_cards(c, rows):
+    """#228 (ejerens beslutning 5, 03-11-2026): Cisco-konto (End Customer ID) -> kundekort, KUN når kunden er sikkert genkendt.
+
+    * Debitornummer: kontoens linjer, der er sikkert matchet til QS på instans/serie (r['qs_id'] fra qs.overlay), giver
+      kontoens debitornummer. Flere forskellige numre på samme konto -> ingen kobling. Et nummer, der ikke er knyttet til et
+      kundekort (fx i køen), -> ingen kobling.
+    * Alias: kontonavnet er præcis et af kundekortets kendte navne – Debitor Navn på et af kortets debitornumre eller et aktivt
+      alias på kortet. Navnet skal høre til netop ét kort. Navnelighed (stavefejl) giver aldrig en kobling.
+    * Peger kontoen på flere kort (fx debitornummer på ét kort og alias på et andet), kobles intet.
+    Skriver intet. Returnerer {customer_id: kortets nøgle}."""
+    debs, aliases = load_cards(c)
+    deb_card, name_cards = {}, collections.defaultdict(set)
+    for gk, dl in debs.items():
+        for d in dl:
+            deb_card[d['no']] = gk
+            if _account_name(d['name']):
+                name_cards[_account_name(d['name'])].add(gk)
+    for gk, al in aliases.items():
+        for a in al:
+            if _account_name(a['name']):
+                name_cards[_account_name(a['name'])].add(gk)
+    qno = {}
+    if any(r.get('qs_id') for r in rows):
+        try:
+            qno = {r[0]: clean_no(r[1]) for r in c.execute('SELECT id,debitor_no FROM qs_lines')}
+        except sqlite3.OperationalError:
+            qno = {}
+    acc = {}
+    for r in rows:
+        cid = str(r.get('customer_id') or '').strip()
+        if r.get('src') != 'cisco' or not cid:
+            continue
+        a = acc.setdefault(cid, (set(), set()))
+        no = qno.get(r.get('qs_id')) if r.get('qs_id') else ''
+        if no:
+            a[0].add(no)
+        if _account_name(r.get('customer')):
+            a[1].add(_account_name(r.get('customer')))
+    out = {}
+    for cid, (nos, names) in acc.items():
+        if len(nos) > 1:
+            continue                       # flere debitornumre på samme konto -> ingen kobling
+        cards = set()
+        if nos:
+            no = next(iter(nos))
+            if no not in deb_card:
+                continue                   # nummeret er ikke på et kundekort (kunden er ikke sikkert genkendt)
+            cards.add(deb_card[no])
+        unsure = False
+        for n in names:
+            ks = name_cards.get(n, set())
+            if len(ks) > 1:
+                unsure = True              # samme navn på flere kort
+            cards |= ks
+        if not unsure and len(cards) == 1:
+            out[cid] = next(iter(cards))
+    return out
+
+
 def primary_name(debs):
     """Hovednavnet fra QS (spec-svar 1): hoveddebitorens navn – ellers det første debitornummer på kortet."""
     if not debs:

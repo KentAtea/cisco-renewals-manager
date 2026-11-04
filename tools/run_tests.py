@@ -98,6 +98,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('pmc_link_207_test', [], ()),   # #207: PMC-række lånes ikke via serienummer af en anden instans; egen rettelse bevares
     ('datakontrol_208_test', [], ()),   # #208 (v1.46.0): Datakontrol – kontrol 1, 2, 3, 4, 6 og CCW-R-forhåndsvisningens advarsler (tal = listen)
     ('kundematch_230_test', [], ()),   # #230 (v1.50.0): Kundematch – debitornummer/-navn fra QS, kundekort, aliaser, køen, afgørelser, tal = forhåndsvisning
+    ('ansvarlig_228_test', [], ()),   # #228 (v1.51.0): ansvarlig på tværs af Cisco-konti for samme kunde – debitornummer/alias, flertal, uafgjort på startdato, tom ved stadig lige
     ('datoskift_203_test', [], ()),   # #203: kvartalsvalget og subs_window/period_status med fast dato på kvartalsskift og i skudår
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
