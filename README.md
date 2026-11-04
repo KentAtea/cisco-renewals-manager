@@ -111,9 +111,10 @@ afklares i Kundematch.** Krav (beslutning 5, 6 og 6b) og version er godkendt af 
   et kundekort, eller kontonavnet er præcis et af kortets navne (Debitor Navn eller alias). Navne, der bare ligner
   hinanden, giver aldrig en kobling. Usikre tilfælde giver ingen kobling.
 - **Hvem bliver ansvarlig:** den person, der står på flest linjer for kunden på tværs af konti. Står det lige, vinder
-  personen på linjen med den nyeste startdato. Står det stadig lige, eller mangler en startdato, står ansvarlig tom til
-  manuel afklaring – "samme koncern" bruges så heller ikke (godkendt af ejeren 04-11-2026). Kun linjer uden ansvarlig
-  udfyldes; en eksisterende ansvarlig overskrives aldrig.
+  personen på linjen med den nyeste startdato. Står det stadig lige, eller mangler en startdato, vælges ingen ansvarlig via
+  "samme kunde" eller "samme koncern" (godkendt af ejeren 04-11-2026). En ansvarlig sat på kundekortet i Kundekartoteket
+  og tilbuddets ansvarlige gælder fortsat som før; findes ingen af dem, står ansvarlig tom til manuel afklaring. Kun linjer
+  uden ansvarlig udfyldes; en eksisterende ansvarlig overskrives aldrig.
 - **Konto med flere debitornumre** står som én række i Kundematch med årsagen "Cisco-konto med flere debitornumre". Den
   afgøres med "✓ Knyt til <kunde>" eller "Lad stå"; afgørelsen ændrer hverken debitornumre eller aliaser. Kommer der et
   nyt debitornummer på kontoen, skal den afklares igen.
