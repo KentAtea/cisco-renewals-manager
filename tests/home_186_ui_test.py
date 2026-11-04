@@ -24,7 +24,8 @@ def call(method, path, data=None, profile=''):
     except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b'{}')
 ADMIN, REN, EAU = 'Anna', 'Bo', 'Carl'
 # #222 del 4: tre nye kort (Kvartalets fremdrift, Hvad mangler jeg?, Mine største åbne kunder) lige efter Status i kvartalet
-HOME = ['tasks', 'period', 'progress', 'missing', 'topcust', 'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun']
+HOME = ['tasks', 'period', 'progress', 'missing', 'noowner', 'topcust',   # #244: Uden serviceansvarlig
+        'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun']
 NH = len(HOME)
 # #227: kortet Snart fredag er skjult som standard og testes i tests/home_227_ui_test.py. Her testes mekanikken med de øvrige kort
 # som før: kortet tælles ikke med i rækkefølger, synlige kort og bjælker, men står altid i Skjulte kort.

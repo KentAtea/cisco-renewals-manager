@@ -157,7 +157,8 @@ with sync_playwright() as p:
     cards = pg.eval_on_selector_all('#homeLayout>[data-hcard]', 'x=>x.filter(e=>e.offsetParent!==null).map(e=>e.dataset.hcard)')
     check('friday' not in cards and pg.locator(card).count() == 1 and not pg.is_visible(card), f'Kortet findes, men vises ikke ({cards})')
     check(pg.locator(card + ' > .crm-hc-new').count() == 0 and not pg.is_visible('.crm-hl-notes [data-role=notice]'), 'Intet "Nyt"-mærke og ingen besked øverst')
-    check(cards == ['tasks', 'period', 'progress', 'missing', 'topcust', 'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun'], 'De øvrige kort står som før (krav 24)')
+    check(cards == ['tasks', 'period', 'progress', 'missing', 'noowner', 'topcust',   # #244: Uden serviceansvarlig
+                    'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun'], 'De øvrige kort står som før (krav 24)')
     pg.click('#homeCustomize'); pg.wait_for_timeout(300)
     hb = pg.inner_text('.crm-hl-hidden')
     check('Skjulte kort (1)' in hb and 'Snart fredag' in hb and pg.get_attribute('.crm-hl-hidden [data-hc-show="friday"]', 'aria-label') == 'Vis Snart fredag',
@@ -280,7 +281,7 @@ with sync_playwright() as p:
     print('6) Profil med gemt layout fra før kortet (krav 4 og 6):')
     with sqlite3.connect('renewals.db') as c:
         c.execute("INSERT INTO user_prefs(employee_id,key,value) VALUES(?,?,?) ON CONFLICT(employee_id,key) DO UPDATE SET value=excluded.value",
-                  (emps[REN], 'layout.home', json.dumps({'order': ['quotes', 'tasks', 'period', 'progress', 'missing', 'topcust', 'act_r', 'act_s', 'forecast', 'targets', 'fun'], 'hidden': ['targets'], 'new_since': {}})))
+                  (emps[REN], 'layout.home', json.dumps({'order': ['quotes', 'tasks', 'period', 'progress', 'missing', 'noowner', 'topcust', 'act_r', 'act_s', 'forecast', 'targets', 'fun'], 'hidden': ['targets'], 'new_since': {}})))
     ctxB, pb = browser(REN, when=z('2026-11-05T11:00:00'))
     check(pb.locator(card).count() == 1 and not pb.is_visible(card) and pb.locator('.crm-hc-new').count() == 0 and not pb.is_visible('.crm-hl-notes [data-role=notice]'),
           'Kortet er skjult, uden "Nyt" og uden besked')
