@@ -45,9 +45,10 @@ KINDS = {
     'missing': 'Mangler debitornummer',
     'none': 'Ingen kunde valgt',
     'noname': 'Mangler debitornavn',
+    'accounts': 'Cisco-konto med flere debitornumre',   # #228 (beslutning 5)
 }
 KIND_TONE = {'like1': 'pending', 'likeN': 'pending', 'conflict': 'risk', 'names': 'risk', 'missing': 'neutral', 'none': 'pending',
-             'noname': 'neutral'}
+             'noname': 'neutral', 'accounts': 'risk'}
 DONE_ACTIONS = ('link', 'create', 'move')
 REJECT_ACTIONS = ('keep', 'leave', 'reject')
 ACTIONS = DONE_ACTIONS + REJECT_ACTIONS
@@ -186,6 +187,122 @@ def load_cards(c):
     except sqlite3.OperationalError:
         pass
     return debs, aliases
+
+
+def _account_name(name):
+    """#228: et kontonavn sammenlignes med kortets navne uden forskel på store/små bogstaver og mellemrum – ingen lighed."""
+    return ' '.join(str(name or '').casefold().split())
+
+
+def _account_obs(c, rows):
+    """#228: pr. Cisco-konto (End Customer ID): debitornumre fra kontoens linjer, der er sikkert matchet til QS (qs_id fra
+    qs.overlay) med antal linjer, kontoens navne og visningsnavnet. Skriver intet."""
+    qno = {}
+    if any(r.get('qs_id') for r in rows):
+        try:
+            qno = {r[0]: clean_no(r[1]) for r in c.execute('SELECT id,debitor_no FROM qs_lines')}
+        except sqlite3.OperationalError:
+            qno = {}
+    acc = {}
+    for r in rows:
+        cid = str(r.get('customer_id') or '').strip()
+        if r.get('src') != 'cisco' or not cid:
+            continue
+        a = acc.setdefault(cid, {'nos': collections.Counter(), 'names': set(), 'raw': collections.Counter()})
+        no = qno.get(r.get('qs_id')) if r.get('qs_id') else ''
+        if no:
+            a['nos'][no] += 1
+        nm = str(r.get('customer') or '').strip()
+        if _account_name(nm):
+            a['names'].add(_account_name(nm))
+            a['raw'][nm] += 1
+    for a in acc.values():
+        a['name'] = min(a['raw'], key=lambda n: (-a['raw'][n], n.casefold())) if a['raw'] else ''
+    return acc
+
+
+def _account_decisions(decisions):
+    """#228: seneste gældende afgørelse (Knyt/Lad stå) pr. konto – kun når kontoens debitornumre er de samme som ved
+    afgørelsen. Kommer et nyt nummer til (eller forsvinder et), skal kontoen afklares igen."""
+    out = {}
+    for d in decisions:
+        if d['item'].startswith('A:') and d['action'] in ('link', 'leave'):
+            out[d['item'][2:]] = d
+    return out
+
+
+def account_cards(c, rows):
+    """#228 (ejerens beslutning 5, 03-11-2026): Cisco-konto (End Customer ID) -> kundekort, KUN når kunden er sikkert genkendt.
+
+    * Debitornummer: kontoens linjer, der er sikkert matchet til QS på instans/serie (r['qs_id'] fra qs.overlay), giver
+      kontoens debitornummer. Et nummer, der ikke er knyttet til et kundekort (fx i køen), -> ingen kobling.
+    * Flere forskellige debitornumre på samme konto -> ingen automatisk kobling; kontoen står i Kundematch (årsagen
+      'accounts'), og kun en afgørelse dér ("Knyt til <kunde>") kobler den. Afgørelsen gælder, så længe kontoens
+      debitornumre er de samme.
+    * Alias: kontonavnet er præcis et af kundekortets kendte navne – Debitor Navn på et af kortets debitornumre eller et aktivt
+      alias på kortet. Navnet skal høre til netop ét kort. Navnelighed (stavefejl) giver aldrig en kobling.
+    * Peger kontoen på flere kort (fx debitornummer på ét kort og alias på et andet), kobles intet.
+    Skriver intet. Returnerer {customer_id: kortets nøgle}."""
+    debs, aliases = load_cards(c)
+    deb_card, name_cards = {}, collections.defaultdict(set)
+    for gk, dl in debs.items():
+        for d in dl:
+            deb_card[d['no']] = gk
+            if _account_name(d['name']):
+                name_cards[_account_name(d['name'])].add(gk)
+    for gk, al in aliases.items():
+        for a in al:
+            if _account_name(a['name']):
+                name_cards[_account_name(a['name'])].add(gk)
+    acc = _account_obs(c, rows)
+    decided = _account_decisions(_state(c)[2]) if any(len(a['nos']) > 1 for a in acc.values()) else {}
+    out = {}
+    for cid, a in acc.items():
+        nos, names = a['nos'], a['names']
+        if len(nos) > 1:
+            d = decided.get(cid)
+            if d and d['action'] == 'link' and d['group'] and d['details'].get('debitors') == sorted(nos):
+                out[cid] = d['group']      # manuel afklaring i Kundematch
+            continue                       # ellers: flere debitornumre på samme konto -> ingen kobling (står i køen)
+        cards = set()
+        if nos:
+            no = next(iter(nos))
+            if no not in deb_card:
+                continue                   # nummeret er ikke på et kundekort (kunden er ikke sikkert genkendt)
+            cards.add(deb_card[no])
+        unsure = False
+        for n in names:
+            ks = name_cards.get(n, set())
+            if len(ks) > 1:
+                unsure = True              # samme navn på flere kort
+            cards |= ks
+        if not unsure and len(cards) == 1:
+            out[cid] = next(iter(cards))
+    return out
+
+
+def overview_stale(c):
+    """#228 (review AFL-240-3): True, når Fornyelsesoverblikket (renewal_rows) ikke er bygget på de seneste CCW-R- og QS-data –
+    så kan Cisco-konti med flere debitornumre mangle i køen. Kun læsning (en GET-rute bygger aldrig overblikket)."""
+    import renewal
+    try:
+        have = (c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone() or [''])[0] or ''
+        now = renewal._fingerprint(c)
+    except sqlite3.OperationalError:
+        return False   # intet overblik endnu – ingen Cisco-konti at vise
+    a, b = have.split('|'), now.split('|')
+    return len(a) < 4 or (a[0], a[1], a[3]) != (b[0], b[1], b[3])   # version, seneste CCW-R-import, seneste QS-import
+
+
+def account_conflicts(c):
+    """#228 (beslutning 5): Cisco-konti, hvis sikkert QS-matchede linjer har flere debitornumre – til køen i Kundematch.
+    Læser det overblik, der senest er bygget (renewal_rows), som QS-listen. Skriver intet."""
+    try:
+        rows = [{'src': 'cisco', 'customer_id': r[0], 'customer': r[1], 'qs_id': r[2]} for r in c.execute(
+            "SELECT customer_id,customer,qs_id FROM renewal_rows WHERE src='cisco' AND COALESCE(customer_id,'')<>'' AND qs_id IS NOT NULL")]
+    except sqlite3.OperationalError:
+        return []
+    return [dict(a, cid=cid) for cid, a in sorted(_account_obs(c, rows).items()) if len(a['nos']) > 1]
 
 
 def primary_name(debs):
@@ -344,7 +461,7 @@ def _sig(names):
     return sorted(n.casefold() for n in names)
 
 
-def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None):
+def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None, accounts=None):
     """Regn køen og de automatiske handlinger ud. Skriver intet. Returnerer
     {'items': [...], 'auto': [...], 'counts': {...}}. Deterministisk: samme data giver samme resultat (forhåndsvisning
     og import regner med samme funktion – tallene er de samme)."""
@@ -449,6 +566,25 @@ def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None):
         rej = rejected_groups(k)
         items.append({'key': k, 'debitor_no': '', 'names': sorted(m['names'], key=str.casefold), 'name': name, 'lines': m['lines'],
                       'kind': 'missing', 'current': None, 'candidates': cand_list(cards.similar(name, exclude=rej))})
+    # #228 (beslutning 5): Cisco-konto med flere debitornumre -> én række pr. konto. Forslagene er kundekortene for kontoens
+    # debitornumre. En afgørelse gælder, så længe kontoens debitornumre er de samme.
+    decided = _account_decisions(decisions)
+    for a in accounts or ():
+        sig = sorted(a['nos'])
+        d = decided.get(a['cid'])
+        if d and d['details'].get('debitors') == sig:
+            continue
+        pairs, seen = [], set()
+        for no in sig:
+            g = active.get(no, {}).get('group')
+            if g and g in cards.info and g not in seen:
+                seen.add(g)
+                pairs.append((g, 'exact'))
+        items.append({'key': 'A:' + a['cid'], 'debitor_no': '', 'account_id': a['cid'], 'names': [a['name']] if a['name'] else [],
+                      'name': a['name'], 'lines': sum(a['nos'].values()), 'kind': 'accounts', 'current': None,
+                      'debitors': [{'no': no, 'lines': a['nos'][no], 'card': (cards.info.get(active[no]['group']) or {}).get('name', '')
+                                    if no in active else ''} for no in sig],
+                      'candidates': cand_list(pairs)})
     for it in items:
         it['tab'] = 'pending'
         it['kind_label'] = KINDS[it['kind']]
@@ -467,12 +603,16 @@ def _koncern(db):
 def _analyze_conn(c, db, obs=None, new_import=None):
     active, ever, dec = _state(c)
     debs, aliases = load_cards(c)
-    return analyze(_koncern(db), _obs(c) if obs is None else obs, active, ever, dec, debs, aliases, new_import=new_import)
+    # #228: Cisco-konti med flere debitornumre står kun i selve køen (listen og afgørelserne) – ikke i QS-forhåndsvisningens
+    # og importens tal, fordi de regnes af overblikket, der først bygges efter importen.
+    accts = account_conflicts(c) if obs is None and new_import is None else None
+    return analyze(_koncern(db), _obs(c) if obs is None else obs, active, ever, dec, debs, aliases, new_import=new_import, accounts=accts)
 
 
 def _fp(c):
     parts = [rev(c)]
-    for sql in ('SELECT COUNT(*),MAX(last_import) FROM qs_lines', 'SELECT MAX(id) FROM qs_field_log'):
+    for sql in ('SELECT COUNT(*),MAX(last_import) FROM qs_lines', 'SELECT MAX(id) FROM qs_field_log',
+                "SELECT v FROM renewal_meta WHERE k='build'"):   # #228: kontoerne i køen læses af overblikket
         try:
             parts.append(str(c.execute(sql).fetchone()))
         except sqlite3.OperationalError:
@@ -600,6 +740,7 @@ def report(db, tab='pending', q='', offset=0, limit=100, group=''):
         except sqlite3.OperationalError:
             imp = None
         _, _, dec = _state(c)
+        stale = overview_stale(c)
     imp_info = None
     if imp:
         try:
@@ -619,7 +760,8 @@ def report(db, tab='pending', q='', offset=0, limit=100, group=''):
             if d['action'] not in acts:
                 continue
             g = cards.info.get(d['group']) or ({'key': d['group'], 'name': d['details'].get('group_name') or d['group']} if d['group'] else None)
-            rows.append({'key': d['item'], 'debitor_no': d['item'][2:] if d['item'].startswith('D:') else '', 'name': d['name'] or d['details'].get('qs_name', ''),
+            rows.append({'key': d['item'], 'debitor_no': d['item'][2:] if d['item'].startswith('D:') else '',
+                         'account_id': d['item'][2:] if d['item'].startswith('A:') else '', 'name': d['name'] or d['details'].get('qs_name', ''),
                          'names': d['details'].get('names_raw') or [], 'lines': 0, 'tab': tab, 'kind': '', 'kind_label': '', 'tone': 'neutral',
                          'decision': {'id': d['id'], 'action': d['action'], 'at': d['at'], 'actor': d['actor'], 'group': g}})
     if group:
@@ -627,7 +769,8 @@ def report(db, tab='pending', q='', offset=0, limit=100, group=''):
     qn = str(q or '').strip().casefold()
     if qn:
         def hay(r):
-            parts = [r.get('debitor_no', ''), r.get('name', '')] + list(r.get('names') or [])
+            parts = [r.get('debitor_no', ''), r.get('account_id', ''), r.get('name', '')] + list(r.get('names') or [])
+            parts += [x.get('no', '') for x in (r.get('debitors') or [])]
             parts += [x.get('name', '') for x in (r.get('candidates') or [])]
             for k in ('current',):
                 if r.get(k):
@@ -644,7 +787,8 @@ def report(db, tab='pending', q='', offset=0, limit=100, group=''):
         offset = max(0, (total - 1) // max(1, limit) * max(1, limit))
     k = data['counts']
     return {'has_qs': imp is not None, 'import': imp_info, 'counts': {'pending': k['pending'], 'done': k['done'], 'rejected': k['rejected']},
-            'waiting_auto': waiting, 'rows': rows[offset:offset + limit], 'total': total, 'offset': offset, 'kinds': KINDS}
+            'waiting_auto': waiting, 'rows': rows[offset:offset + limit], 'total': total, 'offset': offset, 'kinds': KINDS,
+            'stale': stale}
 
 
 def pending_for_group(db, key):
@@ -725,6 +869,8 @@ def _decide(c, db, action, key, d, actor):
     if expect and expect != it['kind']:
         raise Conflict('Rækken er ændret, siden listen blev vist. Opdatér listen. Intet er gemt.')
     gkey = str(d.get('group_key') or '')[:200]
+    if it['kind'] == 'accounts':
+        return _decide_account(c, action, key, it, gkey, actor, now)
     no = it['debitor_no']
     name = str(d.get('name') or '').strip() or it['name']
     if it['names'] and name not in it['names']:
@@ -783,6 +929,27 @@ def _decide(c, db, action, key, d, actor):
                     (key, action, gkey, name[:160], json.dumps(det, ensure_ascii=False), now, str(actor or '')[:120])).lastrowid
     activity.log(c, 'kundematch_decided', 'koncern', gkey or key, new=action, field='Kundematch',
                  details={'item': key if no else 'navn uden debitornummer', 'debitor': no, 'decision': did})
+    return {'ok': True, 'decision': did, 'group_key': gkey}
+
+
+def _decide_account(c, action, key, it, gkey, actor, now):
+    """#228 (beslutning 5): en Cisco-konto med flere debitornumre. "Knyt til <kunde>" (kun en af kontoens kunder) kobler kontoen
+    til kortet for ansvarlig på tværs af konti; "Lad stå" lader den være ukoblet. Intet debitornummer eller alias ændres."""
+    det = {'kind': 'accounts', 'account': it['account_id'], 'debitors': sorted(x['no'] for x in it['debitors']),
+           'qs_name': it['name'], 'names_raw': it['names'], 'link_ids': [], 'alias_ids': []}
+    if action == 'link':
+        g = next((x for x in it['candidates'] if x['key'] == gkey), None)
+        if not g:
+            raise ValueError('Vælg en af de kunder, kontoens debitornumre hører til')
+        det['group_name'] = g['name']
+    elif action == 'leave':
+        gkey = ''
+    else:
+        raise ValueError('For en Cisco-konto kan du kun knytte den til en af dens kunder eller vælge "Lad stå"')
+    did = c.execute('INSERT INTO cust_match_decisions(item_key,action,group_key,name,details,at,actor) VALUES(?,?,?,?,?,?,?)',
+                    (key, action, gkey, str(it['name'] or '')[:160], json.dumps(det, ensure_ascii=False), now, str(actor or '')[:120])).lastrowid
+    activity.log(c, 'kundematch_decided', 'koncern', gkey or key, new=action, field='Kundematch',
+                 details={'item': key, 'debitors': det['debitors'], 'decision': did})
     return {'ok': True, 'decision': did, 'group_key': gkey}
 
 

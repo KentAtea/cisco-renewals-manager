@@ -3189,7 +3189,7 @@ async function run(){const st=E('reconStatus'),out=E('reconOut'),btn=E('reconRun
   <div class="recon-card"><h4>PMC-ark</h4>${p.rows?`<p class="hint">${H(p.file)} · indlæst ${H(p.imported.replace('T',' '))}</p><table>${row('Rækker',N(p.rows))}${row('Fundet i Ciscos data',N(p.found_in_cisco))}${row('Ikke fundet i Ciscos data',N(p.not_found))}${row('Uden instans- og serienummer',N(p.no_key))}</table><p class="recon-note">Søgt i alle Cisco-eksporter, også ældre linjer og Subscriptions.</p>`:'<p class="hint">Intet PMC-ark indlæst.</p>'}</div>
   ${cat('Service',d.categories.service)}${cat('Licenser',d.categories.license)}
   <div class="recon-card"><h4>Linjer der mangler i PMC <span class="hint">· ${N(m.total)}</span></h4><table>${row('Minor-linje under en enhed, der er i PMC',N(m.minor_with_parent_in_pmc))}</table>
-  <p class="hint" style="margin:10px 0 4px">Ansvarlig kan findes via</p><table>${row('Samme Cisco-konto (End Customer ID)',N(o.account))}${row('Samme koncern (GU)',N(o.koncern))}${row('Kundekartoteket',N(o.kartotek))}${row('Ingen – "Ikke tildelt"',N(o.none))}</table>
+  <p class="hint" style="margin:10px 0 4px">Ansvarlig kan findes via</p><table>${row('Samme Cisco-konto (End Customer ID)',N(o.account))}${row('Samme kunde (andre Cisco-konti)',N(o.kunde||0))}${row('Samme koncern (GU)',N(o.koncern))}${row('Kundekartoteket',N(o.kartotek))}${row('Ingen – "Ikke tildelt"',N(o.none))}</table>
   <p class="recon-note">${N(m.accounts_with_several_owners)} Cisco-konti har linjer hos flere ansvarlige i PMC (her vælges den med flest linjer).</p></div>
   <div class="recon-card"><h4>Cisco-historik</h4><p class="hint">Ændringer registreres fra første Cisco-upload efter v1.18.0. "Slutdato flyttet frem" er signalet for, at en linje er fornyet.</p><table>${row('Registrerede ændringer i alt',N(h.total))}${h.minor_total?row('Nye/forsvundne minor-linjer (kun antal, tæller ikke med ovenfor)',N(h.minor_total)):''}${h.imports.map(i=>row(H(String(i.imported).slice(0,16).replace('T',' '))+' · '+H(i.filename)+`<div class="hint">Slutdato flyttet frem ${N(i.end_forward)} · status ændret ${N((i.changes||{}).status)} · ny ${N((i.changes||{}).new)} · forsvundet ${N((i.changes||{}).gone)}${((i.changes||{}).new_minor||(i.changes||{}).gone_minor)?' · minor-linjer: ny '+N((i.changes||{}).new_minor||0)+' / forsvundet '+N((i.changes||{}).gone_minor||0):''}</div>`,'')).join('')}</table></div>
   </div>`;st.textContent='Afstemning udført '+String(d.generated).replace('T',' ');}
@@ -6828,6 +6828,7 @@ function sentence(r){const c=r.candidates||[],nm=x=>'<b>'+H(x.name)+'</b>'+(x.de
   case 'missing':return 'QS-linjerne har et navn, men intet debitornummer. Vælger du en kunde, bliver navnet et alias på kundekortet.'+(c.length?' Navnet ligner '+and(c.slice(0,3).map(nm))+'.':'');
   case 'none':return 'Ingen kunde valgt. Der oprettes intet automatisk, fordi et forslag er afvist eller nummeret tidligere har været knyttet til en kunde.';
   case 'noname':return 'Debitornummeret har intet navn i QS-filen.';
+  case 'accounts':return 'Cisco-kontoens linjer hører i QS til '+N((r.debitors||[]).length)+' debitornumre: '+and((r.debitors||[]).map(x=>'<b>'+H(x.no)+'</b>'+(x.card?' ('+H(x.card)+')':' (ingen kunde endnu)')+' · '+lines(x.lines)))+'. Kontoen kobles ikke automatisk. Vælger du en kunde, bruges den kun til at finde ansvarlig på tværs af Cisco-konti – debitornumrene ændres ikke.';
  }return ''}
 function actions(r,can){if(!can)return '';const k=' data-km-key="'+H(r.key)+'"',c=r.candidates||[],btn=(a,label,extra,aria)=>'<button type="button" data-km-act="'+a+'"'+k+(extra||'')+(aria?' aria-label="'+H(aria)+'"':'')+'>'+label+'</button>';
  const who=r.debitor_no?'debitor '+r.debitor_no+' '+r.name:r.name;
@@ -6837,13 +6838,14 @@ function actions(r,can){if(!can)return '';const k=' data-km-key="'+H(r.key)+'"',
   case 'conflict':return btn('keep','Behold hos '+H(r.current.name))+btn('move','Flyt til anden kunde…','','Flyt '+who+' til en anden kunde');
   case 'names':return btn('choose','Vælg kunde…','','Vælg kunde til '+who);
   case 'missing':case 'noname':return btn('choose','Vælg kunde…','','Vælg kunde til '+who)+btn('leave','Lad stå');
+  case 'accounts':return c.map(x=>btn('link','✓ Knyt til '+H(x.name),' data-km-g="'+H(x.key)+'"','Knyt Cisco-konto '+r.account_id+' til '+x.name)).join('')+btn('leave','Lad stå','','Lad Cisco-konto '+r.account_id+' stå uden kunde');
  }return ''}
 const ACT={link:'Knyttet til',create:'Oprettet som ny kunde',move:'Flyttet til',keep:'Beholdt hos',leave:'Lad stå',reject:'Ikke samme kunde som'};
-function row(r,i,can){const sub=r.debitor_no?'Debitor '+H(r.debitor_no)+(r.kind&&!r.current&&r.kind!=='noname'?' · ny':''):'Uden debitornummer';
- const qsq=r.debitor_no||r.name,canQs=!!perm('renewal');
+function row(r,i,can){const sub=r.account_id?'Cisco-konto '+H(r.account_id):r.debitor_no?'Debitor '+H(r.debitor_no)+(r.kind&&!r.current&&r.kind!=='noname'?' · ny':''):'Uden debitornummer';
+ const qsq=r.debitor_no||((r.debitors||[])[0]||{}).no||r.name,canQs=!!perm('renewal');
  if(r.tab!=='pending'){const d=r.decision||{},g=d.group;const txt=(ACT[d.action]||d.action)+(g&&d.action!=='leave'?' <b>'+H(g.name)+'</b>':'')+' · '+H(day(d.at))+(d.actor?' · '+H(d.actor):'');
   return '<li class="km-item" data-km-row="'+H(r.key)+'"><div><h4 id="kmH'+i+'" tabindex="-1">'+H(r.name||r.debitor_no)+'</h4><span class="km-sub">'+sub+'</span></div><div class="km-why"><p>'+txt+'</p></div><div class="km-n">'+(canQs?'<a href="#qsPanel" data-km-qs="'+H(qsq)+'">Vis i QS-listen</a>':'')+'</div><div class="km-act">'+
-   (can?'<button type="button" data-km-act="undo" data-km-d="'+d.id+'" aria-label="'+H((r.tab==='done'?'Fortryd':'Fortryd afvisning')+': '+(r.name||r.debitor_no))+'">'+(r.tab==='done'?'Fortryd':'Fortryd afvisning')+'</button>':'')+'</div></li>'}
+   (can?'<button type="button" data-km-act="undo" data-km-key="'+H(r.key)+'" data-km-d="'+d.id+'" aria-label="'+H((r.tab==='done'?'Fortryd':'Fortryd afvisning')+': '+(r.name||r.debitor_no))+'">'+(r.tab==='done'?'Fortryd':'Fortryd afvisning')+'</button>':'')+'</div></li>'}
  return '<li class="km-item" data-km-row="'+H(r.key)+'"><div><h4 id="kmH'+i+'" tabindex="-1">'+H(r.name||('Debitor '+r.debitor_no))+'</h4><span class="km-sub">'+sub+'</span></div>'+
   '<div class="km-why"><span class="crm-status status--'+H(r.tone)+'">'+H(r.kind_label)+'</span><p>'+sentence(r)+'</p></div>'+
   '<div class="km-n"><b>'+N(r.lines)+'</b><small>'+(Number(r.lines)===1?'QS-linje':'QS-linjer')+'</small>'+(canQs?'<a href="#qsPanel" data-km-qs="'+H(qsq)+'" aria-label="Vis '+lines(r.lines)+' for '+H(r.name||r.debitor_no)+' i QS-listen">Vis i QS-listen</a>':'')+'</div>'+
@@ -6856,7 +6858,7 @@ function render(d,more){S.data=d;S.rows=d.rows;const b=box();if(!b)return;const 
  const body=$('kmBody'),list=$('kmList'),wrap=$('kmWrap');
  if(!d.has_qs){body.innerHTML='<div class="km-empty"><p>Der er ikke indlæst en QS-fil endnu. Kundematch bruger debitornummer og -navn fra QS-filen.</p></div>';wrap.hidden=true;$('kmFoot').textContent='';if(S.pg)S.pg.done(0,0);return}
  const rows=S.pg?S.pg.take(d.rows,more,S.res):d.rows;S.rows=rows;   // handlingerne finder rækken blandt ALLE viste (også "Alle" i bidder – review PR #237, Codex P2)
- let note='';if(d.waiting_auto&&S.tab==='pending')note='<p class="hint">'+N(d.waiting_auto)+' '+(d.waiting_auto===1?'debitor':'debitorer')+' uden mulig kunde får et nyt kundekort ved næste QS-import.</p>';
+ let note=d.stale?'<div class="qs-warn" role="status" data-km-stale>Fornyelsesoverblikket er ikke opdateret efter den seneste import, så Cisco-konti med flere debitornumre kan mangle her. <button type="button" class="linkbtn" data-km-renewal>Åbn Fornyelsesoverblikket</button> – så opdateres det, og Kundematch følger med, næste gang den åbnes.</div>':'';if(d.waiting_auto&&S.tab==='pending')note+='<p class="hint">'+N(d.waiting_auto)+' '+(d.waiting_auto===1?'debitor':'debitorer')+' uden mulig kunde får et nyt kundekort ved næste QS-import.</p>';
  if(!d.total){wrap.hidden=true;body.innerHTML=note+(S.q?'<p class="km-empty">Ingen debitorer passer til ’'+H(S.q)+'’. <button type="button" class="linkbtn" data-km-clear>Ryd søgning</button></p>':
    S.tab==='pending'?'<p class="crm-note status--booked km-empty" role="status">Ingen debitorer kræver afklaring. Kendte debitornumre kobles automatisk ved hver QS-import.</p>':'<p class="km-empty">Ingen afgørelser her endnu.</p>')}
  else{wrap.hidden=false;body.innerHTML=note;list.innerHTML=rows.map((r,i)=>row(r,i,can)).join('')}
@@ -6877,9 +6879,10 @@ async function decide(body,okMsg,idx){try{await postJ('/api/kundematch/decide',b
 function alertMsg(e){const m=e.stale?e.message:('Afgørelsen blev ikke gemt: '+e.message);announce(m);const body=$('kmBody');if(body)body.insertAdjacentHTML('afterbegin','<p class="crm-update-bad" role="alert">'+H(m)+'</p>');if(e.stale)load()}
 async function onAction(e){
  if(e.target.closest('[data-km-retry]')){load();return}
+ if(e.target.closest('[data-km-renewal]')){const r=document.querySelector('.sidebar a.nav-item[href="#renewalPanel"]');if(r)r.click();return}
  if(e.target.closest('[data-km-clear]')){$('kmQ').value='';S.q='';load();return}
  const qa=e.target.closest('[data-km-qs]');if(qa){e.preventDefault();if(window.qsListOpen)window.qsListOpen('',qa.dataset.kmQs);return}
- const b=e.target.closest('[data-km-act]');if(!b)return;const a=b.dataset.kmAct,key=b.dataset.kmKey,r=findRow(key),idx=rowIndex(key),who=r?(r.debitor_no?'Debitor '+r.debitor_no:r.name):'';
+ const b=e.target.closest('[data-km-act]');if(!b)return;const a=b.dataset.kmAct,key=b.dataset.kmKey,r=findRow(key),idx=rowIndex(key),who=r?(r.account_id?'Cisco-konto '+r.account_id:r.debitor_no?'Debitor '+r.debitor_no:r.name):'';
  if(a==='undo'){const dd=r&&r.decision;const done=S.tab==='done';
   if(!await confirmDlg(b,done?'Fortryd afgørelsen?':'Fortryd afvisningen?',done?(who+' går tilbage til Kræver afklaring, og koblingen'+(dd&&dd.group?' til '+dd.group.name:'')+' fjernes. Kontakter og noter på kundekortet bliver, hvor de er.'):(who+' går tilbage til Kræver afklaring.'),done?'Fortryd':'Fortryd afvisning'))return;
   try{await postJ('/api/kundematch/decide',{action:'undo',decision:Number(b.dataset.kmD)});S.focusIdx=Math.max(0,idx);await load();announce('Afgørelsen er fortrudt.');if(window.kcRefresh)window.kcRefresh()}catch(err){alertMsg(err)}return}

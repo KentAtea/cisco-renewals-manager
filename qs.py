@@ -692,6 +692,13 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
         raise
     finally:
         c.close()
+    # #228 (review AFL-240-3): overblikket bygges igen EFTER gemningen, så de nye QS-linjers kobling (qs_id) – og dermed
+    # Kundematchs Cisco-konti med flere debitornumre og ansvarlig på tværs af konti – passer straks. Importen er gemt;
+    # fejler ombygningen, viser Kundematch og QS-listen, at overblikket ikke er opdateret, og det bygges ved næste åbning.
+    try:
+        renewal.rebuild(db)
+    except Exception:
+        pass
     return {'ok': True, 'import_id': iid, 'counts': summary, 'debitors': deb, 'filename': filename}
 
 
