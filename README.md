@@ -78,6 +78,32 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.52.0 – Ret serviceansvarlig for hele kunden i Fornyelsesoverblikket (#229, 04-11-2026)
+**Serviceansvarlig kan nu rettes direkte i Fornyelsesoverblikket, og valget gælder hele kunden – også nye linjer ved senere
+import.** Krav (beslutning 7 og 8) og version er godkendt af ejeren 03-11-2026; designspec, valg A og udviklingsstart
+04-11-2026. Funktionen er lagt sammen med PR #247.
+
+- **Knappen Ret** står i Ansvarlig-cellen (**Vælg**, når der ingen ansvarlig er). Under navnet står kilden, fx "sat manuelt".
+- **Vinduet "Serviceansvarlig for kunden"** viser kunden med debitornummer og antal Cisco-konti, hvem der står på linjerne nu,
+  og præcis hvad der ændres pr. Cisco-konto, før man gemmer – også linjer, der ikke vises i listen lige nu.
+- **Valget er en regel for kunden:** det gælder alle kundens Service- og Licenslinjer på alle Cisco-konti (også minor-linjer)
+  og nye linjer ved senere import. Det går forud for PMC-arket, QS og de automatiske regler, og en import overskriver det aldrig.
+- **Usikkert kundematch:** kan programmet ikke se sikkert, hvilken kunde Cisco-kontoen hører til, ændres kun den ene konto
+  ("Gem for kontoen"). Konti med et lignende navn ændres aldrig. Kobles kontoen senere til et kundekort, kan kontoens valg ses
+  og fjernes fra kundens vindue.
+- **"Brug automatisk ansvarlig …"** fjerner kundens manuelle valg efter en bekræftelse med "Forventet bagefter".
+- **Står personen allerede på alle linjer,** er Gem grå, og der gemmes intet (godkendt af ejeren 04-11-2026).
+- **Har en anden rettet kunden imens,** gemmes intet, og vinduet viser den nye situation.
+- **Rettigheder:** alle med "Se og rette" på Fornyelsesoverblikket – ikke kun administrator. Under "Se som …" vises ingen knap.
+  Hver rettelse og fjernelse står i aktivitetsloggen med tidligere og ny ansvarlig og antal linjer.
+- **Afstemning** tæller linjer med "Sat manuelt for kunden" særskilt.
+- **Uændret:** status, kommentarer, bookinger, periodehistorik, PMC-arkets og QS' egne data og Subscriptions.
+- **Database:** ny tabel `owner_rules` (kun tilføjelse – ændrede og fjernede valg bevares som historik) og tre nye beregnede
+  kolonner i overblikket. Første gang efter opdateringen bygges Fornyelsesoverblikket om én gang.
+
+Tests: `tests/serviceansvarlig_229_test.py` og `tests/serviceansvarlig_229_ui_test.py` (nye). `tests/kundematch_230_test.py`
+ser bort fra den nye beregnede kolonne for kundekortet.
+
 # v1.51.1 – Kundeklik fra Min uge: synlig kunde og periode (#241, 04-11-2026)
 **Klikker man på en kunde i "Kunder at tage fat i · Fornyelser" på Min uge, står alt, der afgrænser listen, nu synligt i
 Fornyelsesoverblikket – og perioden kan ændres uden at miste kunden.** Krav, version, designspec og udviklingsstart er
