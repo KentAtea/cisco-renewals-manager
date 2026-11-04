@@ -78,6 +78,35 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.50.0 – Kundematch: debitornummer og -navn fra QS som kundekort og aliaser (#230, 03-11-2026)
+**Debitor Navn fra QS bliver kundens hovednavn i Kundekartoteket. Andre kendte navne ligger som aliaser. Debitorer, som
+programmet ikke kan placere sikkert, samles i den nye sektion Kundematch under Data og import.** Krav, versionsplan,
+designspec og udviklingsstart er godkendt af ejeren 03-11-2026. Versionsnummeret i `app.py` sættes i den særskilte
+versions-PR (v1.49.0 venter i PR #233).
+
+- **Ved hver QS-import:** et kendt debitornummer kobles automatisk. Et helt nyt nummer uden en kunde, det kunne ligne,
+  får automatisk et nyt kundekort med Debitor Navn som hovednavn. Får et kendt nummer et nyt navn, bliver det nye navn
+  hovednavn, og det gamle bliver alias (skiftet står i aktivitetsloggen). Kontakter, noter og koblinger bliver på kortet.
+- **Kundematch (Indstillinger → Data og import, under Datakontrol):** én række pr. debitor – ikke pr. QS-linje – med
+  årsagen: Ligner en kunde · Ligner flere kunder · Nummer på en anden kunde · Forskellige navne på samme nummer · Mangler
+  debitornummer. Knyt til, Vælg kunde… (dialog med søgning), Opret som ny kunde, Behold, Ikke samme kunde, Lad stå og
+  Fortryd. En afgørelse gælder alle QS-linjer for debitoren og genbruges ved næste import. Et afvist forslag kommer ikke igen.
+  Intet sammenlægges eller flyttes uden en afgørelse. Navnelighed giver kun forslag.
+- **QS-forhåndsvisningen** har gruppen "Kunder (debitornummer)" med tal (kendte, nye kundekort, nyt hovednavn, kræver
+  afklaring). Importen standses aldrig. Efter gemning linker statuslinjen til Kundematch.
+- **Kundekortet** viser hovednavn fra QS, debitornumre (det første er hoveddebitor; "Brug som hovednavn" skifter), aliaser
+  med kilde, et automatisk navneskift i 30 dage og antal debitorer i Kundematch, der ligner kunden. Kundelisten finder også
+  debitornummer, og øverst står antallet, der kræver afklaring.
+- **Rettigheder:** alle med Se på Kundekartotek kan se Kundematch (fanen Data og import vises derfor også for dem –
+  importfelterne er uændret kun for administratorer). Afgørelser kræver Koncernstruktur (se og rette); serveren tjekker
+  ved hver afgørelse.
+- **Uændret:** QS-linjer kobles stadig kun til Ciscos linjer på instans- og serienummer – aldrig på kundenavn eller
+  debitornummer. Status, kommentarer, booking, Fornyelsesoverblikkets tal og eksport er uændrede.
+- **Database:** nye tabeller `cust_debitors`, `cust_name_aliases`, `cust_match_decisions` og `kundematch_meta` (kun
+  tilføjelse – fjernede koblinger markeres med tid og person, intet slettes). Køen gemmes ikke; den regnes ud af dataene.
+
+Tests: `tests/kundematch_230_test.py` og `tests/kundematch_230_ui_test.py` (nye).
+
 # v1.48.0 – Min uge med nye kort, Linjer pr. side og ny konkurrence (#222 del 1–4, 03-11-2026)
 **Samlet version af #222 del 1–4. Fokus er linjer og procent – ikke beløb.** Version og indhold er godkendt af ejeren
 02-11-2026; versionsklargøring og testpakke til ejerens egen afprøvning 03-11-2026. Kurven "Fremdrift gennem kvartalet"

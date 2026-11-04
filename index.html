@@ -897,7 +897,7 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
 <section class="panel" id="customerPanel"><h2>Kundekartotek</h2><p class="hint">Fælles kundeoplysninger på tværs af Subscriptions og gemte tilbud. Kunde- og kontaktdata indtastet her bevares ved nye importer.</p>
 <div class="customer-layout"><div><label>Søg efter kunde</label><input id="customerSearch" placeholder="Søg i kunder fra Subscriptions og tilbud" style="width:100%"><div id="customerList" class="customer-list"></div><button type="button" id="customerNew" class="primary">+ Opret kunde</button></div>
 <div id="customerDetail" class="settings-block"><h3>Vælg en kunde til venstre</h3></div></div></section>
-<section class="panel" id="settingsPanel"><h2>Indstillinger</h2><div id="settingsTabs" class="settings-tabs" role="tablist"></div><div class="settings-block" data-stab="profil"><h3>Min profil</h3><div id="crmMyProfile"></div></div><div class="settings-block" data-stab="profil" id="crmMyMenuBlock" hidden><h3 id="crmMyMenuH">Min menu</h3><div id="crmMyMenu"></div></div><div class="settings-block" data-stab="brugere"><h3>Brugere og adgang</h3><div id="crmAccess"></div><p id="crmAccessMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="brugere" id="crmPostmanAdmin"><h3>Ugens postmand</h3><div id="crmPostmanCfg"><p class="hint">Henter…</p></div><p id="crmPostmanMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="profil" style="margin:14px 0 20px"><h3>Visning af moduler</h3><div id="crmCollectionPref"><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="showCollectionModules"> Vis Dataindsamling og Kundekartotek i venstremenuen</label><p class="hint">Skjult som standard. Ændringen gemmes i denne browser. Moduler og data slettes ikke.</p></div><label style="display:flex;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="fullWidthLayout"> Brug hele skærmbredden (anbefalet på brede skærme)</label><p class="hint">Slå fra for den tidligere, smallere visning. Gemmes i denne browser.</p></div><div data-stab="data" data-dk class="settings-block dk-block" id="dkBlock"></div><p data-stab="data" class="hint">Her administreres de sjældne dataopdateringer. Subscriptions opdateres via Subscription ID uden at slette noter eller interne statusser. Kontrollér filen inden import.</p><div class="settings-grid" data-stab="data"><div class="settings-block"><h3>Fornyelsesoverblik · PMC-ark eller QS-fil</h3><div class="settings-drop" id="pmcDrop" tabindex="0" role="button" aria-label="Vælg eller slip PMC-arket eller QS-filen (Excel)"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk PMC-arket eller QS-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil · filtypen genkendes automatisk</small><input type="file" id="pmcFile" accept=".xlsx" hidden></div><p class="hint" id="settingsPmcStatus">Ingen fil valgt. En QS-fil vises først som forhåndsvisning – intet gemmes, før du bekræfter. Den erstatter ikke PMC-arket.</p><div id="qsPreview"></div></div><div class="settings-block"><h3>Subscriptions</h3><div class="settings-drop" id="subDrop" tabindex="0" role="button" aria-label="Vælg eller slip Subscription Excel- eller CSV-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk Cisco- eller Atea-Subscription-fil hertil</strong><small>eller klik for at vælge en .xlsx- eller .csv-fil</small><input type="file" id="subFile" accept=".xlsx,.csv" hidden></div><p class="hint" id="settingsSubStatus">Ingen fil valgt</p></div><div class="settings-block"><h3>Cisco CCW-R · Service, Licenser og Subscriptions</h3><div class="settings-drop" id="ccwrDrop" tabindex="0" role="button" aria-label="Vælg eller slip CCW-R LineDetails-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk CCW-R-eksporten (LineDetails) hertil</strong><small>Assets → Export → Custom Report · .xlsx · store filer kan tage et par minutter</small><input type="file" id="ccwrFile" accept=".xlsx" hidden></div><p class="hint" id="ccwrStatus">Ingen fil valgt. Du får vist en forhåndsvisning, før noget gemmes.</p><div id="ccwrPreview"></div></div></div><div data-stab="data" class="settings-block" id="qsBlock" style="margin-top:18px"><h3>QS-data (testfase) · afstemning mod Ciscos data</h3><p class="hint">QS-filen gemmes for sig og erstatter ikke PMC-arket. QS må opdatere serviceansvarlig og KAM på sikkert matchede linjer. QS-tilbudsnr. gemmes kun som reference. Ved uenighed om Servicetilstand gælder PMC-arket i testfasen. Linjer, der ikke kan matches sikkert, tæller ikke med i mål, prognoser eller booking.</p><div id="qsSummary"><p class="hint">Henter…</p></div><div id="qsLinks" class="qs-links"></div></div><div data-stab="data" class="settings-block" id="eaaImportBlock" style="margin-top:18px"><h3>EA-data (test) · EA Account Mapping og Kunde attackliste</h3><p class="hint">Træk en EA-Excel-fil hertil. Alle faner læses – også skjulte – og du ser en forhåndsvisning af oprettelser, opdateringer, konflikter og fejl, før noget gemmes. Manuelle kunder, noter og opgaver bevares. Der laves en sikkerhedskopi før import.</p>
+<section class="panel" id="settingsPanel"><h2>Indstillinger</h2><div id="settingsTabs" class="settings-tabs" role="tablist"></div><div class="settings-block" data-stab="profil"><h3>Min profil</h3><div id="crmMyProfile"></div></div><div class="settings-block" data-stab="profil" id="crmMyMenuBlock" hidden><h3 id="crmMyMenuH">Min menu</h3><div id="crmMyMenu"></div></div><div class="settings-block" data-stab="brugere"><h3>Brugere og adgang</h3><div id="crmAccess"></div><p id="crmAccessMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="brugere" id="crmPostmanAdmin"><h3>Ugens postmand</h3><div id="crmPostmanCfg"><p class="hint">Henter…</p></div><p id="crmPostmanMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="profil" style="margin:14px 0 20px"><h3>Visning af moduler</h3><div id="crmCollectionPref"><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="showCollectionModules"> Vis Dataindsamling og Kundekartotek i venstremenuen</label><p class="hint">Skjult som standard. Ændringen gemmes i denne browser. Moduler og data slettes ikke.</p></div><label style="display:flex;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="fullWidthLayout"> Brug hele skærmbredden (anbefalet på brede skærme)</label><p class="hint">Slå fra for den tidligere, smallere visning. Gemmes i denne browser.</p></div><div data-stab="data" data-dk class="settings-block dk-block" id="dkBlock"></div><div data-stab="data" data-km class="settings-block dk-block km-block" id="kmBlock"></div><p data-stab="data" class="hint">Her administreres de sjældne dataopdateringer. Subscriptions opdateres via Subscription ID uden at slette noter eller interne statusser. Kontrollér filen inden import.</p><div class="settings-grid" data-stab="data"><div class="settings-block"><h3>Fornyelsesoverblik · PMC-ark eller QS-fil</h3><div class="settings-drop" id="pmcDrop" tabindex="0" role="button" aria-label="Vælg eller slip PMC-arket eller QS-filen (Excel)"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk PMC-arket eller QS-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil · filtypen genkendes automatisk</small><input type="file" id="pmcFile" accept=".xlsx" hidden></div><p class="hint" id="settingsPmcStatus">Ingen fil valgt. En QS-fil vises først som forhåndsvisning – intet gemmes, før du bekræfter. Den erstatter ikke PMC-arket.</p><div id="qsPreview"></div></div><div class="settings-block"><h3>Subscriptions</h3><div class="settings-drop" id="subDrop" tabindex="0" role="button" aria-label="Vælg eller slip Subscription Excel- eller CSV-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk Cisco- eller Atea-Subscription-fil hertil</strong><small>eller klik for at vælge en .xlsx- eller .csv-fil</small><input type="file" id="subFile" accept=".xlsx,.csv" hidden></div><p class="hint" id="settingsSubStatus">Ingen fil valgt</p></div><div class="settings-block"><h3>Cisco CCW-R · Service, Licenser og Subscriptions</h3><div class="settings-drop" id="ccwrDrop" tabindex="0" role="button" aria-label="Vælg eller slip CCW-R LineDetails-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk CCW-R-eksporten (LineDetails) hertil</strong><small>Assets → Export → Custom Report · .xlsx · store filer kan tage et par minutter</small><input type="file" id="ccwrFile" accept=".xlsx" hidden></div><p class="hint" id="ccwrStatus">Ingen fil valgt. Du får vist en forhåndsvisning, før noget gemmes.</p><div id="ccwrPreview"></div></div></div><div data-stab="data" class="settings-block" id="qsBlock" style="margin-top:18px"><h3>QS-data (testfase) · afstemning mod Ciscos data</h3><p class="hint">QS-filen gemmes for sig og erstatter ikke PMC-arket. QS må opdatere serviceansvarlig og KAM på sikkert matchede linjer. QS-tilbudsnr. gemmes kun som reference. Ved uenighed om Servicetilstand gælder PMC-arket i testfasen. Linjer, der ikke kan matches sikkert, tæller ikke med i mål, prognoser eller booking.</p><div id="qsSummary"><p class="hint">Henter…</p></div><div id="qsLinks" class="qs-links"></div></div><div data-stab="data" class="settings-block" id="eaaImportBlock" style="margin-top:18px"><h3>EA-data (test) · EA Account Mapping og Kunde attackliste</h3><p class="hint">Træk en EA-Excel-fil hertil. Alle faner læses – også skjulte – og du ser en forhåndsvisning af oprettelser, opdateringer, konflikter og fejl, før noget gemmes. Manuelle kunder, noter og opgaver bevares. Der laves en sikkerhedskopi før import.</p>
 <div class="settings-drop" id="eaaDrop" tabindex="0" role="button" aria-label="Vælg eller slip EA Excel-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk EA-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil</small><input type="file" id="eaaFile" accept=".xlsx" hidden></div>
 <div id="eaaPreview"></div><p class="hint" id="eaaImportMsg" aria-live="polite"></p>
 <details class="eaa-demo-admin"><summary>Demodata (kun til test)</summary><p class="hint">Indlæser et syntetisk datasæt med opdigtede kunder og personer i et separat demodatasæt. Rigtige data røres ikke. "Ryd demodata" sletter kun demodatasættet.</p><button type="button" class="secondary" id="eaaDemoLoad">Indlæs demodata</button> <button type="button" class="danger" id="eaaDemoClear">Ryd demodata</button></details></div>
@@ -1549,20 +1549,29 @@ let qsPending=null;
 const QS_COUNT_LABELS=[['rows','Rækker i filen'],['new','Nye QS-linjer'],['changed','Ændrede QS-linjer'],['unchanged','Uændrede QS-linjer'],['matched','Sikkert matchet med Cisco'],['unmatched','Kun i QS – ikke afstemt'],['ambiguous','Kræver afklaring: flere mulige Cisco-linjer'],['ids_conflict','Kræver afklaring: modstridende instans-/serienummer'],['period_other','Kræver afklaring: anden fornyelsesperiode'],['period_unknown','Kræver afklaring: slutdato mangler'],['invalid','Fejl i linjen (fx ugyldig dato)'],['duplicate_rows','Dubletter med forskellige værdier (gemmes ikke)'],['duplicate_same','Ens dubletter (tælles som én)'],['owner_changes','Serviceansvarlig ændres'],['kam_changes','KAM ændres'],['offer_changes','QS-tilbudsnr. ændres (kun reference)'],['selection_conflicts','Servicetilstand: uenighed med PMC-arket (PMC gælder)'],['selection_qs_optout','Servicetilstand: Fravalgt i QS, men ingen værdi i PMC-arket (bruges ikke – kræver afklaring)'],['not_in_file','Gemte QS-linjer, der ikke er i filen (bevares)']];
 const qsN=v=>Number(v||0).toLocaleString('da-DK');
 function qsExample(rows,kind){if(!rows||!rows.length)return '';return '<details style="margin:4px 0 8px"><summary class="hint" style="cursor:pointer">Vis eksempler ('+rows.length+')</summary><div style="overflow:auto"><table><thead><tr><th>Række</th><th>Instans</th><th>Serie</th><th>Produkt</th><th>Slutdato</th><th>Debitor</th><th>Detaljer</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+x.row+'</td><td>'+pmcEsc(x.instance)+'</td><td>'+pmcEsc(x.serial)+'</td><td>'+pmcEsc(x.product)+'</td><td>'+pmcEsc(x.end)+'</td><td>'+pmcEsc(x.customer)+'</td><td>'+(x.note?pmcEsc(x.note):x.changes?x.changes.map(c=>pmcEsc(c.field)+': '+pmcEsc(c.old||'(tom)')+' → '+pmcEsc(c.new)).join('<br>'):kind.startsWith('selection')?'PMC-arket: <b>'+pmcEsc(x.pmc)+'</b>'+(x.pmc_date?' ('+pmcEsc(String(x.pmc_date).replace('T',' ').slice(0,16))+')':'')+' · QS: <b>'+pmcEsc(x.qs)+'</b> (denne fil) – '+(kind==='selection_conflicts'?'PMC gælder':'bruges ikke i testfasen'):pmcEsc(x.old||'(tom)')+(x.old_src?' <span class="hint">('+pmcEsc(x.old_src)+')</span>':'')+' → '+pmcEsc(x.new))+'</td></tr>').join('')+'</tbody></table></div></details>'}
+// #230 (designspec afsnit 6): gruppen "Kunder (debitornummer)" – kun tal, ingen lister eller knapper. Tallene tæller debitorer.
+function qsDebHtml(k){if(!k)return '';const row=(key,t,v,badge)=>'<tr data-qs-deb="'+key+'"><td>'+t+(badge?' <span class="crm-status status--pending">Tjek</span>':'')+'</td><td style="text-align:right;width:90px"><b>'+qsN(v)+'</b></td></tr>';
+ return '<table style="table-layout:fixed;width:100%;margin-top:8px" aria-labelledby="qsDebH"><caption id="qsDebH" style="text-align:left;font-weight:600;padding:6px 0">Kunder (debitornummer)</caption><tbody>'+
+  row('known','Kendte debitorer – kobles automatisk',k.known)+row('created','Nye debitorer – får et nyt kundekort',k.created)+
+  (k.renamed?row('renamed','Nyt hovednavn – det gamle navn bliver alias',k.renamed):'')+row('pending','Kræver afklaring i Kundematch',k.pending,k.pending>0)+
+  '</tbody></table><p class="hint">Tallene tæller debitorer, ikke rækker. Uafklarede debitorer standser ikke importen. De lægges i Kundematch under Data og import, når du gemmer.</p>'}
 function qsShowPreview(d){const box=pmcEl('qsPreview'),st=pmcEl('settingsPmcStatus');qsPending=d;const c=d.counts||{};
  st.textContent='QS-fil genkendt: '+d.filename+' (fanen '+d.sheet+(d.sheet_state&&d.sheet_state!=='visible'?', skjult':'')+'). Intet er gemt endnu.';
  const warn=[];if(d.same_file_imported)warn.push('Præcis den samme fil er indlæst før ('+String(d.same_file_imported).replace('T',' ').slice(0,16)+'). En ny import giver ingen dubletter.');
  if(d.extra_columns&&d.extra_columns.length)warn.push('Ukendte kolonner bliver ikke læst: '+d.extra_columns.map(pmcEsc).join(', '));
  if(d.missing_columns&&d.missing_columns.length)warn.push('Kolonner, der mangler i filen: '+d.missing_columns.map(pmcEsc).join(', '));
  if(c.duplicate_rows)warn.push(qsN(c.duplicate_rows)+' rækker har samme instans/serie og slutdato, men forskellige værdier. De gemmes ikke – ret dem i QS-filen.');
- box.innerHTML='<div class="ccwr-preview" id="qsPreviewBox"><b>Forhåndsvisning af QS-filen</b><table style="table-layout:fixed;width:100%"><tbody>'+QS_COUNT_LABELS.filter(([k])=>k==='rows'||c[k]).map(([k,t])=>'<tr data-qs-count="'+k+'"><td>'+t+'</td><td style="text-align:right;width:90px"><b>'+qsN(c[k])+'</b></td></tr>'+((d.examples||{})[k]&&(d.examples||{})[k].length?'<tr data-qs-ex="'+k+'"><td colspan="2" style="padding-top:0"><div style="max-width:100%;overflow:auto">'+qsExample((d.examples||{})[k],k)+'</div></td></tr>':'')).join('')+'</tbody></table>'+
+ box.innerHTML='<div class="ccwr-preview" id="qsPreviewBox"><b>Forhåndsvisning af QS-filen</b><table style="table-layout:fixed;width:100%"><tbody>'+QS_COUNT_LABELS.filter(([k])=>k==='rows'||c[k]).map(([k,t])=>'<tr data-qs-count="'+k+'"><td>'+t+'</td><td style="text-align:right;width:90px"><b>'+qsN(c[k])+'</b></td></tr>'+((d.examples||{})[k]&&(d.examples||{})[k].length?'<tr data-qs-ex="'+k+'"><td colspan="2" style="padding-top:0"><div style="max-width:100%;overflow:auto">'+qsExample((d.examples||{})[k],k)+'</div></td></tr>':'')).join('')+'</tbody></table>'+qsDebHtml(d.debitors)+
  (warn.length?'<p class="hint" style="color:#5C4609">⚠ '+warn.join('<br>⚠ ')+'</p>':'')+
  '<p class="hint">QS-filen ændrer <b>ikke</b> status, kommentarer, tilbud, gentegningskladder, booking eller fravalg, og den erstatter ikke PMC-arket. Tomme QS-celler sletter intet. Der laves en sikkerhedskopi før gemning.</p>'+
  '<div class="ccwr-actions"><button id="qsConfirm" class="primary">Gem QS-data</button><button class="secondary" id="qsCancel">Annullér</button></div></div>';
  pmcEl('qsCancel').onclick=async()=>{try{await fetch('/api/qs/cancel',{method:'POST',body:JSON.stringify({token:qsPending.token})})}catch(e){}qsPending=null;box.innerHTML='';st.textContent='QS-import annulleret. Intet er ændret.'};
  pmcEl('qsConfirm').onclick=async e=>{e.target.disabled=true;e.target.textContent='Gemmer…';
   try{const r=await fetch('/api/qs/confirm',{method:'POST',body:JSON.stringify({token:qsPending.token})}),x=await r.json();if(!r.ok){const er=Error(x.error||'Gemning fejlede');er.stale=x.stale;throw er}
-   qsPending=null;box.innerHTML='';st.textContent='QS-data gemt: '+qsN(x.counts.rows)+' rækker · '+qsN(x.counts.new)+' nye · '+qsN(x.counts.changed)+' ændrede · '+qsN(x.counts.matched)+' sikkert matchet · '+qsN(x.counts.unmatched)+' kun i QS.';qsLoad()}
+   qsPending=null;box.innerHTML='';st.textContent='QS-data gemt: '+qsN(x.counts.rows)+' rækker · '+qsN(x.counts.new)+' nye · '+qsN(x.counts.changed)+' ændrede · '+qsN(x.counts.matched)+' sikkert matchet · '+qsN(x.counts.unmatched)+' kun i QS.';
+   const k=x.debitors;if(k){st.append(' Kunder: '+qsN(k.known)+' koblet automatisk · '+qsN(k.created)+' '+(k.created===1?'nyt kundekort':'nye kundekort')+(k.renamed?' · '+qsN(k.renamed)+' '+(k.renamed===1?'nyt hovednavn':'nye hovednavne'):'')+(k.pending?' · ':'.'));
+    if(k.pending){const a=document.createElement('a');a.href='#kmBlock';a.dataset.kmOpen='';a.innerHTML='<b>'+qsN(k.pending)+' kræver afklaring – åbn Kundematch</b>';st.append(a)}}   // #230
+   qsLoad();if(window.crmKmLoad)window.crmKmLoad(true)}
   catch(err){box.innerHTML='<p class="hist-bad">'+pmcEsc(err.message)+'</p>';st.textContent=err.stale?'Forhåndsvisningen var forældet. Intet er gemt.':'QS-import fejlede. Intet er gemt.';qsPending=null}}}
 // #214 (ejerens valg 01-11-2026 "én QS-liste"): boksen viser kun importoplysningerne og fire links med antal, der åbner
 // QS-listen under Fornyelsesoverblik med Matchtilstand valgt – den lille liste med egen betjening er erstattet.
@@ -2798,14 +2807,17 @@ async function getJ(u){const r=await fetch(u);const d=await r.json();if(!r.ok)th
 async function postJ(u,body){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||'Fejl');return d}
 function shell(){const p=E('customerPanel');if(p.dataset.v2)return;p.dataset.v2='1';
  p.innerHTML='<h2>Kundekartotek</h2><p class="hint">Koncerner fra Cisco (End Customer GU) med deres selskaber (End Customer ID). Kundenavne fra PMC, Subscriptions og tilbud kobles automatisk via instans-, serie- og subscription-nummer – navne, der ikke kan kobles sikkert, ligger under “Ikke koblet”. Kontakter og noter bevares ved nye importer.</p>'+
- '<div class="kc-layout"><div class="kc-side"><input id="kcSearch" placeholder="Søg koncern, selskab, Cisco-ID eller kundenavn" aria-label="Søg i kundekartotek"><div class="kc-tabs" role="tablist"><button type="button" data-tab="groups" aria-pressed="true">Koncerner <span id="kcCountG"></span></button><button type="button" data-tab="unlinked" aria-pressed="false">Ikke koblet <span id="kcCountU"></span></button></div><div id="kcList" class="kc-list"></div></div><div id="kcDetail" class="kc-detail"><p class="hint">Vælg en koncern til venstre.</p></div></div><datalist id="kcGroupList"></datalist>';
+ '<div id="kcKmBanner"></div><div class="kc-layout"><div class="kc-side"><input id="kcSearch" placeholder="Søg kunde, debitornummer eller Cisco-ID" aria-label="Søg kunde, debitornummer, Cisco-ID eller kundenavn i kundekartoteket"><div class="kc-tabs" role="tablist"><button type="button" data-tab="groups" aria-pressed="true">Koncerner <span id="kcCountG"></span></button><button type="button" data-tab="unlinked" aria-pressed="false">Ikke koblet <span id="kcCountU"></span></button></div><div id="kcList" class="kc-list"></div></div><div id="kcDetail" class="kc-detail"><p class="hint">Vælg en koncern til venstre.</p></div></div><datalist id="kcGroupList"></datalist>';
  E('kcSearch').oninput=()=>{clearTimeout(timer);timer=setTimeout(list,250)};
  p.querySelector('.kc-tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(!b)return;tab=b.dataset.tab;p.querySelectorAll('.kc-tabs button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));list()};
 }
-async function list(){const box=E('kcList');box.innerHTML='<p class="hint">Henter…</p>';
+// #230 (beslutning 4): øverst i Kundekartoteket – antal debitorer fra QS, der kræver afklaring, og et link til Kundematch
+async function kmBanner(){const b=E('kcKmBanner');if(!b)return;try{const d=await getJ('/api/kundematch/count');
+  b.innerHTML=d.pending?'<p class="crm-note status--pending kc-km" role="status">'+num(d.pending)+' '+(d.pending===1?'debitor':'debitorer')+' fra QS kræver afklaring. <a href="#kmBlock" data-km-open="">Åbn Kundematch</a></p>':''}catch(e){b.innerHTML=''}}
+async function list(){const box=E('kcList');box.innerHTML='<p class="hint">Henter…</p>';kmBanner();
  try{const d=await getJ('/api/koncern?'+new URLSearchParams({q:E('kcSearch').value.trim()}));groupsCache=d.groups;E('kcCountG').textContent='('+num(d.total)+')';E('kcCountU').textContent='('+num(d.unlinked)+')';
   if(tab==='unlinked')return unlinkedList();
-  box.innerHTML=d.groups.length?d.groups.map(g=>`<button type="button" class="kc-item${g.key===current?' on':''}" data-key="${esc(g.key)}"><b>${esc(g.name)}</b><small>${g.gu?'GU '+esc(g.gu)+' · ':''}${num(g.entities)} selskab${g.entities===1?'':'er'} · ${num(g.lines)} Cisco-linjer${g.contacts?' · '+num(g.contacts)+' kontakt'+(g.contacts===1?'':'er'):''}${g.manual?' · manuel':''}</small></button>`).join('')+(d.total>d.groups.length?`<p class="hint">Viser ${d.groups.length} af ${num(d.total)} – brug søgning.</p>`:''):'<p class="hint">Ingen koncerner fundet. Importér CCW-R under Indstillinger.</p>';
+  box.innerHTML=d.groups.length?d.groups.map(g=>`<button type="button" class="kc-item${g.key===current?' on':''}" data-key="${esc(g.key)}"><b>${esc(g.name)}</b><small>${g.debitors&&g.debitors.length?'Debitor '+esc(g.debitors.join(', '))+' · ':''}${g.gu?'GU '+esc(g.gu)+' · ':''}${num(g.entities)} selskab${g.entities===1?'':'er'} · ${num(g.lines)} Cisco-linjer${g.contacts?' · '+num(g.contacts)+' kontakt'+(g.contacts===1?'':'er'):''}${g.manual?' · manuel':''}${g.new_from_qs?' · ny fra QS '+dk(g.new_from_qs):''}</small></button>`).join('')+(d.total>d.groups.length?`<p class="hint">Viser ${d.groups.length} af ${num(d.total)} – brug søgning.</p>`:''):'<p class="hint">Ingen koncerner fundet. Importér CCW-R under Indstillinger.</p>';
  }catch(e){box.textContent='Fejl: '+e.message}}
 async function unlinkedList(){const box=E('kcList');
  try{const d=await getJ('/api/koncern/unlinked');E('kcGroupList').innerHTML=d.groups.map(g=>`<option value="${esc(g.name)} · ${esc(g.key)}"></option>`).join('');
@@ -2818,15 +2830,18 @@ async function open(key){current=key;E('kcList').querySelectorAll('.kc-item').fo
   const p=d.pmc||{},cc=d.ccwr||{},ea=d.ea;
   const ent=d.entities,entName=k=>(ent.find(e=>e.key===k)||{}).name||k;
   const stat=(v,l,s)=>`<div class="kc-stat"><b>${v}</b><span>${l}</span>${s?`<small>${s}</small>`:''}</div>`;
-  el.innerHTML=`<div class="kc-head"><div><h3>${esc(d.name)}</h3><div class="hint">${d.gu?'Cisco GU '+esc(d.gu):d.manual?'Manuel kunde (ikke i Cisco-data)':esc(d.key)} · ${num(ent.length)} selskab${ent.length===1?'':'er'}${d.next_end?' · næste Cisco-udløb '+dk(d.next_end):''}</div></div><div class="kc-links"><button type="button" class="secondary" id="kcToPmc" ${d.names.length?'':'disabled'}>Vis fornyelser</button><button type="button" class="secondary" id="kcToEa">Vis i EA Finder</button></div></div>`+(window.kc360?window.kc360.tabs(d):'')+`<div id="kcPaneOverview">`+
+  const km=d.kundematch||{debitors:[],aliases:[]},kmEdit=!window.crmPerm||window.crmPerm('koncern')==='edit';
+  const hd=km.debitors.find(x=>x.primary)||km.debitors[0];
+  el.innerHTML=(window.kcKm?window.kcKm.notices(d):'')+`<div class="kc-head"><div><h3>${esc(d.name)}</h3><div class="hint">${hd?'Hovednavn fra QS (debitor '+esc(hd.no)+') · ':''}${d.gu?'Cisco GU '+esc(d.gu):d.manual?'Manuel kunde (ikke i Cisco-data)':esc(d.key)} · ${num(ent.length)} selskab${ent.length===1?'':'er'}${d.next_end?' · næste Cisco-udløb '+dk(d.next_end):''}${hd?'':' · Intet debitornummer fra QS endnu.'}</div></div><div class="kc-links"><button type="button" class="secondary" id="kcToPmc" ${d.names.length?'':'disabled'}>Vis fornyelser</button><button type="button" class="secondary" id="kcToEa">Vis i EA Finder</button></div></div>`+(window.kc360?window.kc360.tabs(d):'')+`<div id="kcPaneOverview">`+
    `<div class="kc-stats">${stat(num(p.open||0),'Åbne fornyelser',(p.overdue?`<span class="kc-red">${num(p.overdue)} udløbet</span> · `:'')+num(p.booked||0)+' booket'+(p.source?' · '+p.source+(p.licenses?' (heraf '+num(p.licenses)+' licenser)':''):' · PMC-ark'))}${stat(num(cc.service||0),'Servicelinjer','CCW-R · <button type="button" class="linkbtn" data-kctab="service">vis</button>')}${stat(num(cc.license||0),'Licenslinjer','CCW-R · <button type="button" class="linkbtn" data-kctab="license">vis</button>')}${stat(num(d.sub_total||0),'Subscriptions','<button type="button" class="linkbtn" data-kctab="subs">vis</button>')}${stat(num(d.quotes.length),'Tilbud','seneste 60')}${stat('<span class="kc-txt">'+(ea?(ea.has.length?'✓ '+esc(ea.has.join(', ')):(ea.best[0]?esc(ea.best[0].type)+' · '+ea.best[0].score:'–')):'–')+'</span>','EA',ea?(ea.has.length?'Har EA':'Bedste mulighed')+(ea.status?' · '+esc(ea.status):''):'')}</div>`+
    `<div class="kc-grid"><section><h4>Ansvarlig og noter (koncern)</h4><label>Ansvarlig medarbejder<input id="kcOwner" maxlength="100" value="${esc(d.owner)}"></label>${d.manual?`<label>Kundenavn<input id="kcName" maxlength="160" value="${esc(d.name)}"></label>`:''}<label>Interne noter<textarea id="kcNotes" rows="5" maxlength="10000">${esc(d.notes)}</textarea></label><p><button type="button" id="kcSave" class="primary">Gem</button> <span id="kcMsg" class="hint"></span></p></section>`+
-   `<section><h4>Selskaber</h4>${ent.length?`<table class="kc-table"><thead><tr><th>Selskab</th><th>Cisco-ID</th><th class="num">Service</th><th class="num">Licenser</th><th class="num">Subs</th><th></th></tr></thead><tbody>${ent.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.id)}</td><td class="num">${num(e.service)}</td><td class="num">${num(e.license)}</td><td class="num">${num(e.subscription)}</td><td><button type="button" class="linkbtn" data-move="${esc(e.key)}" title="Flyt selskabet til en anden koncern (fx ved opkøb)">Flyt…</button></td></tr>`).join('')}</tbody></table>`:'<p class="hint">Ingen Cisco-selskaber (manuel kunde).</p>'}<h4>Kundenavne koblet hertil</h4><p class="kc-names">${d.names.length?d.names.map(n=>`<span title="Koblet via ${esc(n.source)}">${esc(n.name)}</span>`).join(''):'<span class="hint">Ingen navne fra PMC, Subscriptions eller tilbud endnu.</span>'}</p></section></div>`+
+   `<section><h4>Selskaber</h4>${ent.length?`<table class="kc-table"><thead><tr><th>Selskab</th><th>Cisco-ID</th><th class="num">Service</th><th class="num">Licenser</th><th class="num">Subs</th><th></th></tr></thead><tbody>${ent.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.id)}</td><td class="num">${num(e.service)}</td><td class="num">${num(e.license)}</td><td class="num">${num(e.subscription)}</td><td><button type="button" class="linkbtn" data-move="${esc(e.key)}" title="Flyt selskabet til en anden koncern (fx ved opkøb)">Flyt…</button></td></tr>`).join('')}</tbody></table>`:'<p class="hint">Ingen Cisco-selskaber (manuel kunde).</p>'}${window.kcKm?window.kcKm.section(d,kmEdit):''}</section></div>`+
    `<section><h4>Kontaktpersoner</h4>${d.contacts.length?`<table class="kc-table"><thead><tr><th>Navn</th><th>Gælder for</th><th>Rolle</th><th>E-mail</th><th>Telefon</th><th>Produktområde</th><th></th></tr></thead><tbody>${d.contacts.map(x=>`<tr><td><b>${esc(x.name)}</b>${x.notes?`<div class="hint">${esc(x.notes)}</div>`:''}</td><td>${x.entity_key?esc(entName(x.entity_key)):'<span class="kc-pill">Hele koncernen</span>'}</td><td>${esc(x.role)}</td><td>${x.email?`<a href="mailto:${esc(x.email)}">${esc(x.email)}</a>`:''}</td><td>${esc(x.phone)}</td><td>${esc(x.product_area)}</td><td><button type="button" class="linkbtn" data-edit="${x.id}">Redigér</button></td></tr>`).join('')}</tbody></table>`:'<p class="hint">Ingen kontaktpersoner endnu.</p>'}`+
    `<div class="kc-form"><input type="hidden" id="kcCid"><label>Navn<input id="kcCname" maxlength="120"></label><label>Gælder for<select id="kcCent"><option value="">Hele koncernen</option>${ent.map(e=>`<option value="${esc(e.key)}">${esc(e.name)}${e.id?' ('+esc(e.id)+')':''}</option>`).join('')}</select></label><label>Rolle<input id="kcCrole" maxlength="100" placeholder="Fx IT Manager"></label><label>E-mail<input id="kcCemail" type="email" maxlength="200"></label><label>Telefon<input id="kcCphone" maxlength="60"></label><label>Produktområde<input id="kcCarea" maxlength="120" placeholder="Fx Security / Hardware"></label><label>Subscription ID (valgfrit)<input id="kcCsub" maxlength="100"></label><label class="wide">Noter<textarea id="kcCnotes" rows="2" maxlength="2000"></textarea></label></div><p><button type="button" id="kcCsave" class="primary">Gem kontaktperson</button> <button type="button" class="secondary" id="kcCclear">Ryd felter</button> <span id="kcCmsg" class="hint"></span></p></section>`+
    `<div class="kc-grid"><section><h4>Subscriptions <button type="button" class="linkbtn" data-kctab="subs">Vis alle med licenslinjer →</button></h4>${d.subscriptions.length?`<table class="kc-table"><thead><tr><th>Subscription</th><th>Offer</th><th>Agent</th><th>Renewal</th></tr></thead><tbody>${d.subscriptions.slice(0,15).map(s=>`<tr><td>${esc(s.sub_id)}</td><td>${esc(s.offer)}</td><td>${esc(s.agent)}</td><td>${esc(s.renewal||s.end)}</td></tr>`).join('')}</tbody></table>${d.sub_total>15?`<p class="hint">+ ${num(d.sub_total-15)} flere – <button type="button" class="linkbtn" data-kctab="subs">vis alle</button></p>`:''}`:'<p class="hint">Ingen subscriptions.</p>'}</section>`+
    `<section><h4>Tilbud</h4>${d.quotes.length?`<table class="kc-table"><thead><tr><th>Kladde</th><th>Version</th><th>Status</th><th>Ansvarlig</th><th>Oprettet</th></tr></thead><tbody>${d.quotes.slice(0,15).map(q=>`<tr class="kc-click" data-quote="${q.id}" title="Åbn tilbuddet"><td>${esc(q.draft)}</td><td>v${esc(q.version)}</td><td>${esc(q.status||'Kladde')}</td><td>${esc(q.owner)}</td><td>${dk(String(q.created||'').slice(0,10))}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">Ingen gemte tilbud.</p>'}</section></div></div><div id="kcPaneData" class="kc-pane" hidden></div>`;
   if(window.kc360)window.kc360.render(d);
+  if(window.kcKm)window.kcKm.bind(el,d,()=>{open(key);list()});   // #230
   const clear=()=>{for(const k of ['Cid','Cname','Crole','Cemail','Cphone','Carea','Csub','Cnotes'])E('kc'+k).value='';E('kcCent').value=''};
   E('kcCclear').onclick=clear;
   E('kcSave').onclick=async()=>{try{await postJ('/api/koncern/save',{key,owner:E('kcOwner').value,notes:E('kcNotes').value,name:E('kcName')?E('kcName').value:''});E('kcMsg').textContent='Gemt ✓'}catch(e){E('kcMsg').textContent=e.message}};
@@ -3810,11 +3825,14 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
   // #208 (placering A, ejerens godkendelse 01-11-2026): Data og import vises også for alle med Se-adgang til Fornyelsesoverblik
   // eller Subscriptions – uden administrator kun med kassen Datakontrol (importen er uændret kun for administratorer, også på serveren)
   const dkSee=!!(perm('renewal')||perm('subs'));
-  const allowed=TABS.filter(([k])=>k==='profil'||isAdmin||(k==='data'&&dkSee));if(!allowed.some(([k])=>k===tab))tab='profil';if(tab==='log'&&window.crmActivityLoad)setTimeout(window.crmActivityLoad,0);
-  host.innerHTML=allowed.map(([k,l])=>`<button type="button" role="tab" class="settings-tab" data-tab="${k}" aria-selected="${k===tab}">${l}</button>`).join('')+(isAdmin?'':dkSee?'<span class="hint">Brugere og adgang, Aktivitetslog og System kræver en administratorprofil. Under Data og import ser du Datakontrollen; import kræver en administratorprofil.</span>':'<span class="hint">Brugere og adgang, Data og import, Aktivitetslog samt System kræver en administratorprofil.</span>');
-  $qa('#settingsPanel [data-stab]').forEach(x=>x.hidden=x.dataset.stab!==tab||(x.dataset.stab==='data'&&!isAdmin&&!('dk' in x.dataset)));
-  const dkb=$q('#dkBlock');if(dkb)dkb.dataset.admin=isAdmin?'1':'';
-  if(tab==='data'&&window.crmDkLoad)setTimeout(()=>window.crmDkLoad(false),0);
+  // #230 (spec-svar 2, ejerens godkendelse 03-11-2026): Kundematch ses af alle med Se-adgang til Kundekartotek – fanen vises også for dem
+  const kmSee=!!perm('customers');
+  const allowed=TABS.filter(([k])=>k==='profil'||isAdmin||(k==='data'&&(dkSee||kmSee)));if(!allowed.some(([k])=>k===tab))tab='profil';if(tab==='log'&&window.crmActivityLoad)setTimeout(window.crmActivityLoad,0);
+  host.innerHTML=allowed.map(([k,l])=>`<button type="button" role="tab" class="settings-tab" data-tab="${k}" aria-selected="${k===tab}">${l}</button>`).join('')+(isAdmin?'':(dkSee||kmSee)?'<span class="hint">Brugere og adgang, Aktivitetslog og System kræver en administratorprofil. Under Data og import ser du '+(dkSee&&kmSee?'Datakontrollen og Kundematch':dkSee?'Datakontrollen':'Kundematch')+'; import kræver en administratorprofil.</span>':'<span class="hint">Brugere og adgang, Data og import, Aktivitetslog samt System kræver en administratorprofil.</span>');
+  $qa('#settingsPanel [data-stab]').forEach(x=>x.hidden=x.dataset.stab!==tab||(x.dataset.stab==='data'&&!isAdmin&&!(('dk' in x.dataset&&dkSee&&!('km' in x.dataset))||('km' in x.dataset&&kmSee))));
+  const dkb=$q('#dkBlock');if(dkb){dkb.dataset.admin=isAdmin?'1':'';if(!isAdmin&&!dkSee)dkb.hidden=true}
+  if(tab==='data'&&window.crmDkLoad&&(isAdmin||dkSee))setTimeout(()=>window.crmDkLoad(false),0);
+  if(tab==='data'&&window.crmKmLoad&&(isAdmin||kmSee))setTimeout(()=>window.crmKmLoad(false),0);
   $qa('[data-tab]',host).forEach(b=>b.onclick=()=>{tab=b.dataset.tab;try{localStorage.setItem('crm_settings_tab',tab)}catch(e){}settingsTabs();if(tab==='brugere')loadAccess()});
   const prof=$q('#crmMyProfile');if(prof&&ME){const p=ME.profile;prof.innerHTML=(p?`<div class="mp-photo"><span class="crm-avatar" id="mpAvatar" aria-hidden="true">${window.crmAvatarHtml(p.id,p.name,avBust)}</span><div><b>Profilbillede</b><div class="hint">Bruges i toplinjen, på din profil og i Ugens postmand. Du kan kun skifte dit eget billede.</div><label class="linkbtn" style="cursor:pointer">Skift billede<input type="file" id="mpPhoto" accept="image/jpeg,image/png,image/webp" hidden></label> <button type="button" class="linkbtn" id="mpPhotoDel">Fjern billede</button> <span class="hint" id="mpMsg" aria-live="polite"></span></div></div><b>${E(p.name)}</b> · team: ${p.teams.map(t=>t==='ea'?'EA':'Renewal').join(' og ')||'intet'}${p.is_admin?' · administrator':''}<br><span class="hint">Adgang: ${ME.functions.filter(f=>p.perms[f.key]).map(f=>E(f.label)+' ('+(p.perms[f.key]==='edit'?'se og rette':'se')+')').join(', ')||'ingen'}</span>`:'<span class="hint">Ingen testprofil valgt. Vælg en profil ovenfor eller i båndet øverst.</span>');bindProfileSelect($q('#crmProfileSel2'));
    const mf=$q('#mpPhoto');if(mf)mf.onchange=e=>{const f=e.target.files[0];if(f&&window.crmShrinkPhoto)window.crmShrinkPhoto(f,d=>myPhoto({data:d}),t=>{const m=$q('#mpMsg');if(m)m.textContent=t})};
@@ -6101,7 +6119,9 @@ window.crmDkShown=(where,dk,total)=>{const panel=document.querySelector(WHERE[wh
   if(where.startsWith('ccwr_'))await window.ccwrDkClear(k,true);else if(where==='pmc'){window.pmcDk=null;await pmcLoad()}else if(window.rnDkClear)window.rnDkClear(true);
   const el=document.getElementById(COUNT_EL[where]);if(el){el.setAttribute('tabindex','-1');el.focus()}announce('Afgrænsningen fra Datakontrol er fjernet')};
  bar.querySelector('[data-dk-back]').onclick=e=>{e.preventDefault();nav('#settingsPanel');if(window.crmSettingsTab)window.crmSettingsTab('data');
-  const f=()=>{const h=document.getElementById('dkH'+dk.check);if(h){h.scrollIntoView({block:'center'});h.focus()}};setTimeout(f,60)};
+  const f=()=>{const h=document.getElementById('dkH'+dk.check);if(h){h.scrollIntoView({block:'center'});h.focus()}};
+  // Fokus først, når Datakontrol er tegnet færdig – ellers fjerner gentegningen fokus igen (fanen henter også Kundematch, #230)
+  setTimeout(async()=>{try{await load(false)}catch(e){}f()},60)};
  if(dk.focus){dk.focus=false;const h=panel.querySelector('h2')||bar.querySelector('a');if(h){if(!h.hasAttribute('tabindex'))h.setAttribute('tabindex','-1');h.focus()}}};
 // CCW-R-forhåndsvisningen: advarsler for kontrol 1 og 6 (designspec afsnit 8). Standser ikke importen.
 window.crmDkPreviewHtml=res=>{if(!res)return '';const many=(res.k1||[]).length+(res.k6||[]).length>1;
@@ -6211,6 +6231,7 @@ window.crmDkPreviewHtml=res=>{if(!res)return '';const many=(res.k1||[]).length+(
  const firm=()=>{const f=S.cf&&S.cf.f.customer;return f&&f.in&&f.in.length===1?f.in[0]:''};
  async function load(more){if(!S.built)build();const p=panel();if(!p)return;more=more===true;const my=++S.busy,tk=S.pg.begin(more);   // #222 del 2
   if(S.want!==null){$('qsMatch').value=S.want;S.want=null}
+  if(S.wantQ){$('qsQ2').value=S.wantQ;S.wantQ=''}   // #230: "Vis i QS-listen" fra Kundematch (afgrænset til debitoren)
   const rows=$('qsRows'),ncol=QS_COLS.length;
   if(!more){rows.dataset.state='loading';rows.innerHTML='<tr class="crm-state-row"><td colspan="'+ncol+'" class="crm-state" role="status">Henter QS-linjer … Det kan tage lidt tid med mange linjer.</td></tr>'}
   const args=new URLSearchParams({q:$('qsQ2').value.trim(),match:$('qsMatch').value,expiry:$('qsExpiry').value,offset:String(more?S.pg.from():S.offset),limit:String(S.pg.limit()),...S.cf.params()});
@@ -6238,7 +6259,7 @@ window.crmDkPreviewHtml=res=>{if(!res)return '';const many=(res.k1||[]).length+(
   if(S.cols)S.cols.refresh()}
  window.qsListLoad=()=>{S.offset=0;return load()};
  // Data og import → QS-listen med Matchtilstand valgt (ejerens valg "én QS-liste")
- window.qsListOpen=m=>{S.want=m||'';if(S.built){if(S.cf)S.cf.reset();$('qsQ2').value='';$('qsExpiry').value=''}const a=document.querySelector('.sidebar a.nav-item[href="#qsPanel"]');if(a&&!a.hidden&&!a.closest('[hidden]'))a.click();else{setAppView('qslist','#qsPanel');history.replaceState(null,'','#qsPanel');qsListLoad()}};
+ window.qsListOpen=(m,q)=>{S.want=m||'';S.wantQ=q||'';if(S.built){if(S.cf)S.cf.reset();$('qsQ2').value=q||'';$('qsExpiry').value=''}const a=document.querySelector('.sidebar a.nav-item[href="#qsPanel"]');if(a&&!a.hidden&&!a.closest('[hidden]'))a.click();else{setAppView('qslist','#qsPanel');history.replaceState(null,'','#qsPanel');qsListLoad()}};
  if(location.hash==='#qsPanel')setTimeout(()=>window.qsListLoad(),0);
 })();
 </script>
@@ -6675,6 +6696,279 @@ window.crmPortalLogin={open,state:S};
  window.addEventListener('pageshow',()=>{fill();plan()});
  window.crmFriday={fill,state,when,days:DAYS};
  fill();plan();
+})();
+</script>
+<style id="km-230">
+/* #230 (v1.50.0, designspec issuecomment-6616944396): Kundematch i Data og import, dialogen "Vælg kunde" og kundekortets
+   "Navne og debitornumre". Stil B: hvid kasse som Datakontrol, mærker fra .status--*, ingen grøn i rækkerne. */
+.km-block .km-badge{align-self:flex-start}
+.km-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 0}
+.km-tools [role=group]{display:flex;flex-wrap:wrap;gap:6px}
+.km-tools button[aria-pressed]{min-height:40px}
+.km-tools button[aria-pressed=true]{border-color:var(--color-green-500);box-shadow:inset 0 -3px 0 var(--color-green-500);font-weight:600}
+.km-tools input{flex:1 1 260px;min-height:40px;max-width:420px}
+.km-ro{margin:12px 0 0}
+.km-listwrap{margin-top:8px}
+.km-list{list-style:none;margin:0;padding:0}
+.km-hdr,.km-item{display:grid;grid-template-columns:minmax(180px,1.1fr) minmax(220px,1.6fr) minmax(110px,.5fr) minmax(220px,1.2fr);gap:16px;align-items:start}
+.km-hdr{background:var(--color-grey-25);color:var(--color-grey-600);font-size:13px;font-weight:600;padding:8px 10px;border-radius:var(--radius-sm,4px);margin-top:12px}
+.km-item{padding:14px 10px;border-top:1px solid var(--color-grey-50)}
+.km-item:first-child{border-top:0}
+.km-item h4{margin:0;font-size:16px;line-height:24px;font-weight:600;overflow-wrap:anywhere}
+.km-item h4:focus{outline:var(--focus-outline);outline-offset:2px}
+.km-item .km-sub{display:block;color:var(--color-grey-600);font-size:13px;margin-top:2px}
+.km-why p{margin:6px 0 0;font-size:14px;line-height:20px}
+.km-n b{display:block;font-size:20px;line-height:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.km-n small{display:block;color:var(--color-grey-600);font-size:13px}
+.km-n a,.km-act a{color:var(--color-teal-600);font-weight:600;font-size:14px}
+.km-act{display:flex;flex-wrap:wrap;gap:6px}
+.km-act button{min-height:40px}
+.km-act .km-done{font-size:14px;width:100%}
+.km-foot{color:var(--color-grey-600);font-size:13px;margin:12px 0 0;border-top:1px solid var(--color-grey-50);padding-top:12px}
+.km-empty{border:1px dashed var(--color-grey-300);border-radius:var(--radius-md,8px);padding:18px;margin:12px 0 0}
+.km-empty p{margin:0}
+/* Dialoger */
+.km-dlg{width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 32px);border:1px solid var(--color-grey-100);border-radius:var(--radius-md,8px);padding:0;color:var(--color-grey-700)}
+.km-dlg::backdrop{background:rgba(0,0,0,.35)}
+.km-dlg form{display:flex;flex-direction:column;max-height:calc(100vh - 34px)}
+.km-dlg .km-dh{padding:18px 20px 8px}
+.km-dlg .km-dh h3{margin:0;font-size:20px;line-height:28px;font-weight:600}
+.km-dlg .km-dh p{margin:4px 0 0;color:var(--color-grey-600);font-size:14px}
+.km-dlg .km-db{padding:8px 20px;overflow:auto;flex:1 1 auto}
+.km-dlg .km-df{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px 18px;border-top:1px solid var(--color-grey-50)}
+.km-dlg .km-df button{min-height:40px}
+.km-dlg fieldset{border:0;padding:0;margin:0 0 12px}
+.km-dlg legend{font-weight:600;font-size:14px;margin-bottom:6px}
+.km-dlg input[type=search]{width:100%;min-height:40px;margin:0 0 8px}
+.km-opts{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto;border:1px solid var(--color-grey-100);border-radius:var(--radius-sm,4px)}
+.km-opts li{border-top:1px solid var(--color-grey-50)}.km-opts li:first-child{border-top:0}
+.km-opts label{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;cursor:pointer;min-height:40px}
+.km-opts label small{display:block;color:var(--color-grey-600);font-size:13px}
+.km-dlg input[type=radio]{width:auto;min-width:0;min-height:0;flex:none;margin:3px 0 0}
+.km-opts .km-sug{color:var(--status-pending-fg);font-size:12px;font-weight:600}
+.km-dlg .crm-note{margin:10px 0 0}
+.km-dlg .km-err{color:var(--status-lost-fg);font-size:14px;margin:8px 0 0}
+/* Kundekortet */
+.kc-km{margin:0 0 12px}
+.km-names{display:grid;grid-template-columns:minmax(110px,150px) 1fr;gap:8px 12px;margin:0}
+.km-names dt{font-weight:600;font-size:14px;padding-top:4px}
+.km-names dd{margin:0;font-size:14px}
+.km-chips{display:flex;flex-direction:column;gap:6px}
+.km-chip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;border:1px solid var(--color-grey-100);border-radius:var(--radius-sm,4px);padding:6px 10px}
+.km-chip b{font-variant-numeric:tabular-nums}
+.km-chip .linkbtn{min-height:32px}
+.km-alias{list-style:none;margin:0;padding:0}
+.km-alias li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;padding:3px 0}
+.km-alias small{color:var(--color-grey-600)}
+.km-addalias{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.km-addalias input{flex:1 1 180px;min-height:36px}
+@media (max-width:767px){
+ .km-hdr{display:none}
+ .km-item{grid-template-columns:1fr;gap:6px}
+ .km-item .km-why{order:-1}
+ .km-n{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}.km-n b,.km-n small{display:inline;font-size:14px;line-height:20px}
+ .km-act{flex-direction:column}.km-act button{width:100%;min-height:44px}
+ .km-n a,.km-act a{display:inline-flex;align-items:center;min-height:44px}
+ .km-tools button[aria-pressed]{min-height:44px;flex:1 1 30%}
+ .km-tools input{max-width:none;min-height:44px}
+ .km-dlg{width:100vw;max-width:100vw;height:100vh;max-height:100vh;margin:0;border-radius:0}
+ .km-dlg form{max-height:100vh;height:100%}
+ .km-dlg .km-df{flex-direction:column-reverse}.km-dlg .km-df button{width:100%;min-height:44px}
+ .km-opts{max-height:none}
+ .km-names{grid-template-columns:1fr}
+ .km-chip .linkbtn,.km-addalias input,.km-addalias button{min-height:44px}
+}
+</style>
+<script id="km-230-js">
+/* #230 (v1.50.0, ejerens beslutning 1–4 og designspec issuecomment-6616944396 med svar på spørgsmål 1 og 2): Kundematch.
+   Listen, tallene og hvad en afgørelse må, afgøres af serveren (/api/kundematch, debitors.py). Se = Se på Kundekartotek;
+   afgøre = Koncernstruktur (se og rette) – serveren kontrollerer igen ved hver afgørelse. Intet sammenlægges eller flyttes
+   uden en afgørelse; en afgørelse gælder alle QS-linjer for debitoren og genbruges ved næste import. */
+(function(){
+const H=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const N=x=>Number(x||0).toLocaleString('da-DK');
+const D=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(String(v||''));return m?m[3]+'-'+m[2]+'-'+m[1]+(m[4]?' kl. '+m[4]+'.'+m[5]:''):''};
+const day=v=>D(v).split(' kl.')[0];
+const announce=m=>{if(window.CRM_UI&&window.CRM_UI.announce)window.CRM_UI.announce(m)};
+const perm=f=>typeof window.crmPerm==='function'?window.crmPerm(f):'edit';
+const isAdmin=()=>{const M=window.CRM_ME;return !M||M.admin_missing||!!(M.profile&&M.profile.is_admin)};
+const and=a=>a.length<2?(a[0]||''):a.slice(0,-1).join(', ')+' og '+a[a.length-1];
+const lines=n=>Number(n)===1?'1 QS-linje':N(n)+' QS-linjer',theLines=n=>Number(n)===1?'den ene QS-linje':'de '+N(n)+' QS-linjer';
+async function getJ(u){const r=await fetch(u),d=await r.json();if(!r.ok)throw Error(d.error||'Fejl');return {d,r}}
+async function postJ(u,body){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json();
+ if(!r.ok){const e=Error(d.error||'Fejl');e.stale=!!d.stale;e.status=r.status;throw e}return d}
+const S={tab:'pending',q:'',offset:0,data:null,seq:0,built:false,pg:null,focusIdx:null,timer:null};
+const TABS=[['pending','Kræver afklaring','Afklar'],['done','Afgjort','Afgjort'],['rejected','Afvist','Afvist']];
+const box=()=>document.getElementById('kmBlock');
+const $=id=>document.getElementById(id);
+const narrow=()=>matchMedia('(max-width:767px)').matches;
+function build(){const b=box();if(!b||S.built)return;S.built=true;
+ b.innerHTML='<div class="dk-head"><div><h3 id="kmTitle" tabindex="-1">Kundematch</h3><p class="hint">Her afgør du, hvilken kunde en debitor fra QS-filen hører til. Kendte debitornumre kobles automatisk. Din afgørelse gælder alle linjer med samme debitor – også ved næste import.</p><p class="dk-meta" id="kmMeta"></p></div><span class="crm-status status--pending km-badge" id="kmBadge" hidden></span></div>'+
+  '<div class="km-tools"><div role="group" aria-label="Vis debitorer">'+TABS.map(([k,l])=>'<button type="button" data-km-tab="'+k+'" aria-pressed="'+(k===S.tab)+'"><span class="km-tl">'+l+'</span> (<span data-km-n="'+k+'">0</span>)</button>').join('')+'</div>'+
+  '<input type="search" id="kmQ" placeholder="Søg debitornummer, navn eller kunde" aria-label="Søg debitornummer, navn eller kunde i Kundematch" maxlength="200"></div>'+
+  '<p class="crm-note km-ro" id="kmRo" hidden>Du kan se listen. Afgørelser kræver retten Koncernstruktur (se og rette).</p>'+
+  '<div id="kmBody" aria-live="polite"></div>'+
+  '<div class="km-listwrap" id="kmWrap"><div class="km-hdr" aria-hidden="true"><span>Debitor fra QS</span><span>Hvorfor skal den afklares?</span><span>QS-linjer</span><span>Hvad vil du gøre?</span></div><ul class="km-list" id="kmList"></ul></div>'+
+  '<div class="pmc-pager"><span class="hint"></span><div><button type="button" class="secondary" id="kmPrev">← Forrige</button><button type="button" class="secondary" id="kmNext">Næste →</button></div></div>'+
+  '<p class="km-foot" id="kmFoot"></p>';
+ S.pg=window.crmPager?window.crmPager('kundematch',{bar:$('kmPrev').closest('.pmc-pager'),before:$('kmWrap'),unit:['debitor','debitorer'],onChange:()=>{S.offset=0;load()},onMore:()=>load(true)}):null;
+ b.querySelector('[role=group]').addEventListener('click',e=>{const t=e.target.closest('[data-km-tab]');if(!t)return;S.tab=t.dataset.kmTab;S.offset=0;
+  b.querySelectorAll('[data-km-tab]').forEach(x=>x.setAttribute('aria-pressed',String(x===t)));load()});
+ $('kmQ').addEventListener('input',()=>{clearTimeout(S.timer);S.timer=setTimeout(()=>{S.q=$('kmQ').value.trim();S.offset=0;load()},250)});
+ $('kmPrev').onclick=()=>{S.offset=Math.max(0,S.offset-(S.pg?S.pg.limit():100));load()};
+ $('kmNext').onclick=()=>{S.offset+=S.pg?S.pg.limit():100;load()};
+ b.addEventListener('click',onAction)}
+function tabLabels(){const short=narrow();box().querySelectorAll('[data-km-tab]').forEach(x=>{const t=TABS.find(y=>y[0]===x.dataset.kmTab);x.querySelector('.km-tl').textContent=short?t[2]:t[1]})}
+function sentence(r){const c=r.candidates||[],nm=x=>'<b>'+H(x.name)+'</b>'+(x.debitors&&x.debitors.length?' (debitor '+H(x.debitors.join(', '))+')':'');
+ switch(r.kind){
+  case 'like1':return (r.debitor_no?'Nyt debitornummer. ':'')+'Navnet '+(c[0].match==='exact'?'svarer til':'ligner')+' kunden '+nm(c[0])+'.';
+  case 'likeN':return 'Navnet ligner '+N(c.length)+' kunder: '+and(c.slice(0,4).map(nm))+(c.length>4?' m.fl.':'')+'.';
+  case 'conflict':return 'Debitor '+H(r.debitor_no)+' hører allerede til <b>'+H(r.current.name)+'</b>, men QS-filen kalder den '+H(r.name)+'. Navnet svarer til '+and(c.map(nm))+'. Intet er flyttet.';
+  case 'names':return 'Debitor '+H(r.debitor_no)+' har '+N(r.names.length)+' navne i QS-filen: '+and(r.names.map(n=>'<b>'+H(n)+'</b>'))+'.'+(r.current?' Den hører i dag til <b>'+H(r.current.name)+'</b>.':'');
+  case 'missing':return 'QS-linjerne har et navn, men intet debitornummer. Vælger du en kunde, bliver navnet et alias på kundekortet.'+(c.length?' Navnet ligner '+and(c.slice(0,3).map(nm))+'.':'');
+  case 'none':return 'Ingen kunde valgt. Der oprettes intet automatisk, fordi et forslag er afvist eller nummeret tidligere har været knyttet til en kunde.';
+  case 'noname':return 'Debitornummeret har intet navn i QS-filen.';
+ }return ''}
+function actions(r,can){if(!can)return '';const k=' data-km-key="'+H(r.key)+'"',c=r.candidates||[],btn=(a,label,extra,aria)=>'<button type="button" data-km-act="'+a+'"'+k+(extra||'')+(aria?' aria-label="'+H(aria)+'"':'')+'>'+label+'</button>';
+ const who=r.debitor_no?'debitor '+r.debitor_no+' '+r.name:r.name;
+ switch(r.kind){
+  case 'like1':return btn('link','✓ Knyt til '+H(c[0].name),' data-km-g="'+H(c[0].key)+'"')+btn('choose','Vælg anden kunde…','', 'Vælg anden kunde til '+who)+btn('reject','Ikke samme kunde',' data-km-g="'+H(c[0].key)+'"','Ikke samme kunde: '+who+' og '+c[0].name);
+  case 'likeN':case 'none':return btn('choose','Vælg kunde…','','Vælg kunde til '+who)+(r.debitor_no?btn('create','Opret som ny kunde'):'');
+  case 'conflict':return btn('keep','Behold hos '+H(r.current.name))+btn('move','Flyt til anden kunde…','','Flyt '+who+' til en anden kunde');
+  case 'names':return btn('choose','Vælg kunde…','','Vælg kunde til '+who);
+  case 'missing':case 'noname':return btn('choose','Vælg kunde…','','Vælg kunde til '+who)+btn('leave','Lad stå');
+ }return ''}
+const ACT={link:'Knyttet til',create:'Oprettet som ny kunde',move:'Flyttet til',keep:'Beholdt hos',leave:'Lad stå',reject:'Ikke samme kunde som'};
+function row(r,i,can){const sub=r.debitor_no?'Debitor '+H(r.debitor_no)+(r.kind&&!r.current&&r.kind!=='noname'?' · ny':''):'Uden debitornummer';
+ const qsq=r.debitor_no||r.name,canQs=!!perm('renewal');
+ if(r.tab!=='pending'){const d=r.decision||{},g=d.group;const txt=(ACT[d.action]||d.action)+(g&&d.action!=='leave'?' <b>'+H(g.name)+'</b>':'')+' · '+H(day(d.at))+(d.actor?' · '+H(d.actor):'');
+  return '<li class="km-item" data-km-row="'+H(r.key)+'"><div><h4 id="kmH'+i+'" tabindex="-1">'+H(r.name||r.debitor_no)+'</h4><span class="km-sub">'+sub+'</span></div><div class="km-why"><p>'+txt+'</p></div><div class="km-n">'+(canQs?'<a href="#qsPanel" data-km-qs="'+H(qsq)+'">Vis i QS-listen</a>':'')+'</div><div class="km-act">'+
+   (can?'<button type="button" data-km-act="undo" data-km-d="'+d.id+'" aria-label="'+H((r.tab==='done'?'Fortryd':'Fortryd afvisning')+': '+(r.name||r.debitor_no))+'">'+(r.tab==='done'?'Fortryd':'Fortryd afvisning')+'</button>':'')+'</div></li>'}
+ return '<li class="km-item" data-km-row="'+H(r.key)+'"><div><h4 id="kmH'+i+'" tabindex="-1">'+H(r.name||('Debitor '+r.debitor_no))+'</h4><span class="km-sub">'+sub+'</span></div>'+
+  '<div class="km-why"><span class="crm-status status--'+H(r.tone)+'">'+H(r.kind_label)+'</span><p>'+sentence(r)+'</p></div>'+
+  '<div class="km-n"><b>'+N(r.lines)+'</b><small>'+(Number(r.lines)===1?'QS-linje':'QS-linjer')+'</small>'+(canQs?'<a href="#qsPanel" data-km-qs="'+H(qsq)+'" aria-label="Vis '+lines(r.lines)+' for '+H(r.name||r.debitor_no)+' i QS-listen">Vis i QS-listen</a>':'')+'</div>'+
+  '<div class="km-act">'+actions(r,can)+'</div></li>'}
+function render(d,more){S.data=d;S.rows=d.rows;const b=box();if(!b)return;const can=!!d.can_decide,c=d.counts||{};
+ $('kmRo').hidden=can;tabLabels();
+ TABS.forEach(([k])=>{const el=b.querySelector('[data-km-n="'+k+'"]');if(el)el.textContent=N(c[k])});
+ const bd=$('kmBadge');bd.hidden=!c.pending;bd.textContent=N(c.pending)+' kræver afklaring';
+ const im=d.import;$('kmMeta').textContent=im?['Seneste QS-fil '+D(im.imported),im.known!=null?N(im.known)+' '+(im.known===1?'debitor':'debitorer')+' koblet automatisk':'',im.created!=null?N(im.created)+' '+(im.created===1?'nyt kundekort':'nye kundekort')+' oprettet':''].filter(Boolean).join(' · '):'';
+ const body=$('kmBody'),list=$('kmList'),wrap=$('kmWrap');
+ if(!d.has_qs){body.innerHTML='<div class="km-empty"><p>Der er ikke indlæst en QS-fil endnu. Kundematch bruger debitornummer og -navn fra QS-filen.</p></div>';wrap.hidden=true;$('kmFoot').textContent='';if(S.pg)S.pg.done(0,0);return}
+ const rows=S.pg?S.pg.take(d.rows,more,S.res):d.rows;S.rows=rows;   // handlingerne finder rækken blandt ALLE viste (også "Alle" i bidder – review PR #237, Codex P2)
+ let note='';if(d.waiting_auto&&S.tab==='pending')note='<p class="hint">'+N(d.waiting_auto)+' '+(d.waiting_auto===1?'debitor':'debitorer')+' uden mulig kunde får et nyt kundekort ved næste QS-import.</p>';
+ if(!d.total){wrap.hidden=true;body.innerHTML=note+(S.q?'<p class="km-empty">Ingen debitorer passer til ’'+H(S.q)+'’. <button type="button" class="linkbtn" data-km-clear>Ryd søgning</button></p>':
+   S.tab==='pending'?'<p class="crm-note status--booked km-empty" role="status">Ingen debitorer kræver afklaring. Kendte debitornumre kobles automatisk ved hver QS-import.</p>':'<p class="km-empty">Ingen afgørelser her endnu.</p>')}
+ else{wrap.hidden=false;body.innerHTML=note;list.innerHTML=rows.map((r,i)=>row(r,i,can)).join('')}
+ $('kmFoot').textContent=(d.total?'Viser '+N(rows.length)+' af '+N(d.total)+' · ':'')+'Én række pr. debitor. Intet bliver sammenlagt eller flyttet uden din afgørelse. Afvist forslag vises ikke igen.';
+ S.offset=d.offset||0;if(S.pg)S.pg.done(d.total,S.offset);
+ $('kmPrev').disabled=S.offset===0;$('kmNext').disabled=S.offset+(S.pg?S.pg.limit():100)>=d.total;
+ if(S.focusIdx!=null){const i=Math.min(S.focusIdx,rows.length-1);S.focusIdx=null;const h=i>=0?$('kmH'+i):null;if(h)h.focus();else{const t=$('kmTitle');if(t)t.focus()}}}
+async function load(more){build();const b=box();if(!b)return;more=more===true;const my=++S.seq,tk=S.pg?S.pg.begin(more):0;
+ const body=$('kmBody');if(!S.data&&body)body.innerHTML='<p class="dk-wait" role="status"><span class="dk-spin" aria-hidden="true"></span>Henter kundematch …</p>';
+ try{const q=new URLSearchParams({tab:S.tab,q:S.q,offset:String(more&&S.pg?S.pg.from():S.offset),limit:String(S.pg?S.pg.limit():100)});
+  const {d,r}=await getJ('/api/kundematch?'+q);if(my!==S.seq||(S.pg&&!S.pg.ok(tk)))return;S.res=r;render(d,more)}
+ catch(e){if(my!==S.seq)return;if(S.pg)S.pg.fail();body.innerHTML='<p class="crm-update-bad" role="alert">Kundematch kunne ikke hentes. Prøv igen. Sker det igen, så kontakt en administrator. <button type="button" class="linkbtn" data-km-retry>Prøv igen</button></p>';$('kmWrap').hidden=true}}
+window.crmKmLoad=refresh=>{if(refresh)S.data=null;return load()};
+const findRow=key=>(S.rows||[]).find(r=>r.key===key);
+function rowIndex(key){return (S.rows||[]).findIndex(r=>r.key===key)}
+async function decide(body,okMsg,idx){try{await postJ('/api/kundematch/decide',body);S.focusIdx=Math.max(0,idx);await load();announce(okMsg+' '+N(S.data&&S.data.counts&&S.data.counts.pending)+' kræver afklaring.');if(window.kcRefresh)window.kcRefresh()}
+ catch(e){alertMsg(e)}}
+function alertMsg(e){const m=e.stale?e.message:('Afgørelsen blev ikke gemt: '+e.message);announce(m);const body=$('kmBody');if(body)body.insertAdjacentHTML('afterbegin','<p class="crm-update-bad" role="alert">'+H(m)+'</p>');if(e.stale)load()}
+async function onAction(e){
+ if(e.target.closest('[data-km-retry]')){load();return}
+ if(e.target.closest('[data-km-clear]')){$('kmQ').value='';S.q='';load();return}
+ const qa=e.target.closest('[data-km-qs]');if(qa){e.preventDefault();if(window.qsListOpen)window.qsListOpen('',qa.dataset.kmQs);return}
+ const b=e.target.closest('[data-km-act]');if(!b)return;const a=b.dataset.kmAct,key=b.dataset.kmKey,r=findRow(key),idx=rowIndex(key),who=r?(r.debitor_no?'Debitor '+r.debitor_no:r.name):'';
+ if(a==='undo'){const dd=r&&r.decision;const done=S.tab==='done';
+  if(!await confirmDlg(b,done?'Fortryd afgørelsen?':'Fortryd afvisningen?',done?(who+' går tilbage til Kræver afklaring, og koblingen'+(dd&&dd.group?' til '+dd.group.name:'')+' fjernes. Kontakter og noter på kundekortet bliver, hvor de er.'):(who+' går tilbage til Kræver afklaring.'),done?'Fortryd':'Fortryd afvisning'))return;
+  try{await postJ('/api/kundematch/decide',{action:'undo',decision:Number(b.dataset.kmD)});S.focusIdx=Math.max(0,idx);await load();announce('Afgørelsen er fortrudt.');if(window.kcRefresh)window.kcRefresh()}catch(err){alertMsg(err)}return}
+ if(!r)return;
+ if(a==='link'){const g=(r.candidates||[]).find(x=>x.key===b.dataset.kmG);decide({key,kind:r.kind,action:'link',group_key:b.dataset.kmG},who+' er knyttet til '+(g?g.name:'kunden')+'.',idx);return}
+ if(a==='reject'){decide({key,kind:r.kind,action:'reject',group_key:b.dataset.kmG},'Forslaget er afvist og vises ikke igen.',idx);return}
+ if(a==='keep'){decide({key,kind:r.kind,action:'keep'},who+' bliver hos '+r.current.name+'. QS-navnet er afvist.',idx);return}
+ if(a==='leave'){decide({key,kind:r.kind,action:'leave'},'Rækken er flyttet til Afvist.',idx);return}
+ if(a==='create'){if(!await confirmDlg(b,'Opret som ny kunde?','Der oprettes et nyt kundekort med hovednavnet '+r.name+' og debitor '+r.debitor_no+'.','Opret kundekort'))return;
+  decide({key,kind:r.kind,action:'create',name:r.name},'Nyt kundekort oprettet: '+r.name+'.',idx);return}
+ if(a==='choose'||a==='move'){chooseDlg(b,r,a==='move'?'move':'link',idx)}}
+// ---- dialoger (fokusfælde og Escape fra <dialog>; fokus tilbage til knappen, der åbnede)
+function dlg(id){let d=document.getElementById(id);if(!d){d=document.createElement('dialog');d.id=id;d.className='km-dlg';document.body.append(d)}return d}
+function confirmDlg(opener,title,text,ok){return new Promise(res=>{const d=dlg('kmConfirm');
+ d.innerHTML='<form method="dialog"><div class="km-dh"><h3 id="kmCfH">'+H(title)+'</h3></div><div class="km-db"><p>'+H(text)+'</p></div><div class="km-df"><button type="button" class="secondary" data-x>Annullér</button><button type="submit" class="primary" value="ok">'+H(ok)+'</button></div></form>';
+ d.setAttribute('aria-labelledby','kmCfH');let v=false;
+ d.querySelector('[data-x]').onclick=()=>d.close();d.querySelector('form').onsubmit=()=>{v=true};
+ d.addEventListener('close',()=>{res(v);if(opener&&opener.isConnected)opener.focus()},{once:true});d.showModal();d.querySelector('[data-x]').focus()})}
+function chooseDlg(opener,r,mode,idx){const d=dlg('kmChoose');let sel=null,name=r.name,timer=null,groups=[];
+ const sug=(r.candidates||[]).filter(x=>!(mode==='move'&&r.current&&x.key===r.current.key));
+ const multi=(r.names||[]).length>1;
+ d.innerHTML='<form method="dialog"><div class="km-dh"><h3 id="kmChH">'+(r.debitor_no?(mode==='move'?'Flyt debitor ':'Vælg kunde til debitor ')+H(r.debitor_no):'Vælg kunde til '+H(r.name))+'</h3><p>'+H(r.name)+' · '+lines(r.lines)+'</p></div><div class="km-db">'+
+  '<p class="crm-note status--risk" id="kmMoveWarn"'+(mode==='move'?'':' hidden')+'></p>'+
+  (multi?'<fieldset><legend>Hvilket navn er debitorens navn? Det andet bliver alias.</legend>'+r.names.map((n,i)=>'<label style="display:flex;gap:8px;min-height:36px;align-items:center"><input type="radio" name="kmNm" value="'+H(n)+'"'+(i===0?' checked':'')+'> '+H(n)+'</label>').join('')+'</fieldset>':'')+
+  '<label class="hint" for="kmChQ">Søg kunde (hovednavn, debitornummer eller Cisco GU)</label><input type="search" id="kmChQ" maxlength="160" autocomplete="off"><ul class="km-opts" id="kmChL" role="radiogroup" aria-labelledby="kmChH"></ul>'+
+  '<p class="crm-note" id="kmChInfo" hidden></p><p class="km-err" id="kmChErr" role="alert"></p></div>'+
+  '<div class="km-df"><button type="button" class="secondary" data-x>Annullér</button><button type="submit" class="primary" id="kmChOk" disabled>Knyt til kunde</button></div></form>';
+ d.setAttribute('aria-labelledby','kmChH');
+ const L=d.querySelector('#kmChL'),info=d.querySelector('#kmChInfo'),ok=d.querySelector('#kmChOk');
+ const meta=g=>[g.debitors&&g.debitors.length?'Debitor '+g.debitors.join(', '):'',g.gu?'Cisco GU '+g.gu:'',g.entities!=null?N(g.entities)+' '+(g.entities===1?'selskab':'selskaber'):''].filter(Boolean).join(' · ');
+ function draw(list){const seen=new Set();const all=[...sug.map(x=>({...x,sug:true})),...list].filter(x=>!seen.has(x.key)&&seen.add(x.key)&&!(mode==='move'&&r.current&&x.key===r.current.key));
+  L.innerHTML=all.length?all.map(g=>'<li><label><input type="radio" name="kmG" value="'+H(g.key)+'"'+(sel&&sel.key===g.key?' checked':'')+'><span><b>'+H(g.name)+'</b>'+(g.sug?' <span class="km-sug">Foreslået</span>':'')+'<small>'+H(meta(g))+'</small></span></label></li>').join(''):'<li><p class="hint" style="padding:10px 12px;margin:0">'+(d.querySelector('#kmChQ').value.trim()?'Ingen kunder passer til søgningen.':'Søg efter en kunde.')+'</p></li>';
+  groups=all}
+ // Hører debitornummeret allerede til et kort, er et andet kort en flytning – også for "Forskellige navne" (review AFL-237-2, P2)
+ const act=()=>mode==='move'||(r.current&&r.debitor_no&&sel&&sel.key!==r.current.key)?'move':'link';
+ function upd(){const nm=multi?(d.querySelector('input[name=kmNm]:checked')||{}).value:r.name;name=nm||r.name;ok.disabled=!sel;const mv=act()==='move';
+  ok.textContent=sel?(mv?'Flyt til ':'Knyt til ')+sel.name:(mode==='move'?'Flyt til kunde':'Knyt til kunde');
+  const w=d.querySelector('#kmMoveWarn');w.hidden=!(mv&&r.current);
+  if(mv&&r.current)w.textContent='Debitor '+r.debitor_no+' flyttes fra '+r.current.name+'. '+(Number(r.lines)===1?'QS-linjen følger':lines(r.lines)+' følger')+' med. Kontakter og noter bliver på '+r.current.name+'.';
+  if(!sel){info.hidden=true;return}info.hidden=false;
+  const first=r.debitor_no&&!(sel.debitors&&sel.debitors.length);
+  info.textContent=r.debitor_no?('Debitor '+r.debitor_no+' og navnet '+name+' bliver tilføjet '+sel.name+'. Det gælder '+theLines(r.lines)+' nu og ved senere importer. '+(first?'Det er kortets første debitornummer, så hovednavnet bliver '+name+'.':'Hovednavnet ændres ikke.')):
+   ('Navnet '+name+' bliver et alias på '+sel.name+'. Det gælder '+theLines(r.lines)+' nu og ved senere importer. Hovednavnet ændres ikke.')}
+ L.addEventListener('change',e=>{if(e.target.name==='kmG'){sel=groups.find(g=>g.key===e.target.value)||null;upd()}});
+ d.querySelectorAll('input[name=kmNm]').forEach(x=>x.addEventListener('change',upd));
+ d.querySelector('#kmChQ').addEventListener('input',e=>{clearTimeout(timer);const q=e.target.value.trim();timer=setTimeout(async()=>{if(!q){draw([]);return}
+  try{const {d:x}=await getJ('/api/koncern?'+new URLSearchParams({q}));draw((x.groups||[]).slice(0,60))}catch(err){d.querySelector('#kmChErr').textContent=err.message}},250)});
+ d.querySelector('[data-x]').onclick=()=>d.close();
+ d.querySelector('form').onsubmit=async ev=>{ev.preventDefault();if(!sel)return;ok.disabled=true;
+  const a=act();
+  try{await postJ('/api/kundematch/decide',{key:r.key,kind:r.kind,action:a,group_key:sel.key,name});const g=sel;d.close();S.focusIdx=Math.max(0,idx);await load();
+   announce((r.debitor_no?'Debitor '+r.debitor_no:r.name)+(a==='move'?' er flyttet til ':' er knyttet til ')+g.name+'. '+N(S.data&&S.data.counts&&S.data.counts.pending)+' kræver afklaring.');if(window.kcRefresh)window.kcRefresh()}
+  catch(err){ok.disabled=false;d.querySelector('#kmChErr').textContent=err.message;if(err.stale){d.close();load()}}};
+ d.addEventListener('close',()=>{if(S.focusIdx==null&&opener&&opener.isConnected)opener.focus()},{once:true});
+ draw([]);upd();d.showModal();d.querySelector('#kmChQ').focus()}
+// ---- link til Kundematch (QS-forhåndsvisning, Kundekartoteket): Data og import, rul til kassen og fokus på overskriften
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('[data-km-open]');if(!a)return;e.preventDefault();
+ const q=a.dataset.kmOpen||'';try{localStorage.setItem('crm_settings_tab','data')}catch(x){}
+ const nav=document.querySelector('.sidebar a.nav-item[href="#settingsPanel"]');if(nav)nav.click();if(window.crmSettingsTab)window.crmSettingsTab('data');
+ setTimeout(async()=>{build();if($('kmQ')){$('kmQ').value=q;S.q=q;S.tab='pending';box().querySelectorAll('[data-km-tab]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.kmTab==='pending')))}
+  S.offset=0;await load();const b=box();if(b)b.scrollIntoView({block:'start'});const t=$('kmTitle');if(t)t.focus()},60)});
+addEventListener('resize',()=>{if(S.built)tabLabels()});
+// ---- Kundekortet: "Navne og debitornumre", navneskift og antal i Kundematch (designspec afsnit 7)
+window.kcKm={
+ notices(d){const km=d.kundematch||{};let h='';
+  if(km.rename)h+='<p class="crm-note kc-km" role="note"><b>Nyt navn fra QS '+H(day(km.rename.date))+'.</b> Kunden hed før '+H(km.rename.old)+'. Det gamle navn er gemt som alias. Kontakter, noter og koblinger er uændrede.'+(isAdmin()?' <a href="#settingsPanel" data-kc-log="">Se i aktivitetsloggen</a>':'')+'</p>';
+  if(km.pending)h+='<p class="crm-note status--pending kc-km" role="status">'+N(km.pending)+' '+(km.pending===1?'debitor':'debitorer')+' i Kundematch ligner måske denne kunde. <a href="#kmBlock" data-km-open="'+H(d.name)+'">Se den i Kundematch</a></p>';
+  return h},
+ section(d,edit){const km=d.kundematch||{debitors:[],aliases:[]};
+  const chips=km.debitors.length?'<div class="km-chips">'+km.debitors.map(x=>'<div class="km-chip"><b>'+H(x.no)+'</b><span>'+H(x.name)+'</span>'+(x.primary?'<span class="crm-status status--info">hovednavn</span>':'')+
+    (edit&&!x.primary?'<button type="button" class="linkbtn" data-kc-primary="'+H(x.no)+'" aria-label="Brug '+H(x.name)+' (debitor '+H(x.no)+') som hovednavn">Brug som hovednavn</button>':'')+
+    (edit?'<button type="button" class="linkbtn" data-kc-remove="'+H(x.no)+'" aria-label="Fjern debitor '+H(x.no)+' fra kundekortet">Fjern…</button>':'')+'</div>').join('')+'</div>':'<span class="hint">Intet debitornummer fra QS endnu.</span>';
+  const al=km.aliases.length?'<ul class="km-alias">'+km.aliases.map(a=>'<li><span>'+H(a.name)+'</span><small>· '+H(a.label)+(a.source==='previous'&&a.date?' · skiftet '+H(day(a.date)):'')+'</small>'+
+    (edit&&a.removable?'<button type="button" class="linkbtn" data-kc-alias-rm="'+a.id+'" aria-label="Fjern aliaset '+H(a.name)+'">Fjern</button>':'')+'</li>').join('')+'</ul>':'<span class="hint">Ingen aliaser endnu.</span>';
+  return '<h4>Navne og debitornumre</h4><dl class="km-names"><dt>Hovednavn</dt><dd><b>'+H(d.name)+'</b>'+(km.name_from_qs?' <span class="crm-status status--info">Fra QS</span>':'')+'</dd>'+
+   '<dt>Debitornumre</dt><dd>'+chips+'</dd><dt>Aliaser</dt><dd>'+al+
+   (edit?'<div class="km-addalias"><input id="kcAliasNew" maxlength="160" aria-label="Tilføj alias" placeholder="Tilføj alias"><button type="button" class="secondary" id="kcAliasAdd">Tilføj alias</button></div>':'')+
+   '<p class="hint" id="kcKmMsg" aria-live="polite"></p></dd></dl>'},
+ bind(el,d,refresh){window.kcRefresh=refresh;el._kmD=d;el._kmRefresh=refresh;if(el._kmBound)return;el._kmBound=true;   // én lytter pr. element – kortet skifter, lytteren gør ikke
+  const msg=t=>{const m=el.querySelector('#kcKmMsg');if(m)m.textContent=t};
+  const go=async(body,done)=>{try{await postJ('/api/kundematch/card',Object.assign({group_key:el._kmD.key},body));announce(done);await el._kmRefresh()}catch(e){msg(e.message)}};
+  el.addEventListener('click',async e=>{
+   const lg=e.target.closest('[data-kc-log]');if(lg){e.preventDefault();const nav=document.querySelector('.sidebar a.nav-item[href="#settingsPanel"]');if(nav)nav.click();if(window.crmSettingsTab)window.crmSettingsTab('log');return}
+   const p=e.target.closest('[data-kc-primary]');if(p){go({action:'primary',debitor_no:p.dataset.kcPrimary},'Hovednavnet er skiftet.');return}
+   const r=e.target.closest('[data-kc-remove]');if(r){const no=r.dataset.kcRemove;
+    if(!await confirmDlg(r,'Fjern debitornummeret?','Debitor '+no+' fjernes fra kundekortet og lægges i Kundematch. QS-linjerne følger med.','Fjern'))return;
+    go({action:'remove',debitor_no:no},'Debitor '+no+' er fjernet fra kundekortet og ligger i Kundematch.');return}
+   const ar=e.target.closest('[data-kc-alias-rm]');if(ar){go({action:'alias_remove',id:Number(ar.dataset.kcAliasRm)},'Aliaset er fjernet.');return}
+   if(e.target.id==='kcAliasAdd'){const v=el.querySelector('#kcAliasNew').value.trim();if(!v){msg('Skriv et alias.');return}go({action:'alias_add',alias:v},'Aliaset er tilføjet.')}})}};
 })();
 </script>
 </body></html>

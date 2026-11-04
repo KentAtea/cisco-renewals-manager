@@ -35,9 +35,10 @@ def _fingerprint(c):
     key = []
     for sql in ("SELECT COUNT(*), MAX(last_import_id) FROM ccwr_lines", "SELECT MAX(id) FROM pmc_imports", "SELECT MAX(id), COUNT(*) FROM sub_imports",
                 "SELECT COUNT(*), MAX(id) FROM quotes", "SELECT COUNT(*), MAX(changed) FROM cust_name_links", "SELECT COUNT(*), MAX(changed) FROM cust_entity_moves",
-                "SELECT COUNT(*), MAX(updated) FROM cust_groups", "SELECT COUNT(*) FROM customer_aliases", "SELECT COUNT(*) FROM customer_cards"):
+                "SELECT COUNT(*), MAX(updated) FROM cust_groups", "SELECT COUNT(*) FROM customer_aliases", "SELECT COUNT(*) FROM customer_cards",
+                "SELECT v FROM kundematch_meta WHERE k='rev'"):   # #230: debitornumre og aliaser (ændringsnummer)
         try:
-            key += list(c.execute(sql).fetchone())
+            key += list(c.execute(sql).fetchone() or (None,))
         except sqlite3.OperationalError:
             key.append(None)
     return tuple(key)
@@ -95,12 +96,14 @@ def _build(db):
 
         # ---- Link names from PMC, Subscriptions, quotes and old customer cards ----
         votes = collections.defaultdict(collections.Counter)
+        origins = collections.defaultdict(set)   # #230: hvor navnet kommer fra (vises som aliasets kilde på kundekortet)
         try:
             latest = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
             for cu, inst, ser in (c.execute('SELECT customer,instance,serial FROM pmc_rows WHERE import_id=?', (latest,)) if latest else []):
                 n = str(cu or '').strip()
                 if not n:
                     continue
+                origins[n].add('PMC-arket')
                 e = by_inst.get(str(inst or '').strip().upper()) or by_ser.get(str(ser or '').strip().upper())
                 votes[n][e] += 1 if e else 0
                 votes[n][None] += 0 if e else 1
@@ -110,6 +113,7 @@ def _build(db):
             for cu, sid in c.execute('SELECT customer,sub_id FROM sub_rows'):
                 n = str(cu or '').strip()
                 if n:
+                    origins[n].add('Subscriptions')
                     e = by_sub.get(str(sid or '').strip().upper())
                     votes[n][e] += 1 if e else 0
                     votes[n][None] += 0 if e else 1
@@ -120,6 +124,7 @@ def _build(db):
                 n = str(name or '').strip()
                 if not n:
                     continue
+                origins[n].add('Tilbud')
                 try:
                     items = json.loads(lines or '[]')
                 except ValueError:
@@ -135,6 +140,14 @@ def _build(db):
             pass
         for (n,) in c.execute('SELECT name FROM customer_cards'):
             votes[str(n).strip()][None] += 0
+            origins[str(n).strip()].add('Kundekort')
+        # #230: debitornumre og aliaser fra Kundematch, QS-navneskift og brugere (kun tilføjelse – fjernede er markeret)
+        import debitors
+        debs, kaliases = debitors.load_cards(c)
+        alias_to = collections.defaultdict(set)
+        for gk, al in kaliases.items():
+            for a in al:
+                alias_to[a['name'].casefold()].add(gk)
         aliases = {r[0].casefold(): r[1] for r in c.execute('SELECT alias,customer FROM customer_aliases')}
         manual = {r[0].casefold(): (r[1], r[2]) for r in c.execute('SELECT name,group_key,entity_key FROM cust_name_links')}
 
@@ -160,11 +173,28 @@ def _build(db):
                 if g:
                     links[n] = {'group': g['key'], 'entity': '', 'source': 'koncernnavn'}
                     continue
+            # #230: et alias på ét kundekort kobler et navn, der ellers ikke kunne kobles (aldrig et andet navns kobling)
+            ag = alias_to.get(n.casefold(), set())
+            if len(ag) == 1 and next(iter(ag)) in groups:
+                links[n] = {'group': next(iter(ag)), 'entity': '', 'source': 'alias på kundekortet'}
+                continue
             unlinked.append(n)
+        for n, l in links.items():
+            l['origin_label'] = ', '.join(sorted(origins.get(n, ()))) or 'Kundenavn'
+            if l['source'] == 'manuel':
+                l['origin_label'] = 'Tilføjet af en bruger'
+        # #230 (spec-svar 1): hovednavnet = hoveddebitorens Debitor Navn fra QS; ellers som før (Cisco-GU-navn / manuelt navn)
+        for k, g in groups.items():
+            s0 = stored.get(k, {})
+            base = s0.get('name') if s0.get('manual') else g['name']
+            g['display'] = debitors.primary_name(debs.get(k, [])) or base
+            g['debitors'] = [d['no'] for d in debs.get(k, [])]
+            g['aliases'] = [a['name'] for a in kaliases.get(k, [])]
         for n, l in links.items():
             if l['group'] in groups:
                 groups[l['group']]['names'].add(n)
-        data = {'groups': groups, 'entities': entities, 'links': links, 'unlinked': sorted(unlinked, key=str.casefold), 'stored': stored, 'by_sub': by_sub}
+        data = {'groups': groups, 'entities': entities, 'links': links, 'unlinked': sorted(unlinked, key=str.casefold), 'stored': stored, 'by_sub': by_sub,
+                'debs': debs, 'kaliases': kaliases}
         with _LOCK:
             _CACHE['key'], _CACHE['data'] = fp, data
         return data
@@ -278,12 +308,17 @@ def list_groups(db, q=''):
         contacts = collections.Counter(r[0] for r in c.execute("SELECT group_key FROM customer_contacts WHERE group_key<>''"))
     out = []
     for g in d['groups'].values():
-        hay = ' '.join([g['name'], g['gu']] + [d['entities'][e]['name'] + ' ' + d['entities'][e]['id'] for e in g['entities']] + list(g['names'])).casefold()
+        # #230: søgningen finder også debitornummer, hovednavn fra QS og aliaser
+        hay = ' '.join([g['name'], g.get('display', ''), g['gu']] + [d['entities'][e]['name'] + ' ' + d['entities'][e]['id'] for e in g['entities']] +
+                       list(g['names']) + list(g.get('debitors') or ()) + list(g.get('aliases') or ())).casefold()
         if q and q not in hay:
             continue
         stored = d['stored'].get(g['key'], {})
-        out.append({'key': g['key'], 'name': stored.get('name') if stored.get('manual') else g['name'], 'gu': g['gu'], 'entities': len(g['entities']),
-                    'names': len(g['names']), 'contacts': contacts.get(g['key'], 0), 'lines': g['lines'], 'owner': stored.get('owner', ''), 'manual': bool(stored.get('manual'))})
+        debs = d.get('debs', {}).get(g['key'], [])
+        new_qs = next((str(x['added'] or '')[:10] for x in debs if x['source'] == 'qs_new'), '')
+        out.append({'key': g['key'], 'name': g.get('display') or (stored.get('name') if stored.get('manual') else g['name']), 'gu': g['gu'], 'entities': len(g['entities']),
+                    'names': len(g['names']), 'contacts': contacts.get(g['key'], 0), 'lines': g['lines'], 'owner': stored.get('owner', ''), 'manual': bool(stored.get('manual')),
+                    'debitors': list(g.get('debitors') or ()), 'new_from_qs': new_qs})
     out.sort(key=lambda x: (-x['lines'], x['name'].casefold()))
     return {'groups': out[:400], 'total': len(out), 'unlinked': len(d['unlinked'])}
 
@@ -384,7 +419,11 @@ def detail(db, key):
         ea = {'has': has, 'best': [{'type': t, 'score': s} for t, s in best[:2] if s > 0], 'status': x.get('status', ''), 'note': x.get('note', '')}
     except Exception:
         ea = None
-    return {'key': key, 'name': (stored['name'] if stored and stored['manual'] else g['name']), 'gu': g['gu'], 'manual': bool(stored and stored['manual']),
+    import debitors
+    disp = g.get('display') or (stored['name'] if stored and stored['manual'] else g['name'])
+    km = debitors.card_info(None, key, g, d['links'], d['entities'], d.get('debs', {}), d.get('kaliases', {}), disp)
+    km['base_name'] = stored['name'] if stored and stored['manual'] else g['name']
+    return {'key': key, 'name': disp, 'gu': g['gu'], 'manual': bool(stored and stored['manual']), 'kundematch': km,
             'owner': stored['owner'] if stored else '', 'notes': stored['notes'] if stored else '',
             'entities': sorted(({'key': e['key'], 'id': e['id'], 'name': e['name'], 'lines': e['lines'], 'service': e['categories'].get('service', 0),
                                  'license': e['categories'].get('license', 0), 'subscription': e['categories'].get('subscription', 0),
