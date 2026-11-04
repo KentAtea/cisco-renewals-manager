@@ -105,6 +105,11 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - Funktionen er lagt sammen i main med PR #237. v1.49.0 (PR #233) er lagt sammen i main uden Kundematch i pakken.
 - Ejeren bestilte 04-11-2026 versions-PR'en for v1.50.0 fra den aktuelle main: kun versionsnummer og versionsnoter.
 - Godkendelsen omfatter ikke merge af versions-PR'en, bygning og udlevering af ZIP eller installation.
+- Versions-PR'en er lagt sammen (PR #238, `6dce09a`). Testpakken er bygget 04-11-2026 fra `6dce09a`
+  (`Cisco_Renewals_Manager_v1.50.0.zip`, SHA-256 `9a377e4bdcab45845a2f9404d9a96d8996725540bc739e40aff5c44150d04436`).
+  Indhold og opdatering fra v1.49.0 er kontrolleret (issue #230, issuecomment-6630406209).
+- **Ejerens beslutning 04-11-2026:** v1.50.0 udleveres til teamet som netop denne testpakke (samme SHA-256). Pakken bygges
+  ikke igen. Ejeren giver selv pakken videre til teamet; teamet opdaterer via Indstillinger → Opdatér programmet.
 
 ## Udgivelse v1.49.0 – #227 Snart fredag (03-11-2026)
 
