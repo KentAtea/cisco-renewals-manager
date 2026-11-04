@@ -135,7 +135,7 @@ with sync_playwright() as p:
     print('4) Kundeklik fra den udfoldede del:')
     last = allnames(H_TEAM, 'both')[-1]
     pg.click(f'#homeCustomers [data-act-kind][data-customer="{last}"]'); pg.wait_for_timeout(2000)
-    cnt = pg.inner_text('#rnCount')
+    cnt = pg.inner_text('#rnShowing')   # #241: "kun <navn> · fra Min uge" står i antal-linjen
     check(pg.evaluate('document.body.dataset.view') == 'renewal' and last in cnt and re.search(r'\b1 linjer', cnt), f'Kunde nr. 15 åbner overblikket med samme afgrænsning ({cnt!r})')
     go_home()
 
