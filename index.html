@@ -6858,7 +6858,7 @@ function render(d,more){S.data=d;S.rows=d.rows;const b=box();if(!b)return;const 
  const body=$('kmBody'),list=$('kmList'),wrap=$('kmWrap');
  if(!d.has_qs){body.innerHTML='<div class="km-empty"><p>Der er ikke indlæst en QS-fil endnu. Kundematch bruger debitornummer og -navn fra QS-filen.</p></div>';wrap.hidden=true;$('kmFoot').textContent='';if(S.pg)S.pg.done(0,0);return}
  const rows=S.pg?S.pg.take(d.rows,more,S.res):d.rows;S.rows=rows;   // handlingerne finder rækken blandt ALLE viste (også "Alle" i bidder – review PR #237, Codex P2)
- let note='';if(d.waiting_auto&&S.tab==='pending')note='<p class="hint">'+N(d.waiting_auto)+' '+(d.waiting_auto===1?'debitor':'debitorer')+' uden mulig kunde får et nyt kundekort ved næste QS-import.</p>';
+ let note=d.stale?'<div class="qs-warn" role="status" data-km-stale>Fornyelsesoverblikket er ikke opdateret efter den seneste import, så Cisco-konti med flere debitornumre kan mangle her. <button type="button" class="linkbtn" data-km-renewal>Åbn Fornyelsesoverblikket</button> – så opdateres det, og Kundematch følger med, næste gang den åbnes.</div>':'';if(d.waiting_auto&&S.tab==='pending')note+='<p class="hint">'+N(d.waiting_auto)+' '+(d.waiting_auto===1?'debitor':'debitorer')+' uden mulig kunde får et nyt kundekort ved næste QS-import.</p>';
  if(!d.total){wrap.hidden=true;body.innerHTML=note+(S.q?'<p class="km-empty">Ingen debitorer passer til ’'+H(S.q)+'’. <button type="button" class="linkbtn" data-km-clear>Ryd søgning</button></p>':
    S.tab==='pending'?'<p class="crm-note status--booked km-empty" role="status">Ingen debitorer kræver afklaring. Kendte debitornumre kobles automatisk ved hver QS-import.</p>':'<p class="km-empty">Ingen afgørelser her endnu.</p>')}
  else{wrap.hidden=false;body.innerHTML=note;list.innerHTML=rows.map((r,i)=>row(r,i,can)).join('')}
@@ -6879,6 +6879,7 @@ async function decide(body,okMsg,idx){try{await postJ('/api/kundematch/decide',b
 function alertMsg(e){const m=e.stale?e.message:('Afgørelsen blev ikke gemt: '+e.message);announce(m);const body=$('kmBody');if(body)body.insertAdjacentHTML('afterbegin','<p class="crm-update-bad" role="alert">'+H(m)+'</p>');if(e.stale)load()}
 async function onAction(e){
  if(e.target.closest('[data-km-retry]')){load();return}
+ if(e.target.closest('[data-km-renewal]')){const r=document.querySelector('.sidebar a.nav-item[href="#renewalPanel"]');if(r)r.click();return}
  if(e.target.closest('[data-km-clear]')){$('kmQ').value='';S.q='';load();return}
  const qa=e.target.closest('[data-km-qs]');if(qa){e.preventDefault();if(window.qsListOpen)window.qsListOpen('',qa.dataset.kmQs);return}
  const b=e.target.closest('[data-km-act]');if(!b)return;const a=b.dataset.kmAct,key=b.dataset.kmKey,r=findRow(key),idx=rowIndex(key),who=r?(r.account_id?'Cisco-konto '+r.account_id:r.debitor_no?'Debitor '+r.debitor_no:r.name):'';

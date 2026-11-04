@@ -233,6 +233,28 @@ debitors.decide(db, {'key': 'A:7041', 'kind': 'accounts', 'action': 'leave'}, 'A
 renewal.rebuild(db)
 check(acc_row() is None and acc_row('rejected') is not None and owners()['228123'] == ('', ''), '"Lad stå": rækken står under Afvist, og linjen forbliver tom')
 
+print('9) Ny QS-import: Kundematch passer straks – uden en ombygning imellem (review AFL-240-3)')
+def fp_now():
+    with sqlite3.connect(db) as c: return c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone()[0]
+check(debitors.report(db)['stale'] is False, 'Før: overblikket er opdateret (ingen note)')
+# Konto 7021 (DELTA) får nu to debitornumre i QS: 228071 -> 10001 og 228072 -> 10003. Ingen renewal.rebuild() herefter.
+qs_import([(inst, ser, no, 'TESTKUNDE ALFA A/S' if no == '10001' else 'TESTKUNDE GAMMA A/S') for inst, ser, *_, no in LINES if no] +
+          [('228071', 'FOC22871', '10001', 'TESTKUNDE ALFA A/S'), ('228072', 'FOC22872', '10003', 'TESTKUNDE GAMMA A/S')])
+R9 = debitors.report(db)
+r9 = next((r for r in R9['rows'] if r['key'] == 'A:7021'), None)
+check(r9 is not None and [x['no'] for x in r9['debitors']] == ['10001', '10003'], 'Lige efter QS-importen står den nye konto med to debitornumre i Kundematch')
+check(R9['stale'] is False, 'Ingen "ikke opdateret"-note efter QS-importen (overblikket er bygget efter gemningen)')
+O9 = owners()
+check(O9['228081'] == ('', ''), f'Konto 7021 kobles ikke længere automatisk: DELTTA-linjen får ingen ansvarlig (fik {O9["228081"]})')
+print('10) Ny CCW-R-import før overblikket er bygget: Kundematch viser noten og skriver intet')
+fp0 = fp_now()
+ccwr()
+R10 = debitors.report(db)
+check(R10['stale'] is True, 'Efter en CCW-R-import uden ombygning: Kundematch melder "ikke opdateret"')
+check(fp_now() == fp0, 'Aflæsning af Kundematch bygger ikke overblikket (GET skriver intet)')
+renewal.rebuild(db)
+check(debitors.report(db)['stale'] is False, 'Når overblikket er bygget, forsvinder noten')
+
 print()
 print('ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

@@ -281,6 +281,19 @@ def account_cards(c, rows):
     return out
 
 
+def overview_stale(c):
+    """#228 (review AFL-240-3): True, når Fornyelsesoverblikket (renewal_rows) ikke er bygget på de seneste CCW-R- og QS-data –
+    så kan Cisco-konti med flere debitornumre mangle i køen. Kun læsning (en GET-rute bygger aldrig overblikket)."""
+    import renewal
+    try:
+        have = (c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone() or [''])[0] or ''
+        now = renewal._fingerprint(c)
+    except sqlite3.OperationalError:
+        return False   # intet overblik endnu – ingen Cisco-konti at vise
+    a, b = have.split('|'), now.split('|')
+    return len(a) < 4 or (a[0], a[1], a[3]) != (b[0], b[1], b[3])   # version, seneste CCW-R-import, seneste QS-import
+
+
 def account_conflicts(c):
     """#228 (beslutning 5): Cisco-konti, hvis sikkert QS-matchede linjer har flere debitornumre – til køen i Kundematch.
     Læser det overblik, der senest er bygget (renewal_rows), som QS-listen. Skriver intet."""
@@ -727,6 +740,7 @@ def report(db, tab='pending', q='', offset=0, limit=100, group=''):
         except sqlite3.OperationalError:
             imp = None
         _, _, dec = _state(c)
+        stale = overview_stale(c)
     imp_info = None
     if imp:
         try:
@@ -773,7 +787,8 @@ def report(db, tab='pending', q='', offset=0, limit=100, group=''):
         offset = max(0, (total - 1) // max(1, limit) * max(1, limit))
     k = data['counts']
     return {'has_qs': imp is not None, 'import': imp_info, 'counts': {'pending': k['pending'], 'done': k['done'], 'rejected': k['rejected']},
-            'waiting_auto': waiting, 'rows': rows[offset:offset + limit], 'total': total, 'offset': offset, 'kinds': KINDS}
+            'waiting_auto': waiting, 'rows': rows[offset:offset + limit], 'total': total, 'offset': offset, 'kinds': KINDS,
+            'stale': stale}
 
 
 def pending_for_group(db, key):
