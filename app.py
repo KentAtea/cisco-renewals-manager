@@ -1621,7 +1621,7 @@ class Handler(BaseHTTPRequestHandler):
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
- FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
+ FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/owner/preview':'renewal','/api/renewal/owner/save':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
             '/api/koncern/move':'koncern','/api/kundematch/decide':'koncern','/api/kundematch/card':'koncern',   # #230: spec-svar 2
@@ -2313,6 +2313,19 @@ class Handler(BaseHTTPRequestHandler):
     # tomme og forældede udgavenumre (409), så gamle linje-ID'er aldrig kan ramme andre linjer
     try:self.respond(200,renewal.update(DB,data))
     except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True})
+    return
+   if p in ('/api/renewal/owner/preview','/api/renewal/owner/save'):   # #229: Se og rette på Fornyelsesoverblik (FUNC_POST), spærret under "Se som …", log i samme transaktion
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>10000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    import owner_rules
+    if p.endswith('/preview'):
+     renewal.rebuild(DB)
+     with sqlite3.connect(DB) as c:res=owner_rules.plan(c,DB,data);res.pop('_rule_ids',None)
+     with sqlite3.connect(DB) as c:res['can_kundematch']=users.can(c,self.profile_name(),'koncern','edit')
+     self.respond(200,res);return
+    try:self.respond(200,owner_rules.save(DB,data,activity.current()[0]))
+    except owner_rules.Conflict as e:self.respond(409,{'error':str(e),'stale':True,'preview':e.data})
     return
    if p=='/api/renewal/coverage-seen':   # #88 del 1: afvigelse mellem bookede dækning og Ciscos nye dato er set – redigeringsret (FUNC_POST), kun log
     length=int(self.headers.get('Content-Length','0'))

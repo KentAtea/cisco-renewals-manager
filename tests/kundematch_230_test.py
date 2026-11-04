@@ -81,7 +81,9 @@ def snapshot():
     out = {}
     with sqlite3.connect(db) as c:
         for t in ('qs_lines', 'ccwr_lines', 'renewal_rows', 'pmc_rows', 'quotes', 'sub_rows'):
-            try: out[t] = hashlib.sha256(json.dumps(c.execute(f'SELECT * FROM {t} ORDER BY rowid').fetchall(), default=str).encode()).hexdigest()
+            # #229: renewal_rows.card_key er overblikkets afledte kobling konto -> kundekort (følger Kundematch med vilje)
+            cols = '*' if t != 'renewal_rows' else ','.join(x[1] for x in c.execute('PRAGMA table_info(renewal_rows)') if x[1] != 'card_key') or '*'
+            try: out[t] = hashlib.sha256(json.dumps(c.execute(f'SELECT {cols} FROM {t} ORDER BY rowid').fetchall(), default=str).encode()).hexdigest()
             except sqlite3.OperationalError: out[t] = None
     return out
 

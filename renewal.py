@@ -35,6 +35,7 @@ import period_status
 import periods
 import statuses
 import navstate
+import owner_rules
 import pmc
 import qs
 import recon
@@ -54,7 +55,11 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'serial_n TEXT', 'instance_n TEXT', 'stext TEXT',  # v1.21.3: normaliserede numre og samlet søgetekst til hurtige opslag
         'owner_base TEXT', 'owner_base_src TEXT',  # v1.28.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
         'qs_id INTEGER',  # #66: den sikkert matchede QS-linje (qs_lines.id), ellers tom
-        'cisco_next TEXT']  # #204: Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom
+        'cisco_next TEXT',  # #204: se nedenfor
+        'card_key TEXT', 'owner_auto TEXT', 'owner_auto_src TEXT']  # #229: kundekortet (#228) og ansvarlig uden manuel regel
+# cisco_next (#204): Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom.
+# card_key (#229): kundekortets nøgle, når Cisco-kontoen er sikkert koblet (debitors.account_cards), ellers tom.
+# owner_auto/owner_auto_src (#229): den automatiske ansvarlige (uden manuel regel og uden tilbud) – til "Brug automatisk ansvarlig".
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
 CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', 'description': 'description', 'serial': 'serial',
@@ -76,6 +81,7 @@ def setup(db):
         c.execute('CREATE TABLE IF NOT EXISTS renewal_edits (ident TEXT PRIMARY KEY, customer_status TEXT, comment TEXT, dismissed TEXT, changed TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS renewal_meta (k TEXT PRIMARY KEY, v TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS renewal_dirty (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, key TEXT, changed TEXT)')
+        owner_rules.setup(c)   # #229: manuel ansvarlig pr. kunde (kun tilføjelse)
         history.setup(c)
         # v1.23.0: den periode (Ciscos slutdato), programmets status/kommentar blev sat for. Tom = før v1.23.0 – udfyldes
         # ved næste ombygning med linjens slutdato i dag (eksisterende værdier bevares og tilhører den nuværende periode).
@@ -98,7 +104,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v10|' + '|'.join(parts)  # v10 (#228): samme kunde på tværs af Cisco-konti -> bygges om én gang
+    return 'v11|' + '|'.join(parts)  # v11 (#229): nye kolonner card_key/owner_auto -> bygges om én gang
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -388,6 +394,9 @@ def _reapply(c, start):
     for kind, key in c.execute('SELECT DISTINCT kind,key FROM renewal_dirty WHERE seq>?', (start,)).fetchall():
         if kind == 'owners':   # v1.28.0: et tilbud er gemt/booket/slettet under ombygningen
             apply_quote_owners(c)
+            continue
+        if kind == 'ownerrules':   # #229: en manuel ansvarlig er gemt/fjernet under ombygningen
+            owner_rules.apply_table(c)
             continue
         if kind == 'pmc':
             p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (int(key),)).fetchone()
@@ -761,7 +770,7 @@ def rebuild(db, force=False):
             with sqlite3.connect(db) as c:
                 # klar = listen findes og har de nye kolonner (ellers venter vi på første ombygning efter opdateringen)
                 have = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}
-                ready = 'stext' in have and 'cisco_next' in have   # #204: forespørgslerne læser cisco_next
+                ready = 'stext' in have and 'cisco_next' in have and 'card_key' in have   # #204/#229: forespørgslerne læser dem
         except sqlite3.OperationalError:
             ready = None
         if ready and not force:
@@ -956,6 +965,10 @@ def _rebuild(db, force):
                 r['owner'], r['owner_src'] = by_gu[r['gu']].most_common(1)[0][0], 'Samme koncern'
             elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
                 r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
+        # #229 (ejerens beslutning 7, 03-11-2026): en manuel ansvarlig for kunden (eller kontoen ved usikkert kundematch,
+        # valg A) ligger øverst – over PMC, QS, konto, kunde, koncern, Kundekartotek og tilbud. Den automatiske ansvarlige
+        # gemmes i owner_auto (til "Brug automatisk ansvarlig").
+        owner_rules.apply_rows(c, rows, acc_card, canon)
         # v1.28.0 (issue #50, ejerens beslutning 22-10-2026): Renewal-tilbuddets ansvarlige (tilbuddets egen – ikke den, der
         # gemte) bruges KUN som sidste udvej: når hverken PMC-arket, samme Cisco-konto, samme koncern eller kundekartoteket
         # giver en ansvarlig. Eksisterende ansvarlige ændres aldrig. owner_base er ansvarlig uden tilbud, så linjen bliver
@@ -1037,7 +1050,8 @@ def _rebuild(db, force):
         c.executemany(f'INSERT INTO renewal_rows_new({",".join(ins)}) VALUES({",".join("?" for _ in ins)})', [[r.get(k) for k in ins] for r in rows])
         tag = str(time.time_ns())
         for idx, col in (('ident', 'ident'), ('end', 'end_iso'), ('owner', 'owner'), ('pmc', 'pmc_id'), ('rule', 'rule'), ('parent', 'parent_instance'),
-                         ('sern', 'serial_n'), ('instn', 'instance_n'), ('counts', 'counts,minor')):
+                         ('sern', 'serial_n'), ('instn', 'instance_n'), ('counts', 'counts,minor'),
+                         ('card', 'card_key'), ('acct', 'customer_id')):   # #229: kundens linjer i "Ret serviceansvarlig"
             c.execute(f'CREATE INDEX renewal_{idx}_idx_{tag} ON renewal_rows_new({col})')
         c.commit()
         c.isolation_level = None
