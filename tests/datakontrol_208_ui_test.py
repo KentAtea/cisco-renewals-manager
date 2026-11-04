@@ -195,7 +195,8 @@ with sync_playwright() as p:
     check('Under Data og import ser du Datakontrollen' in pg.inner_text('#settingsTabs'), 'teksten ved fanerne er tilpasset')
     pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_selector('#dkBlock .dk-item', timeout=30000)
     vis = pg.evaluate("[...document.querySelectorAll('#settingsPanel [data-stab=data]')].filter(x=>!x.hidden).map(x=>x.id||x.className)")
-    check(vis == ['dkBlock'] and not pg.is_visible('#ccwrDrop'), f'kun kassen Datakontrol – ingen importfelter ({vis})')
+    # #235: kassen Flere serviceansvarlige ses også med Se på Fornyelsesoverblik (designspec afsnit 9)
+    check(vis == ['dkBlock', 'msBlock'] and not pg.is_visible('#ccwrDrop'), f'kun Datakontrol og Flere serviceansvarlige – ingen importfelter ({vis})')
     check(pg.locator('#dkBlock .dk-item').count() == 5, 'Bo ser kontrol 1, 2, 3, 4, 6')
     pg.close()
 
