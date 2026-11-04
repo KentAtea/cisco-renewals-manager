@@ -28,6 +28,7 @@ import time
 
 import activity
 import colfilter
+import debitors
 import eastate
 import history
 import period_status
@@ -87,15 +88,17 @@ def _fingerprint(c):
     parts = []
     for sql in ('SELECT MAX(id) FROM ccwr_imports', 'SELECT MAX(id) FROM pmc_imports', 'SELECT MAX(id) FROM qs_imports',
                 "SELECT COUNT(*)||'-'||COALESCE(MAX(updated),'') FROM cust_groups WHERE owner<>''",
-                'SELECT COUNT(*) FROM employees'):
+                'SELECT COUNT(*) FROM employees',
+                "SELECT v FROM kundematch_meta WHERE k='rev'"):   # #228: debitornumre og aliaser afgør "samme kunde"
         try:
-            parts.append(str(c.execute(sql).fetchone()[0]))
+            row = c.execute(sql).fetchone()   # #228: kundematch_meta kan være tom (ingen række endnu)
+            parts.append(str(row[0]) if row else '')
         except sqlite3.OperationalError:
             parts.append('-')
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v9|' + '|'.join(parts)  # v9 (#204): cisco_next -> bygges om én gang
+    return 'v10|' + '|'.join(parts)  # v10 (#228): samme kunde på tværs af Cisco-konti -> bygges om én gang
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -770,6 +773,26 @@ def rebuild(db, force=False):
         _LOCK.release()
 
 
+SRC_SAME_CUSTOMER = 'Samme kunde (andre Cisco-konti)'   # #228: kildeteksten ved ansvarlig (forelægges ejeren i PR'en)
+
+
+def card_owner(counts, starts):
+    """#228 (beslutning 6): den person, der står på flest linjer for kunden. Lige mange -> den af dem, der står på linjen med
+    den seneste startdato. Stadig lige (samme dato) eller mangler en af dem startdato -> None (ansvarlig står tom)."""
+    if not counts:
+        return None
+    top = max(counts.values())
+    tied = sorted(o for o, n in counts.items() if n == top)
+    if len(tied) == 1:
+        return tied[0]
+    dates = [starts.get(o, '') for o in tied]
+    if not all(dates):
+        return None
+    best = max(dates)
+    win = [o for o, d in zip(tied, dates) if d == best]
+    return win[0] if len(win) == 1 else None
+
+
 def _rebuild(db, force):
     with sqlite3.connect(db, timeout=30) as c:
         c.row_factory = sqlite3.Row
@@ -903,11 +926,32 @@ def _rebuild(db, force):
                     by_acc[r['customer_id']][r['owner']] += 1
                 if r['gu']:
                     by_gu[r['gu']][r['owner']] += 1
+        # #228 (ejerens beslutninger 03-11-2026): samme kunde på tværs af Cisco-konti – efter "samme Cisco-konto", før
+        # "samme koncern". Kunden = samme kundekort via debitornummer (sikkert QS-match) eller kortets navne/aliaser
+        # (debitors.account_cards); aldrig navnelighed. Tæller de samme linjer som ovenfor (ansvarlig fra PMC-arket/QS).
+        acc_card = debitors.account_cards(c, rows)
+        by_card, card_start = collections.defaultdict(collections.Counter), collections.defaultdict(dict)
+        for r in rows:
+            k = acc_card.get(r['customer_id']) if r['src'] == 'cisco' and r['owner'] else None
+            if k:
+                by_card[k][r['owner']] += 1
+                st = str(r.get('_start') or '')[:10]
+                if st > card_start[k].get(r['owner'], ''):
+                    card_start[k][r['owner']] = st
         for r in rows:
             if r['owner']:
                 continue
+            k = acc_card.get(r['customer_id']) if r['src'] == 'cisco' else None
             if r['customer_id'] and by_acc.get(r['customer_id']):
                 r['owner'], r['owner_src'] = by_acc[r['customer_id']].most_common(1)[0][0], 'Samme Cisco-konto'
+            elif k and by_card.get(k):
+                who = card_owner(by_card[k], card_start[k])
+                if who:
+                    r['owner'], r['owner_src'] = who, SRC_SAME_CUSTOMER
+                # Uafgjort efter startdato: ingen gæt – "samme koncern" springes over (samme kunde, samme uafgjorte valg).
+                # Kundekartotekets ansvarlige og tilbuddets ansvarlige (sidste udvej) er ikke gæt og gælder som før.
+                elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
+                    r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
             elif r['gu'] and by_gu.get(r['gu']):
                 r['owner'], r['owner_src'] = by_gu[r['gu']].most_common(1)[0][0], 'Samme koncern'
             elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
