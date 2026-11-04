@@ -78,6 +78,28 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.51.0 – Ansvarlig på tværs af Cisco-konti for samme kunde (#228, 04-11-2026)
+**Mangler en linje en ansvarlig, kigger programmet nu også på kundens andre Cisco-konti – også når kundenavnet er stavet
+lidt forskelligt.** Krav (beslutning 5, 6 og 6b), versionsplan og udviklingsstart er godkendt af ejeren 03–04-11-2026.
+Funktionen er lagt sammen med PR #240. Bygger videre på v1.50.0 (Kundematch).
+
+- **Ny regel for ansvarlig:** PMC-arket → QS → samme Cisco-konto → **samme kunde (andre Cisco-konti)** → samme koncern →
+  Kundekartotek → tilbud. Kilden vises som "Samme kunde (andre Cisco-konti)" ved ansvarlig.
+- **Samme kunde** = samme kundekort: kontoens linjer er sikkert koblet til QS (instans/serienummer) med et debitornummer på
+  kortet, eller kontonavnet er præcis kortets Debitor Navn eller et alias på kortet. Navne, der bare ligner hinanden, kobles
+  aldrig. Er det usikkert, bruges reglen ikke.
+- **Hvem bliver ansvarlig:** personen på flest linjer for kunden. Lige mange → personen på linjen med den nyeste startdato.
+  Stadig lige → ansvarlig står tom (og "samme koncern" bruges ikke). Kun linjer uden ansvarlig udfyldes – en eksisterende
+  ansvarlig ændres aldrig.
+- **Kundematch:** en Cisco-konto med flere debitornumre står som én række ("Cisco-konto med flere debitornumre") med
+  "Knyt til <kunde>" og "Lad stå" (og Fortryd). Valget bruges kun til ansvarlig; debitornumre og aliaser ændres ikke. Er
+  Fornyelsesoverblikket ikke opdateret efter seneste import, viser Kundematch en note med "Åbn Fornyelsesoverblikket".
+  Fortryd-dialogen nævner nu rækkens navn.
+- **QS-import** opdaterer Fornyelsesoverblikket straks efter gemningen. **Afstemning** viser antallet for den nye kilde.
+- Uændret: status, kommentarer, import- og eksportfiler, rettigheder og databasens tabeller (ingen nye tabeller).
+
+Tests: `tests/ansvarlig_228_test.py` og `tests/ansvarlig_228_ui_test.py` (nye).
+
 # v1.50.0 – Kundematch: debitornummer og -navn fra QS som kundekort og aliaser (#230, 03-11-2026)
 **Debitor Navn fra QS bliver kundens hovednavn i Kundekartoteket. Andre kendte navne ligger som aliaser. Debitorer, som
 programmet ikke kan placere sikkert, samles i den nye sektion Kundematch under Data og import.** Krav, versionsplan,
