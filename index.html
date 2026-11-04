@@ -897,7 +897,7 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
 <section class="panel" id="customerPanel"><h2>Kundekartotek</h2><p class="hint">Fælles kundeoplysninger på tværs af Subscriptions og gemte tilbud. Kunde- og kontaktdata indtastet her bevares ved nye importer.</p>
 <div class="customer-layout"><div><label>Søg efter kunde</label><input id="customerSearch" placeholder="Søg i kunder fra Subscriptions og tilbud" style="width:100%"><div id="customerList" class="customer-list"></div><button type="button" id="customerNew" class="primary">+ Opret kunde</button></div>
 <div id="customerDetail" class="settings-block"><h3>Vælg en kunde til venstre</h3></div></div></section>
-<section class="panel" id="settingsPanel"><h2>Indstillinger</h2><div id="settingsTabs" class="settings-tabs" role="tablist"></div><div class="settings-block" data-stab="profil"><h3>Min profil</h3><div id="crmMyProfile"></div></div><div class="settings-block" data-stab="profil" id="crmMyMenuBlock" hidden><h3 id="crmMyMenuH">Min menu</h3><div id="crmMyMenu"></div></div><div class="settings-block" data-stab="brugere"><h3>Brugere og adgang</h3><div id="crmAccess"></div><p id="crmAccessMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="brugere" id="crmPostmanAdmin"><h3>Ugens postmand</h3><div id="crmPostmanCfg"><p class="hint">Henter…</p></div><p id="crmPostmanMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="profil" style="margin:14px 0 20px"><h3>Visning af moduler</h3><div id="crmCollectionPref"><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="showCollectionModules"> Vis Dataindsamling og Kundekartotek i venstremenuen</label><p class="hint">Skjult som standard. Ændringen gemmes i denne browser. Moduler og data slettes ikke.</p></div><label style="display:flex;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="fullWidthLayout"> Brug hele skærmbredden (anbefalet på brede skærme)</label><p class="hint">Slå fra for den tidligere, smallere visning. Gemmes i denne browser.</p></div><div data-stab="data" data-dk class="settings-block dk-block" id="dkBlock"></div><div data-stab="data" data-km class="settings-block dk-block km-block" id="kmBlock"></div><p data-stab="data" class="hint">Her administreres de sjældne dataopdateringer. Subscriptions opdateres via Subscription ID uden at slette noter eller interne statusser. Kontrollér filen inden import.</p><div class="settings-grid" data-stab="data"><div class="settings-block"><h3>Fornyelsesoverblik · PMC-ark eller QS-fil</h3><div class="settings-drop" id="pmcDrop" tabindex="0" role="button" aria-label="Vælg eller slip PMC-arket eller QS-filen (Excel)"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk PMC-arket eller QS-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil · filtypen genkendes automatisk</small><input type="file" id="pmcFile" accept=".xlsx" hidden></div><p class="hint" id="settingsPmcStatus">Ingen fil valgt. En QS-fil vises først som forhåndsvisning – intet gemmes, før du bekræfter. Den erstatter ikke PMC-arket.</p><div id="qsPreview"></div></div><div class="settings-block"><h3>Subscriptions</h3><div class="settings-drop" id="subDrop" tabindex="0" role="button" aria-label="Vælg eller slip Subscription Excel- eller CSV-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk Cisco- eller Atea-Subscription-fil hertil</strong><small>eller klik for at vælge en .xlsx- eller .csv-fil</small><input type="file" id="subFile" accept=".xlsx,.csv" hidden></div><p class="hint" id="settingsSubStatus">Ingen fil valgt</p></div><div class="settings-block"><h3>Cisco CCW-R · Service, Licenser og Subscriptions</h3><div class="settings-drop" id="ccwrDrop" tabindex="0" role="button" aria-label="Vælg eller slip CCW-R LineDetails-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk CCW-R-eksporten (LineDetails) hertil</strong><small>Assets → Export → Custom Report · .xlsx · store filer kan tage et par minutter</small><input type="file" id="ccwrFile" accept=".xlsx" hidden></div><p class="hint" id="ccwrStatus">Ingen fil valgt. Du får vist en forhåndsvisning, før noget gemmes.</p><div id="ccwrPreview"></div></div></div><div data-stab="data" class="settings-block" id="qsBlock" style="margin-top:18px"><h3>QS-data (testfase) · afstemning mod Ciscos data</h3><p class="hint">QS-filen gemmes for sig og erstatter ikke PMC-arket. QS må opdatere serviceansvarlig og KAM på sikkert matchede linjer. QS-tilbudsnr. gemmes kun som reference. Ved uenighed om Servicetilstand gælder PMC-arket i testfasen. Linjer, der ikke kan matches sikkert, tæller ikke med i mål, prognoser eller booking.</p><div id="qsSummary"><p class="hint">Henter…</p></div><div id="qsLinks" class="qs-links"></div></div><div data-stab="data" class="settings-block" id="eaaImportBlock" style="margin-top:18px"><h3>EA-data (test) · EA Account Mapping og Kunde attackliste</h3><p class="hint">Træk en EA-Excel-fil hertil. Alle faner læses – også skjulte – og du ser en forhåndsvisning af oprettelser, opdateringer, konflikter og fejl, før noget gemmes. Manuelle kunder, noter og opgaver bevares. Der laves en sikkerhedskopi før import.</p>
+<section class="panel" id="settingsPanel"><h2>Indstillinger</h2><div id="settingsTabs" class="settings-tabs" role="tablist"></div><div class="settings-block" data-stab="profil"><h3>Min profil</h3><div id="crmMyProfile"></div></div><div class="settings-block" data-stab="profil" id="crmMyMenuBlock" hidden><h3 id="crmMyMenuH">Min menu</h3><div id="crmMyMenu"></div></div><div class="settings-block" data-stab="brugere"><h3>Brugere og adgang</h3><div id="crmAccess"></div><p id="crmAccessMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="brugere" id="crmPostmanAdmin"><h3>Ugens postmand</h3><div id="crmPostmanCfg"><p class="hint">Henter…</p></div><p id="crmPostmanMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="profil" style="margin:14px 0 20px"><h3>Visning af moduler</h3><div id="crmCollectionPref"><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="showCollectionModules"> Vis Dataindsamling og Kundekartotek i venstremenuen</label><p class="hint">Skjult som standard. Ændringen gemmes i denne browser. Moduler og data slettes ikke.</p></div><label style="display:flex;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="fullWidthLayout"> Brug hele skærmbredden (anbefalet på brede skærme)</label><p class="hint">Slå fra for den tidligere, smallere visning. Gemmes i denne browser.</p></div><div data-stab="data" data-dk class="settings-block dk-block" id="dkBlock"></div><div data-stab="data" data-km class="settings-block dk-block km-block" id="kmBlock"></div><div data-stab="data" data-ms class="settings-block dk-block km-block ms-block" id="msBlock"></div><p data-stab="data" class="hint">Her administreres de sjældne dataopdateringer. Subscriptions opdateres via Subscription ID uden at slette noter eller interne statusser. Kontrollér filen inden import.</p><div class="settings-grid" data-stab="data"><div class="settings-block"><h3>Fornyelsesoverblik · PMC-ark eller QS-fil</h3><div class="settings-drop" id="pmcDrop" tabindex="0" role="button" aria-label="Vælg eller slip PMC-arket eller QS-filen (Excel)"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk PMC-arket eller QS-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil · filtypen genkendes automatisk</small><input type="file" id="pmcFile" accept=".xlsx" hidden></div><p class="hint" id="settingsPmcStatus">Ingen fil valgt. En QS-fil vises først som forhåndsvisning – intet gemmes, før du bekræfter. Den erstatter ikke PMC-arket.</p><div id="qsPreview"></div></div><div class="settings-block"><h3>Subscriptions</h3><div class="settings-drop" id="subDrop" tabindex="0" role="button" aria-label="Vælg eller slip Subscription Excel- eller CSV-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk Cisco- eller Atea-Subscription-fil hertil</strong><small>eller klik for at vælge en .xlsx- eller .csv-fil</small><input type="file" id="subFile" accept=".xlsx,.csv" hidden></div><p class="hint" id="settingsSubStatus">Ingen fil valgt</p></div><div class="settings-block"><h3>Cisco CCW-R · Service, Licenser og Subscriptions</h3><div class="settings-drop" id="ccwrDrop" tabindex="0" role="button" aria-label="Vælg eller slip CCW-R LineDetails-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk CCW-R-eksporten (LineDetails) hertil</strong><small>Assets → Export → Custom Report · .xlsx · store filer kan tage et par minutter</small><input type="file" id="ccwrFile" accept=".xlsx" hidden></div><p class="hint" id="ccwrStatus">Ingen fil valgt. Du får vist en forhåndsvisning, før noget gemmes.</p><div id="ccwrPreview"></div></div></div><div data-stab="data" class="settings-block" id="qsBlock" style="margin-top:18px"><h3>QS-data (testfase) · afstemning mod Ciscos data</h3><p class="hint">QS-filen gemmes for sig og erstatter ikke PMC-arket. QS må opdatere serviceansvarlig og KAM på sikkert matchede linjer. QS-tilbudsnr. gemmes kun som reference. Ved uenighed om Servicetilstand gælder PMC-arket i testfasen. Linjer, der ikke kan matches sikkert, tæller ikke med i mål, prognoser eller booking.</p><div id="qsSummary"><p class="hint">Henter…</p></div><div id="qsLinks" class="qs-links"></div></div><div data-stab="data" class="settings-block" id="eaaImportBlock" style="margin-top:18px"><h3>EA-data (test) · EA Account Mapping og Kunde attackliste</h3><p class="hint">Træk en EA-Excel-fil hertil. Alle faner læses – også skjulte – og du ser en forhåndsvisning af oprettelser, opdateringer, konflikter og fejl, før noget gemmes. Manuelle kunder, noter og opgaver bevares. Der laves en sikkerhedskopi før import.</p>
 <div class="settings-drop" id="eaaDrop" tabindex="0" role="button" aria-label="Vælg eller slip EA Excel-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk EA-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil</small><input type="file" id="eaaFile" accept=".xlsx" hidden></div>
 <div id="eaaPreview"></div><p class="hint" id="eaaImportMsg" aria-live="polite"></p>
 <details class="eaa-demo-admin"><summary>Demodata (kun til test)</summary><p class="hint">Indlæser et syntetisk datasæt med opdigtede kunder og personer i et separat demodatasæt. Rigtige data røres ikke. "Ryd demodata" sletter kun demodatasættet.</p><button type="button" class="secondary" id="eaaDemoLoad">Indlæs demodata</button> <button type="button" class="danger" id="eaaDemoClear">Ryd demodata</button></details></div>
@@ -3612,6 +3612,10 @@ function rnN222(){const o=S.n222;if(!window.n222Bar)return;if(!o){window.n222Bar
   onClear:()=>{S.n222=null;S.go=null;S.goLabel='';clearFilters();load();E('rnCount').setAttribute('tabindex','-1');E('rnCount').focus()}})}
 window.rnN222Clear=()=>{if(!S.n222)return;S.n222=null;S.go=null;S.goLabel='';clearFilters();if(S.loaded)load();else rnN222()};
 window.rnSearch=q=>{S.go=null;S.goFirm=null;S.goLabel='';S.dk=null;S.n222=null;clearFilters();E('rnQ').value=q;load()};
+// #235 (designspec afsnit 7): "Vis i Fornyelsesoverblik" fra kassen Flere serviceansvarlige – Teamets arbejdsliste, Udløb Alle og
+// kolonnefilteret Kunde = kundens Cisco-kontonavne (#213: ét navn giver kundemærket). Kun en afgrænsning af listen; intet tal.
+window.rnGoCustomers=names=>{names=(names||[]).map(x=>String(x||'').trim()).filter(Boolean);if(!names.length)return;S.go=null;S.goFirm=null;S.goLabel='';S.dk=null;S.n222=null;clearFilters();S.tab='team';
+ S.cf.f.customer={in:[...new Set(names)]};S.cf.refresh();S.after=d=>U.announce('Viser '+N(d.n)+' linjer for '+names[0]+(names.length>1?' og '+(names.length-1)+' '+(names.length===2?'anden Cisco-konto':'andre Cisco-konti'):'')+'.');load();E('rnMain').focus()};
 // #208: Datakontrol kontrol 4 → "Alle linjer" med kategorien Kun i PMC (Mere → Kategori) og fravalgte vist – samme linjer som tallet
 window.rnDkGo=dk=>{S.go=null;S.goFirm=null;S.goLabel='';S.n222=null;clearFilters();S.tab='all';S.kat=dk.kat;E('rnShowDeclined').checked=true;S.dk=dk;load()};
 window.rnDkClear=reload=>{if(!S.dk)return;S.kat='';S.dk=null;if(reload){S.offset=0;load()}};
@@ -3840,12 +3844,14 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
   const dkSee=!!(perm('renewal')||perm('subs'));
   // #230 (spec-svar 2, ejerens godkendelse 03-11-2026): Kundematch ses af alle med Se-adgang til Kundekartotek – fanen vises også for dem
   const kmSee=!!perm('customers');
+  const msSee=!!perm('renewal');   // #235: Flere serviceansvarlige ses af alle med Se på Fornyelsesoverblik (som Datakontrol)
   const allowed=TABS.filter(([k])=>k==='profil'||isAdmin||(k==='data'&&(dkSee||kmSee)));if(!allowed.some(([k])=>k===tab))tab='profil';if(tab==='log'&&window.crmActivityLoad)setTimeout(window.crmActivityLoad,0);
   host.innerHTML=allowed.map(([k,l])=>`<button type="button" role="tab" class="settings-tab" data-tab="${k}" aria-selected="${k===tab}">${l}</button>`).join('')+(isAdmin?'':(dkSee||kmSee)?'<span class="hint">Brugere og adgang, Aktivitetslog og System kræver en administratorprofil. Under Data og import ser du '+(dkSee&&kmSee?'Datakontrollen og Kundematch':dkSee?'Datakontrollen':'Kundematch')+'; import kræver en administratorprofil.</span>':'<span class="hint">Brugere og adgang, Data og import, Aktivitetslog samt System kræver en administratorprofil.</span>');
-  $qa('#settingsPanel [data-stab]').forEach(x=>x.hidden=x.dataset.stab!==tab||(x.dataset.stab==='data'&&!isAdmin&&!(('dk' in x.dataset&&dkSee&&!('km' in x.dataset))||('km' in x.dataset&&kmSee))));
+  $qa('#settingsPanel [data-stab]').forEach(x=>x.hidden=x.dataset.stab!==tab||(x.dataset.stab==='data'&&!isAdmin&&!(('dk' in x.dataset&&dkSee&&!('km' in x.dataset)&&!('ms' in x.dataset))||('km' in x.dataset&&kmSee&&!('ms' in x.dataset))||('ms' in x.dataset&&msSee))));
   const dkb=$q('#dkBlock');if(dkb){dkb.dataset.admin=isAdmin?'1':'';if(!isAdmin&&!dkSee)dkb.hidden=true}
   if(tab==='data'&&window.crmDkLoad&&(isAdmin||dkSee))setTimeout(()=>window.crmDkLoad(false),0);
   if(tab==='data'&&window.crmKmLoad&&(isAdmin||kmSee))setTimeout(()=>window.crmKmLoad(false),0);
+  if(tab==='data'&&window.crmMsLoad&&msSee)setTimeout(()=>window.crmMsLoad(false),0);   // #235
   $qa('[data-tab]',host).forEach(b=>b.onclick=()=>{tab=b.dataset.tab;try{localStorage.setItem('crm_settings_tab',tab)}catch(e){}settingsTabs();if(tab==='brugere')loadAccess()});
   const prof=$q('#crmMyProfile');if(prof&&ME){const p=ME.profile;prof.innerHTML=(p?`<div class="mp-photo"><span class="crm-avatar" id="mpAvatar" aria-hidden="true">${window.crmAvatarHtml(p.id,p.name,avBust)}</span><div><b>Profilbillede</b><div class="hint">Bruges i toplinjen, på din profil og i Ugens postmand. Du kan kun skifte dit eget billede.</div><label class="linkbtn" style="cursor:pointer">Skift billede<input type="file" id="mpPhoto" accept="image/jpeg,image/png,image/webp" hidden></label> <button type="button" class="linkbtn" id="mpPhotoDel">Fjern billede</button> <span class="hint" id="mpMsg" aria-live="polite"></span></div></div><b>${E(p.name)}</b> · team: ${p.teams.map(t=>t==='ea'?'EA':'Renewal').join(' og ')||'intet'}${p.is_admin?' · administrator':''}<br><span class="hint">Adgang: ${ME.functions.filter(f=>p.perms[f.key]).map(f=>E(f.label)+' ('+(p.perms[f.key]==='edit'?'se og rette':'se')+')').join(', ')||'ingen'}</span>`:'<span class="hint">Ingen testprofil valgt. Vælg en profil ovenfor eller i båndet øverst.</span>');bindProfileSelect($q('#crmProfileSel2'));
    const mf=$q('#mpPhoto');if(mf)mf.onchange=e=>{const f=e.target.files[0];if(f&&window.crmShrinkPhoto)window.crmShrinkPhoto(f,d=>myPhoto({data:d}),t=>{const m=$q('#mpMsg');if(m)m.textContent=t})};
@@ -7034,6 +7040,119 @@ window.kcKm={
  .ow-dlg select{width:100%;min-width:0}
 }
 </style>
+<style id="ms-235">
+/* #235 (v1.53.0, designspec issuecomment-6641808414): Flere serviceansvarlige i Data og import – samme form som Kundematch (#230).
+   Kun Atea-tokens; ingen grøn i rækkerne. */
+.ms-block .km-badge{align-self:flex-start}
+.ms-head-r{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.ms-chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.ms-chip{display:inline-flex;align-items:baseline;gap:6px;border:1px solid var(--color-grey-100);border-radius:var(--radius-sm,4px);padding:4px 10px;font-size:14px;line-height:20px;color:var(--color-grey-800);background:#fff}
+.ms-chip b{font-weight:600}
+.ms-chip span{font-variant-numeric:tabular-nums}
+.ms-chip.status--neutral{border-color:transparent}
+.ms-nown{display:block;color:var(--color-grey-600);font-size:13px;margin-top:6px}
+.ms-block .km-act button:focus-visible,.ms-block a:focus-visible,.ms-block input:focus-visible,.ms-block button:focus-visible{outline:var(--focus-outline);outline-offset:2px}
+.ms-block .km-act a{display:inline-flex;align-items:center;min-height:40px}
+.ms-block .ms-msg{margin:12px 0 0}
+@media (max-width:767px){
+ .ms-head-r{align-items:stretch;width:100%}
+ .ms-head-r button{width:100%;min-height:44px}
+ .ms-chip .ms-u{display:none}
+ .ms-block .km-act button{width:100%;min-height:44px}
+ .ms-block .km-act a{min-height:44px}
+ .ms-block #msQ{max-width:none;min-height:44px}
+}
+</style>
+<script id="ms-235-js">
+/* #235 (v1.53.0, ejerens beslutninger 04-11-2026 og designspec issuecomment-6641808414): Datakontrol – kunder med flere
+   serviceansvarlige. Kun aflæsning: listen og tallene beregnes af serveren (/api/flere-ansvarlige, flere_ansvarlige.py) af alle
+   kundens aktuelle Service- og Licenslinjer. Rettelsen sker KUN med #229's fælles vindue (window.crmOwner.open) for hele kunden –
+   ingen egen rettefunktion. Ret-knappen kræver Fornyelsesoverblik (se og rette); under "Se som …" vises den ikke, og serveren afviser. */
+(function(){
+const H=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const N=x=>Number(x||0).toLocaleString('da-DK');
+const D=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(String(v||''));return m?m[3]+'-'+m[2]+'-'+m[1]+(m[4]?' kl. '+m[4]+'.'+m[5]:''):''};
+const announce=m=>{if(window.CRM_UI&&window.CRM_UI.announce)window.CRM_UI.announce(m)};
+const lines=n=>Number(n)===1?'1 linje':N(n)+' linjer';
+const kunder=n=>Number(n)===1?'1 kunde':N(n)+' kunder';
+const and=a=>a.length<2?(a[0]||''):a.slice(0,-1).join(', ')+' og '+a[a.length-1];
+const S={q:'',offset:0,data:null,rows:[],seq:0,built:false,pg:null,timer:null,res:null};
+const box=()=>document.getElementById('msBlock');
+const $=id=>document.getElementById(id);
+function build(){const b=box();if(!b||S.built)return;S.built=true;
+ b.innerHTML='<div class="dk-head"><div><h3 id="msTitle" tabindex="-1">Flere serviceansvarlige</h3><p class="hint">Kunder, hvor Service- og Licenslinjerne har mere end én navngiven serviceansvarlig. Vælg én person for kunden – så gælder valget alle kundens Service- og Licenslinjer, også ved senere import.</p><p class="dk-meta" id="msMeta"></p></div>'+
+  '<div class="ms-head-r"><span class="crm-status km-badge" id="msBadge" hidden></span><button type="button" class="secondary" id="msRefresh">Opdatér</button></div></div>'+
+  '<div class="km-tools"><input type="search" id="msQ" placeholder="Søg kunde, debitornummer eller medarbejder" aria-label="Søg kunde, debitornummer eller medarbejder i Flere serviceansvarlige" maxlength="200"></div>'+
+  '<p class="crm-note status--info km-ro" id="msRo" role="note" hidden>Du kan se listen. Serviceansvarlig rettes med retten Fornyelsesoverblik (se og rette).</p>'+
+  '<div id="msBody" aria-live="polite"></div>'+
+  '<div class="km-listwrap" id="msWrap" hidden><div class="km-hdr" aria-hidden="true"><span>Kunde</span><span>Serviceansvarlige i dag</span><span>Linjer</span><span>Hvad vil du gøre?</span></div><ul class="km-list" id="msList"></ul></div>'+
+  '<div class="pmc-pager" id="msPager"><span class="hint"></span><div><button type="button" class="secondary" id="msPrev">← Forrige</button><button type="button" class="secondary" id="msNext">Næste →</button></div></div>'+
+  '<p class="km-foot" id="msFoot"></p>';
+ S.pg=window.crmPager?window.crmPager('flere_ansvarlige',{bar:$('msPager'),before:$('msWrap'),unit:['kunde','kunder'],onChange:()=>{S.offset=0;load()},onMore:()=>load(true)}):null;
+ $('msQ').addEventListener('input',()=>{clearTimeout(S.timer);S.timer=setTimeout(()=>{S.q=$('msQ').value.trim();S.offset=0;load()},250)});
+ $('msPrev').onclick=()=>{S.offset=Math.max(0,S.offset-(S.pg?S.pg.limit():100));load()};
+ $('msNext').onclick=()=>{S.offset+=S.pg?S.pg.limit():100;load()};
+ $('msRefresh').onclick=async()=>{document.querySelectorAll('#msBlock .ow-msg').forEach(x=>x.remove());await load(false,true);
+  if(S.data&&!S.failed)announce('Kontrollen er opdateret. '+(S.data.count?kunder(S.data.count)+' har flere serviceansvarlige.':'Ingen kunder har flere serviceansvarlige.'))};
+ b.addEventListener('click',onClick)}
+function ariaRet(r){const parts=r.owners.map(o=>o.owner);if(r.none)parts.push(lines(r.none)+' uden ansvarlig');return 'Ret serviceansvarlig for '+r.name+' – i dag '+and(parts)}
+function row(r,i,can){const sub=[r.debitors.length?'Debitor '+r.debitors.join(', '):'',N(r.n_accounts)+' '+(r.n_accounts===1?'Cisco-konto':'Cisco-konti')].filter(Boolean).join(' · ');
+ const chips=r.owners.map(o=>'<li class="ms-chip"><b>'+H(o.owner)+'</b><span>'+N(o.n)+'<span class="ms-u"> '+(o.n===1?'linje':'linjer')+'</span></span></li>').join('')+
+  (r.none?'<li class="ms-chip status--neutral"><b>Uden ansvarlig</b><span>'+N(r.none)+'<span class="ms-u"> '+(r.none===1?'linje':'linjer')+'</span></span></li>':'');
+ return '<li class="km-item" data-ms-row="'+H(r.key)+'"><div><h4 id="msH'+i+'" tabindex="-1">'+H(r.name)+'</h4><span class="km-sub">'+H(sub)+'</span></div>'+
+  '<div><ul class="ms-chips" aria-label="Serviceansvarlige i dag for '+H(r.name)+'">'+chips+'</ul><span class="ms-nown">'+N(r.owners.length)+' forskellige ansvarlige</span></div>'+
+  '<div class="km-n"><b>'+N(r.total)+'</b><small>Service '+N(r.service)+' / Licenser '+N(r.license)+'</small></div>'+
+  '<div class="km-act">'+(can&&window.crmOwner?'<button type="button" class="secondary" data-ms-ret="'+H(r.key)+'" aria-label="'+H(ariaRet(r))+'"><span aria-hidden="true">✎ </span>Ret serviceansvarlig …</button>':'')+
+  '<a href="#renewalPanel" data-ms-go="'+H(r.key)+'">Vis i Fornyelsesoverblik</a></div></li>'}
+function render(d,more){S.data=d;const b=box();if(!b)return;const can=!!d.can_edit&&!!window.crmOwner;
+ // en ny tegning (fx når fanen tegnes igen) må ikke tabe fokus: det fokuserede element findes igen bagefter
+ const ae=document.activeElement,keep=ae&&b.contains(ae)&&ae.closest('#msBody,#msList')?(ae.id?'#'+ae.id:ae.dataset.msRet?'[data-ms-ret="'+CSS.escape(ae.dataset.msRet)+'"]':ae.dataset.msGo?'[data-ms-go="'+CSS.escape(ae.dataset.msGo)+'"]':''):'';
+ const kidx=keep&&ae.dataset.msRet?[...b.querySelectorAll('[data-ms-ret]')].indexOf(ae):-1;
+ try{_render(d,more,b,can)}finally{if(keep&&!b.contains(document.activeElement)){const el=b.querySelector(keep);if(el)el.focus();else if(kidx>=0)focusIdx(kidx)}}}
+function focusIdx(idx){const b=box();const all=[...b.querySelectorAll('[data-ms-ret]')];const nx=all[Math.min(idx,all.length-1)];if(nx){nx.focus();return}
+ const ok=$('msOk')||$('msTitle');if(ok)ok.focus()}
+function _render(d,more,b,can){
+ $('msRo').hidden=!!d.can_edit;
+ const bd=$('msBadge');bd.hidden=!d.has_data;bd.className='crm-status km-badge status--'+(d.count?'pending':'neutral');bd.textContent=d.count?kunder(d.count)+' · Tjek':'Intet fundet';
+ $('msMeta').textContent=['Kontrolleret '+D(d.checked),'Tæller alle kundens aktuelle Service- og Licenslinjer','Subscriptions er ikke med'].join(' · ');
+ const body=$('msBody'),list=$('msList'),wrap=$('msWrap');
+ const few=!d.has_data||d.count<=50;$('msPager').hidden=few;const tb=document.querySelector('[data-pagebar="flere_ansvarlige"]');if(tb)tb.hidden=few;
+ if(!d.has_data){body.innerHTML='<div class="km-empty"><p>Der er ingen Service- eller Licenslinjer endnu. Kontrollen bruger Ciscos eksport.</p></div>';wrap.hidden=true;list.innerHTML='';$('msFoot').textContent='';S.rows=[];if(S.pg)S.pg.done(0,0);return}
+ const rows=S.pg?S.pg.take(d.rows,more,S.res):d.rows;S.rows=rows;
+ const note=d.stale?'<div class="qs-warn" role="status" data-ms-stale>Fornyelsesoverblikket er ikke opdateret efter den seneste import, så listen kan være forældet. <button type="button" class="linkbtn" data-ms-renewal>Åbn Fornyelsesoverblikket</button> – så opdateres det, og kontrollen følger med, næste gang den åbnes.</div>':'';
+ if(!d.total){wrap.hidden=true;list.innerHTML='';body.innerHTML=note+(S.q?'<p class="km-empty">Ingen kunder passer til ’'+H(S.q)+'’. <button type="button" class="linkbtn" data-ms-clear>Ryd søgning</button></p>':
+   '<div class="crm-note status--booked km-empty" role="status" id="msOk" tabindex="-1"><p>Ingen kunder har flere serviceansvarlige. Hver kunde har højst én navngiven ansvarlig på Service og Licenser.</p><p class="hint">Linjer helt uden ansvarlig findes på Min uge i kortet "Uden serviceansvarlig".</p></div>')}
+ else{wrap.hidden=false;body.innerHTML=note;list.innerHTML=rows.map((r,i)=>row(r,i,can)).join('')}
+ $('msFoot').textContent=(d.total?'Viser '+N(rows.length)+' af '+kunder(d.total)+' · Flest linjer øverst. ':'')+'Kun kunder, der er koblet sikkert via debitornummer eller godkendt alias. Linjer uden ansvarlig tæller ikke som en ekstra ansvarlig.';
+ S.offset=d.offset||0;if(S.pg)S.pg.done(d.total,S.offset);
+ $('msPrev').disabled=S.offset===0;$('msNext').disabled=S.offset+(S.pg?S.pg.limit():100)>=d.total}
+async function load(more,refresh){build();const b=box();if(!b)return;more=more===true;const my=++S.seq,tk=S.pg?S.pg.begin(more):0;S.failed=false;
+ const body=$('msBody');if((!S.data||refresh)&&body){body.innerHTML='<p class="dk-wait" role="status"><span class="dk-spin" aria-hidden="true"></span>Kontrollerer serviceansvarlige …</p>';$('msWrap').hidden=true}
+ try{const q=new URLSearchParams({q:S.q,offset:String(more&&S.pg?S.pg.from():S.offset),limit:String(S.pg?S.pg.limit():100)});
+  const r=await fetch('/api/flere-ansvarlige?'+q),d=await r.json();if(!r.ok)throw Error(d.error||'Fejl');if(my!==S.seq||(S.pg&&!S.pg.ok(tk)))return;S.res=r;render(d,more)}
+ catch(e){if(my!==S.seq)return;S.failed=true;if(S.pg)S.pg.fail();body.innerHTML='<p class="crm-update-bad" role="alert">Kontrollen kunne ikke hentes. Prøv igen. Sker det igen, så kontakt en administrator. <button type="button" class="linkbtn" data-ms-retry>Prøv igen</button></p>';$('msWrap').hidden=true}}
+window.crmMsLoad=refresh=>{if(refresh)S.data=null;return load()};
+const findRow=key=>(S.rows||[]).find(r=>r.key===key);
+function focusAfter(key,idx){const b=box();if(!b)return;
+ const same=b.querySelector('[data-ms-ret="'+CSS.escape(key)+'"]');if(same){same.focus();return}focusIdx(idx)}
+function onClick(e){
+ if(e.target.closest('[data-ms-retry]')){load();return}
+ if(e.target.closest('[data-ms-clear]')){$('msQ').value='';S.q='';S.offset=0;load();$('msQ').focus();return}
+ if(e.target.closest('[data-ms-renewal]')){const r=document.querySelector('.sidebar a.nav-item[href="#renewalPanel"]');if(r)r.click();return}
+ const g=e.target.closest('[data-ms-go]');if(g){e.preventDefault();const r=findRow(g.dataset.msGo);if(!r||!window.rnGoCustomers)return;
+  if(typeof window.setAppView==='function')window.setAppView('renewal','#renewalPanel');else{const n=document.querySelector('.sidebar a.nav-item[href="#renewalPanel"]');if(n)n.click()}
+  history.replaceState(null,'','#renewalPanel');window.rnGoCustomers(r.accounts.map(a=>a.name));window.scrollTo(0,0);return}
+ const b=e.target.closest('[data-ms-ret]');if(!b||!window.crmOwner)return;const r=findRow(b.dataset.msRet);if(!r)return;
+ const idx=(S.rows||[]).indexOf(r),before=S.data?S.data.count:0;
+ // #229's vindue for hele kunden: en af kundens Cisco-konti er nok – serveren finder kundekortet (card_key) og alle dets linjer
+ window.crmOwner.open({opener:b,customer_id:r.customer_id,msgBefore:$('msBody'),
+  reload:async()=>{await load();return {n:S.data?S.data.count:null}},
+  doneText:(res,kind,n)=>{const still=!!findRow(r.key),gone=!still&&n!=null&&n<before;
+   const head=kind==='auto'?'Kundens manuelle valg er fjernet. '+lines(res.changed)+' følger nu de automatiske regler.':(res.owner+' er nu serviceansvarlig for '+(res.name||r.name)+'. '+lines(res.changed)+' er ændret.');
+   return head+(gone?' Kunden er taget ud af listen – '+kunder(n)+' tilbage.':still?' Kunden har stadig flere serviceansvarlige og står fortsat i listen.':'')},
+  onSaved:()=>focusAfter(r.key,idx)})}
+})();
+</script>
 <script id="ow-229-js">
 /* #229 (v1.52.0): "Serviceansvarlig for kunden" – én fælles funktion (window.crmOwner), så Fornyelsesoverblikket, #244 (Uden
    serviceansvarlig) og #235 (Datakontrol) åbner det samme vindue. Serveren afgør kunden (kundekort eller kun Cisco-kontoen ved
@@ -7133,6 +7252,8 @@ async function done(o,res,kind){const before=o.total;let n=null;
  const gone=n!=null&&before!=null&&n<before?before-n:0;
  const t=kind==='auto'?'Kundens manuelle valg er fjernet. '+lines(res.changed)+' følger nu de automatiske regler. Gemt i aktivitetsloggen.':
   res.owner+' er nu serviceansvarlig for '+(res.name||'kunden')+'. '+lines(res.changed)+' er ændret. Gemt i aktivitetsloggen.'+(gone?' '+lines(gone)+' er taget ud af listen. '+lines(n)+' tilbage.':'');
+ if(o.doneText){const t2=o.doneText(res,kind,n);if(t2){const host=o.msgBefore;if(host&&host.parentNode){document.querySelectorAll('.ow-msg').forEach(x=>x.remove());const m=document.createElement('p');m.className='crm-note status--booked ow-msg';m.setAttribute('role','status');m.textContent=t2;host.parentNode.insertBefore(m,host)}
+  say(t2);if(o.onSaved)o.onSaved(res,n);return}}   // #235: kassen Flere serviceansvarlige har sin egen besked og fokus (designspec afsnit 6)
  const host=o.msgBefore;if(host&&host.parentNode){document.querySelectorAll('.ow-msg').forEach(x=>x.remove());const m=document.createElement('p');m.className='crm-note status--booked ow-msg';m.setAttribute('role','status');m.textContent=t;host.parentNode.insertBefore(m,host)}
  say(t);if(o.onSaved)o.onSaved(res);
  const list=o.list;if(!list)return;const same=list.querySelector('[data-owner-rid="'+o.rid+'"]');

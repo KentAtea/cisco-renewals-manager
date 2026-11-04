@@ -33,6 +33,7 @@ import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
 import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
+import flere_ansvarlige   # #235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige, kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
 VERSION='1.51.1'
@@ -1336,6 +1337,17 @@ class Handler(BaseHTTPRequestHandler):
    except ValueError:offset=0
    res=debitors.report(DB,tab,args.get('q','')[:200],offset,colfilter.page_limit(args,100),args.get('group','')[:200])
    res['can_decide']=bool(can_decide);self.respond(200,res);return
+  elif p=='/api/flere-ansvarlige':   # #235: kun aflæsning; Se på Fornyelsesoverblik. Rettelse kun med #229's funktion (Se og rette, FUNC_POST)
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   with sqlite3.connect(DB) as c:
+    nm=self.profile_name()
+    if not users.can(c,nm,'renewal','view'):self.respond(403,{'error':'Kontrollen kræver Se-adgang til Fornyelsesoverblik.','forbidden':True});return
+    can_edit=users.can(c,nm,'renewal','edit') and not (self._sess and self._sess.get('view'))
+   try:offset=max(0,int(args.get('offset') or 0))
+   except ValueError:offset=0
+   res=flere_ansvarlige.report(DB,args.get('q','')[:200],offset,colfilter.page_limit(args,100))
+   res['can_edit']=bool(can_edit);self.respond(200,res);return
   elif p=='/api/customers':
    from urllib.parse import parse_qs
    args=parse_qs(urlparse(self.path).query)
