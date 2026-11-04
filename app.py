@@ -23,6 +23,8 @@ import home
 import kam
 import fun
 import koncern
+import debitors   # #230 (v1.50.0): Kundematch – debitornummer og -navn fra QS
+import colfilter
 import finder, recon, history, renewal
 import activity
 import auth   # #183 (v1.40.0): lokal login – konti, sessioner og administratorens skrivebeskyttede brugerskift
@@ -33,7 +35,7 @@ import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.48.0'
+VERSION='1.51.1'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -351,6 +353,7 @@ def init():
  subscriptions.setup(DB)
  customers.setup(DB)
  koncern.setup(DB)
+ debitors.setup(DB)   # #230: debitornumre, aliaser og Kundematch (kun tilføjelse)
  ccwr_lines.setup(DB)
  ea_engine.setup(DB)
  home.setup(DB)
@@ -1314,9 +1317,25 @@ class Handler(BaseHTTPRequestHandler):
    try:
     if p=='/api/koncern':self.respond(200,koncern.list_groups(DB,args.get('q','')))
     elif p=='/api/koncern/unlinked':self.respond(200,koncern.unlinked(DB))
-    else:self.respond(200,koncern.detail(DB,args.get('key','')))
+    else:
+     res=koncern.detail(DB,args.get('key',''))
+     res['kundematch']['pending']=debitors.pending_for_group(DB,res['key'])   # #230: "n debitorer i Kundematch ligner måske denne kunde"
+     self.respond(200,res)
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
+  elif p in ('/api/kundematch','/api/kundematch/count'):   # #230: se = Se på Kundekartotek; afgøre kræver Koncernstruktur (rette)
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   with sqlite3.connect(DB) as c:
+    nm=self.profile_name()
+    if not users.can(c,nm,'customers','view'):self.respond(403,{'error':'Kundematch kræver Se-adgang til Kundekartotek.','forbidden':True});return
+    can_decide=users.can(c,nm,'koncern','edit') and not (self._sess and self._sess.get('view'))
+   if p=='/api/kundematch/count':self.respond(200,{'pending':debitors.pending_total(DB)});return
+   tab=args.get('tab','pending');tab=tab if tab in ('pending','done','rejected') else 'pending'
+   try:offset=max(0,int(args.get('offset') or 0))
+   except ValueError:offset=0
+   res=debitors.report(DB,tab,args.get('q','')[:200],offset,colfilter.page_limit(args,100),args.get('group','')[:200])
+   res['can_decide']=bool(can_decide);self.respond(200,res);return
   elif p=='/api/customers':
    from urllib.parse import parse_qs
    args=parse_qs(urlparse(self.path).query)
@@ -1602,10 +1621,10 @@ class Handler(BaseHTTPRequestHandler):
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
- FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
+ FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/owner/preview':'renewal','/api/renewal/owner/save':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
-            '/api/koncern/move':'koncern',
+            '/api/koncern/move':'koncern','/api/kundematch/decide':'koncern','/api/kundematch/card':'koncern',   # #230: spec-svar 2
             '/api/eaa/customer/create':'ea_accounts','/api/eaa/customer/update':'ea_accounts','/api/eaa/activity':'ea_accounts',
             '/api/eaa/task':'ea_accounts','/api/eaa/opp':'ea_accounts'}
  # ------------------------------------------------------------------------------------------------ #183 lokal login
@@ -2148,6 +2167,14 @@ class Handler(BaseHTTPRequestHandler):
     try:res=qs.confirm(DB,data.get('token',''),self.profile_name())
     except qs.Stale as e:self.respond(409,{'error':str(e),'stale':True});return
     self.respond(200,res);return
+   if p in ('/api/kundematch/decide','/api/kundematch/card'):   # #230: rettighed i FUNC_POST (Koncernstruktur – rette); log i samme transaktion
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>5000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    if not isinstance(data,dict):raise ValueError('Ugyldig forespørgsel')
+    try:res=(debitors.decide if p=='/api/kundematch/decide' else debitors.card_action)(DB,data,self.profile_name())
+    except debitors.Conflict as e:self.respond(409,{'error':str(e),'stale':True});return
+    self.respond(200,res);return
    if p in ('/api/koncern/save','/api/koncern/link','/api/koncern/move','/api/koncern/contact'):
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>20000:raise ValueError('Ugyldig forespørgsel')
@@ -2286,6 +2313,19 @@ class Handler(BaseHTTPRequestHandler):
     # tomme og forældede udgavenumre (409), så gamle linje-ID'er aldrig kan ramme andre linjer
     try:self.respond(200,renewal.update(DB,data))
     except renewal.Stale as e:self.respond(409,{'error':str(e),'stale':True})
+    return
+   if p in ('/api/renewal/owner/preview','/api/renewal/owner/save'):   # #229: Se og rette på Fornyelsesoverblik (FUNC_POST), spærret under "Se som …", log i samme transaktion
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>10000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    import owner_rules
+    if p.endswith('/preview'):
+     renewal.rebuild(DB)
+     with sqlite3.connect(DB) as c:res=owner_rules.plan(c,DB,data);res.pop('_rule_ids',None)
+     with sqlite3.connect(DB) as c:res['can_kundematch']=users.can(c,self.profile_name(),'koncern','edit')
+     self.respond(200,res);return
+    try:self.respond(200,owner_rules.save(DB,data,activity.current()[0]))
+    except owner_rules.Conflict as e:self.respond(409,{'error':str(e),'stale':True,'preview':e.data})
     return
    if p=='/api/renewal/coverage-seen':   # #88 del 1: afvigelse mellem bookede dækning og Ciscos nye dato er set – redigeringsret (FUNC_POST), kun log
     length=int(self.headers.get('Content-Length','0'))

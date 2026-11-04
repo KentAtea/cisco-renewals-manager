@@ -28,12 +28,14 @@ import time
 
 import activity
 import colfilter
+import debitors
 import eastate
 import history
 import period_status
 import periods
 import statuses
 import navstate
+import owner_rules
 import pmc
 import qs
 import recon
@@ -53,7 +55,11 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'serial_n TEXT', 'instance_n TEXT', 'stext TEXT',  # v1.21.3: normaliserede numre og samlet søgetekst til hurtige opslag
         'owner_base TEXT', 'owner_base_src TEXT',  # v1.28.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
         'qs_id INTEGER',  # #66: den sikkert matchede QS-linje (qs_lines.id), ellers tom
-        'cisco_next TEXT']  # #204: Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom
+        'cisco_next TEXT',  # #204: se nedenfor
+        'card_key TEXT', 'owner_auto TEXT', 'owner_auto_src TEXT']  # #229: kundekortet (#228) og ansvarlig uden manuel regel
+# cisco_next (#204): Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom.
+# card_key (#229): kundekortets nøgle, når Cisco-kontoen er sikkert koblet (debitors.account_cards), ellers tom.
+# owner_auto/owner_auto_src (#229): den automatiske ansvarlige (uden manuel regel og uden tilbud) – til "Brug automatisk ansvarlig".
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
 CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', 'description': 'description', 'serial': 'serial',
@@ -75,6 +81,7 @@ def setup(db):
         c.execute('CREATE TABLE IF NOT EXISTS renewal_edits (ident TEXT PRIMARY KEY, customer_status TEXT, comment TEXT, dismissed TEXT, changed TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS renewal_meta (k TEXT PRIMARY KEY, v TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS renewal_dirty (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, key TEXT, changed TEXT)')
+        owner_rules.setup(c)   # #229: manuel ansvarlig pr. kunde (kun tilføjelse)
         history.setup(c)
         # v1.23.0: den periode (Ciscos slutdato), programmets status/kommentar blev sat for. Tom = før v1.23.0 – udfyldes
         # ved næste ombygning med linjens slutdato i dag (eksisterende værdier bevares og tilhører den nuværende periode).
@@ -87,15 +94,17 @@ def _fingerprint(c):
     parts = []
     for sql in ('SELECT MAX(id) FROM ccwr_imports', 'SELECT MAX(id) FROM pmc_imports', 'SELECT MAX(id) FROM qs_imports',
                 "SELECT COUNT(*)||'-'||COALESCE(MAX(updated),'') FROM cust_groups WHERE owner<>''",
-                'SELECT COUNT(*) FROM employees'):
+                'SELECT COUNT(*) FROM employees',
+                "SELECT v FROM kundematch_meta WHERE k='rev'"):   # #228: debitornumre og aliaser afgør "samme kunde"
         try:
-            parts.append(str(c.execute(sql).fetchone()[0]))
+            row = c.execute(sql).fetchone()   # #228: kundematch_meta kan være tom (ingen række endnu)
+            parts.append(str(row[0]) if row else '')
         except sqlite3.OperationalError:
             parts.append('-')
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v9|' + '|'.join(parts)  # v9 (#204): cisco_next -> bygges om én gang
+    return 'v11|' + '|'.join(parts)  # v11 (#229): nye kolonner card_key/owner_auto -> bygges om én gang
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -385,6 +394,9 @@ def _reapply(c, start):
     for kind, key in c.execute('SELECT DISTINCT kind,key FROM renewal_dirty WHERE seq>?', (start,)).fetchall():
         if kind == 'owners':   # v1.28.0: et tilbud er gemt/booket/slettet under ombygningen
             apply_quote_owners(c)
+            continue
+        if kind == 'ownerrules':   # #229: en manuel ansvarlig er gemt/fjernet under ombygningen
+            owner_rules.apply_table(c)
             continue
         if kind == 'pmc':
             p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (int(key),)).fetchone()
@@ -758,7 +770,7 @@ def rebuild(db, force=False):
             with sqlite3.connect(db) as c:
                 # klar = listen findes og har de nye kolonner (ellers venter vi på første ombygning efter opdateringen)
                 have = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}
-                ready = 'stext' in have and 'cisco_next' in have   # #204: forespørgslerne læser cisco_next
+                ready = 'stext' in have and 'cisco_next' in have and 'card_key' in have   # #204/#229: forespørgslerne læser dem
         except sqlite3.OperationalError:
             ready = None
         if ready and not force:
@@ -768,6 +780,26 @@ def rebuild(db, force=False):
         return _rebuild(db, force)
     finally:
         _LOCK.release()
+
+
+SRC_SAME_CUSTOMER = 'Samme kunde (andre Cisco-konti)'   # #228: kildeteksten ved ansvarlig (forelægges ejeren i PR'en)
+
+
+def card_owner(counts, starts):
+    """#228 (beslutning 6): den person, der står på flest linjer for kunden. Lige mange -> den af dem, der står på linjen med
+    den seneste startdato. Stadig lige (samme dato) eller mangler en af dem startdato -> None (ansvarlig står tom)."""
+    if not counts:
+        return None
+    top = max(counts.values())
+    tied = sorted(o for o, n in counts.items() if n == top)
+    if len(tied) == 1:
+        return tied[0]
+    dates = [starts.get(o, '') for o in tied]
+    if not all(dates):
+        return None
+    best = max(dates)
+    win = [o for o, d in zip(tied, dates) if d == best]
+    return win[0] if len(win) == 1 else None
 
 
 def _rebuild(db, force):
@@ -903,15 +935,40 @@ def _rebuild(db, force):
                     by_acc[r['customer_id']][r['owner']] += 1
                 if r['gu']:
                     by_gu[r['gu']][r['owner']] += 1
+        # #228 (ejerens beslutninger 03-11-2026): samme kunde på tværs af Cisco-konti – efter "samme Cisco-konto", før
+        # "samme koncern". Kunden = samme kundekort via debitornummer (sikkert QS-match) eller kortets navne/aliaser
+        # (debitors.account_cards); aldrig navnelighed. Tæller de samme linjer som ovenfor (ansvarlig fra PMC-arket/QS).
+        acc_card = debitors.account_cards(c, rows)
+        by_card, card_start = collections.defaultdict(collections.Counter), collections.defaultdict(dict)
+        for r in rows:
+            k = acc_card.get(r['customer_id']) if r['src'] == 'cisco' and r['owner'] else None
+            if k:
+                by_card[k][r['owner']] += 1
+                st = str(r.get('_start') or '')[:10]
+                if st > card_start[k].get(r['owner'], ''):
+                    card_start[k][r['owner']] = st
         for r in rows:
             if r['owner']:
                 continue
+            k = acc_card.get(r['customer_id']) if r['src'] == 'cisco' else None
             if r['customer_id'] and by_acc.get(r['customer_id']):
                 r['owner'], r['owner_src'] = by_acc[r['customer_id']].most_common(1)[0][0], 'Samme Cisco-konto'
+            elif k and by_card.get(k):
+                who = card_owner(by_card[k], card_start[k])
+                if who:
+                    r['owner'], r['owner_src'] = who, SRC_SAME_CUSTOMER
+                # Uafgjort efter startdato: ingen gæt – "samme koncern" springes over (samme kunde, samme uafgjorte valg).
+                # Kundekartotekets ansvarlige og tilbuddets ansvarlige (sidste udvej) er ikke gæt og gælder som før.
+                elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
+                    r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
             elif r['gu'] and by_gu.get(r['gu']):
                 r['owner'], r['owner_src'] = by_gu[r['gu']].most_common(1)[0][0], 'Samme koncern'
             elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
                 r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
+        # #229 (ejerens beslutning 7, 03-11-2026): en manuel ansvarlig for kunden (eller kontoen ved usikkert kundematch,
+        # valg A) ligger øverst – over PMC, QS, konto, kunde, koncern, Kundekartotek og tilbud. Den automatiske ansvarlige
+        # gemmes i owner_auto (til "Brug automatisk ansvarlig").
+        owner_rules.apply_rows(c, rows, acc_card, canon)
         # v1.28.0 (issue #50, ejerens beslutning 22-10-2026): Renewal-tilbuddets ansvarlige (tilbuddets egen – ikke den, der
         # gemte) bruges KUN som sidste udvej: når hverken PMC-arket, samme Cisco-konto, samme koncern eller kundekartoteket
         # giver en ansvarlig. Eksisterende ansvarlige ændres aldrig. owner_base er ansvarlig uden tilbud, så linjen bliver
@@ -993,7 +1050,8 @@ def _rebuild(db, force):
         c.executemany(f'INSERT INTO renewal_rows_new({",".join(ins)}) VALUES({",".join("?" for _ in ins)})', [[r.get(k) for k in ins] for r in rows])
         tag = str(time.time_ns())
         for idx, col in (('ident', 'ident'), ('end', 'end_iso'), ('owner', 'owner'), ('pmc', 'pmc_id'), ('rule', 'rule'), ('parent', 'parent_instance'),
-                         ('sern', 'serial_n'), ('instn', 'instance_n'), ('counts', 'counts,minor')):
+                         ('sern', 'serial_n'), ('instn', 'instance_n'), ('counts', 'counts,minor'),
+                         ('card', 'card_key'), ('acct', 'customer_id')):   # #229: kundens linjer i "Ret serviceansvarlig"
             c.execute(f'CREATE INDEX renewal_{idx}_idx_{tag} ON renewal_rows_new({col})')
         c.commit()
         c.isolation_level = None
@@ -1044,6 +1102,10 @@ SOON_SQL = ("counts=1 AND end_iso<>'' AND end_iso BETWEEN ? AND ? AND COALESCE(c
             "AND COALESCE(nav,'')<>'Fravalgt' AND COALESCE(cisco_next,'')=''")   # #204: Booket (Cisco) er ikke uden behandling
 # Filterpanelets gruppe "Udløb" (vælg én): værdi -> regel. '90' er den samme regel som udløbsfilteret 90 dage.
 UDL = {'12m': 'active', 'expired': 'expired', 'later': 'later'}
+# #241 (designspec AFL-I241-2): "Udløbet eller inden 90 dage" = udløb til og med i dag + 90 dage uden fra-dato – samme grænse som
+# "Kunder at tage fat i" på Min uge (home.ACT_DAYS) og kundeklikkets landing. Kun en periode; rører aldrig status.
+UDL_EXP90 = 'exp90'
+UDL_VALUES = ('90', UDL_EXP90, '12m', 'expired', 'later')
 TYPES = ('service', 'license')
 
 
@@ -1146,6 +1208,9 @@ def _where(args, skip=None, exact=False, dash=False):
         t = datetime.date.today()
         where.append("end_iso<>'' AND end_iso BETWEEN ? AND ?")
         params.extend([t.isoformat(), (t + datetime.timedelta(days=SOON_DAYS)).isoformat()])
+    elif udl == UDL_EXP90:   # #241: "Udløbet eller inden 90 dage" – samme regel som kassen på Min uge (ingen fra-dato)
+        where.append("end_iso<>'' AND end_iso<=?")
+        params.append((datetime.date.today() + datetime.timedelta(days=SOON_DAYS)).isoformat())
     elif udl in UDL:
         where.append('rule=?')
         params.append(UDL[udl])
@@ -1534,9 +1599,11 @@ def facets(db, args):
         def in_udl(r, v):
             if v == '90':
                 return bool(r['end_iso']) and lo <= r['end_iso'] <= hi
+            if v == UDL_EXP90:
+                return bool(r['end_iso']) and r['end_iso'] <= hi
             return r['rule'] == UDL.get(v)
         udl = str(args.get('udl', ''))
-        udl = udl if udl == '90' or udl in UDL else ''
+        udl = udl if udl in UDL_VALUES else ''
         types = {x for x in str(args.get('type', '')).split(',') if x in TYPES}
         types = types if types and len(types) < len(TYPES) else set()
         cats = set(_cats(args))
@@ -1550,7 +1617,7 @@ def facets(db, args):
 
         def others(r, skip):
             return all(f(r) for k, f in ok.items() if k != skip)
-        out = {'udl': {v: 0 for v in ('90', '12m', 'expired', 'later')}, 'type': {v: 0 for v in TYPES},
+        out = {'udl': {v: 0 for v in UDL_VALUES}, 'type': {v: 0 for v in TYPES},
                'cat': {k: 0 for k in statuses.ORDER}, 'cstat': collections.Counter()}
         for r in rows:
             if others(r, 'udl'):

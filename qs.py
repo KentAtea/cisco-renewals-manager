@@ -30,6 +30,7 @@ import zipfile
 
 import activity
 import colfilter
+import debitors
 import history
 import navstate
 import periods
@@ -423,7 +424,8 @@ def _fp(c):
     """Kontrolnøgle: ændres, når noget, forhåndsvisningen bygger på, ændres (QS, PMC, CCW-R, overblikket)."""
     parts = []
     for sql in ('SELECT MAX(id) FROM qs_imports', 'SELECT MAX(id) FROM qs_field_log', 'SELECT COUNT(*) FROM qs_lines',
-                'SELECT MAX(id) FROM pmc_imports', 'SELECT MAX(id) FROM ccwr_imports', "SELECT v FROM renewal_meta WHERE k='build'"):
+                'SELECT MAX(id) FROM pmc_imports', 'SELECT MAX(id) FROM ccwr_imports', "SELECT v FROM renewal_meta WHERE k='build'",
+                "SELECT v FROM kundematch_meta WHERE k='rev'"):   # #230: debitornumre, aliaser og afgørelser i Kundematch
         try:
             r = c.execute(sql).fetchone()
             parts.append(str(r[0] if r else ''))
@@ -594,6 +596,7 @@ def preview(db, blob, filename, actor='', sheet=None, canon=None):
         setup(c)
         canon = canon or renewal._employees(c)
         plan, counts, ex, dups = _plan(c, records, canon)
+        deb = debitors.preview_counts(c, db, plan)   # #230: kunder (debitornummer) – samme regler som ved gemning
         token = uuid.uuid4().hex
         _drop_old_stage(c)
         c.execute('INSERT INTO qs_stage(token,created,actor,filename,sha256,sheet,fp,payload) VALUES(?,?,?,?,?,?,?,?)',
@@ -602,7 +605,7 @@ def preview(db, blob, filename, actor='', sheet=None, canon=None):
         last = c.execute('SELECT imported,filename FROM qs_imports ORDER BY id DESC LIMIT 1').fetchone()
         same = c.execute('SELECT imported FROM qs_imports WHERE sha256=? ORDER BY id DESC LIMIT 1', (sha,)).fetchone()
     return {'kind': 'qs', 'token': token, 'filename': filename, 'sheet': meta['sheet'], 'sheet_state': meta['sheet_state'],
-            'counts': counts, 'examples': ex, 'duplicates': dups, 'extra_columns': meta['extra_columns'],
+            'counts': counts, 'debitors': deb, 'examples': ex, 'duplicates': dups, 'extra_columns': meta['extra_columns'],
             'missing_columns': meta['missing_columns'], 'state_labels': STATE_LABELS,
             'last_import': {'imported': last[0], 'filename': last[1]} if last else None,
             'same_file_imported': same[0] if same else ''}
@@ -672,8 +675,13 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
             if _fail_after is not None and n >= _fail_after:
                 raise RuntimeError('Testfejl midt i QS-importen')
         summary = {k: counts.get(k, 0) for k in COUNT_KEYS}
+        # #230: kendte debitornumre kobles, helt nye får et kundekort, og et nyt Debitor Navn bliver hovednavn – i samme
+        # transaktion som QS-linjerne (fejler noget, gemmes intet). Usikre debitorer står i Kundematch (intet gættes).
+        deb = debitors.apply_import(c, db, iid, actor)
+        counts['debitors'] = deb
+        c.execute('UPDATE qs_imports SET counts=? WHERE id=?', (json.dumps(counts, ensure_ascii=False), iid))
         activity.log(c, 'import_qs', 'import', filename, source='import', ref=filename,
-                     details=dict(summary, sha256=sha, import_id=iid))
+                     details=dict(summary, sha256=sha, import_id=iid, debitorer=deb))
         c.execute('DELETE FROM qs_stage WHERE token=?', (token,))
         c.execute('COMMIT')
     except BaseException:
@@ -684,7 +692,14 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
         raise
     finally:
         c.close()
-    return {'ok': True, 'import_id': iid, 'counts': summary, 'filename': filename}
+    # #228 (review AFL-240-3): overblikket bygges igen EFTER gemningen, så de nye QS-linjers kobling (qs_id) – og dermed
+    # Kundematchs Cisco-konti med flere debitornumre og ansvarlig på tværs af konti – passer straks. Importen er gemt;
+    # fejler ombygningen, viser Kundematch og QS-listen, at overblikket ikke er opdateret, og det bygges ved næste åbning.
+    try:
+        renewal.rebuild(db)
+    except Exception:
+        pass
+    return {'ok': True, 'import_id': iid, 'counts': summary, 'debitors': deb, 'filename': filename}
 
 
 def _unique_uid(c, u):

@@ -68,6 +68,18 @@ CATALOG = {
     'koncern_link': 'Kundenavn koblet til koncern',
     'koncern_move': 'Selskab flyttet',
     'koncern_contact': 'Koncernkontakt gemt',
+    # #230 (v1.50.0): debitornummer og -navn fra QS – kundekort, aliaser og Kundematch
+    'debitor_card_created': 'Kundekort oprettet fra QS (nyt debitornummer)',
+    'debitor_renamed': 'Nyt Debitor Navn fra QS – det gamle navn er gemt som alias',
+    'debitor_primary': 'Hovednavn skiftet (anden hoveddebitor)',
+    'debitor_removed': 'Debitornummer fjernet fra kundekortet',
+    'customer_alias_added': 'Alias tilføjet på kundekortet',
+    'customer_alias_removed': 'Alias fjernet fra kundekortet',
+    'kundematch_decided': 'Afgørelse i Kundematch',
+    'kundematch_undone': 'Afgørelse i Kundematch fortrudt',
+    # #229 (v1.52.0): serviceansvarlig sat manuelt for en kunde (eller én Cisco-konto ved usikkert kundematch)
+    'owner_rule_set': 'Serviceansvarlig sat manuelt for kunden',
+    'owner_rule_removed': 'Manuel serviceansvarlig fjernet (automatisk ansvarlig)',
     'target_set': 'Kvartalsmål ændret',
     'ea_status': 'EA-vurdering ændret',
     'setting_changed': 'Indstilling ændret',

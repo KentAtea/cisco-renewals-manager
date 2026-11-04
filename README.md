@@ -78,6 +78,103 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.51.1 – Kundeklik fra Min uge: synlig kunde og periode (#241, 04-11-2026)
+**Klikker man på en kunde i "Kunder at tage fat i · Fornyelser" på Min uge, står alt, der afgrænser listen, nu synligt i
+Fornyelsesoverblikket – og perioden kan ændres uden at miste kunden.** Krav, version, designspec og udviklingsstart er
+godkendt af ejeren 04-11-2026. Funktionen er lagt sammen med PR #243. Udgives samlet med v1.51.0 i én pakke (ejerens
+beslutning 04-11-2026).
+
+- **Landingen viser de samme linjer som tallet i kassen**, men med tre synlige filtre: kundemærket **Kunde: <navn> ✕**
+  (samme mærke som ved klik på et firmanavn, #213), **Udløb = "Udløbet eller inden 90 dage"** og **Status** = de statusser,
+  der var valgt i kassen. Den skjulte afgrænsning og teksten "(Nulstil for at fjerne)" er væk.
+- **Ny værdi under Udløb:** "Udløbet eller inden 90 dage" (udløb til og med i dag + 90 dage, også alle udløbne linjer) –
+  samme grænse som kassen på Min uge. Den står altid i listen med sit antal og kan også vælges manuelt.
+- **Periode og status er adskilt:** "Alle", "Næste 12 mdr." eller "Senere end 12 mdr." under Udløb gælder kun perioden,
+  kunden bliver, og status ændres aldrig. Bookede og fravalgte linjer kommer med, når man slår dem til under Status.
+- **✕ på kundemærket** fjerner kun kunden. **Nulstil** fjerner alt som før.
+- **Antal-linjen** viser perioden (når Udløb ikke er "Alle") og "fra Min uge", så længe kunden fra Min uge er valgt.
+- **Uændret:** tallene på Min uge og i Fornyelsesoverblikket, fanernes regler (linjer senere end 12 mdr. ses som før i "Alle
+  linjer"), Subscriptions-kassen, den gamle PMC-tilstand og landingerne fra tallene på Min uge (#222). Ingen ændring af
+  database, import, eksport eller rettigheder.
+
+Tests: `tests/kundeklik_241_test.py` og `tests/kundeklik_241_ui_test.py` (nye). `tests/home_178_ui_test.py` og
+`tests/home_222_del1_ui_test.py` læser nu kunden i antal-linjen i stedet for under tabellen.
+
+# v1.51.0 – Ansvarlig på tværs af Cisco-konti for samme kunde (#228, 04-11-2026)
+**Mangler en linje en ansvarlig, kigger programmet nu også på kundens andre Cisco-konti. Konti med flere debitornumre
+afklares i Kundematch.** Krav (beslutning 5, 6 og 6b) og version er godkendt af ejeren 03-11-2026, udviklingsstart
+04-11-2026. Funktionen er lagt sammen med PR #240. Udgives samlet med v1.51.1 i én pakke (ejerens beslutning 04-11-2026).
+
+- **Ny rækkefølge for ansvarlig:** PMC-arket → QS → samme Cisco-konto → **samme kunde (andre Cisco-konti)** → samme
+  koncern → Kundekartotek → tilbud. Kilden vises som "Samme kunde (andre Cisco-konti)" (godkendt af ejeren 04-11-2026).
+- **"Samme kunde"** kun når programmet er sikkert: kontoens linjer er sikkert koblet til QS-linjer med et debitornummer på
+  et kundekort, eller kontonavnet er præcis et af kortets navne (Debitor Navn eller alias). Navne, der bare ligner
+  hinanden, giver aldrig en kobling. Usikre tilfælde giver ingen kobling.
+- **Hvem bliver ansvarlig:** den person, der står på flest linjer for kunden på tværs af konti. Står det lige, vinder
+  personen på linjen med den nyeste startdato. Står det stadig lige, eller mangler en startdato, vælges ingen ansvarlig via
+  "samme kunde" eller "samme koncern" (godkendt af ejeren 04-11-2026). En ansvarlig sat på kundekortet i Kundekartoteket
+  og tilbuddets ansvarlige gælder fortsat som før; findes ingen af dem, står ansvarlig tom til manuel afklaring. Kun linjer
+  uden ansvarlig udfyldes; en eksisterende ansvarlig overskrives aldrig.
+- **Konto med flere debitornumre** står som én række i Kundematch med årsagen "Cisco-konto med flere debitornumre". Den
+  afgøres med "✓ Knyt til <kunde>" eller "Lad stå"; afgørelsen ændrer hverken debitornumre eller aliaser. Kommer der et
+  nyt debitornummer på kontoen, skal den afklares igen.
+- **Efter en QS-import** bygges Fornyelsesoverblikket straks igen, så Kundematch passer. Er overblikket ældre end den
+  seneste import, viser Kundematch en note med "Åbn Fornyelsesoverblikket".
+- **Afstemning** viser tallet for "Samme kunde (andre Cisco-konti)".
+- **Database:** ingen nye tabeller. Intet gemmes om ansvarlig; det beregnes, når overblikket bygges. Afgørelser for konti
+  gemmes i den eksisterende `cust_match_decisions` (kun tilføjelse).
+
+Tests: `tests/ansvarlig_228_test.py` og `tests/ansvarlig_228_ui_test.py` (nye).
+
+# v1.50.0 – Kundematch: debitornummer og -navn fra QS som kundekort og aliaser (#230, 03-11-2026)
+**Debitor Navn fra QS bliver kundens hovednavn i Kundekartoteket. Andre kendte navne ligger som aliaser. Debitorer, som
+programmet ikke kan placere sikkert, samles i den nye sektion Kundematch under Data og import.** Krav, versionsplan,
+designspec og udviklingsstart er godkendt af ejeren 03-11-2026. Funktionen er lagt sammen med PR #237. Selvstændig
+version efter v1.49.0 (ejerens beslutning 04-11-2026); v1.49.0 indeholder ikke Kundematch.
+
+- **Ved hver QS-import:** et kendt debitornummer kobles automatisk. Et helt nyt nummer uden en kunde, det kunne ligne,
+  får automatisk et nyt kundekort med Debitor Navn som hovednavn. Får et kendt nummer et nyt navn, bliver det nye navn
+  hovednavn, og det gamle bliver alias (skiftet står i aktivitetsloggen). Kontakter, noter og koblinger bliver på kortet.
+- **Kundematch (Indstillinger → Data og import, under Datakontrol):** én række pr. debitor – ikke pr. QS-linje – med
+  årsagen: Ligner en kunde · Ligner flere kunder · Nummer på en anden kunde · Forskellige navne på samme nummer · Mangler
+  debitornummer. Knyt til, Vælg kunde… (dialog med søgning), Opret som ny kunde, Behold, Ikke samme kunde, Lad stå og
+  Fortryd. En afgørelse gælder alle QS-linjer for debitoren og genbruges ved næste import. Et afvist forslag kommer ikke igen.
+  Intet sammenlægges eller flyttes uden en afgørelse. Navnelighed giver kun forslag.
+- **QS-forhåndsvisningen** har gruppen "Kunder (debitornummer)" med tal (kendte, nye kundekort, nyt hovednavn, kræver
+  afklaring). Importen standses aldrig. Efter gemning linker statuslinjen til Kundematch.
+- **Kundekortet** viser hovednavn fra QS, debitornumre (det første er hoveddebitor; "Brug som hovednavn" skifter), aliaser
+  med kilde, et automatisk navneskift i 30 dage og antal debitorer i Kundematch, der ligner kunden. Kundelisten finder også
+  debitornummer, og øverst står antallet, der kræver afklaring.
+- **Rettigheder:** alle med Se på Kundekartotek kan se Kundematch (fanen Data og import vises derfor også for dem –
+  importfelterne er uændret kun for administratorer). Afgørelser kræver Koncernstruktur (se og rette); serveren tjekker
+  ved hver afgørelse.
+- **Uændret:** QS-linjer kobles stadig kun til Ciscos linjer på instans- og serienummer – aldrig på kundenavn eller
+  debitornummer. Status, kommentarer, booking, Fornyelsesoverblikkets tal og eksport er uændrede.
+- **Database:** nye tabeller `cust_debitors`, `cust_name_aliases`, `cust_match_decisions` og `kundematch_meta` (kun
+  tilføjelse – fjernede koblinger markeres med tid og person, intet slettes). Køen gemmes ikke; den regnes ud af dataene.
+
+Tests: `tests/kundematch_230_test.py` og `tests/kundematch_230_ui_test.py` (nye).
+
+# v1.49.0 – Snart fredag: valgfrit kort med ugedagen på Min uge og EA – Min side (#227, 03-11-2026)
+**Et lille, humoristisk og valgfrit kort, der kun viser ugedagen: et ølglas på et kontorbord, der fyldes fra mandag til
+fredag, og en lukket bærbar med sedlen "Out of office" i weekenden.** Selvstændig version efter v1.48.0. Design, krav,
+version og udviklingsstart er godkendt af ejeren 03-11-2026.
+
+- **Skjult som standard:** kortet hedder **Snart fredag** og er skjult hos alle – også hos dem, der allerede har tilpasset
+  deres side. Det slås til under **Tilpas siden → Skjulte kort → Vis** på Min uge og på EA – Min side, hver for sig, og kan
+  flyttes og skjules som de andre kort. Det får ikke mærket "Nyt" og ingen besked. Gendan standard skjuler det igen.
+- **Dag for dag:** mandag tomt glas · tirsdag lidt i glasset · onsdag halvt · torsdag næsten fuldt · fredag fuldt med skum og
+  "Så er det fredag!" · lørdag og søndag "Out of office". Dagen står altid som tekst ved siden af billedet.
+- **Skift ved midnat** efter dansk tid – også når siden står åben, når man vender tilbage til fanen og ved sommer-/vintertid.
+- **Billedet** er tegnet (ingen fotos) med Atea-farver. Håndskriften i billedet bruger skrifttypen Caveat, som ligger med
+  programmet sammen med sin licens (OFL); al øvrig tekst er Inter. Intet hentes fra nettet.
+- **Tilgængelighed:** billedet har en kort beskrivelse til skærmlæsere, ingen oplæsning ved dagsskift, ingen klik eller
+  fokus. Kontrast mindst 4,5:1 for tekst og 3:1 for billedets omrids. Ved smal skærm (375 px) fuld bredde.
+- **Uændret:** tal, øvrige kort, klik, statusvalg og adgang. Ingen nye tabeller; kun kortvalget gemmes på profilen som før.
+
+Tests: `tests/home_227_test.py` og `tests/home_227_ui_test.py` (nye); `tests/home_186_test.py`, `tests/home_186_ui_test.py`
+og `tests/home_222_del4_test.py` er tilpasset det nye, skjulte kort.
+
 # v1.48.0 – Min uge med nye kort, Linjer pr. side og ny konkurrence (#222 del 1–4, 03-11-2026)
 **Samlet version af #222 del 1–4. Fokus er linjer og procent – ikke beløb.** Version og indhold er godkendt af ejeren
 02-11-2026; versionsklargøring og testpakke til ejerens egen afprøvning 03-11-2026. Kurven "Fremdrift gennem kvartalet"

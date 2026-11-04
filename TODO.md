@@ -99,6 +99,38 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - Ikke med: kryptering af databasen, "Se" på den enkelte funktion i lister og søgninger (#27), Entra ID (#31).
 - Merge, release og udlevering kræver ejerens særskilte godkendelse.
 
+## Udgivelse v1.51.1 – #228 og #241 samlet (04-11-2026)
+
+- v1.51.0 = #228 Ansvarlig på tværs af Cisco-konti (PR #240) og v1.51.1 = #241 Kundeklik fra Min uge (PR #243). Begge er
+  lagt sammen i main med ejerens godkendelse 04-11-2026.
+- Ejeren besluttede 04-11-2026 én samlet versions-PR: versionsnummer v1.51.1 med begge versionsnoter, så teamet kun skal
+  opdatere én gang. Begge versionsnumre bevares i versionshistorikken.
+- Godkendelsen omfatter ikke merge af versions-PR'en, bygning og udlevering af ZIP eller installation.
+
+## Udgivelse v1.50.0 – #230 Kundematch (04-11-2026)
+
+- Ejeren godkendte 03-11-2026 krav (beslutning 1–4), versionsplan v1.50.0, designspec og udviklingsstart.
+- Funktionen er lagt sammen i main med PR #237. v1.49.0 (PR #233) er lagt sammen i main uden Kundematch i pakken.
+- Ejeren bestilte 04-11-2026 versions-PR'en for v1.50.0 fra den aktuelle main: kun versionsnummer og versionsnoter.
+- Godkendelsen omfatter ikke merge af versions-PR'en, bygning og udlevering af ZIP eller installation.
+- Versions-PR'en er lagt sammen (PR #238, `6dce09a`). Testpakken er bygget 04-11-2026 fra `6dce09a`
+  (`Cisco_Renewals_Manager_v1.50.0.zip`, SHA-256 `9a377e4bdcab45845a2f9404d9a96d8996725540bc739e40aff5c44150d04436`).
+  Indhold og opdatering fra v1.49.0 er kontrolleret (issue #230, issuecomment-6630406209).
+- **Ejerens beslutning 04-11-2026:** v1.50.0 udleveres til teamet som netop denne testpakke (samme SHA-256). Pakken bygges
+  ikke igen. Ejeren giver selv pakken videre til teamet; teamet opdaterer via Indstillinger → Opdatér programmet.
+
+## Udgivelse v1.49.0 – #227 Snart fredag (03-11-2026)
+
+- Ejeren godkendte 03-11-2026 design, de 24 acceptkriterier, v1.49.0 som selvstændig version efter v1.48.0 og udviklingsstart.
+- Funktionen er lagt sammen i main med PR #232 (review AFL-232-2, -6 og -9 rettet).
+- Versionsklargøring og testpakke bestilt 03-11-2026 (AFL-I227-10). v1.48.0-indholdet er uændret.
+- Godkendelsen omfatter ikke merge af versions-PR'en, udlevering til teamet eller installation.
+- **Ejerens beslutning 04-11-2026:** v1.49.0 udleveres som den allerede godkendte testpakke, bygget fra `240bc94`
+  (`Cisco_Renewals_Manager_v1.49.0.zip`, SHA-256 `3f86c72445258d9407ee4ad53fdc5f9f9e2f02614c57ab442f7e6e94fe1350b6`). Den
+  indeholder kun Snart fredag. Pakken bygges ikke igen fra main, fordi main nu også indeholder Kundematch (#230, PR #237).
+  Kundematch udgives som v1.50.0 med sin egen versions-PR. PR #233 lægges sammen, så versionsnummer og noter står rigtigt
+  i main; merge kræver fortsat ejerens særskilte godkendelse.
+
 ## Udgivelse v1.48.0 – #222 del 1–4 (03-11-2026)
 
 - Ejeren godkendte 02-11-2026 v1.48.0 = #222 del 1–4 som fire PR'er (PR #223, #224, #225 og #226 – alle lagt sammen).
@@ -219,6 +251,44 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Min uges kort "Mangler status" beholder sin betydning (tom status).
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
+
+## Ret serviceansvarlig – #229 (ejerens beslutninger 03- og 04-11-2026, v1.52.0)
+
+- Beslutning 7: manuel ansvarlig er en regel for kunden – gælder nuværende og fremtidige linjer, ligger øverst i rækkefølgen for
+  ansvarlig (over PMC, QS, #228 og tilbud), import overskriver den ikke, og den kan fjernes med "Brug automatisk ansvarlig".
+- Beslutning 8: rettighed = Se og rette på Fornyelsesoverblikket (ikke administrator), kontrol på serveren, spærret under
+  "Se som …", hver rettelse og fjernelse i aktivitetsloggen med tidligere og ny ansvarlig.
+- Valg A (04-11-2026): kan kunden ikke afgøres sikkert, rettes kun den ene Cisco-konto; reglen gemmes på kontoen. Kobles kontoen
+  senere til et kundekort, gælder kortets regel, hvis kortet har én; ellers bliver kontoens regel stående.
+- Designspec issuecomment-6639214565 godkendt 04-11-2026. Kun Service og Licenser; Subscriptions og flere ansvarlige (#235)
+  er ikke med.
+- Implementeringsvalg (forelagt i PR'en): "Vælger man den, der allerede står på alle linjer, er Gem grå" (designspec afsnit 3)
+  gælder også, når der endnu ingen regel er – så gemmes der ingen regel for en kunde, hvor alle linjer allerede har personen
+  automatisk. Aktivitetsloggen har én hændelse pr. rettelse for kunden (ikke én pr. linje).
+
+## Kundematch – #230 (ejerens beslutninger 03-11-2026, v1.50.0)
+
+- Beslutning 1–4 (issue #230): nyt debitornummer uden mulig kunde → nyt kundekort automatisk; flere debitornumre pr. kort,
+  ét kort pr. nummer, intet flyttes automatisk; ændret Debitor Navn på kendt nummer → nyt hovednavn automatisk, gammelt navn
+  som alias, logget; køen er sektionen Kundematch i Datakontrol under Data og import, Kundekartoteket viser antal og link.
+- Designspec (issuecomment-6616944396) godkendt; spørgsmål 1: første debitornummer = hoveddebitor, "Brug som hovednavn"
+  skifter; spørgsmål 2: se = Se på Kundekartotek, afgøre = Koncernstruktur (se og rette).
+- Implementeringsvalg (forelagt i PR'en):
+  - Kundekortet = koncernen/den manuelle kunde i Kundekartoteket. Hovednavnet er kun det viste navn; kortets nøgle ændres
+    aldrig, så kontakter, noter og navnekoblinger (også koncern) følger med ved et navneskift.
+  - Ligner det nye navn på et kendt nummer PRÆCIS en anden kunde, skiftes intet automatisk (rækken "Nummer på en anden
+    kunde"). Ellers gælder beslutning 3.
+  - "Ligner": samme navn uden juridisk form (A/S, ApS …), æ/ø/å og store/små bogstaver – eller hvert ord ligner et ord i
+    det andet navn (mindst 80 %). Kun forslag.
+  - Linker en afgørelse det første debitornummer til et kort, bliver Debitor Navn hovednavn (spec-svar 1). Dialogen siger det.
+  - Et nummer, der har været knyttet til et kort (fjernet eller fortrudt), eller hvis forslag er afvist, får aldrig et nyt
+    kort automatisk – det står i køen som "Ingen kunde valgt".
+  - Data fra QS-importer før v1.50.0 behandles ved den næste QS-import (læsning skriver aldrig). Kundematch viser imens,
+    hvor mange der får et nyt kundekort ved næste import.
+- Ikke med (#228/#229/#235): ansvarlig på tværs af konti og manuel ansvarlig bygger på denne kundeidentitet senere.
+- **Ejerens beslutning 04-11-2026 (udgivelse):** Kundematch er lagt sammen i main med PR #237, men indgår ikke i v1.49.0.
+  v1.49.0 udleveres som den godkendte testpakke fra `240bc94` (kun Snart fredag, se "Udgivelse v1.49.0"). Kundematch
+  udgives som v1.50.0 med sin egen versions-PR, pakke og godkendelse.
 
 ## Datakontrol – #208 (ejerens beslutninger 01-11-2026, v1.46.0)
 

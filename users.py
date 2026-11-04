@@ -282,7 +282,7 @@ def set_menu(c, name, hidden, reset=False):
 # Kun et visningsvalg: ændrer aldrig filtre, rettigheder, markeringer eller handlingers omfang. Ingen række = standard 100.
 # Én nøgle pr. liste ('pagesize.<liste>'), så to lister aldrig overskriver hinandens valg. Serveren afgør profilen.
 PAGE_LISTS = ('renewal', 'pmc', 'ccwr_service', 'ccwr_license', 'ccwr_subscription', 'kc_service', 'kc_license', 'kc_subscription',
-              'subs', 'kc_subs', 'subsheet', 'qs', 'ea')
+              'subs', 'kc_subs', 'subsheet', 'qs', 'ea', 'kundematch')   # #230: Kundematch
 PAGE_CHOICES = (100, 500, 1000, 'all')
 PAGE_DEFAULT = 100
 
