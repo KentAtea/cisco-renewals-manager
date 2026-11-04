@@ -123,8 +123,22 @@ def core(name):
     return ' '.join(keep or toks)
 
 
+def _keys(t):
+    """Opslagsnøgler for ét ord: hele ordet, de første og sidste to og tre bogstaver samt første+sidste bogstav. Så finder et navn med en stavefejl i sit
+    eneste betydende ord ('ALFAA' ~ 'ALFA') også kunden (review af PR #237, Codex P1) – close() afgør bagefter."""
+    out = {t}
+    if len(t) >= 2:   # korte ord med ét bogstav forskel ('BG' ~ 'BYG', 'IH' ~ 'FIH')
+        out |= {'<<' + t[:2], '>>' + t[-2:], '^' + t[0] + t[-1]}
+    if len(t) >= 3:
+        out |= {'<' + t[:3], '>' + t[-3:]}
+    return out
+
+
 def _tokens(cr):
-    return {t for t in cr.split() if len(t) >= 3 or t.isdigit()}
+    out = set()
+    for t in cr.split():
+        out |= _keys(t)
+    return out
 
 
 def close(a, b):
@@ -219,6 +233,7 @@ class Cards:
     def __init__(self, kd, debs, aliases):
         self.info, self.names = {}, collections.defaultdict(set)
         self.core, self.tok = collections.defaultdict(set), collections.defaultdict(set)
+        self.cores = collections.defaultdict(set)   # kortets sammenligningsformer (beregnes én gang)
         self._cores = {}
         for key, g in kd['groups'].items():
             stored = kd['stored'].get(key, {})
@@ -238,6 +253,7 @@ class Cards:
         if not cr:
             return
         self.names[key].add(name)
+        self.cores[key].add(cr)
         self.core[cr].add(key)
         self._cores.setdefault(cr, cr)
         for t in _tokens(cr):
@@ -256,15 +272,22 @@ class Cards:
         if not cr:
             return []
         out = {k: 'exact' for k in self.core.get(cr, ()) if k not in exclude}
-        cand = set()
-        for t in _tokens(cr):
-            cand |= self.tok.get(t, set())
-        for k in cand - set(out) - set(exclude):
-            for n in self.names.get(k, ()):
-                other = core(n)
-                if other and close(cr, other):
-                    out[k] = 'similar'
-                    break
+        # Forudvalg: et kort skal ligne mindst alle ord på nær ét (close() tillader højst ét ord forskel). Et fælles ord som
+        # "TESTKUNDE" eller "Region" gør derfor ikke hvert kort til en kandidat (hastighed med mange kort).
+        qt = set(cr.split())
+        need = max(1, len(qt) - 1)
+        hits = collections.Counter()
+        for t in qt:
+            ks = set()
+            for k in _keys(t):
+                ks |= self.tok.get(k, set())
+            hits.update(ks)
+        skip = set(out) | set(exclude)
+        for k, h in hits.items():
+            if h < need or k in skip:
+                continue
+            if any(close(cr, other) for other in self.cores.get(k, ())):
+                out[k] = 'similar'
         return sorted(((k, v) for k, v in out.items() if k in self.info), key=lambda t: (t[1] != 'exact', self.info[t[0]]['name'].casefold()))
 
 

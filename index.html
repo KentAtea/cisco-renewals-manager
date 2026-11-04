@@ -6848,14 +6848,14 @@ function row(r,i,can){const sub=r.debitor_no?'Debitor '+H(r.debitor_no)+(r.kind&
   '<div class="km-why"><span class="crm-status status--'+H(r.tone)+'">'+H(r.kind_label)+'</span><p>'+sentence(r)+'</p></div>'+
   '<div class="km-n"><b>'+N(r.lines)+'</b><small>'+(Number(r.lines)===1?'QS-linje':'QS-linjer')+'</small>'+(canQs?'<a href="#qsPanel" data-km-qs="'+H(qsq)+'" aria-label="Vis '+lines(r.lines)+' for '+H(r.name||r.debitor_no)+' i QS-listen">Vis i QS-listen</a>':'')+'</div>'+
   '<div class="km-act">'+actions(r,can)+'</div></li>'}
-function render(d,more){S.data=d;const b=box();if(!b)return;const can=!!d.can_decide,c=d.counts||{};
+function render(d,more){S.data=d;S.rows=d.rows;const b=box();if(!b)return;const can=!!d.can_decide,c=d.counts||{};
  $('kmRo').hidden=can;tabLabels();
  TABS.forEach(([k])=>{const el=b.querySelector('[data-km-n="'+k+'"]');if(el)el.textContent=N(c[k])});
  const bd=$('kmBadge');bd.hidden=!c.pending;bd.textContent=N(c.pending)+' kræver afklaring';
  const im=d.import;$('kmMeta').textContent=im?['Seneste QS-fil '+D(im.imported),im.known!=null?N(im.known)+' '+(im.known===1?'debitor':'debitorer')+' koblet automatisk':'',im.created!=null?N(im.created)+' '+(im.created===1?'nyt kundekort':'nye kundekort')+' oprettet':''].filter(Boolean).join(' · '):'';
  const body=$('kmBody'),list=$('kmList'),wrap=$('kmWrap');
  if(!d.has_qs){body.innerHTML='<div class="km-empty"><p>Der er ikke indlæst en QS-fil endnu. Kundematch bruger debitornummer og -navn fra QS-filen.</p></div>';wrap.hidden=true;$('kmFoot').textContent='';if(S.pg)S.pg.done(0,0);return}
- const rows=S.pg?S.pg.take(d.rows,more,S.res):d.rows;
+ const rows=S.pg?S.pg.take(d.rows,more,S.res):d.rows;S.rows=rows;   // handlingerne finder rækken blandt ALLE viste (også "Alle" i bidder – review PR #237, Codex P2)
  let note='';if(d.waiting_auto&&S.tab==='pending')note='<p class="hint">'+N(d.waiting_auto)+' '+(d.waiting_auto===1?'debitor':'debitorer')+' uden mulig kunde får et nyt kundekort ved næste QS-import.</p>';
  if(!d.total){wrap.hidden=true;body.innerHTML=note+(S.q?'<p class="km-empty">Ingen debitorer passer til ’'+H(S.q)+'’. <button type="button" class="linkbtn" data-km-clear>Ryd søgning</button></p>':
    S.tab==='pending'?'<p class="crm-note status--booked km-empty" role="status">Ingen debitorer kræver afklaring. Kendte debitornumre kobles automatisk ved hver QS-import.</p>':'<p class="km-empty">Ingen afgørelser her endnu.</p>')}
@@ -6870,8 +6870,8 @@ async function load(more){build();const b=box();if(!b)return;more=more===true;co
   const {d,r}=await getJ('/api/kundematch?'+q);if(my!==S.seq||(S.pg&&!S.pg.ok(tk)))return;S.res=r;render(d,more)}
  catch(e){if(my!==S.seq)return;if(S.pg)S.pg.fail();body.innerHTML='<p class="crm-update-bad" role="alert">Kundematch kunne ikke hentes. Prøv igen. Sker det igen, så kontakt en administrator. <button type="button" class="linkbtn" data-km-retry>Prøv igen</button></p>';$('kmWrap').hidden=true}}
 window.crmKmLoad=refresh=>{if(refresh)S.data=null;return load()};
-const findRow=key=>(S.data&&S.data.rows||[]).find(r=>r.key===key);
-function rowIndex(key){return (S.data&&S.data.rows||[]).findIndex(r=>r.key===key)}
+const findRow=key=>(S.rows||[]).find(r=>r.key===key);
+function rowIndex(key){return (S.rows||[]).findIndex(r=>r.key===key)}
 async function decide(body,okMsg,idx){try{await postJ('/api/kundematch/decide',body);S.focusIdx=Math.max(0,idx);await load();announce(okMsg+' '+N(S.data&&S.data.counts&&S.data.counts.pending)+' kræver afklaring.');if(window.kcRefresh)window.kcRefresh()}
  catch(e){alertMsg(e)}}
 function alertMsg(e){const m=e.stale?e.message:('Afgørelsen blev ikke gemt: '+e.message);announce(m);const body=$('kmBody');if(body)body.insertAdjacentHTML('afterbegin','<p class="crm-update-bad" role="alert">'+H(m)+'</p>');if(e.stale)load()}
@@ -6902,7 +6902,7 @@ function chooseDlg(opener,r,mode,idx){const d=dlg('kmChoose');let sel=null,name=
  const sug=(r.candidates||[]).filter(x=>!(mode==='move'&&r.current&&x.key===r.current.key));
  const multi=(r.names||[]).length>1;
  d.innerHTML='<form method="dialog"><div class="km-dh"><h3 id="kmChH">'+(r.debitor_no?(mode==='move'?'Flyt debitor ':'Vælg kunde til debitor ')+H(r.debitor_no):'Vælg kunde til '+H(r.name))+'</h3><p>'+H(r.name)+' · '+lines(r.lines)+'</p></div><div class="km-db">'+
-  (mode==='move'?'<p class="crm-note status--risk" id="kmMoveWarn"></p>':'')+
+  '<p class="crm-note status--risk" id="kmMoveWarn"'+(mode==='move'?'':' hidden')+'></p>'+
   (multi?'<fieldset><legend>Hvilket navn er debitorens navn? Det andet bliver alias.</legend>'+r.names.map((n,i)=>'<label style="display:flex;gap:8px;min-height:36px;align-items:center"><input type="radio" name="kmNm" value="'+H(n)+'"'+(i===0?' checked':'')+'> '+H(n)+'</label>').join('')+'</fieldset>':'')+
   '<label class="hint" for="kmChQ">Søg kunde (hovednavn, debitornummer eller Cisco GU)</label><input type="search" id="kmChQ" maxlength="160" autocomplete="off"><ul class="km-opts" id="kmChL" role="radiogroup" aria-labelledby="kmChH"></ul>'+
   '<p class="crm-note" id="kmChInfo" hidden></p><p class="km-err" id="kmChErr" role="alert"></p></div>'+
@@ -6913,9 +6913,12 @@ function chooseDlg(opener,r,mode,idx){const d=dlg('kmChoose');let sel=null,name=
  function draw(list){const seen=new Set();const all=[...sug.map(x=>({...x,sug:true})),...list].filter(x=>!seen.has(x.key)&&seen.add(x.key)&&!(mode==='move'&&r.current&&x.key===r.current.key));
   L.innerHTML=all.length?all.map(g=>'<li><label><input type="radio" name="kmG" value="'+H(g.key)+'"'+(sel&&sel.key===g.key?' checked':'')+'><span><b>'+H(g.name)+'</b>'+(g.sug?' <span class="km-sug">Foreslået</span>':'')+'<small>'+H(meta(g))+'</small></span></label></li>').join(''):'<li><p class="hint" style="padding:10px 12px;margin:0">'+(d.querySelector('#kmChQ').value.trim()?'Ingen kunder passer til søgningen.':'Søg efter en kunde.')+'</p></li>';
   groups=all}
- function upd(){const nm=multi?(d.querySelector('input[name=kmNm]:checked')||{}).value:r.name;name=nm||r.name;ok.disabled=!sel;
-  ok.textContent=sel?(mode==='move'?'Flyt til ':'Knyt til ')+sel.name:(mode==='move'?'Flyt til kunde':'Knyt til kunde');
-  if(mode==='move'&&r.current)d.querySelector('#kmMoveWarn').textContent='Debitor '+r.debitor_no+' flyttes fra '+r.current.name+'. '+(Number(r.lines)===1?'QS-linjen følger':lines(r.lines)+' følger')+' med. Kontakter og noter bliver på '+r.current.name+'.';
+ // Hører debitornummeret allerede til et kort, er et andet kort en flytning – også for "Forskellige navne" (review AFL-237-2, P2)
+ const act=()=>mode==='move'||(r.current&&r.debitor_no&&sel&&sel.key!==r.current.key)?'move':'link';
+ function upd(){const nm=multi?(d.querySelector('input[name=kmNm]:checked')||{}).value:r.name;name=nm||r.name;ok.disabled=!sel;const mv=act()==='move';
+  ok.textContent=sel?(mv?'Flyt til ':'Knyt til ')+sel.name:(mode==='move'?'Flyt til kunde':'Knyt til kunde');
+  const w=d.querySelector('#kmMoveWarn');w.hidden=!(mv&&r.current);
+  if(mv&&r.current)w.textContent='Debitor '+r.debitor_no+' flyttes fra '+r.current.name+'. '+(Number(r.lines)===1?'QS-linjen følger':lines(r.lines)+' følger')+' med. Kontakter og noter bliver på '+r.current.name+'.';
   if(!sel){info.hidden=true;return}info.hidden=false;
   const first=r.debitor_no&&!(sel.debitors&&sel.debitors.length);
   info.textContent=r.debitor_no?('Debitor '+r.debitor_no+' og navnet '+name+' bliver tilføjet '+sel.name+'. Det gælder '+theLines(r.lines)+' nu og ved senere importer. '+(first?'Det er kortets første debitornummer, så hovednavnet bliver '+name+'.':'Hovednavnet ændres ikke.')):
@@ -6926,8 +6929,9 @@ function chooseDlg(opener,r,mode,idx){const d=dlg('kmChoose');let sel=null,name=
   try{const {d:x}=await getJ('/api/koncern?'+new URLSearchParams({q}));draw((x.groups||[]).slice(0,60))}catch(err){d.querySelector('#kmChErr').textContent=err.message}},250)});
  d.querySelector('[data-x]').onclick=()=>d.close();
  d.querySelector('form').onsubmit=async ev=>{ev.preventDefault();if(!sel)return;ok.disabled=true;
-  try{await postJ('/api/kundematch/decide',{key:r.key,kind:r.kind,action:mode,group_key:sel.key,name});const g=sel;d.close();S.focusIdx=Math.max(0,idx);await load();
-   announce((r.debitor_no?'Debitor '+r.debitor_no:r.name)+(mode==='move'?' er flyttet til ':' er knyttet til ')+g.name+'. '+N(S.data&&S.data.counts&&S.data.counts.pending)+' kræver afklaring.');if(window.kcRefresh)window.kcRefresh()}
+  const a=act();
+  try{await postJ('/api/kundematch/decide',{key:r.key,kind:r.kind,action:a,group_key:sel.key,name});const g=sel;d.close();S.focusIdx=Math.max(0,idx);await load();
+   announce((r.debitor_no?'Debitor '+r.debitor_no:r.name)+(a==='move'?' er flyttet til ':' er knyttet til ')+g.name+'. '+N(S.data&&S.data.counts&&S.data.counts.pending)+' kræver afklaring.');if(window.kcRefresh)window.kcRefresh()}
   catch(err){ok.disabled=false;d.querySelector('#kmChErr').textContent=err.message;if(err.stale){d.close();load()}}};
  d.addEventListener('close',()=>{if(S.focusIdx==null&&opener&&opener.isConnected)opener.focus()},{once:true});
  draw([]);upd();d.showModal();d.querySelector('#kmChQ').focus()}

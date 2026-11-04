@@ -252,6 +252,46 @@ print('8) Sammenligning af navne')
 check(debitors.core('TESTKUNDE ALFA A/S') == debitors.core('Testkunde Alfa ApS') == 'testkunde alfa', 'Juridisk form og store/små bogstaver tæller ikke')
 check(debitors.core('Ærø Østkyst A/S') == 'aeroe ostkyst' or debitors.core('Ærø Østkyst A/S') == debitors.core('aero ostkyst as'), 'Æ, ø og å sammenlignes ens')
 
+print('9) Review af PR #237')
+# Codex P1: et navn med én stavefejl i sit eneste betydende ord skal findes som mulig kunde – ikke give et nyt kundekort
+kd = {'groups': {'GU:1': {'name': 'ALFA A/S', 'gu': '1', 'entities': set(), 'names': set()}}, 'stored': {}, 'entities': {}}
+res = debitors.analyze(kd, [('20001', 'ALFAA ApS', 1)], {}, set(), [], {}, {})
+check([(i['key'], i['kind']) for i in res['items']] == [('D:20001', 'like1')] and not res['auto'],
+      'Ét ord med stavefejl ("ALFAA ApS" ~ "ALFA A/S"): forslag i Kundematch, intet nyt kundekort')
+res = debitors.analyze(kd, [('20002', 'OMEGA ApS', 1)], {}, set(), [], {}, {})
+check(not res['items'] and [a['kind'] for a in res['auto']] == ['create'], 'Et navn uden lighed får stadig et nyt kundekort')
+# Forudvalget (hastighed) må aldrig udelade et kort, som close() ville foreslå – sammenlignet med en fuld gennemgang
+import random, time
+rnd = random.Random(230)
+W = ['testkunde', 'nordisk', 'service', 'teknik', 'region', 'data', 'byg', 'energi', 'it', 'net']
+fake = lambda: ' '.join(rnd.choice(W) for _ in range(rnd.randint(1, 3))) + ' ' + ''.join(rnd.choice('abcdefghijklmnop') for _ in range(rnd.randint(2, 7))) + ' A/S'
+kd2 = {'groups': {f'GU:{i}': {'name': fake(), 'gu': str(i), 'entities': set(), 'names': set()} for i in range(400)}, 'stored': {}, 'entities': {}}
+cards = debitors.Cards(kd2, {}, {})
+t0, miss = time.time(), 0
+for _ in range(400):
+    n = fake(); cr = debitors.core(n)
+    full = {k for k, cs in cards.cores.items() if any(c == cr or debitors.close(cr, c) for c in cs)}
+    miss += len(full - {k for k, _ in cards.similar(n)})
+check(miss == 0, f'Forudvalget af kandidater udelader intet forslag i forhold til en fuld gennemgang (400 × 400 opdigtede navne, {miss} mangler)')
+# AFL-237-2 (P2): kendt nummer med to navne – et andet kort vælges = flytning (link afvises, move lykkes og genbruges)
+F3 = [r for r in F2 if r['InstansId'] != '886099'] + [qrow('886099', 'FOCZ0099', '10003', 'TESTKUNDE DELTA A/S'),
+                                                        qrow('886098', 'FOCZ0098', '10003', 'TESTKUNDE DELTA SYD A/S')]
+imp(F3, 'qs4.xlsx')
+it = item('D:10003')
+check(it and it['kind'] == 'names' and it['current']['key'] == 'GU:900200', 'Debitor 10003 (hos DELTA) med to navne: "Forskellige navne på samme nummer"')
+try:
+    decide(key='D:10003', action='link', group_key='GU:900300', name='TESTKUNDE DELTA SYD A/S', kind='names'); ok = False
+except debitors.Conflict:
+    ok = True
+check(ok, '"Knyt" til et andet kort afvises – nummeret hører allerede til DELTA (intet flyttes stiltiende)')
+decide(key='D:10003', action='move', group_key='GU:900300', name='TESTKUNDE DELTA SYD A/S', kind='names')
+check(q1("SELECT group_key,qs_name FROM cust_debitors WHERE debitor_no='10003' AND removed IS NULL") == ('GU:900300', 'TESTKUNDE DELTA SYD A/S')
+      and not item('D:10003'), 'Bekræftet flytning: nummeret og det valgte navn hører nu til BETA, rækken er afgjort')
+check(any(a['name'] == 'TESTKUNDE DELTA A/S' and a['source'] == 'kundematch' for a in card('GU:900300')['kundematch']['aliases']),
+      'Det andet navn er alias på det nye kort')
+p5, r5 = imp(F3, 'qs5.xlsx')
+check(not item('D:10003') and r5['debitors'] == p5['debitors'], 'Afgørelsen genbruges ved næste import')
+
 print()
 if fails:
     print(f'{len(fails)} FEJL'); sys.exit(1)

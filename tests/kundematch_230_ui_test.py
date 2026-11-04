@@ -224,6 +224,54 @@ with sync_playwright() as p:
     w = ps.evaluate("document.getElementById('kmChoose').getBoundingClientRect().width")
     check(w <= 375 and ps.evaluate('document.scrollingElement.scrollWidth') <= 375, f'Dialogen fylder skærmen uden vandret rulning ({w})')
     ps.keyboard.press('Escape'); ps.close()
+
+    print('9) Review AFL-237-2 (P2): kendt nummer med to navne – et andet kort = bekræftet flytning')
+    F3 = F2 + [qrow('230095', 'FOCZ95', '10013', 'TESTKUNDE SIGMA NORD A/S')]   # 10013 (kortet SIGMA) får to navne
+    st, pv = L.call('POST', '/api/pmc/import', body=qs_file(F3), headers={'X-Filename': 'QS3.xlsx'})
+    st2, _ = L.call('POST', '/api/qs/confirm', {'token': pv.get('token')})
+    check(st == 200 and st2 == 200, 'Tredje QS-fil gemt')
+    pg = page(''); data_tab(pg); pg.wait_for_selector('#kmList .km-item', timeout=20000)
+    row = pg.locator('#kmList .km-item', has_text='Debitor 10013')
+    check(row.count() == 1 and 'Forskellige navne på samme nummer' in row.inner_text() and 'TESTKUNDE SIGMA A/S' in row.inner_text(),
+          'Rækken "Forskellige navne" for debitor 10013, der hører til SIGMA')
+    row.locator('[data-km-act="choose"]').click(); pg.wait_for_selector('#kmChoose[open]')
+    pg.locator('#kmChL label', has_text='TESTKUNDE SIGMA A/S').first.click(); pg.wait_for_timeout(200)
+    check(pg.inner_text('#kmChOk') == 'Knyt til TESTKUNDE SIGMA A/S' and pg.is_hidden('#kmMoveWarn'), 'Det nuværende kort: "Knyt til" uden advarsel')
+    pg.fill('#kmChQ', 'BETA'); pg.wait_for_timeout(900)
+    pg.locator('#kmChL label', has_text='TESTKUNDE BETA A/S').first.click(); pg.wait_for_timeout(200)
+    warn = pg.inner_text('#kmMoveWarn') if pg.is_visible('#kmMoveWarn') else ''
+    check(pg.inner_text('#kmChOk') == 'Flyt til TESTKUNDE BETA A/S' and 'flyttes fra TESTKUNDE SIGMA A/S' in warn,
+          f'Et andet kort: knappen hedder "Flyt til …", og advarslen om flytningen vises ({warn!r})')
+    pg.click('#kmChOk'); pg.wait_for_timeout(1500)
+    err = pg.inner_text('#kmChErr') if pg.locator('#kmChoose[open]').count() else ''
+    st, beta = L.call('GET', '/api/koncern/detail?key=GU:900300')
+    own = pg.evaluate("[...document.querySelectorAll('#kmList .km-item .km-sub')].filter(x=>x.textContent.startsWith('Debitor 10013')).length")
+    check(not pg.locator('#kmChoose[open]').count() and own == 0
+          and '10013' in [x['no'] for x in beta['kundematch']['debitors']], f'Flytningen lykkes: 10013 hører nu til BETA, rækken er afgjort ({err!r})')
+    pg.close()
+
+    print('10) Codex P2: "Alle" i bidder – knapperne virker også på rækkerne fra første bid')
+    F4 = F3 + [qrow('24%04d' % i, 'FOCY%04d' % i, str(30000 + i), 'TESTKUNDE BETA A/S') for i in range(1010)]   # 1.010 forslag til BETA
+    st, pv = L.call('POST', '/api/pmc/import', body=qs_file(F4), headers={'X-Filename': 'QS4.xlsx'})
+    st2, _ = L.call('POST', '/api/qs/confirm', {'token': pv.get('token')})
+    check(st == 200 and st2 == 200, 'Fjerde QS-fil med over 1.000 debitorer gemt')
+    pg = page(''); data_tab(pg); pg.wait_for_selector('#kmList .km-item', timeout=60000)
+    pg.select_option('#kmBlock [data-pagebar="kundematch"] select', 'all'); pg.wait_for_timeout(2500)
+    for _ in range(30):
+        if pg.locator('#kmList .km-item').count() > 1000:
+            break
+        pg.locator('#kmFoot').scroll_into_view_if_needed(); pg.mouse.wheel(0, 4000); pg.wait_for_timeout(700)
+    n = pg.locator('#kmList .km-item').count()
+    before = int(pg.inner_text('#kmBlock [data-km-n="pending"]').replace('.', ''))
+    check(n == before and n > 1000, f'Alle rækker er hentet i bidder ({n} af {before})')
+    btn = pg.locator('#kmList .km-item [data-km-act="reject"]').first
+    pos = btn.evaluate("b=>[...document.querySelectorAll('#kmList .km-item')].indexOf(b.closest('.km-item'))")
+    check(0 <= pos < 1000, f'Rækken, der klikkes på, kom med i første bid (nr. {pos + 1})')
+    btn.scroll_into_view_if_needed(); btn.click(); pg.wait_for_timeout(2500)
+    after = int(pg.inner_text('#kmBlock [data-km-n="rejected"]').replace('.', ''))
+    check(after >= 1 and int(pg.inner_text('#kmBlock [data-km-n="pending"]').replace('.', '')) == before,
+          f'"Ikke samme kunde" på en række fra første bid virker (Afvist {after}; rækken står som "Ingen kunde valgt")')
+    pg.close()
     br.close()
 
 check(not errs, f'ingen JavaScript-fejl ({errs[:3]})')
