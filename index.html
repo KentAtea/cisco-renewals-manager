@@ -6119,7 +6119,9 @@ window.crmDkShown=(where,dk,total)=>{const panel=document.querySelector(WHERE[wh
   if(where.startsWith('ccwr_'))await window.ccwrDkClear(k,true);else if(where==='pmc'){window.pmcDk=null;await pmcLoad()}else if(window.rnDkClear)window.rnDkClear(true);
   const el=document.getElementById(COUNT_EL[where]);if(el){el.setAttribute('tabindex','-1');el.focus()}announce('Afgrænsningen fra Datakontrol er fjernet')};
  bar.querySelector('[data-dk-back]').onclick=e=>{e.preventDefault();nav('#settingsPanel');if(window.crmSettingsTab)window.crmSettingsTab('data');
-  const f=()=>{const h=document.getElementById('dkH'+dk.check);if(h){h.scrollIntoView({block:'center'});h.focus()}};setTimeout(f,60)};
+  const f=()=>{const h=document.getElementById('dkH'+dk.check);if(h){h.scrollIntoView({block:'center'});h.focus()}};
+  // Fokus først, når Datakontrol er tegnet færdig – ellers fjerner gentegningen fokus igen (fanen henter også Kundematch, #230)
+  setTimeout(async()=>{try{await load(false)}catch(e){}f()},60)};
  if(dk.focus){dk.focus=false;const h=panel.querySelector('h2')||bar.querySelector('a');if(h){if(!h.hasAttribute('tabindex'))h.setAttribute('tabindex','-1');h.focus()}}};
 // CCW-R-forhåndsvisningen: advarsler for kontrol 1 og 6 (designspec afsnit 8). Standser ikke importen.
 window.crmDkPreviewHtml=res=>{if(!res)return '';const many=(res.k1||[]).length+(res.k6||[]).length>1;
