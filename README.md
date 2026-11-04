@@ -78,6 +78,53 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.51.1 – Kundeklik fra Min uge: synlig kunde og periode (#241, 04-11-2026)
+**Klikker man på en kunde i "Kunder at tage fat i · Fornyelser" på Min uge, står alt, der afgrænser listen, nu synligt i
+Fornyelsesoverblikket – og perioden kan ændres uden at miste kunden.** Krav, version, designspec og udviklingsstart er
+godkendt af ejeren 04-11-2026. Funktionen er lagt sammen med PR #243. Udgives samlet med v1.51.0 i én pakke (ejerens
+beslutning 04-11-2026).
+
+- **Landingen viser de samme linjer som tallet i kassen**, men med tre synlige filtre: kundemærket **Kunde: <navn> ✕**
+  (samme mærke som ved klik på et firmanavn, #213), **Udløb = "Udløbet eller inden 90 dage"** og **Status** = de statusser,
+  der var valgt i kassen. Den skjulte afgrænsning og teksten "(Nulstil for at fjerne)" er væk.
+- **Ny værdi under Udløb:** "Udløbet eller inden 90 dage" (udløb til og med i dag + 90 dage, også alle udløbne linjer) –
+  samme grænse som kassen på Min uge. Den står altid i listen med sit antal og kan også vælges manuelt.
+- **Periode og status er adskilt:** "Alle", "Næste 12 mdr." eller "Senere end 12 mdr." under Udløb gælder kun perioden,
+  kunden bliver, og status ændres aldrig. Bookede og fravalgte linjer kommer med, når man slår dem til under Status.
+- **✕ på kundemærket** fjerner kun kunden. **Nulstil** fjerner alt som før.
+- **Antal-linjen** viser perioden (når Udløb ikke er "Alle") og "fra Min uge", så længe kunden fra Min uge er valgt.
+- **Uændret:** tallene på Min uge og i Fornyelsesoverblikket, fanernes regler (linjer senere end 12 mdr. ses som før i "Alle
+  linjer"), Subscriptions-kassen, den gamle PMC-tilstand og landingerne fra tallene på Min uge (#222). Ingen ændring af
+  database, import, eksport eller rettigheder.
+
+Tests: `tests/kundeklik_241_test.py` og `tests/kundeklik_241_ui_test.py` (nye). `tests/home_178_ui_test.py` og
+`tests/home_222_del1_ui_test.py` læser nu kunden i antal-linjen i stedet for under tabellen.
+
+# v1.51.0 – Ansvarlig på tværs af Cisco-konti for samme kunde (#228, 04-11-2026)
+**Mangler en linje en ansvarlig, kigger programmet nu også på kundens andre Cisco-konti. Konti med flere debitornumre
+afklares i Kundematch.** Krav (beslutning 5, 6 og 6b) og version er godkendt af ejeren 03-11-2026, udviklingsstart
+04-11-2026. Funktionen er lagt sammen med PR #240. Udgives samlet med v1.51.1 i én pakke (ejerens beslutning 04-11-2026).
+
+- **Ny rækkefølge for ansvarlig:** PMC-arket → QS → samme Cisco-konto → **samme kunde (andre Cisco-konti)** → samme
+  koncern → Kundekartotek → tilbud. Kilden vises som "Samme kunde (andre Cisco-konti)" (godkendt af ejeren 04-11-2026).
+- **"Samme kunde"** kun når programmet er sikkert: kontoens linjer er sikkert koblet til QS-linjer med et debitornummer på
+  et kundekort, eller kontonavnet er præcis et af kortets navne (Debitor Navn eller alias). Navne, der bare ligner
+  hinanden, giver aldrig en kobling. Usikre tilfælde giver ingen kobling.
+- **Hvem bliver ansvarlig:** den person, der står på flest linjer for kunden på tværs af konti. Står det lige, vinder
+  personen på linjen med den nyeste startdato. Står det stadig lige, eller mangler en startdato, står ansvarlig tom til
+  manuel afklaring – "samme koncern" bruges så heller ikke (godkendt af ejeren 04-11-2026). Kun linjer uden ansvarlig
+  udfyldes; en eksisterende ansvarlig overskrives aldrig.
+- **Konto med flere debitornumre** står som én række i Kundematch med årsagen "Cisco-konto med flere debitornumre". Den
+  afgøres med "✓ Knyt til <kunde>" eller "Lad stå"; afgørelsen ændrer hverken debitornumre eller aliaser. Kommer der et
+  nyt debitornummer på kontoen, skal den afklares igen.
+- **Efter en QS-import** bygges Fornyelsesoverblikket straks igen, så Kundematch passer. Er overblikket ældre end den
+  seneste import, viser Kundematch en note med "Åbn Fornyelsesoverblikket".
+- **Afstemning** viser tallet for "Samme kunde (andre Cisco-konti)".
+- **Database:** ingen nye tabeller. Intet gemmes om ansvarlig; det beregnes, når overblikket bygges. Afgørelser for konti
+  gemmes i den eksisterende `cust_match_decisions` (kun tilføjelse).
+
+Tests: `tests/ansvarlig_228_test.py` og `tests/ansvarlig_228_ui_test.py` (nye).
+
 # v1.50.0 – Kundematch: debitornummer og -navn fra QS som kundekort og aliaser (#230, 03-11-2026)
 **Debitor Navn fra QS bliver kundens hovednavn i Kundekartoteket. Andre kendte navne ligger som aliaser. Debitorer, som
 programmet ikke kan placere sikkert, samles i den nye sektion Kundematch under Data og import.** Krav, versionsplan,
