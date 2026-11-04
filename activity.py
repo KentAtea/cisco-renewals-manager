@@ -77,6 +77,9 @@ CATALOG = {
     'customer_alias_removed': 'Alias fjernet fra kundekortet',
     'kundematch_decided': 'Afgørelse i Kundematch',
     'kundematch_undone': 'Afgørelse i Kundematch fortrudt',
+    # #229 (v1.52.0): serviceansvarlig sat manuelt for en kunde (eller én Cisco-konto ved usikkert kundematch)
+    'owner_rule_set': 'Serviceansvarlig sat manuelt for kunden',
+    'owner_rule_removed': 'Manuel serviceansvarlig fjernet (automatisk ansvarlig)',
     'target_set': 'Kvartalsmål ændret',
     'ea_status': 'EA-vurdering ændret',
     'setting_changed': 'Indstilling ændret',

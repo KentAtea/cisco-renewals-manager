@@ -3189,7 +3189,7 @@ async function run(){const st=E('reconStatus'),out=E('reconOut'),btn=E('reconRun
   <div class="recon-card"><h4>PMC-ark</h4>${p.rows?`<p class="hint">${H(p.file)} · indlæst ${H(p.imported.replace('T',' '))}</p><table>${row('Rækker',N(p.rows))}${row('Fundet i Ciscos data',N(p.found_in_cisco))}${row('Ikke fundet i Ciscos data',N(p.not_found))}${row('Uden instans- og serienummer',N(p.no_key))}</table><p class="recon-note">Søgt i alle Cisco-eksporter, også ældre linjer og Subscriptions.</p>`:'<p class="hint">Intet PMC-ark indlæst.</p>'}</div>
   ${cat('Service',d.categories.service)}${cat('Licenser',d.categories.license)}
   <div class="recon-card"><h4>Linjer der mangler i PMC <span class="hint">· ${N(m.total)}</span></h4><table>${row('Minor-linje under en enhed, der er i PMC',N(m.minor_with_parent_in_pmc))}</table>
-  <p class="hint" style="margin:10px 0 4px">Ansvarlig kan findes via</p><table>${row('Samme Cisco-konto (End Customer ID)',N(o.account))}${row('Samme kunde (andre Cisco-konti)',N(o.kunde||0))}${row('Samme koncern (GU)',N(o.koncern))}${row('Kundekartoteket',N(o.kartotek))}${row('Ingen – "Ikke tildelt"',N(o.none))}</table>
+  <p class="hint" style="margin:10px 0 4px">Ansvarlig kan findes via</p><table>${o.manual?row('Sat manuelt for kunden',N(o.manual)):''}${row('Samme Cisco-konto (End Customer ID)',N(o.account))}${row('Samme kunde (andre Cisco-konti)',N(o.kunde||0))}${row('Samme koncern (GU)',N(o.koncern))}${row('Kundekartoteket',N(o.kartotek))}${row('Ingen – "Ikke tildelt"',N(o.none))}</table>
   <p class="recon-note">${N(m.accounts_with_several_owners)} Cisco-konti har linjer hos flere ansvarlige i PMC (her vælges den med flest linjer).</p></div>
   <div class="recon-card"><h4>Cisco-historik</h4><p class="hint">Ændringer registreres fra første Cisco-upload efter v1.18.0. "Slutdato flyttet frem" er signalet for, at en linje er fornyet.</p><table>${row('Registrerede ændringer i alt',N(h.total))}${h.minor_total?row('Nye/forsvundne minor-linjer (kun antal, tæller ikke med ovenfor)',N(h.minor_total)):''}${h.imports.map(i=>row(H(String(i.imported).slice(0,16).replace('T',' '))+' · '+H(i.filename)+`<div class="hint">Slutdato flyttet frem ${N(i.end_forward)} · status ændret ${N((i.changes||{}).status)} · ny ${N((i.changes||{}).new)} · forsvundet ${N((i.changes||{}).gone)}${((i.changes||{}).new_minor||(i.changes||{}).gone_minor)?' · minor-linjer: ny '+N((i.changes||{}).new_minor||0)+' / forsvundet '+N((i.changes||{}).gone_minor||0):''}</div>`,'')).join('')}</table></div>
   </div>`;st.textContent='Afstemning udført '+String(d.generated).replace('T',' ');}
@@ -3448,6 +3448,9 @@ function renderDash(d){const b=E('rnDash');if(!d){b.innerHTML='';return}const c=
   <p class="hint rn-dash-cats">${Object.entries(c).map(([k,v])=>`<span class="rn-cat">${H(k)}: <b>${N(v.count)}</b> · ${kr(v.value)}*</span>`).join(' ')}</p>
   <p class="hint">* Kendt SmartNet-listepris fra PMC (anslåede beløb er ikke lagt sammen). Statuskategori efter fælles regel: Servicetilstand (E) “Fravalgt” er altid Fravalgt; ellers Status på kunden (#18); tom status med tilbudsnr. = I gang (afledt “Tilbud sendt”); tom status med tilbudsbehandling i programmet = I gang; ellers Ikke behandlet. Booket % = bookede linjer ÷ alle linjer i filteret (antal, ikke beløb). “Mangler håndtering / booking” = Ikke behandlet + I gang. Fravalgt tæller hverken som udestående eller booket. Booket er en registreret status – ikke dokumenteret bookingomsætning. Har Ciscos eksport en ny periode (SIGNED) på samme kontrakt og instans, tæller linjen som Booket (Cisco), uden at Status på kunden ændres. Er linjen Fravalgt, forbliver den Fravalgt. Booket (Cisco) er ikke bookingomsætning.</p>`}
 // #158: Startdato fra netop denne Cisco-linje – mangler den, vises det ærligt (ingen opfundet dato)
+// #229: Ansvarlig-cellen – navn, kilde ("sat manuelt" ved kundens regel) og Ret/Vælg (window.crmOwner sidst i filen)
+function ownerCell(r){const man=r.owner_src==='Sat manuelt',btn=window.crmOwner&&!r.readonly?window.crmOwner.button(r):'';
+ return '<div class="ow-cell"><div>'+(r.owner?H(r.owner):(btn?'<span class="ow-none">Ingen ansvarlig</span>':''))+(r.owner&&r.owner_src&&r.owner_src!=='PMC'?'<span class="rn-src">'+(man?'sat manuelt':'via '+H(r.owner_src.toLowerCase()))+'</span>':'')+'</div>'+btn+'</div>'}
 function startCell(r){return r.start_iso?DK(r.start_iso):'<span class="rn-src" title="Ciscos data har ingen startdato for linjen">ukendt</span>'}
 // #204 (v1.45.0, designspec afsnit 2–4): Status på kunden-cellen. Booket (Cisco) = det grønne Booket-mærke med "(Cisco)" og
 // hjælpetekst; Fravalgt vinder over Ciscos SIGNED-række og vises med et orange mærke. Status på kunden overskrives aldrig.
@@ -3470,7 +3473,7 @@ function setFirm(n){if(firm()===n){U.announce('Listen viser allerede kun '+n+'.'
 function clearFirm(){if(!firm())return;delete S.cf.f.customer;S.cf.refresh();S.after=d=>U.announce('Firmafilteret er fjernet. Viser '+N(d.n)+' linjer.');changed();E('rnMain').focus()}
 function rowHtml(r,child){const pm=r.src==='pmc'?'<span class="rn-tag pmc">Kun i PMC</span>':r.in_pmc?'<span class="rn-tag pmc">Ja</span>':'<span class="rn-tag miss">Nej</span>';
  const fold=!child&&r.n_minor?'<button type="button" class="rn-fold" data-fold="'+H(r.instance)+'" title="Vis '+r.n_minor+' minor-linjer">＋</button>':'';
- return '<tr data-rid="'+r.rid+'" class="'+(HIDDEN.has(r.rule)?'rn-hidden ':'')+(child?'rn-minor rn-child-'+H(r.parent_instance):'')+'"><td>'+(r.readonly?'':'<input type="checkbox" data-sel="'+r.rid+'"'+(S.sel.has(r.rid)?' checked':'')+'>')+'</td><td>'+fold+custBtn(r.customer)+(r.gu_name&&r.gu_name!==r.customer?'<span class="rn-src">'+H(r.gu_name)+'</span>':'')+'</td><td>'+H(r.product)+'<span class="rn-src">'+H(r.description).slice(0,70)+'</span></td><td>'+H(r.serial)+'</td><td>'+H(r.instance)+'</td><td>'+H(r.service_level)+'</td><td>'+startCell(r)+'</td><td>'+H(r.category_label)+'</td><td>'+DK(r.end_iso)+(child?'':U.daysBadge(r.end_iso))+covCell(r)+'</td><td>'+H(r.cisco_status)+'</td><td>'+pm+'</td><td>'+H(r.owner)+(r.owner_src&&r.owner_src!=='PMC'?'<span class="rn-src">via '+H(r.owner_src.toLowerCase())+'</span>':'')+'</td><td>'+H(r.kam||'')+'</td><td>'+(r.status_cat_key&&!r.readonly?ciscoStatus(r)+'<br>':'')+(r.readonly?'':statusSel(r)+ovTag(r,'customer_status')+prevTag(r.prev)+(r.lock?'<span class="rn-src rn-lock" title="'+H(r.lock.label)+'">🔒 '+H(r.lock.label)+'</span>':''))+'</td><td>'+(r.readonly?'':H(r.treatment||''))+'</td><td>'+catCell(r)+'</td><td>'+(r.readonly?'<span class="rn-src">Del af hovedlinjen – fra Ciscos data</span>':'<input class="rn-comment" data-rid="'+r.rid+'" value="'+H(r.comment)+'" maxlength="3000">'+ovTag(r,'comment'))+'</td><td style="text-align:right">'+(r.value!=null?N(Math.round(r.value)):(r.value_est_amt!=null?'<i title="Anslået: PMC-listepris pr. stk. på samme produkt og serviceniveau × Ciscos antal">≈ '+N(Math.round(r.value_est_amt))+'</i><span class="rn-src">anslået</span>':(r.est_note?'<span class="rn-src" title="'+H(r.est_note)+'">kan ikke anslås</span>':'')))+'</td><td>'+H(r.quote_no||'')+quoteRefs(r)+'</td><td>'+navCell(r)+'</td><td>'+tags(r)+(r.ident?'<button type="button" class="hist-btn" data-hist-type="line" data-hist-key="'+H(r.ident)+'" data-hist-pmc="'+(r.pmc_id??'')+'" data-hist-title="'+H((r.customer||'')+' · '+(r.product||'')+' · '+(r.serial||r.instance||''))+'" title="Historik: hvem har ændret hvad" aria-label="Historik">🕘</button>':'')+'</td></tr>'}
+ return '<tr data-rid="'+r.rid+'" class="'+(HIDDEN.has(r.rule)?'rn-hidden ':'')+(child?'rn-minor rn-child-'+H(r.parent_instance):'')+'"><td>'+(r.readonly?'':'<input type="checkbox" data-sel="'+r.rid+'"'+(S.sel.has(r.rid)?' checked':'')+'>')+'</td><td>'+fold+custBtn(r.customer)+(r.gu_name&&r.gu_name!==r.customer?'<span class="rn-src">'+H(r.gu_name)+'</span>':'')+'</td><td>'+H(r.product)+'<span class="rn-src">'+H(r.description).slice(0,70)+'</span></td><td>'+H(r.serial)+'</td><td>'+H(r.instance)+'</td><td>'+H(r.service_level)+'</td><td>'+startCell(r)+'</td><td>'+H(r.category_label)+'</td><td>'+DK(r.end_iso)+(child?'':U.daysBadge(r.end_iso))+covCell(r)+'</td><td>'+H(r.cisco_status)+'</td><td>'+pm+'</td><td>'+ownerCell(r)+'</td><td>'+H(r.kam||'')+'</td><td>'+(r.status_cat_key&&!r.readonly?ciscoStatus(r)+'<br>':'')+(r.readonly?'':statusSel(r)+ovTag(r,'customer_status')+prevTag(r.prev)+(r.lock?'<span class="rn-src rn-lock" title="'+H(r.lock.label)+'">🔒 '+H(r.lock.label)+'</span>':''))+'</td><td>'+(r.readonly?'':H(r.treatment||''))+'</td><td>'+catCell(r)+'</td><td>'+(r.readonly?'<span class="rn-src">Del af hovedlinjen – fra Ciscos data</span>':'<input class="rn-comment" data-rid="'+r.rid+'" value="'+H(r.comment)+'" maxlength="3000">'+ovTag(r,'comment'))+'</td><td style="text-align:right">'+(r.value!=null?N(Math.round(r.value)):(r.value_est_amt!=null?'<i title="Anslået: PMC-listepris pr. stk. på samme produkt og serviceniveau × Ciscos antal">≈ '+N(Math.round(r.value_est_amt))+'</i><span class="rn-src">anslået</span>':(r.est_note?'<span class="rn-src" title="'+H(r.est_note)+'">kan ikke anslås</span>':'')))+'</td><td>'+H(r.quote_no||'')+quoteRefs(r)+'</td><td>'+navCell(r)+'</td><td>'+tags(r)+(r.ident?'<button type="button" class="hist-btn" data-hist-type="line" data-hist-key="'+H(r.ident)+'" data-hist-pmc="'+(r.pmc_id??'')+'" data-hist-title="'+H((r.customer||'')+' · '+(r.product||'')+' · '+(r.serial||r.instance||''))+'" title="Historik: hvem har ændret hvad" aria-label="Historik">🕘</button>':'')+'</td></tr>'}
 // v1.39.6 (#153, PR B, designspec afsnit 3): en tidligere periodes resultat i det oprindelige vindue – skrivebeskyttet (ingen
 // markering, statusvælger eller handlinger). Slutdatoen er den oprindelige; den nye dækning (Ciscos nuværende dato) står under.
 const CAT_LABEL={none:'Ikke behandlet',in_progress:'I gang',booked:'Booket',declined:'Fravalgt'};
@@ -3548,6 +3551,8 @@ window.rnBasketSel=()=>({rids:[...S.sel],build:S.build||''});window.rnBasketDone
 E('rnBasket').onclick=()=>{if(S.sel.size&&window.basketDialog)window.basketDialog({source:'overview',rids:[...S.sel],build:S.build||''})};
 E('rnRows').addEventListener('click',async e=>{const b=e.target.closest('[data-cov-seen]');if(!b)return;e.preventDefault();b.disabled=true;   // #88 del 1
  try{const r=await fetch('/api/renewal/coverage-seen',{method:'POST',body:JSON.stringify({ident:b.dataset.covSeen,booking:Number(b.dataset.covBooking),cisco:b.dataset.covCisco})}),d=await r.json();if(r.status===409){alert(d.error||'Oplysningerne er ændret. Genindlæs.');load();return}if(!r.ok)throw Error(d.error||'Kunne ikke gemme');load()}catch(err){b.disabled=false;alert(err.message)}});
+E('rnRows').addEventListener('click',e=>{const b=e.target.closest('[data-owner-cid]');if(!b||!window.crmOwner)return;e.preventDefault();   // #229
+ window.crmOwner.open({opener:b,customer_id:b.dataset.ownerCid,rid:Number(b.dataset.ownerRid),visible:S.rows.map(r=>r.rid),total:S.total+(S.prevShown||0),reload:()=>new Promise(res=>{S.after=res;load()}),list:E('rnRows'),msgBefore:E('rnListRegion')})});
 E('rnRows').addEventListener('click',e=>{const b=e.target.closest('[data-openbasket]');if(!b)return;e.preventDefault();if(window.basketsOpen)window.basketsOpen(Number(b.dataset.openbasket))});
 E('rnMulti').addEventListener('click',e=>{if(e.target.id!=='rnMultiAll'||!S.multi)return;for(const id of S.multi.rids)S.sel.add(id);E('rnRows').querySelectorAll('[data-sel]').forEach(x=>x.checked=S.sel.has(+x.dataset.sel));selUI()});
 // #63: manuel Booket kræver en årsag (gemmes i aktivitetsloggen med person og tidspunkt). null = annulleret.
@@ -6972,6 +6977,155 @@ window.kcKm={
     go({action:'remove',debitor_no:no},'Debitor '+no+' er fjernet fra kundekortet og ligger i Kundematch.');return}
    const ar=e.target.closest('[data-kc-alias-rm]');if(ar){go({action:'alias_remove',id:Number(ar.dataset.kcAliasRm)},'Aliaset er fjernet.');return}
    if(e.target.id==='kcAliasAdd'){const v=el.querySelector('#kcAliasNew').value.trim();if(!v){msg('Skriv et alias.');return}go({action:'alias_add',alias:v},'Aliaset er tilføjet.')}})}};
+})();
+</script>
+<style id="ow-229">
+/* #229: Ret serviceansvarlig for kunden (designspec issuecomment-6639214565). Kun Atea-tokens; dialogen bygger på .km-dlg. */
+.ow-cell{display:flex;align-items:flex-start;gap:8px;justify-content:space-between;min-width:150px}
+.ow-none{color:var(--color-grey-600);font-style:italic}
+.ow-btn{min-height:32px;padding:4px 10px;font-size:13px;white-space:nowrap;position:relative;flex:0 0 auto}
+.ow-btn::after{content:'';position:absolute;inset:-4px 0}            /* klikflade 40 px */
+.ow-btn:focus-visible,.ow-dlg button:focus-visible,.ow-dlg select:focus-visible,.ow-dlg a:focus-visible{outline:var(--focus-outline);outline-offset:2px}
+.ow-dlg .ow-who b{color:var(--color-grey-800)}
+.ow-dlg .ow-sec{margin:12px 0}
+.ow-dlg .ow-sec h4{margin:0 0 6px;font-size:15px;font-weight:600;color:var(--color-grey-800)}
+.ow-dlg .ow-now{margin:0;color:var(--color-grey-800)}
+.ow-dlg .ow-meta{color:var(--color-grey-600);font-size:13px}
+.ow-dlg label.ow-lbl{display:block;font-weight:600;margin:0 0 4px;color:var(--color-grey-800)}
+.ow-dlg select{min-height:40px;min-width:240px;max-width:100%}
+.ow-dlg table{width:100%;border-collapse:collapse;font-size:13px}
+.ow-dlg th,.ow-dlg td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--color-grey-100);vertical-align:top}
+.ow-dlg td.n,.ow-dlg th.n{text-align:right}
+.ow-dlg tfoot td{font-weight:600;border-bottom:0}
+.ow-dlg .ow-list{display:none;list-style:none;margin:0;padding:0}
+.ow-dlg .ow-list li{padding:6px 0;border-bottom:1px solid var(--color-grey-100)}
+.ow-dlg .ow-linesbtn{background:none;border:0;padding:4px 0;color:var(--color-teal-600);text-decoration:underline;cursor:pointer;font:inherit;min-height:32px}
+.ow-dlg .ow-lines{max-height:240px;overflow:auto;margin-top:6px}
+.ow-dlg .ow-warn{background:var(--color-yellow-50);color:var(--color-grey-800);border-left:4px solid var(--color-yellow-700);padding:10px 12px;border-radius:var(--radius-sm,4px);margin:0 0 10px}
+.ow-dlg .ow-warn::before,.ow-msg.ow-bad::before{content:'⚠ ';color:var(--color-yellow-700);font-weight:700}
+.ow-dlg .ow-info{background:var(--color-teal-50);color:var(--color-grey-800);padding:10px 12px;border-radius:var(--radius-sm,4px);margin:10px 0 0}
+.ow-dlg .ow-info::before{content:'ℹ ';font-weight:700}
+.ow-dlg .ow-err{background:var(--status-lost-bg);color:var(--status-lost-fg);padding:10px 12px;border-radius:var(--radius-sm,4px);margin:10px 0 0}
+.ow-dlg .ow-err:empty{display:none}
+.ow-dlg .ow-err::before{content:'✕ ';font-weight:700}
+.ow-dlg .km-df .ow-auto{margin-right:auto}
+.ow-dlg .km-df button:disabled{background:var(--color-grey-100);color:var(--color-grey-500);border-color:var(--color-grey-100);cursor:not-allowed}
+.ow-x{position:absolute;top:8px;right:8px;min-width:44px;min-height:44px;background:none;border:0;font-size:20px;cursor:pointer;color:var(--color-grey-700)}
+.ow-dlg form{position:relative}
+.ow-msg{margin:0 0 10px}
+.ow-msg::before{content:'✓ ';font-weight:700}
+@media (max-width:600px){
+ .ow-btn{min-height:44px}
+ .ow-dlg{width:100vw;max-width:100vw;height:100vh;max-height:100vh;margin:0;border-radius:0;border:0}
+ .ow-dlg form{max-height:100vh;height:100%}
+ .ow-dlg .ow-tbl{display:none}
+ .ow-dlg .ow-list{display:block}
+ .ow-dlg .km-df{flex-direction:column-reverse;align-items:stretch}
+ .ow-dlg .km-df button{width:100%;min-height:44px}
+ .ow-dlg .km-df .ow-auto{margin-right:0}
+ .ow-dlg select{width:100%;min-width:0}
+}
+</style>
+<script id="ow-229-js">
+/* #229 (v1.52.0): "Serviceansvarlig for kunden" – én fælles funktion (window.crmOwner), så Fornyelsesoverblikket, #244 (Uden
+   serviceansvarlig) og #235 (Datakontrol) åbner det samme vindue. Serveren afgør kunden (kundekort eller kun Cisco-kontoen ved
+   usikkert kundematch, valg A), beregner forhåndsvisningen og kontrollerer rettigheden (Se og rette på Fornyelsesoverblik).
+   Under "Se som …" vises ingen knap, og serveren afviser. */
+(()=>{
+const H=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const N=n=>Number(n||0).toLocaleString('da-DK');
+const DK=s=>{s=String(s||'').slice(0,10);return /^\d{4}-\d\d-\d\d$/.test(s)?s.slice(8,10)+'-'+s.slice(5,7)+'-'+s.slice(0,4):s};
+const lines=n=>N(n)+' '+(Number(n)===1?'linje':'linjer');
+const say=t=>{if(window.CRM_UI&&window.CRM_UI.announce)window.CRM_UI.announce(t)};
+const viewAs=()=>!!(window.CRM_SESSION&&window.CRM_SESSION.view_as);
+const canEdit=()=>!viewAs()&&(typeof window.crmPerm!=='function'||window.crmPerm('renewal')==='edit');
+async function post(u,body){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});let d={};try{d=await r.json()}catch(e){}
+ if(!r.ok){const e=Error(d.error||'Fejl');e.status=r.status;e.data=d;throw e}return d}
+const whoT=xs=>(xs||[]).map(x=>(x.owner||'ingen')+' på '+lines(x.n)).join(' · '),who=xs=>H(whoT(xs));
+function button(r){if(!canEdit()||r.src!=='cisco'||!r.customer_id)return '';const has=!!r.owner,c=r.customer||'';
+ return '<button type="button" class="secondary ow-btn" data-owner-cid="'+H(r.customer_id)+'" data-owner-rid="'+H(r.rid)+'" aria-label="'+H((has?'Ret':'Vælg')+' serviceansvarlig for '+c)+'"><span aria-hidden="true">✎ </span>'+(has?'Ret':'Vælg')+'</button>'}
+function dlg(id){let d=document.getElementById(id);if(!d){d=document.createElement('dialog');d.id=id;d.className='km-dlg ow-dlg';document.body.append(d)}return d}
+
+// ---- hovedvinduet
+function open(o){const d=dlg('owDlg');let P=null,gen=0,saving=false,showLines=false;const vis=new Set(o.visible||[]);
+ d.innerHTML='<form method="dialog" novalidate><button type="button" class="ow-x" data-x aria-label="Luk uden at gemme">✕</button><div class="km-dh"><h3 id="owH">Serviceansvarlig for kunden</h3><p class="ow-who" id="owWho">Henter …</p></div>'+
+  '<div class="km-db"><div id="owWarn"></div><div class="ow-sec"><h4>Nu</h4><p class="ow-now" id="owNow">Henter …</p><p class="ow-meta" id="owSrc"></p></div>'+
+  '<div class="ow-sec" id="owPick"><label class="ow-lbl" for="owSel">Ny serviceansvarlig</label><select id="owSel" disabled><option value="">Henter …</option></select></div>'+
+  '<div class="ow-sec" id="owPrev" aria-live="polite"></div><div id="owInfo"></div><p class="ow-err" id="owErr" role="alert"></p></div>'+
+  '<div class="km-df"><button type="button" class="secondary ow-auto" id="owAuto" hidden>Brug automatisk ansvarlig …</button><button type="button" class="secondary" data-x>Annullér</button><button type="submit" class="primary" id="owOk" disabled>Gem</button></div></form>';
+ d.setAttribute('aria-labelledby','owH');
+ const $=id=>d.querySelector('#'+id),sel=$('owSel'),ok=$('owOk'),err=$('owErr');
+ const okText=()=>{const n=P&&P.change?P.change.n:0;return (P&&P.scope==='account'?'Gem for kontoen':'Gem for hele kunden')+(P&&P.change?' ('+lines(n)+')':'')};
+ function head(){const meta=P.scope==='card'?[P.debitors&&P.debitors.length?'Debitor '+P.debitors.join(', '):'',N(P.n_accounts)+' '+(P.n_accounts===1?'Cisco-konto':'Cisco-konti')].filter(Boolean).join(' · '):
+   'Cisco-konto '+P.key+' · ikke koblet sikkert til en kunde';
+  $('owWho').innerHTML='<b>'+H(P.name)+'</b><br>'+H(meta);
+  $('owWarn').innerHTML=P.unsure?'<p class="ow-warn" role="note">Programmet kan ikke se sikkert, hvilken kunde kontoen hører til. Ændringen gælder derfor kun de '+lines(P.total)+' på Cisco-konto '+H(P.key)+'. Andre konti – også med et lignende navn – ændres ikke.'+(P.can_kundematch?' <a href="#kmBlock" data-km-open="'+H(P.name)+'" id="owKm">Afgør kunden i Kundematch</a>':'')+'</p>':'';
+  $('owNow').textContent=P.total?whoT(P.now):'Ingen linjer.';
+  $('owSrc').innerHTML=P.rule?'<span class="crm-status status--info">Sat manuelt</span> af '+H(P.rule.set_by||'ukendt')+' '+H(DK(P.rule.set_at)):'Automatisk';
+  $('owAuto').hidden=!P.rule}
+ function fillSel(){const v=sel.value;const emp=P.employees||[];
+  if(!emp.length){$('owPick').innerHTML='<p class="crm-note status--info" role="note">Der er ingen medarbejdere at vælge imellem. De oprettes under Indstillinger → Brugere og adgang.</p>';return}
+  sel.innerHTML='<option value="">Vælg medarbejder …</option>'+emp.map(n=>'<option'+(n===v?' selected':'')+'>'+H(n)+'</option>').join('');sel.disabled=false}
+ function preview(){const box=$('owPrev'),info=$('owInfo');
+  if(!P.change){box.innerHTML='';info.innerHTML='';ok.disabled=true;ok.textContent=okText();return}
+  const accRows=P.accounts.map(a=>'<tr><td>'+H(a.name)+'<br><span class="ow-meta">Konto '+H(a.id)+'</span></td><td class="n">'+N(a.n)+'</td><td>'+who(a.now)+'</td><td aria-hidden="true">→</td><td>'+who(a.after)+'</td></tr>').join('');
+  const accList=P.accounts.map(a=>'<li>Konto '+H(a.id)+' · '+lines(a.n)+' → '+who(a.after)+'</li>').join('');
+  const hidden=P.change.rids.filter(r=>!vis.has(r)).length;
+  if(P.nothing){box.innerHTML='<p class="crm-note status--info" role="status">'+H(P.owner)+' er allerede ansvarlig på alle '+lines(P.total)+'.</p>';info.innerHTML='';ok.disabled=true;ok.textContent=okText();return}
+  box.innerHTML='<h4>Det her ændres, når du gemmer</h4><div class="ow-tbl"><table><thead><tr><th>Cisco-konto</th><th class="n">Linjer</th><th>Ansvarlig nu</th><th aria-hidden="true"></th><th>Bagefter</th></tr></thead><tbody>'+accRows+'</tbody>'+
+   '<tfoot><tr><td colspan="5">I alt '+N(P.change.n)+' · Service '+N(P.change.service)+' · Licenser '+N(P.change.license)+'</td></tr></tfoot></table></div>'+
+   '<ul class="ow-list">'+accList+'<li><b>I alt '+N(P.change.n)+' · Service '+N(P.change.service)+' · Licenser '+N(P.change.license)+'</b></li></ul>'+
+   (P.change.n?'<button type="button" class="ow-linesbtn" id="owLinesBtn" aria-expanded="'+showLines+'" aria-controls="owLines">'+(showLines?'Skjul de ':'Vis de ')+lines(P.change.n)+'</button>'+
+    (hidden?' <span class="ow-meta">'+N(hidden)+' af dem vises ikke i listen lige nu (filter eller anden side)</span>':'')+
+    '<div class="ow-lines" id="owLines"'+(showLines?'':' hidden')+'><table><thead><tr><th>Kunde</th><th>Produkt</th><th>Serie-/instansnummer</th><th>Slutdato</th><th>Ansvarlig nu</th></tr></thead><tbody>'+
+    (P.lines||[]).map(l=>'<tr><td>'+H(l.customer)+'</td><td>'+H(l.product)+(l.minor?' <span class="ow-meta">(minor)</span>':'')+'</td><td>'+H(l.serial||'')+(l.instance?'<br><span class="ow-meta">'+H(l.instance)+'</span>':'')+'</td><td>'+H(DK(l.end_iso))+'</td><td>'+(l.owner?H(l.owner):'<span class="ow-none">ingen</span>')+'</td></tr>').join('')+
+    '</tbody></table>'+((P.lines||[]).length<P.change.n?'<p class="ow-meta">De første '+N(P.lines.length)+' er vist.</p>':'')+'</div>':'');
+  info.innerHTML='<p class="ow-info">'+H(P.owner)+' bliver ansvarlig for alle '+(P.scope==='account'?'Service- og Licenslinjer på Cisco-kontoen':'kundens Service- og Licenslinjer')+' – også nye linjer ved senere import, indtil nogen ændrer det. Import overskriver ikke valget. Status, kommentarer og bookinger ændres ikke. Subscriptions ændres ikke.</p>';
+  ok.disabled=saving||!P.change.n&&!!P.nothing;ok.textContent=okText();
+  say(lines(P.change.n)+' ændres til '+P.owner+'.'+(hidden?' '+N(hidden)+' vises ikke i listen lige nu.':''))}
+ async function fetchPlan(owner,silent){const my=++gen;ok.disabled=true;if(owner){$('owPrev').innerHTML='<p class="hint">Henter …</p>'}
+  try{const x=await post('/api/renewal/owner/preview',{customer_id:o.customer_id,action:'set',owner:owner||''});if(my!==gen||!d.open)return;P=x;err.textContent='';head();if(!silent)fillSel();preview()}
+  catch(e){if(my!==gen)return;err.textContent=e.status===403?e.message:'Forhåndsvisningen kunne ikke hentes. '+e.message;if(!P){$('owNow').textContent='';$('owWho').textContent=''}}}
+ sel.addEventListener('change',()=>{showLines=false;fetchPlan(sel.value,true)});
+ d.addEventListener('click',e=>{if(e.target.closest('[data-x]')){d.close();return}if(e.target.id==='owLinesBtn'){showLines=!showLines;preview();d.querySelector('#owLinesBtn').focus()}
+  if(e.target.id==='owKm')d.close()});
+ $('owAuto').onclick=()=>autoDlg($('owAuto'),o,P,async res=>{d.close();await done(o,res,'auto')});
+ d.querySelector('form').onsubmit=async ev=>{ev.preventDefault();if(!P||!P.change||ok.disabled)return;saving=true;ok.disabled=true;err.textContent='';
+  try{const res=await post('/api/renewal/owner/save',{customer_id:o.customer_id,action:'set',owner:P.owner,key_check:P.key_check});saving=false;o.saved=true;d.close();await done(o,res,'set')}
+  catch(e){saving=false;if(e.status===409&&e.data&&e.data.preview){P=e.data.preview;head();preview();err.textContent='';$('owWarn').insertAdjacentHTML('afterbegin','<p class="ow-warn" role="alert">'+H(e.message)+'</p>');return}
+   err.textContent=e.status===403?e.message:'Ændringen blev ikke gemt. Ingen linjer er ændret. Prøv igen om lidt.';ok.disabled=false}};
+ d.addEventListener('close',()=>{gen++;if(!o.saved&&o.opener&&o.opener.isConnected)o.opener.focus()},{once:true});
+ d.showModal();sel.focus();fetchPlan('',false).then(()=>{if(d.open&&!sel.disabled)sel.focus()})}
+
+// ---- "Brug automatisk ansvarlig?"
+async function autoDlg(opener,o,P0,onDone){const d=dlg('owAutoDlg');
+ d.innerHTML='<form method="dialog"><div class="km-dh"><h3 id="owAH">Brug automatisk ansvarlig?</h3></div><div class="km-db"><p>Kundens manuelle valg ('+H(P0.rule.owner)+') fjernes. Derefter finder programmet ansvarlig efter de automatiske regler – som for alle andre kunder.</p>'+
+  '<div id="owAT" aria-live="polite"><p class="hint">Henter …</p></div><p class="ow-warn" role="note">Kunden får ikke længere én fælles ansvarlig. Nye linjer følger også de automatiske regler.</p><p class="ow-err" id="owAErr" role="alert"></p></div>'+
+  '<div class="km-df"><button type="button" class="secondary" data-x>Annullér</button><button type="submit" class="primary" id="owAOk" disabled>Brug automatisk ansvarlig</button></div></form>';
+ d.setAttribute('aria-labelledby','owAH');let A=null,fin=false;const ok=d.querySelector('#owAOk'),err=d.querySelector('#owAErr');
+ const draw=()=>{d.querySelector('#owAT').innerHTML='<h4 style="margin:8px 0 6px">Forventet bagefter</h4><table><thead><tr><th>Ansvarlig</th><th class="n">Linjer</th><th>Kilde</th></tr></thead><tbody>'+
+  A.after.map(x=>'<tr><td>'+(x.owner?H(x.owner):'<span class="ow-none">ingen</span>')+'</td><td class="n">'+N(x.n)+'</td><td>'+H((x.src||[]).filter(Boolean).join(', ')||'–')+'</td></tr>').join('')+'</tbody></table>';ok.disabled=false};
+ d.querySelector('[data-x]').onclick=()=>d.close();
+ d.querySelector('form').onsubmit=async ev=>{ev.preventDefault();if(!A)return;ok.disabled=true;err.textContent='';
+  try{const res=await post('/api/renewal/owner/save',{customer_id:o.customer_id,action:'auto',key_check:A.key_check});fin=true;d.close();onDone(res)}
+  catch(e){if(e.status===409&&e.data&&e.data.preview&&e.data.preview.after){A=e.data.preview;draw();err.textContent=e.message;return}
+   err.textContent=e.status===403||e.status===400?e.message:'Ændringen blev ikke gemt. Ingen linjer er ændret. Prøv igen om lidt.';ok.disabled=false}};
+ d.addEventListener('close',()=>{if(!fin&&opener&&opener.isConnected)opener.focus()},{once:true});
+ d.showModal();d.querySelector('[data-x]').focus();
+ try{A=await post('/api/renewal/owner/preview',{customer_id:o.customer_id,action:'auto'});draw()}catch(e){err.textContent=e.message}}
+
+// ---- efter gem: besked over listen, listen hentes igen, fokus på rækkens knap (eller næste Vælg, hvis rækken er væk)
+async function done(o,res,kind){const before=o.total;let n=null;
+ if(o.reload){try{const x=await o.reload();n=x&&x.n!=null?x.n:null}catch(e){}}
+ const gone=n!=null&&before!=null&&n<before?before-n:0;
+ const t=kind==='auto'?'Kundens manuelle valg er fjernet. '+lines(res.changed)+' følger nu de automatiske regler. Gemt i aktivitetsloggen.':
+  res.owner+' er nu serviceansvarlig for '+(res.name||'kunden')+'. '+lines(res.changed)+' er ændret. Gemt i aktivitetsloggen.'+(gone?' '+lines(gone)+' er taget ud af listen. '+lines(n)+' tilbage.':'');
+ const host=o.msgBefore;if(host&&host.parentNode){document.querySelectorAll('.ow-msg').forEach(x=>x.remove());const m=document.createElement('p');m.className='crm-note status--booked ow-msg';m.setAttribute('role','status');m.textContent=t;host.parentNode.insertBefore(m,host)}
+ say(t);if(o.onSaved)o.onSaved(res);
+ const list=o.list;if(!list)return;const same=list.querySelector('[data-owner-rid="'+o.rid+'"]');
+ if(same){same.focus();return}const next=list.querySelector('[data-owner-cid]');if(next)next.focus()}
+
+window.crmOwner={button,open};
 })();
 </script>
 </body></html>

@@ -244,6 +244,20 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Uafklaret: skal en statusændring til Booket på en linje, der er Fravalgt i Navision, tælle som booking i streak/
   ugens highlights? I dag tæller hændelsen (uændret).
 
+## Ret serviceansvarlig – #229 (ejerens beslutninger 03- og 04-11-2026, v1.52.0)
+
+- Beslutning 7: manuel ansvarlig er en regel for kunden – gælder nuværende og fremtidige linjer, ligger øverst i rækkefølgen for
+  ansvarlig (over PMC, QS, #228 og tilbud), import overskriver den ikke, og den kan fjernes med "Brug automatisk ansvarlig".
+- Beslutning 8: rettighed = Se og rette på Fornyelsesoverblikket (ikke administrator), kontrol på serveren, spærret under
+  "Se som …", hver rettelse og fjernelse i aktivitetsloggen med tidligere og ny ansvarlig.
+- Valg A (04-11-2026): kan kunden ikke afgøres sikkert, rettes kun den ene Cisco-konto; reglen gemmes på kontoen. Kobles kontoen
+  senere til et kundekort, gælder kortets regel, hvis kortet har én; ellers bliver kontoens regel stående.
+- Designspec issuecomment-6639214565 godkendt 04-11-2026. Kun Service og Licenser; Subscriptions og flere ansvarlige (#235)
+  er ikke med.
+- Implementeringsvalg (forelagt i PR'en): "Vælger man den, der allerede står på alle linjer, er Gem grå" (designspec afsnit 3)
+  gælder også, når der endnu ingen regel er – så gemmes der ingen regel for en kunde, hvor alle linjer allerede har personen
+  automatisk. Aktivitetsloggen har én hændelse pr. rettelse for kunden (ikke én pr. linje).
+
 ## Kundematch – #230 (ejerens beslutninger 03-11-2026, v1.50.0)
 
 - Beslutning 1–4 (issue #230): nyt debitornummer uden mulig kunde → nyt kundekort automatisk; flere debitornumre pr. kort,

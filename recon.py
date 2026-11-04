@@ -128,7 +128,8 @@ def report(db, canon=None):
         m[cat][r['in_pmc'] or 'none'] += 1
         if not r['in_pmc']:
             missing_total += 1
-            own[{'Samme Cisco-konto': 'account', 'Samme kunde (andre Cisco-konti)': 'kunde', 'Samme koncern': 'koncern', 'Kundekartotek': 'kartotek'}.get(r['owner_src'], 'none')] += 1
+            own[{'Sat manuelt': 'manual',   # #229: kundens manuelle ansvarlig
+                 'Samme Cisco-konto': 'account', 'Samme kunde (andre Cisco-konti)': 'kunde', 'Samme koncern': 'koncern', 'Kundekartotek': 'kartotek'}.get(r['owner_src'], 'none')] += 1
     by_acc = collections.defaultdict(set)
     for r in rows:
         if r['owner_src'] == 'PMC' and r['owner'] and r['customer_id']:
@@ -163,7 +164,7 @@ def report(db, canon=None):
                 'rows': len(pmc), 'found_in_cisco': pmc_found, 'no_key': pmc_nokey, 'not_found': len(pmc) - pmc_found - pmc_nokey},
         'categories': {cat: cat_block(cat) for cat in CATS},
         'missing': {'total': missing_total, 'minor_with_parent_in_pmc': parent_in_pmc,
-                    'owner': {'account': own['account'], 'kunde': own['kunde'], 'koncern': own['koncern'], 'kartotek': own['kartotek'], 'none': own['none']},
+                    'owner': {'manual': own['manual'], 'account': own['account'], 'kunde': own['kunde'], 'koncern': own['koncern'], 'kartotek': own['kartotek'], 'none': own['none']},
                     'accounts_with_several_owners': split},
         'history': history.summary(db, 3),
     }
