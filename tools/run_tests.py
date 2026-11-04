@@ -155,6 +155,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('firmaklik_213_ui_test', [], (S, F, B)),      # #213: klik på firmanavn – præcist firma, side 1, markering nulstilles, øvrige filtre bevares, ✕, tom tilstand, sammen med Datakontrol, tastatur, 375 px – egen tom database
     ('datakontrol_208_ui_test', [], (S, F, B)),    # #208: Datakontrol – placering A, adgang pr. modul, Se som, klik/✕/Tilbage, advarsler i CCW-R, 375 px – egen tom database
     ('kundematch_230_ui_test', [], (S, F, B)),     # #230: Kundematch – QS-forhåndsvisning, kassen, dialog, rettigheder, kundekortet, 375 px – egen tom database
+    ('ansvarlig_228_ui_test', [], (S, F, B)),      # #228: Kundematch-kontorække (Knyt til, Lad stå, Fortryd, rettigheder), note når overblikket ikke er opdateret, 375 px – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     ('portal_219_ui_test', [], (S, F, B)),        # #219 (v1.47.0): "Log ind i kundeportal" – login-forhåndsvisning og Overblik, 375 px – egen tom database
