@@ -252,6 +252,9 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
   - Data fra QS-importer før v1.50.0 behandles ved den næste QS-import (læsning skriver aldrig). Kundematch viser imens,
     hvor mange der får et nyt kundekort ved næste import.
 - Ikke med (#228/#229/#235): ansvarlig på tværs af konti og manuel ansvarlig bygger på denne kundeidentitet senere.
+- **Ejerens beslutning 04-11-2026 (udgivelse):** Kundematch er lagt sammen i main med PR #237, men indgår ikke i v1.49.0.
+  v1.49.0 udleveres som den godkendte testpakke fra `240bc94` (kun Snart fredag, se "Udgivelse v1.49.0"). Kundematch
+  udgives som v1.50.0 med sin egen versions-PR, pakke og godkendelse.
 
 ## Datakontrol – #208 (ejerens beslutninger 01-11-2026, v1.46.0)
 
