@@ -273,6 +273,30 @@ for _ in range(400):
     full = {k for k, cs in cards.cores.items() if any(c == cr or debitors.close(cr, c) for c in cs)}
     miss += len(full - {k for k, _ in cards.similar(n)})
 check(miss == 0, f'Forudvalget af kandidater udelader intet forslag i forhold til en fuld gennemgang (400 × 400 opdigtede navne, {miss} mangler)')
+# AFL-237-4 (P1): stavefejl i begge ender af ordet ('abcdefghij' ~ 'xbcdefghix', forhold 0,8) – ingen fælles kant
+kd3 = {'groups': {'GU:9': {'name': 'ABCDEFGHIJ A/S', 'gu': '9', 'entities': set(), 'names': set()}}, 'stored': {}, 'entities': {}}
+check(debitors.close('abcdefghij', 'xbcdefghix'), 'close() godkender parret "abcdefghij" / "xbcdefghix" (forhold 0,8)')
+res = debitors.analyze(kd3, [('20003', 'XBCDEFGHIX ApS', 1)], {}, set(), [], {}, {})
+check([(i['key'], i['kind']) for i in res['items']] == [('D:20003', 'like1')] and not res['auto'],
+      'Stavefejl i begge ender ("XBCDEFGHIX ApS" ~ "ABCDEFGHIJ A/S"): forslag i Kundematch, intet nyt kundekort')
+# Samme sammenligning med fuld gennemgang – nu med stavefejl i begge ender og midt i ordene (de svære tilfælde for et indeks)
+def typo(w):
+    w = list(w)
+    for _ in range(rnd.randint(1, 2)):
+        i = rnd.choice([0, len(w) - 1, rnd.randrange(len(w))])
+        w[i] = rnd.choice('abcdefghijklmnopqrstuvwxyz')
+    return ''.join(w)
+base = [''.join(rnd.choice('abcdefghijklmnop') for _ in range(rnd.randint(4, 12))) for _ in range(300)]
+kd4 = {'groups': {f'GU:{i}': {'name': rnd.choice(['', 'nordisk ', 'region ']) + b + ' A/S', 'gu': str(i), 'entities': set(), 'names': set()}
+                  for i, b in enumerate(base)}, 'stored': {}, 'entities': {}}
+cards4 = debitors.Cards(kd4, {}, {})
+miss = found = 0
+for b in base:
+    n = rnd.choice(['', 'nordisk ', 'region ']) + typo(b) + ' ApS'; cr = debitors.core(n)
+    full = {k for k, cs in cards4.cores.items() if any(c == cr or debitors.close(cr, c) for c in cs)}
+    got = {k for k, _ in cards4.similar(n)}
+    miss += len(full - got); found += len(full)
+check(miss == 0 and found > 100, f'Stavefejl i ender og midt i ord: forudvalget = fuld gennemgang ({found} forslag, {miss} mangler)')
 # AFL-237-2 (P2): kendt nummer med to navne – et andet kort vælges = flytning (link afvises, move lykkes og genbruges)
 F3 = [r for r in F2 if r['InstansId'] != '886099'] + [qrow('886099', 'FOCZ0099', '10003', 'TESTKUNDE DELTA A/S'),
                                                         qrow('886098', 'FOCZ0098', '10003', 'TESTKUNDE DELTA SYD A/S')]

@@ -123,22 +123,20 @@ def core(name):
     return ' '.join(keep or toks)
 
 
-def _keys(t):
-    """Opslagsnøgler for ét ord: hele ordet, de første og sidste to og tre bogstaver samt første+sidste bogstav. Så finder et navn med en stavefejl i sit
-    eneste betydende ord ('ALFAA' ~ 'ALFA') også kunden (review af PR #237, Codex P1) – close() afgør bagefter."""
-    out = {t}
-    if len(t) >= 2:   # korte ord med ét bogstav forskel ('BG' ~ 'BYG', 'IH' ~ 'FIH')
-        out |= {'<<' + t[:2], '>>' + t[-2:], '^' + t[0] + t[-1]}
-    if len(t) >= 3:
-        out |= {'<' + t[:3], '>' + t[-3:]}
-    return out
-
-
-def _tokens(cr):
-    out = set()
-    for t in cr.split():
-        out |= _keys(t)
-    return out
+def _word_close(t, w, sm=None):
+    """Kan ordene t og w være et ordpar, som close() godkender? Samme grænse (SIMILAR), og forholdet beregnes begge veje,
+    så forudvalget altid er mindst så rummeligt som close() (review AFL-237-4, P1). Billige øvre grænser først: længde
+    (2·min/(la+lb)) og fælles bogstaver (quick_ratio) – de kan kun udelukke par, der aldrig kan nå grænsen."""
+    if t == w:
+        return True
+    la, lb = len(t), len(w)
+    if 2.0 * min(la, lb) / (la + lb) < SIMILAR:
+        return False
+    sm = sm or difflib.SequenceMatcher(None, w, t)
+    sm.set_seq1(w)
+    if sm.quick_ratio() < SIMILAR:
+        return False
+    return sm.ratio() >= SIMILAR or difflib.SequenceMatcher(None, t, w).ratio() >= SIMILAR
 
 
 def close(a, b):
@@ -232,8 +230,12 @@ class Cards:
 
     def __init__(self, kd, debs, aliases):
         self.info, self.names = {}, collections.defaultdict(set)
-        self.core, self.tok = collections.defaultdict(set), collections.defaultdict(set)
+        self.core = collections.defaultdict(set)
         self.cores = collections.defaultdict(set)   # kortets sammenligningsformer (beregnes én gang)
+        self.vocab = collections.defaultdict(set)   # ord -> kort, der har ordet i et af deres navne
+        self.by_len = collections.defaultdict(set)  # ordlængde -> ord
+        self._near = {}                             # ord -> ([kendte ord, der kan ligne det], antal ord vurderet)
+        self.order = []                             # kendte ord i den rækkefølge, de kom til
         self._cores = {}
         for key, g in kd['groups'].items():
             stored = kd['stored'].get(key, {})
@@ -256,8 +258,25 @@ class Cards:
         self.cores[key].add(cr)
         self.core[cr].add(key)
         self._cores.setdefault(cr, cr)
-        for t in _tokens(cr):
-            self.tok[t].add(key)
+        for t in cr.split():
+            if t not in self.vocab:
+                self.by_len[len(t)].add(t)
+                self.order.append(t)   # near() vurderer nye ord, når et ord slås op igen
+            self.vocab[t].add(key)
+
+    def near(self, t):
+        """Alle kendte ord, som kan danne et ordpar med t i close(). Komplet: hvert ord af en mulig længde vurderes
+        (længden kan højst afvige, så 2·min/(la+lb) ≥ SIMILAR)."""
+        la = len(t)
+        lo, hi = max(1, int(la * SIMILAR / (2 - SIMILAR))), int(la * (2 - SIMILAR) / SIMILAR) + 1
+        sm = difflib.SequenceMatcher(None, '', t)
+        memo = self._near.get(t)
+        if memo is None:
+            hit = [w for L in range(lo, hi + 1) for w in self.by_len.get(L, ()) if _word_close(t, w, sm)]
+        else:   # kun de ord, der er kommet til siden sidst (fx nye kundekort under en import)
+            hit = memo[0] + [w for w in self.order[memo[1]:] if lo <= len(w) <= hi and _word_close(t, w, sm)]
+        self._near[t] = (hit, len(self.order))
+        return hit
 
     def new_card(self, key, name):
         self.info[key] = {'key': key, 'name': name, 'gu': '', 'entities': 0, 'debitors': []}
@@ -272,15 +291,17 @@ class Cards:
         if not cr:
             return []
         out = {k: 'exact' for k in self.core.get(cr, ()) if k not in exclude}
-        # Forudvalg: et kort skal ligne mindst alle ord på nær ét (close() tillader højst ét ord forskel). Et fælles ord som
-        # "TESTKUNDE" eller "Region" gør derfor ikke hvert kort til en kandidat (hastighed med mange kort).
+        # Forudvalg (hastighed med mange kort), komplet i forhold til close(): godkender close() et kort, ligner hvert ord i
+        # det korteste navn et forskelligt ord i det andet. Derfor ligner kortet mindst alle navnets forskellige ord på nær ét –
+        # og near() finder ALLE kendte ord, der kan ligne et ord (review AFL-237-4, P1). Et fælles ord som "TESTKUNDE" eller
+        # "Region" gør ikke hvert kort til en kandidat.
         qt = set(cr.split())
         need = max(1, len(qt) - 1)
         hits = collections.Counter()
         for t in qt:
             ks = set()
-            for k in _keys(t):
-                ks |= self.tok.get(k, set())
+            for w in self.near(t):
+                ks |= self.vocab[w]
             hits.update(ks)
         skip = set(out) | set(exclude)
         for k, h in hits.items():
