@@ -35,7 +35,7 @@ import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.48.0'
+VERSION='1.49.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.

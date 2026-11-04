@@ -99,6 +99,18 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - Ikke med: kryptering af databasen, "Se" på den enkelte funktion i lister og søgninger (#27), Entra ID (#31).
 - Merge, release og udlevering kræver ejerens særskilte godkendelse.
 
+## Udgivelse v1.49.0 – #227 Snart fredag (03-11-2026)
+
+- Ejeren godkendte 03-11-2026 design, de 24 acceptkriterier, v1.49.0 som selvstændig version efter v1.48.0 og udviklingsstart.
+- Funktionen er lagt sammen i main med PR #232 (review AFL-232-2, -6 og -9 rettet).
+- Versionsklargøring og testpakke bestilt 03-11-2026 (AFL-I227-10). v1.48.0-indholdet er uændret.
+- Godkendelsen omfatter ikke merge af versions-PR'en, udlevering til teamet eller installation.
+- **Ejerens beslutning 04-11-2026:** v1.49.0 udleveres som den allerede godkendte testpakke, bygget fra `240bc94`
+  (`Cisco_Renewals_Manager_v1.49.0.zip`, SHA-256 `3f86c72445258d9407ee4ad53fdc5f9f9e2f02614c57ab442f7e6e94fe1350b6`). Den
+  indeholder kun Snart fredag. Pakken bygges ikke igen fra main, fordi main nu også indeholder Kundematch (#230, PR #237).
+  Kundematch udgives som v1.50.0 med sin egen versions-PR. PR #233 lægges sammen, så versionsnummer og noter står rigtigt
+  i main; merge kræver fortsat ejerens særskilte godkendelse.
+
 ## Udgivelse v1.48.0 – #222 del 1–4 (03-11-2026)
 
 - Ejeren godkendte 02-11-2026 v1.48.0 = #222 del 1–4 som fire PR'er (PR #223, #224, #225 og #226 – alle lagt sammen).
@@ -240,6 +252,9 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
   - Data fra QS-importer før v1.50.0 behandles ved den næste QS-import (læsning skriver aldrig). Kundematch viser imens,
     hvor mange der får et nyt kundekort ved næste import.
 - Ikke med (#228/#229/#235): ansvarlig på tværs af konti og manuel ansvarlig bygger på denne kundeidentitet senere.
+- **Ejerens beslutning 04-11-2026 (udgivelse):** Kundematch er lagt sammen i main med PR #237, men indgår ikke i v1.49.0.
+  v1.49.0 udleveres som den godkendte testpakke fra `240bc94` (kun Snart fredag, se "Udgivelse v1.49.0"). Kundematch
+  udgives som v1.50.0 med sin egen versions-PR, pakke og godkendelse.
 
 ## Datakontrol – #208 (ejerens beslutninger 01-11-2026, v1.46.0)
 
