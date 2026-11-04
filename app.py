@@ -2321,7 +2321,7 @@ class Handler(BaseHTTPRequestHandler):
     import owner_rules
     if p.endswith('/preview'):
      renewal.rebuild(DB)
-     with sqlite3.connect(DB) as c:res=owner_rules.plan(c,DB,data)
+     with sqlite3.connect(DB) as c:res=owner_rules.plan(c,DB,data);res.pop('_rule_ids',None)
      with sqlite3.connect(DB) as c:res['can_kundematch']=users.can(c,self.profile_name(),'koncern','edit')
      self.respond(200,res);return
     try:self.respond(200,owner_rules.save(DB,data,activity.current()[0]))

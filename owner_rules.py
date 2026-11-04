@@ -159,13 +159,15 @@ def _scope_rows(c, t):
 
 
 def _auto_after(c, rows, accs, cards, drop):
-    """Forventet ansvarlig, når reglen `drop` fjernes: kontoens egen regel (hvis kortets regel fjernes) – ellers den
-    automatiske ansvarlige; tom -> tilbuddets ansvarlige som sidste udvej (samme funktion som ombygningen)."""
+    """Forventet ansvarlig, når reglerne i `drop` fjernes (review AFL-247-2: for et kundekort både kortets regel og de
+    kontoregler, der ligger under kortet). Øvrige regler gælder fortsat; ellers den automatiske ansvarlige; tom ->
+    tilbuddets ansvarlige som sidste udvej (samme funktion som ombygningen)."""
     import pmc
     import renewal
     canon = renewal._employees(c)
-    cards = {k: v for k, v in cards.items() if not (drop['scope'] == 'card' and k == drop['key'])}
-    accs = {k: v for k, v in accs.items() if not (drop['scope'] == 'account' and k == drop['key'])}
+    gone = {r['id'] for r in drop}
+    cards = {k: v for k, v in cards.items() if v['id'] not in gone}
+    accs = {k: v for k, v in accs.items() if v['id'] not in gone}
     qlinks = None
     out = []
     for r in rows:
@@ -189,9 +191,9 @@ def _count(pairs):
     return [{'owner': o, 'n': k} for o, k in sorted(n.items(), key=lambda x: (-x[1], x[0] == '', x[0].casefold()))]
 
 
-def _key(t, rule, rows, action, owner):
+def _key(t, rules, rows, action, owner):
     h = hashlib.sha256()
-    h.update(json.dumps([t['scope'], t['key'], action, owner, rule and [rule['id'], rule['owner']],
+    h.update(json.dumps([t['scope'], t['key'], action, owner, [[r['id'], r['owner']] for r in rules],
                          [(r['ident'], r['customer_id'], r['owner'], r['owner_src'], r['owner_auto'], r['owner_auto_src']) for r in rows]],
                         ensure_ascii=False).encode())
     return h.hexdigest()[:24]
@@ -207,6 +209,12 @@ def plan(c, db, d):
     cards, accs = active(c)
     rule = (cards if t['scope'] == 'card' else accs).get(t['key'])
     rows = _scope_rows(c, t)
+    # Review AFL-247-2 (P1): en kontoregel fra før kontoen blev koblet sikkert til kortet gælder fortsat (valg A), når kortet
+    # ingen regel har. Den hører nu til kunden: den vises, fjernes med "Brug automatisk ansvarlig" og erstattes af en kortregel.
+    sub = []
+    if t['scope'] == 'card':
+        sub = [accs[cid] for cid in sorted({r['customer_id'] for r in rows}) if cid in accs]
+    rules = ([rule] if rule else []) + sub
     employees = _employees(c)
     owner = str(d.get('owner') or '').strip()
     accounts = collections.OrderedDict()
@@ -216,6 +224,8 @@ def plan(c, db, d):
         a['now'][r['owner'] or ''] += 1
     out = {'scope': t['scope'], 'key': t['key'], 'name': t['name'], 'unsure': t['unsure'], 'debitors': t['debitors'],
            'rule': rule and {'owner': rule['owner'], 'set_by': rule['set_by'], 'set_at': rule['set_at']},
+           'account_rules': [{'account': r['key'], 'owner': r['owner'], 'set_by': r['set_by'], 'set_at': r['set_at'],
+                              'active': rule is None} for r in sub],
            'employees': employees, 'total': len(rows), 'now': _count([(r['owner'] or '', r['owner_src']) for r in rows]),
            'action': action, 'owner': owner}
     after = None
@@ -224,9 +234,9 @@ def plan(c, db, d):
             raise ValueError('Vælg en medarbejder fra listen.')
         after = [(owner, SRC) for _ in rows]
     elif action == 'auto':
-        if not rule:
+        if not rules:
             raise ValueError('Kunden har ingen manuel ansvarlig.')
-        after = _auto_after(c, rows, accs, cards, rule)
+        after = _auto_after(c, rows, accs, cards, rules)
     if after is not None:
         change = [r for r, a in zip(rows, after) if (r['owner'] or '') != a[0] or (action == 'auto' and (r['owner_src'] or '') != a[1])]
         for r, a in zip(rows, after):
@@ -236,7 +246,8 @@ def plan(c, db, d):
                          'rids': [r['rid'] for r in change]}
         out['after'] = [dict(x, src=sorted({s for (o, s) in after if o == x['owner']})) for x in _count(after)]
         # samme person allerede gældende regel, eller allerede på alle linjer (designspec afsnit 3) -> intet at gemme
-        out['nothing'] = action == 'set' and (not change) and (rule is None or rule['owner'] == owner)
+        # En kontoregel under kortet (AFL-247-2) kan altid gøres til kundens regel – også med samme person.
+        out['nothing'] = action == 'set' and (not change) and not sub and (rule is None or rule['owner'] == owner)
         if action == 'set' and rule and rule['owner'] == owner:
             out['nothing'] = True
         src = {r['rid']: r for r in change}
@@ -247,7 +258,8 @@ def plan(c, db, d):
                         'after': _count([(o, '') for o, k in a.get('after', {}).items() for _ in range(k)]) if after is not None else None}
                        for a in accounts.values()]
     out['n_accounts'] = len(accounts)
-    out['key_check'] = _key(t, rule, rows, action, owner)
+    out['key_check'] = _key(t, rules, rows, action, owner)
+    out['_rule_ids'] = [r['id'] for r in rules]
     return out
 
 
@@ -266,14 +278,17 @@ def save(db, d, actor=''):
     try:
         c.execute('BEGIN IMMEDIATE')
         p = plan(c, db, d)
+        ids = p.pop('_rule_ids')
         if p['key_check'] != str(d.get('key_check') or ''):
             raise Conflict(STALE_MSG, p)
         if action == 'set' and (not p['owner'] or p.get('nothing')):
             raise ValueError('Der er intet at gemme.' if p['owner'] else 'Vælg en ny serviceansvarlig.')
         now = _now()
-        old_rule = p['rule']
-        c.execute('UPDATE owner_rules SET removed_at=?,removed_by=? WHERE scope=? AND key=? AND removed_at IS NULL',
-                  (now, actor or '', p['scope'], p['key']))
+        old = ([p['rule']['owner'] + ' (sat manuelt)'] if p['rule'] else []) + \
+              [f"{a['owner']} (sat manuelt for Cisco-konto {a['account']})" for a in p['account_rules']]
+        # Kundens gældende regel og – for et kundekort – kontoreglerne under kortet (review AFL-247-2) fjernes/erstattes samlet
+        c.execute('UPDATE owner_rules SET removed_at=?,removed_by=? WHERE removed_at IS NULL AND id IN (SELECT value FROM json_each(?))',
+                  (now, actor or '', json.dumps(ids)))
         if action == 'set':
             c.execute('INSERT INTO owner_rules(scope,key,owner,name,set_at,set_by) VALUES(?,?,?,?,?,?)',
                       (p['scope'], p['key'], p['owner'], p['name'], now, actor or ''))
@@ -281,9 +296,10 @@ def save(db, d, actor=''):
         n = apply_table(c)
         activity.log(c, 'owner_rule_set' if action == 'set' else 'owner_rule_removed', 'customer',
                      ('card:' if p['scope'] == 'card' else 'account:') + p['key'], field='owner',
-                     old=(old_rule['owner'] + ' (sat manuelt)' if old_rule else _summary(p['now'])),
+                     old=('; '.join(old) if old else _summary(p['now'])),
                      new=(p['owner'] if action == 'set' else _summary(p['after'])), customer=p['name'],
-                     details={'scope': p['scope'], 'lines': p['change']['n'], 'total': p['total'], 'accounts': p['n_accounts']},
+                     details={'scope': p['scope'], 'lines': p['change']['n'], 'total': p['total'], 'accounts': p['n_accounts'],
+                              'removed_rules': len(ids)},
                      actor=actor or None)
         c.execute('COMMIT')
     except BaseException:

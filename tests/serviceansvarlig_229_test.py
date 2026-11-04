@@ -219,19 +219,50 @@ check(O3['229101'] == ('Dorthe', MAN) and O3['229102'] == ('Dorthe', MAN), 'Kont
 check(O3['229111'] == O2['229111'] and O3['229201'] == O2['229201'], 'Konto med lignende navn (BETA APS DANMARK) og andre kunder er urørte')
 check(all(O3[i] == ('Carl', MAN) for i in alfa), 'Kundekortets regel er urørt')
 
-print('6) Kontoen kobles senere sikkert til et kundekort')
+print('6) Kontoen kobles senere sikkert til et kundekort (review AFL-247-2, P1)')
 seed_card('GU:9301', '', '', ['TESTKUNDE BETA ApS'])   # kort uden regel: kontoens regel bliver stående
 renewal.rebuild(db)
 O4 = owners()
-check(O4['229101'] == ('Dorthe', MAN), 'Kort uden regel: kontoens regel (Dorthe) bliver stående')
-PK = preview('7101', 'set', 'Bo')
-check(PK['scope'] == 'card' and PK['key'] == 'GU:9301' and not PK['unsure'], 'Nu rettes for hele kundekortet')
-save(PK)
-check(owners()['229101'] == ('Bo', MAN), 'Kortets regel (Bo) vinder over kontoens regel')
-PA = preview('7101', 'auto')
-check(PA['after'] == [{'owner': 'Dorthe', 'n': 2, 'src': [MAN]}], f'"Brug automatisk" på kortet: kontoens regel gælder igen (fik {PA["after"]})')
-save(PA)
-check(owners()['229101'] == ('Dorthe', MAN), 'Efter fjernelse af kortets regel: Dorthe (kontoens regel)')
+check(O4['229101'] == ('Dorthe', MAN), 'Kort uden regel: kontoens regel (Dorthe) bliver stående (valg A)')
+P6 = preview('7101', 'set', '')
+check(P6['scope'] == 'card' and P6['key'] == 'GU:9301' and not P6['unsure'], 'Nu rettes for hele kundekortet')
+check(P6['rule'] is None and P6['account_rules'] == [{'account': '7101', 'owner': 'Dorthe', 'set_by': 'Anna', 'set_at': P6['account_rules'][0]['set_at'], 'active': True}],
+      f'Vinduet viser kontoreglen, der stadig gælder (fik {P6.get("account_rules")})')
+P6a = preview('7101', 'auto')
+check(P6a['after'] == [{'owner': 'Anna', 'n': 2, 'src': ['PMC', 'Samme Cisco-konto']}], f'"Brug automatisk": automatisk ansvarlig igen (fik {P6a["after"]})')
+save(P6a)
+O5a = owners()
+check(O5a['229101'] == ('Anna', 'PMC') and O5a['229102'] == ('Anna', 'Samme Cisco-konto'), f'Kontoreglen er fjernet – automatisk ansvarlig (fik {O5a["229101"]}, {O5a["229102"]})')
+check(all(O5a[i] == O4[i] for i in O4 if i not in ('229101', '229102')), 'Øvrige konti er urørte')
+check(snap("SELECT COUNT(*) FROM owner_rules WHERE removed_at IS NULL AND scope='account' AND key='7101'") == [(0,)], 'Kontoreglen er markeret fjernet (ikke slettet)')
+ev6 = snap("SELECT entity_key,old_value FROM activity_log WHERE action='owner_rule_removed' AND entity_key='card:GU:9301'")
+check(len(ev6) == 1 and 'Dorthe (sat manuelt for Cisco-konto 7101)' in ev6[0][1], f'Fjernelsen er logget med den tidligere ansvarlige (fik {ev6})')
+renewal.rebuild(db, force=True)
+check(owners() == O5a, 'Genopbygning: kontoreglen kommer ikke tilbage')
+try:
+    preview('7101', 'auto'); ok = False
+except ValueError:
+    ok = True
+check(ok, 'Ingen manuel regel tilbage: "Brug automatisk" afvises')
+
+print('6b) Kortregel over en kontoregel – sat og fjernet')
+save(preview('7102', 'set', 'Erik'))   # konto 7102 er usikker: kontoregel
+check(owners()['229111'] == ('Erik', MAN), 'Usikker konto 7102 får kontoreglen Erik')
+seed_card('GU:9302', '', '', ['TESTKUNDE BETA APS DANMARK'])
+renewal.rebuild(db)
+P6b = preview('7102', 'set', 'Erik')
+check(P6b['scope'] == 'card' and not P6b['nothing'] and P6b['account_rules'][0]['owner'] == 'Erik',
+      'Samme person som kontoreglen kan gemmes som kundens regel (kontoreglen erstattes)')
+P6c = preview('7102', 'set', 'Gustav')
+save(P6c)
+check(owners()['229111'] == ('Gustav', MAN), 'Kortreglen (Gustav) gælder')
+check(snap("SELECT COUNT(*) FROM owner_rules WHERE removed_at IS NULL AND scope='account' AND key='7102'") == [(0,)], 'Kontoreglen under kortet er erstattet af kortreglen')
+P6d = preview('7102', 'auto')
+check(P6d['after'] == [{'owner': 'Bo', 'n': 1, 'src': ['PMC']}], f'"Brug automatisk": automatisk ansvarlig – ikke den gamle kontoregel (fik {P6d["after"]})')
+save(P6d)
+check(owners()['229111'] == ('Bo', 'PMC'), 'Efter fjernelse: Bo fra PMC-arket (Erik kommer ikke tilbage)')
+renewal.rebuild(db, force=True)
+check(owners()['229111'] == ('Bo', 'PMC') and owners()['229101'] == ('Anna', 'PMC'), 'Også efter genopbygning')
 
 print('7) Ændret imens (409): intet gemmes')
 Pa = preview('7001', 'set', 'Bo')
@@ -265,7 +296,7 @@ check(owners() == O5, 'En ombygning giver samme resultat som fjernelsen')
 
 print('9) Kun tilføjelse')
 rules = snap('SELECT scope,key,owner,removed_at IS NOT NULL FROM owner_rules ORDER BY id')
-check(len(rules) == 4 and sum(r[3] for r in rules) == 3, f'Ændrede og fjernede regler bevares som historik (fik {rules})')
+check(len(rules) == 5 and sum(r[3] for r in rules) == 5, f'Ændrede og fjernede regler bevares som historik (fik {rules})')
 try:
     with sqlite3.connect(db) as c: c.execute('DELETE FROM owner_rules')
     ok = False

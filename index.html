@@ -7061,8 +7061,11 @@ function open(o){const d=dlg('owDlg');let P=null,gen=0,saving=false,showLines=fa
   $('owWho').innerHTML='<b>'+H(P.name)+'</b><br>'+H(meta);
   $('owWarn').innerHTML=P.unsure?'<p class="ow-warn" role="note">Programmet kan ikke se sikkert, hvilken kunde kontoen hører til. Ændringen gælder derfor kun de '+lines(P.total)+' på Cisco-konto '+H(P.key)+'. Andre konti – også med et lignende navn – ændres ikke.'+(P.can_kundematch?' <a href="#kmBlock" data-km-open="'+H(P.name)+'" id="owKm">Afgør kunden i Kundematch</a>':'')+'</p>':'';
   $('owNow').textContent=P.total?whoT(P.now):'Ingen linjer.';
-  $('owSrc').innerHTML=P.rule?'<span class="crm-status status--info">Sat manuelt</span> af '+H(P.rule.set_by||'ukendt')+' '+H(DK(P.rule.set_at)):'Automatisk';
-  $('owAuto').hidden=!P.rule}
+  // Review AFL-247-2: kontoregler fra før kontoen blev koblet til kundekortet vises og kan fjernes (gælder, når kortet ingen regel har)
+  const ar=P.account_rules||[];
+  $('owSrc').innerHTML=(P.rule?'<span class="crm-status status--info">Sat manuelt</span> af '+H(P.rule.set_by||'ukendt')+' '+H(DK(P.rule.set_at)):(ar.length?'':'Automatisk'))+
+   ar.map(a=>'<span style="display:block;margin-top:4px"><span class="crm-status status--info">Sat manuelt</span> for Cisco-konto '+H(a.account)+': '+H(a.owner)+' af '+H(a.set_by||'ukendt')+' '+H(DK(a.set_at))+(a.active?'':' · gælder ikke, så længe kunden har sin egen')+'</span>').join('');
+  $('owAuto').hidden=!(P.rule||ar.length)}
  function fillSel(){const v=sel.value;const emp=P.employees||[];
   if(!emp.length){$('owPick').innerHTML='<p class="crm-note status--info" role="note">Der er ingen medarbejdere at vælge imellem. De oprettes under Indstillinger → Brugere og adgang.</p>';return}
   sel.innerHTML='<option value="">Vælg medarbejder …</option>'+emp.map(n=>'<option'+(n===v?' selected':'')+'>'+H(n)+'</option>').join('');sel.disabled=false}
@@ -7080,7 +7083,9 @@ function open(o){const d=dlg('owDlg');let P=null,gen=0,saving=false,showLines=fa
     '<div class="ow-lines" id="owLines"'+(showLines?'':' hidden')+'><table><thead><tr><th>Kunde</th><th>Produkt</th><th>Serie-/instansnummer</th><th>Slutdato</th><th>Ansvarlig nu</th></tr></thead><tbody>'+
     (P.lines||[]).map(l=>'<tr><td>'+H(l.customer)+'</td><td>'+H(l.product)+(l.minor?' <span class="ow-meta">(minor)</span>':'')+'</td><td>'+H(l.serial||'')+(l.instance?'<br><span class="ow-meta">'+H(l.instance)+'</span>':'')+'</td><td>'+H(DK(l.end_iso))+'</td><td>'+(l.owner?H(l.owner):'<span class="ow-none">ingen</span>')+'</td></tr>').join('')+
     '</tbody></table>'+((P.lines||[]).length<P.change.n?'<p class="ow-meta">De første '+N(P.lines.length)+' er vist.</p>':'')+'</div>':'');
-  info.innerHTML='<p class="ow-info">'+H(P.owner)+' bliver ansvarlig for alle '+(P.scope==='account'?'Service- og Licenslinjer på Cisco-kontoen':'kundens Service- og Licenslinjer')+' – også nye linjer ved senere import, indtil nogen ændrer det. Import overskriver ikke valget. Status, kommentarer og bookinger ændres ikke. Subscriptions ændres ikke.</p>';
+  const ar=P.account_rules||[];
+  info.innerHTML='<p class="ow-info">'+H(P.owner)+' bliver ansvarlig for alle '+(P.scope==='account'?'Service- og Licenslinjer på Cisco-kontoen':'kundens Service- og Licenslinjer')+' – også nye linjer ved senere import, indtil nogen ændrer det. Import overskriver ikke valget. Status, kommentarer og bookinger ændres ikke. Subscriptions ændres ikke.'+
+   (ar.length?' Det manuelle valg for '+(ar.length===1?'Cisco-konto ':'Cisco-konti ')+H(ar.map(a=>a.account).join(', '))+' erstattes.':'')+'</p>';
   ok.disabled=saving||!P.change.n&&!!P.nothing;ok.textContent=okText();
   say(lines(P.change.n)+' ændres til '+P.owner+'.'+(hidden?' '+N(hidden)+' vises ikke i listen lige nu.':''))}
  async function fetchPlan(owner,silent){const my=++gen;ok.disabled=true;if(owner){$('owPrev').innerHTML='<p class="hint">Henter …</p>'}
@@ -7099,7 +7104,7 @@ function open(o){const d=dlg('owDlg');let P=null,gen=0,saving=false,showLines=fa
 
 // ---- "Brug automatisk ansvarlig?"
 async function autoDlg(opener,o,P0,onDone){const d=dlg('owAutoDlg');
- d.innerHTML='<form method="dialog"><div class="km-dh"><h3 id="owAH">Brug automatisk ansvarlig?</h3></div><div class="km-db"><p>Kundens manuelle valg ('+H(P0.rule.owner)+') fjernes. Derefter finder programmet ansvarlig efter de automatiske regler – som for alle andre kunder.</p>'+
+ d.innerHTML='<form method="dialog"><div class="km-dh"><h3 id="owAH">Brug automatisk ansvarlig?</h3></div><div class="km-db"><p>Kundens manuelle valg ('+H([...(P0.rule?[P0.rule.owner]:[]),...(P0.account_rules||[]).map(a=>a.owner+' på Cisco-konto '+a.account)].join(', '))+') fjernes. Derefter finder programmet ansvarlig efter de automatiske regler – som for alle andre kunder.</p>'+
   '<div id="owAT" aria-live="polite"><p class="hint">Henter …</p></div><p class="ow-warn" role="note">Kunden får ikke længere én fælles ansvarlig. Nye linjer følger også de automatiske regler.</p><p class="ow-err" id="owAErr" role="alert"></p></div>'+
   '<div class="km-df"><button type="button" class="secondary" data-x>Annullér</button><button type="submit" class="primary" id="owAOk" disabled>Brug automatisk ansvarlig</button></div></form>';
  d.setAttribute('aria-labelledby','owAH');let A=null,fin=false;const ok=d.querySelector('#owAOk'),err=d.querySelector('#owAErr');
