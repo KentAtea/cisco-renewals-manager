@@ -1088,6 +1088,10 @@ SOON_SQL = ("counts=1 AND end_iso<>'' AND end_iso BETWEEN ? AND ? AND COALESCE(c
             "AND COALESCE(nav,'')<>'Fravalgt' AND COALESCE(cisco_next,'')=''")   # #204: Booket (Cisco) er ikke uden behandling
 # Filterpanelets gruppe "Udløb" (vælg én): værdi -> regel. '90' er den samme regel som udløbsfilteret 90 dage.
 UDL = {'12m': 'active', 'expired': 'expired', 'later': 'later'}
+# #241 (designspec AFL-I241-2): "Udløbet eller inden 90 dage" = udløb til og med i dag + 90 dage uden fra-dato – samme grænse som
+# "Kunder at tage fat i" på Min uge (home.ACT_DAYS) og kundeklikkets landing. Kun en periode; rører aldrig status.
+UDL_EXP90 = 'exp90'
+UDL_VALUES = ('90', UDL_EXP90, '12m', 'expired', 'later')
 TYPES = ('service', 'license')
 
 
@@ -1190,6 +1194,9 @@ def _where(args, skip=None, exact=False, dash=False):
         t = datetime.date.today()
         where.append("end_iso<>'' AND end_iso BETWEEN ? AND ?")
         params.extend([t.isoformat(), (t + datetime.timedelta(days=SOON_DAYS)).isoformat()])
+    elif udl == UDL_EXP90:   # #241: "Udløbet eller inden 90 dage" – samme regel som kassen på Min uge (ingen fra-dato)
+        where.append("end_iso<>'' AND end_iso<=?")
+        params.append((datetime.date.today() + datetime.timedelta(days=SOON_DAYS)).isoformat())
     elif udl in UDL:
         where.append('rule=?')
         params.append(UDL[udl])
@@ -1578,9 +1585,11 @@ def facets(db, args):
         def in_udl(r, v):
             if v == '90':
                 return bool(r['end_iso']) and lo <= r['end_iso'] <= hi
+            if v == UDL_EXP90:
+                return bool(r['end_iso']) and r['end_iso'] <= hi
             return r['rule'] == UDL.get(v)
         udl = str(args.get('udl', ''))
-        udl = udl if udl == '90' or udl in UDL else ''
+        udl = udl if udl in UDL_VALUES else ''
         types = {x for x in str(args.get('type', '')).split(',') if x in TYPES}
         types = types if types and len(types) < len(TYPES) else set()
         cats = set(_cats(args))
@@ -1594,7 +1603,7 @@ def facets(db, args):
 
         def others(r, skip):
             return all(f(r) for k, f in ok.items() if k != skip)
-        out = {'udl': {v: 0 for v in ('90', '12m', 'expired', 'later')}, 'type': {v: 0 for v in TYPES},
+        out = {'udl': {v: 0 for v in UDL_VALUES}, 'type': {v: 0 for v in TYPES},
                'cat': {k: 0 for k in statuses.ORDER}, 'cstat': collections.Counter()}
         for r in rows:
             if others(r, 'udl'):
