@@ -6828,6 +6828,7 @@ function sentence(r){const c=r.candidates||[],nm=x=>'<b>'+H(x.name)+'</b>'+(x.de
   case 'missing':return 'QS-linjerne har et navn, men intet debitornummer. Vælger du en kunde, bliver navnet et alias på kundekortet.'+(c.length?' Navnet ligner '+and(c.slice(0,3).map(nm))+'.':'');
   case 'none':return 'Ingen kunde valgt. Der oprettes intet automatisk, fordi et forslag er afvist eller nummeret tidligere har været knyttet til en kunde.';
   case 'noname':return 'Debitornummeret har intet navn i QS-filen.';
+  case 'accounts':return 'Cisco-kontoens linjer hører i QS til '+N((r.debitors||[]).length)+' debitornumre: '+and((r.debitors||[]).map(x=>'<b>'+H(x.no)+'</b>'+(x.card?' ('+H(x.card)+')':' (ingen kunde endnu)')+' · '+lines(x.lines)))+'. Kontoen kobles ikke automatisk. Vælger du en kunde, bruges den kun til at finde ansvarlig på tværs af Cisco-konti – debitornumrene ændres ikke.';
  }return ''}
 function actions(r,can){if(!can)return '';const k=' data-km-key="'+H(r.key)+'"',c=r.candidates||[],btn=(a,label,extra,aria)=>'<button type="button" data-km-act="'+a+'"'+k+(extra||'')+(aria?' aria-label="'+H(aria)+'"':'')+'>'+label+'</button>';
  const who=r.debitor_no?'debitor '+r.debitor_no+' '+r.name:r.name;
@@ -6837,10 +6838,11 @@ function actions(r,can){if(!can)return '';const k=' data-km-key="'+H(r.key)+'"',
   case 'conflict':return btn('keep','Behold hos '+H(r.current.name))+btn('move','Flyt til anden kunde…','','Flyt '+who+' til en anden kunde');
   case 'names':return btn('choose','Vælg kunde…','','Vælg kunde til '+who);
   case 'missing':case 'noname':return btn('choose','Vælg kunde…','','Vælg kunde til '+who)+btn('leave','Lad stå');
+  case 'accounts':return c.map(x=>btn('link','✓ Knyt til '+H(x.name),' data-km-g="'+H(x.key)+'"','Knyt Cisco-konto '+r.account_id+' til '+x.name)).join('')+btn('leave','Lad stå','','Lad Cisco-konto '+r.account_id+' stå uden kunde');
  }return ''}
 const ACT={link:'Knyttet til',create:'Oprettet som ny kunde',move:'Flyttet til',keep:'Beholdt hos',leave:'Lad stå',reject:'Ikke samme kunde som'};
-function row(r,i,can){const sub=r.debitor_no?'Debitor '+H(r.debitor_no)+(r.kind&&!r.current&&r.kind!=='noname'?' · ny':''):'Uden debitornummer';
- const qsq=r.debitor_no||r.name,canQs=!!perm('renewal');
+function row(r,i,can){const sub=r.account_id?'Cisco-konto '+H(r.account_id):r.debitor_no?'Debitor '+H(r.debitor_no)+(r.kind&&!r.current&&r.kind!=='noname'?' · ny':''):'Uden debitornummer';
+ const qsq=r.debitor_no||((r.debitors||[])[0]||{}).no||r.name,canQs=!!perm('renewal');
  if(r.tab!=='pending'){const d=r.decision||{},g=d.group;const txt=(ACT[d.action]||d.action)+(g&&d.action!=='leave'?' <b>'+H(g.name)+'</b>':'')+' · '+H(day(d.at))+(d.actor?' · '+H(d.actor):'');
   return '<li class="km-item" data-km-row="'+H(r.key)+'"><div><h4 id="kmH'+i+'" tabindex="-1">'+H(r.name||r.debitor_no)+'</h4><span class="km-sub">'+sub+'</span></div><div class="km-why"><p>'+txt+'</p></div><div class="km-n">'+(canQs?'<a href="#qsPanel" data-km-qs="'+H(qsq)+'">Vis i QS-listen</a>':'')+'</div><div class="km-act">'+
    (can?'<button type="button" data-km-act="undo" data-km-d="'+d.id+'" aria-label="'+H((r.tab==='done'?'Fortryd':'Fortryd afvisning')+': '+(r.name||r.debitor_no))+'">'+(r.tab==='done'?'Fortryd':'Fortryd afvisning')+'</button>':'')+'</div></li>'}
@@ -6879,7 +6881,7 @@ async function onAction(e){
  if(e.target.closest('[data-km-retry]')){load();return}
  if(e.target.closest('[data-km-clear]')){$('kmQ').value='';S.q='';load();return}
  const qa=e.target.closest('[data-km-qs]');if(qa){e.preventDefault();if(window.qsListOpen)window.qsListOpen('',qa.dataset.kmQs);return}
- const b=e.target.closest('[data-km-act]');if(!b)return;const a=b.dataset.kmAct,key=b.dataset.kmKey,r=findRow(key),idx=rowIndex(key),who=r?(r.debitor_no?'Debitor '+r.debitor_no:r.name):'';
+ const b=e.target.closest('[data-km-act]');if(!b)return;const a=b.dataset.kmAct,key=b.dataset.kmKey,r=findRow(key),idx=rowIndex(key),who=r?(r.account_id?'Cisco-konto '+r.account_id:r.debitor_no?'Debitor '+r.debitor_no:r.name):'';
  if(a==='undo'){const dd=r&&r.decision;const done=S.tab==='done';
   if(!await confirmDlg(b,done?'Fortryd afgørelsen?':'Fortryd afvisningen?',done?(who+' går tilbage til Kræver afklaring, og koblingen'+(dd&&dd.group?' til '+dd.group.name:'')+' fjernes. Kontakter og noter på kundekortet bliver, hvor de er.'):(who+' går tilbage til Kræver afklaring.'),done?'Fortryd':'Fortryd afvisning'))return;
   try{await postJ('/api/kundematch/decide',{action:'undo',decision:Number(b.dataset.kmD)});S.focusIdx=Math.max(0,idx);await load();announce('Afgørelsen er fortrudt.');if(window.kcRefresh)window.kcRefresh()}catch(err){alertMsg(err)}return}

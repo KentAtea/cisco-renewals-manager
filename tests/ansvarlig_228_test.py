@@ -182,6 +182,57 @@ with sqlite3.connect(db) as c:
 renewal.rebuild(db, force=True)
 check(owners() == O2, 'Ombygning giver samme resultat (deterministisk)')
 
+print('8) Konto med flere debitornumre står i Kundematch (beslutning 5)')
+def rep(tab='pending'): return debitors.report(db, tab, '', 0, 1000)
+def acc_row(tab='pending'): return next((r for r in rep(tab)['rows'] if r['key'] == 'A:7041'), None)
+r = acc_row()
+check(r is not None and r['kind'] == 'accounts' and r['kind_label'] == 'Cisco-konto med flere debitornumre', 'Kontoen 7041 er én række i Kundematch med årsagen "Cisco-konto med flere debitornumre"')
+check(r and [x['no'] for x in r['debitors']] == ['10001', '10003'] and r['lines'] == 2, 'Rækken viser begge debitornumre og antal QS-linjer')
+check(r and sorted(x['key'] for x in r['candidates']) == sorted([CARD_ALFA, CARD_GAMMA]), 'Forslagene er kundekortene for de to debitornumre')
+check(sum(1 for x in rep()['rows'] if x['key'].startswith('A:')) == 1, 'Kun kontoen med to numre står i køen (konti med ét nummer gør ikke)')
+with sqlite3.connect(db) as c:
+    n_dec = c.execute('SELECT COUNT(*) FROM cust_match_decisions').fetchone()[0]
+    check(n_dec == 0 and c.execute('SELECT COUNT(*) FROM cust_debitors').fetchone()[0] == 2, 'Aflæsning af køen skriver intet')
+for bad, msg in (({'action': 'link', 'group_key': CARD_DELTA}, 'en kunde, kontoens numre ikke hører til'), ({'action': 'create'}, '"Opret som ny kunde"')):
+    try:
+        debitors.decide(db, dict(bad, key='A:7041', kind='accounts'), 'Anna'); ok = False
+    except ValueError:
+        ok = True
+    check(ok, f'Afvises: {msg}')
+debitors.decide(db, {'key': 'A:7041', 'kind': 'accounts', 'action': 'link', 'group_key': CARD_GAMMA}, 'Anna')
+renewal.rebuild(db)
+O3 = owners()
+check(acc_row() is None and acc_row('done') is not None, 'Efter "Knyt til": rækken står under Afgjort')
+check(O3['228123'] == ('Carl', SAME), f'Kontoen hører nu til kortet GAMMA: tom linje får Carl (fik {O3["228123"]})')
+with sqlite3.connect(db) as c:
+    check(c.execute('SELECT COUNT(*) FROM cust_debitors WHERE removed IS NULL').fetchone()[0] == 2
+          and c.execute("SELECT COUNT(*) FROM cust_name_aliases WHERE alias='TESTKUNDE ZETA A/S' AND group_key=?", (CARD_GAMMA,)).fetchone()[0] == 0,
+          'Afgørelsen ændrer hverken debitornumre eller aliaser')
+    check(c.execute("SELECT COUNT(*) FROM activity_log WHERE action='kundematch_decided'").fetchone()[0] == 1, 'Afgørelsen står i aktivitetsloggen')
+rows3 = [{'src': 'cisco', 'customer_id': '7041', 'customer': 'TESTKUNDE ZETA A/S', 'qs_id': q} for (q,) in
+         sqlite3.connect(db).execute("SELECT qs_id FROM renewal_rows WHERE customer_id='7041' AND qs_id IS NOT NULL")]
+with sqlite3.connect(db) as c:
+    check(len(rows3) == 2 and debitors.account_cards(c, rows3).get('7041') == CARD_GAMMA, 'account_cards bruger afgørelsen for de samme debitornumre')
+    # Kontoens debitornumre ændres (simuleret: afgørelsen blev truffet for 10001 + 10009) -> afgørelsen gælder ikke længere
+    did, det = c.execute("SELECT id,details FROM cust_match_decisions WHERE item_key='A:7041' AND undone IS NULL").fetchone()
+    import json
+    d2 = json.loads(det); d2['debitors'] = ['10001', '10009']
+    c.execute('UPDATE cust_match_decisions SET details=? WHERE id=?', (json.dumps(d2), did)); debitors._bump(c)
+with sqlite3.connect(db) as c:
+    check(debitors.account_cards(c, rows3).get('7041') is None, 'Andre debitornumre end ved afgørelsen: kontoen kobles ikke')
+check(acc_row() is not None, 'Andre debitornumre end ved afgørelsen: kontoen står i køen igen')
+renewal.rebuild(db)
+check(owners()['228123'] == ('', ''), 'Andre debitornumre end ved afgørelsen: linjen er tom igen')
+with sqlite3.connect(db) as c:
+    c.execute('UPDATE cust_match_decisions SET details=? WHERE id=?', (det, did)); debitors._bump(c)
+dd = acc_row('done')['decision']['id']
+debitors.decide(db, {'action': 'undo', 'decision': dd}, 'Anna')
+renewal.rebuild(db)
+check(acc_row() is not None and owners()['228123'] == ('', ''), 'Fortryd: rækken er tilbage i køen, og linjen er tom igen')
+debitors.decide(db, {'key': 'A:7041', 'kind': 'accounts', 'action': 'leave'}, 'Anna')
+renewal.rebuild(db)
+check(acc_row() is None and acc_row('rejected') is not None and owners()['228123'] == ('', ''), '"Lad stå": rækken står under Afvist, og linjen forbliver tom')
+
 print()
 print('ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)
