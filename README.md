@@ -81,8 +81,8 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 # v1.50.0 – Kundematch: debitornummer og -navn fra QS som kundekort og aliaser (#230, 03-11-2026)
 **Debitor Navn fra QS bliver kundens hovednavn i Kundekartoteket. Andre kendte navne ligger som aliaser. Debitorer, som
 programmet ikke kan placere sikkert, samles i den nye sektion Kundematch under Data og import.** Krav, versionsplan,
-designspec og udviklingsstart er godkendt af ejeren 03-11-2026. Versionsnummeret i `app.py` sættes i den særskilte
-versions-PR (v1.49.0 venter i PR #233).
+designspec og udviklingsstart er godkendt af ejeren 03-11-2026. Funktionen er lagt sammen med PR #237. Selvstændig
+version efter v1.49.0 (ejerens beslutning 04-11-2026); v1.49.0 indeholder ikke Kundematch.
 
 - **Ved hver QS-import:** et kendt debitornummer kobles automatisk. Et helt nyt nummer uden en kunde, det kunne ligne,
   får automatisk et nyt kundekort med Debitor Navn som hovednavn. Får et kendt nummer et nyt navn, bliver det nye navn

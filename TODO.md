@@ -99,6 +99,13 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - Ikke med: kryptering af databasen, "Se" på den enkelte funktion i lister og søgninger (#27), Entra ID (#31).
 - Merge, release og udlevering kræver ejerens særskilte godkendelse.
 
+## Udgivelse v1.50.0 – #230 Kundematch (04-11-2026)
+
+- Ejeren godkendte 03-11-2026 krav (beslutning 1–4), versionsplan v1.50.0, designspec og udviklingsstart.
+- Funktionen er lagt sammen i main med PR #237. v1.49.0 (PR #233) er lagt sammen i main uden Kundematch i pakken.
+- Ejeren bestilte 04-11-2026 versions-PR'en for v1.50.0 fra den aktuelle main: kun versionsnummer og versionsnoter.
+- Godkendelsen omfatter ikke merge af versions-PR'en, bygning og udlevering af ZIP eller installation.
+
 ## Udgivelse v1.49.0 – #227 Snart fredag (03-11-2026)
 
 - Ejeren godkendte 03-11-2026 design, de 24 acceptkriterier, v1.49.0 som selvstændig version efter v1.48.0 og udviklingsstart.
