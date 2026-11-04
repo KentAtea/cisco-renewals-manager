@@ -94,7 +94,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('qs_214_speed_test', [], ()),   # #214: QS-listens hastighed (50.000 opdigtede QS-linjer, egen database)
     ('cisco_booked_204_test', [], ()),   # #204 (v1.45.0): Booket (Cisco) – SIGNED-række for næste periode, Fravalgt vinder, periodeskift
     ('firmaklik_213_test', [], ()),   # #213 (v1.46.0): firmaklik – tidligere perioder følger kolonnefilteret Kunde, målingerne gør ikke; sidens opbygning
-    ('kundeklik_241_test', [], ()),   # #241 (v1.51.1): kundeklik fra Min uge – "Udløbet eller inden 90 dage", kundemærket = samme linjer som kassen, periode/status adskilt
+    ('kundeklik_241_test', [], ()),   # #241: kundeklik fra Min uge – "Udløbet eller inden 90 dage", kundemærket = samme linjer som kassen, periode/status adskilt
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
     ('pmc_link_207_test', [], ()),   # #207: PMC-række lånes ikke via serienummer af en anden instans; egen rettelse bevares
     ('datakontrol_208_test', [], ()),   # #208 (v1.46.0): Datakontrol – kontrol 1, 2, 3, 4, 6 og CCW-R-forhåndsvisningens advarsler (tal = listen)

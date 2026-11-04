@@ -1,4 +1,4 @@
-"""#241 (v1.51.1, designspec AFL-I241-2): kundeklik fra Min uge ("Kunder at tage fat i · Fornyelser") i brugerfladen.
+"""#241 (designspec AFL-I241-2): kundeklik fra Min uge ("Kunder at tage fat i · Fornyelser") i brugerfladen.
 Landing: kundemærket "Kunde: <navn> ✕" (#213), Udløb = "Udløbet eller inden 90 dage", Status = kassens valg, samme antal som
 kassen, ingen skjult afgrænsning og ingen "(Nulstil for at fjerne)". Periodeskift (Alle, Næste 12 mdr., Senere end 12 mdr.) og
 statusskift beholder kunden; ✕ fjerner kun kunden; Nulstil fjerner alt; tom tilstand "Fjern firmafilteret"; "fra Min uge" i

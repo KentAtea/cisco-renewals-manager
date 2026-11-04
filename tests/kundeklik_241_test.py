@@ -1,4 +1,4 @@
-"""#241 (v1.51.1): kundeklik fra Min uge ("Kunder at tage fat i · Fornyelser") til Fornyelsesoverblikket – uden server.
+"""#241: kundeklik fra Min uge ("Kunder at tage fat i · Fornyelser") til Fornyelsesoverblikket – uden server.
 1) Den nye værdi under Udløb "Udløbet eller inden 90 dage" (udl=exp90) = udløb til og med i dag + 90 dage uden fra-dato.
 2) Landingen med synligt kundemærke (kolonnefilteret Kunde) + exp90 + statusflueben giver præcis de samme linjer som den
    tidligere skjulte afgrænsning (customer + eto) og samme antal som kassen på Min uge (home._act) – for alle tre statusvalg.
