@@ -23,6 +23,8 @@ import home
 import kam
 import fun
 import koncern
+import debitors   # #230 (v1.50.0): Kundematch – debitornummer og -navn fra QS
+import colfilter
 import finder, recon, history, renewal
 import activity
 import auth   # #183 (v1.40.0): lokal login – konti, sessioner og administratorens skrivebeskyttede brugerskift
@@ -351,6 +353,7 @@ def init():
  subscriptions.setup(DB)
  customers.setup(DB)
  koncern.setup(DB)
+ debitors.setup(DB)   # #230: debitornumre, aliaser og Kundematch (kun tilføjelse)
  ccwr_lines.setup(DB)
  ea_engine.setup(DB)
  home.setup(DB)
@@ -1314,9 +1317,25 @@ class Handler(BaseHTTPRequestHandler):
    try:
     if p=='/api/koncern':self.respond(200,koncern.list_groups(DB,args.get('q','')))
     elif p=='/api/koncern/unlinked':self.respond(200,koncern.unlinked(DB))
-    else:self.respond(200,koncern.detail(DB,args.get('key','')))
+    else:
+     res=koncern.detail(DB,args.get('key',''))
+     res['kundematch']['pending']=debitors.pending_for_group(DB,res['key'])   # #230: "n debitorer i Kundematch ligner måske denne kunde"
+     self.respond(200,res)
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
+  elif p in ('/api/kundematch','/api/kundematch/count'):   # #230: se = Se på Kundekartotek; afgøre kræver Koncernstruktur (rette)
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   with sqlite3.connect(DB) as c:
+    nm=self.profile_name()
+    if not users.can(c,nm,'customers','view'):self.respond(403,{'error':'Kundematch kræver Se-adgang til Kundekartotek.','forbidden':True});return
+    can_decide=users.can(c,nm,'koncern','edit') and not (self._sess and self._sess.get('view'))
+   if p=='/api/kundematch/count':self.respond(200,{'pending':debitors.pending_total(DB)});return
+   tab=args.get('tab','pending');tab=tab if tab in ('pending','done','rejected') else 'pending'
+   try:offset=max(0,int(args.get('offset') or 0))
+   except ValueError:offset=0
+   res=debitors.report(DB,tab,args.get('q','')[:200],offset,colfilter.page_limit(args,100),args.get('group','')[:200])
+   res['can_decide']=bool(can_decide);self.respond(200,res);return
   elif p=='/api/customers':
    from urllib.parse import parse_qs
    args=parse_qs(urlparse(self.path).query)
@@ -1605,7 +1624,7 @@ class Handler(BaseHTTPRequestHandler):
  FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
-            '/api/koncern/move':'koncern',
+            '/api/koncern/move':'koncern','/api/kundematch/decide':'koncern','/api/kundematch/card':'koncern',   # #230: spec-svar 2
             '/api/eaa/customer/create':'ea_accounts','/api/eaa/customer/update':'ea_accounts','/api/eaa/activity':'ea_accounts',
             '/api/eaa/task':'ea_accounts','/api/eaa/opp':'ea_accounts'}
  # ------------------------------------------------------------------------------------------------ #183 lokal login
@@ -2147,6 +2166,14 @@ class Handler(BaseHTTPRequestHandler):
     if not backup_database(force=True):raise ValueError('Importen er stoppet: der kunne ikke laves en sikkerhedskopi af databasen. Intet er ændret.')
     try:res=qs.confirm(DB,data.get('token',''),self.profile_name())
     except qs.Stale as e:self.respond(409,{'error':str(e),'stale':True});return
+    self.respond(200,res);return
+   if p in ('/api/kundematch/decide','/api/kundematch/card'):   # #230: rettighed i FUNC_POST (Koncernstruktur – rette); log i samme transaktion
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>5000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    if not isinstance(data,dict):raise ValueError('Ugyldig forespørgsel')
+    try:res=(debitors.decide if p=='/api/kundematch/decide' else debitors.card_action)(DB,data,self.profile_name())
+    except debitors.Conflict as e:self.respond(409,{'error':str(e),'stale':True});return
     self.respond(200,res);return
    if p in ('/api/koncern/save','/api/koncern/link','/api/koncern/move','/api/koncern/contact'):
     length=int(self.headers.get('Content-Length','0'))
