@@ -1094,6 +1094,15 @@ VIEWS = {  # quick filters from the cards (beslutning: click a number -> the lis
     # valgt periodevindue. Samme afgrænsning som periodens målinger (period_status.LINE_SQL).
     'period': period_status.LINE_SQL,
 }
+# #244 (ejerens krav 04-11-2026, designspec issuecomment-6638214378): boksen "Uden serviceansvarlig" på Min uge og dens klikliste.
+# Alle aktuelle Service- og Licenslinjer uden ansvarlig – samme gyldige fornyelser som periodens grundlag (period_status.LINE_RULES:
+# også linjer uden for de 12 måneder) + linjer uden slutdato (de skal også fordeles og vises for sig selv). Ingen periodehistorik,
+# ikke EA, opsagte, LDoS passeret eller Kun i PMC. Ansvarlig = den udledte ansvarlig i renewal_rows.owner (efter #228/#229) – ingen
+# egen regel. "Mangler ansvarlig" (fanen Skal rettes, VIEWS['unassigned']) er den samme regel, kun i 12-månedersvinduet (counts=1).
+NOOWNER_RULES = period_status.LINE_RULES + ('nodate',)
+NOOWNER_SQL = ("src='cisco' AND minor=0 AND category IN ('service','license') AND owner='' "
+               f"AND rule IN ({','.join(repr(x) for x in NOOWNER_RULES)})")
+VIEWS['noowner'] = NOOWNER_SQL
 # v1.39.3 (#146, B1): opgavekortet "Udløber inden 90 dage" (Kents svar 26-10-2026: 90 dage) – linjer, der tæller, udløber
 # fra i dag til og med om 90 dage og ikke har en status (samme regel som "uden status" fra Min uge). Datoen er dagens, så
 # visningen står ikke i VIEWS.
@@ -1203,6 +1212,9 @@ def _where(args, skip=None, exact=False, dash=False):
             params.append(json.dumps(mine))
         else:
             where.append('0')
+    if str(args.get('nexp', '')) == '1':   # #244: "Medtag udløbne" slået fra – udløb i dag eller senere + linjer uden slutdato
+        where.append("(end_iso='' OR end_iso>=?)")
+        params.append(datetime.date.today().isoformat())
     udl = str(args.get('udl', ''))   # v1.39.3 (#146): filterpanelets "Udløb"
     if udl == '90':
         t = datetime.date.today()
@@ -1404,6 +1416,20 @@ def _hide_declined(c, db, clause, params, links=None, args=None):
     if isinstance(args, dict):
         args['_declined_hidden'] = len(rows) - len(keep)
     return f'({clause}) AND rid IN (SELECT value FROM json_each(?))', list(params) + [json.dumps(keep)]
+
+
+def noowner_counts(db, today=None):
+    """#244: tallene i boksen "Uden serviceansvarlig" pr. type (service/license) – præcis de linjer, kliklisten viser
+    (view=noowner, type, nexp=1 når udløbne er fravalgt). with = alle, without = uden udløbne (udløb i dag eller senere + uden
+    slutdato), expired = udløbet før i dag, nodate = uden slutdato (tælles altid med). Ren aflæsning."""
+    t = (today or datetime.date.today()).isoformat()
+    out = {k: {'with': 0, 'without': 0, 'expired': 0, 'nodate': 0} for k in TYPES}
+    with _connect(db) as c:
+        for cat, n, exp, nod in c.execute("SELECT category,COUNT(*),COALESCE(SUM(end_iso<>'' AND end_iso<?),0),COALESCE(SUM(end_iso=''),0) "
+                                          f'FROM renewal_rows WHERE {NOOWNER_SQL} GROUP BY category', (t,)):
+            if cat in out:
+                out[cat] = {'with': n, 'without': n - exp, 'expired': exp, 'nodate': nod}
+    return out
 
 
 def search(db, args):

@@ -332,6 +332,8 @@ LAYOUT_CARDS = {
              ('period', 'Status i kvartalet', 'full', ('renewal',)),
              # #222 del 4 (designspec AFL-I222-2 afsnit 7): tre nye halve kort lige efter "Status i kvartalet"
              ('progress', 'Kvartalets fremdrift', 'half', ('renewal',)),
+             # #244 (designspec afsnit 2, review AFL-250-2): fuld bredde umiddelbart efter Kvartalets fremdrift
+             ('noowner', 'Uden serviceansvarlig', 'full', ('renewal', 'subs')),
              ('missing', 'Hvad mangler jeg?', 'half', ('renewal', 'subs')),
              # Fuld bredde, indtil kurven (kort 4) findes – ellers står kortet alene og forskyder parrene af halve kort herunder.
              # Ejerens beslutning 03-11-2026 (review AFL-226-2): afvigelsen fra skitsens halve kort er godkendt, indtil kurven findes.

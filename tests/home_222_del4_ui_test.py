@@ -109,7 +109,8 @@ with sync_playwright() as p:
 
     print('1) Placering i Tilpas siden:')
     order = pg.eval_on_selector_all('#homeLayout [data-hcard]', 'x=>x.filter(e=>!e.hidden&&e.offsetParent!==null).map(e=>e.dataset.hcard)')
-    check(order[:5] == ['tasks', 'period', 'progress', 'missing', 'topcust'], f'Standard: lige efter Status i kvartalet ({order[:6]})')
+    check([k for k in order if k != 'noowner'][:5] == ['tasks', 'period', 'progress', 'missing', 'topcust'],   # #244 testes i noowner_244_ui_test
+          f'Standard: lige efter Status i kvartalet ({order[:6]})')
 
     print('2) Kvartalets fremdrift = Status i kvartalet:')
     pct = f"{M['booked_percent']:.1f}".rstrip('0').rstrip('.').replace('.', ',') + ' %'
