@@ -219,6 +219,38 @@ with sync_playwright() as p:
     pv.close()
     L.call('POST', '/api/auth/view-as/stop')
 
+    print('8b) "Alle": Opdatér henter fra første kunde igen (review PR #249, Codex P1)')
+    import json as _json
+    from urllib.parse import urlparse as _up, parse_qs as _pq
+    seen = []
+    def fake(route):
+        q = {k: v[0] for k, v in _pq(_up(route.request.url).query).items()}
+        off, lim, tot = int(q.get('offset') or 0), int(q.get('limit') or 100), 1500
+        seen.append(off)
+        rows = [{'key': f'GU:X{i}', 'name': f'TESTKUNDE {i:04d} A/S', 'debitors': [], 'accounts': [{'id': f'8{i}', 'name': f'TESTKUNDE {i:04d} A/S'}],
+                 'n_accounts': 1, 'customer_id': f'8{i}', 'owners': [{'owner': 'Anna', 'n': 1}, {'owner': 'Bo', 'n': 1}], 'none': 0,
+                 'total': 2, 'service': 2, 'license': 0} for i in range(off, min(off + lim, tot))]
+        route.fulfill(status=200, headers={'Content-Type': 'application/json', 'X-CRM-Rev': '1'},
+                      body=_json.dumps({'count': tot, 'total': tot, 'offset': off, 'rows': rows, 'q': '', 'has_data': True, 'stale': False,
+                                        'checked': '2026-11-05T08:00:00', 'can_edit': False}))
+    pa = page('')
+    pa.route('**/api/flere-ansvarlige*', fake)
+    data_tab(pa)
+    pa.select_option('select[data-pagesize="flere_ansvarlige"][data-where="top"]', 'all'); pa.wait_for_timeout(1200)
+    if pa.locator('#msBlock ~ * .crm-pagebar-more:visible, [data-pagebar="flere_ansvarlige"] .crm-pagebar-more:visible').count():
+        pa.click('[data-pagebar="flere_ansvarlige"] .crm-pagebar-more')
+    else:
+        pa.locator('#msList .km-item').last.scroll_into_view_if_needed()
+    pa.wait_for_function("document.querySelectorAll('#msList .km-item').length>=1500", timeout=15000)
+    check(seen[-2:] == [0, 1000], f'"Alle" henter bid 1 og 2 (offset {seen})')
+    n0 = len(seen)
+    pa.locator('#msRefresh').scroll_into_view_if_needed(); pa.click('#msRefresh')
+    pa.wait_for_function("document.querySelectorAll('#msList .km-item').length>=1000", timeout=15000); pa.wait_for_timeout(600)
+    names = pa.eval_on_selector_all('#msList .km-item h4', 'h=>h.map(x=>x.textContent)')
+    check(seen[n0] == 0 and names[0] == 'TESTKUNDE 0000 A/S' and len(names) == len(set(names)), f'Opdatér starter fra første kunde, ingen gentagelser (offset {seen[n0:]}, første {names[:1]}, {len(names)}/{len(set(names))})')
+    pa.select_option('select[data-pagesize="flere_ansvarlige"][data-where="top"]', '100'); pa.wait_for_timeout(600)   # standard igen
+    pa.close()
+
     print('9) 375 px')
     pm = page('', viewport={'width': 375, 'height': 800})
     data_tab(pm)

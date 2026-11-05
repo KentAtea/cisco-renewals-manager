@@ -2166,11 +2166,12 @@ function fillSelect(el,values,label){if(!el)return;const prev=el.value;el.innerH
 const pgList=view=>view.startsWith('kc_')?view:'ccwr_'+view;   // #222 del 2: listens nøgle til Linjer pr. side
 window.ccwrLoad=async function(view,more){
  const S=state[view],cat=S.cat;more=more===true&&!!S.pg;let pg=S.pg,tk=pg?pg.begin(more):0;
+ const gen=S.gen=(S.gen||0)+1;   // review AFL-249-2: kun den nyeste hentning tegnes – også før sideskift-bjælken findes (første åbning)
  const id=x=>'ccwr_'+view+'_'+x,val=x=>{const el=$c(id(x));return el?el.value:''};
  if(!S.built){const panel=S.panel||document.querySelector('[data-ccwr="'+cat+'"]');if(panel&&!panel.firstChild)panel.innerHTML='<p class="hint">Henter…</p>'}
  const args=new URLSearchParams({category:cat,q:val('q'),status:val('status'),level:val('level'),subtype:val('subtype'),expiry:val('expiry'),ldos:val('ldos'),stale:val('stale'),offset:String(more?pg.from():S.offset),limit:String(pg?pg.limit():crmPager.limitFor(pgList(view))),...(S.built&&S.cf?S.cf.params():{}),...(S.dk&&S.dk.param?{dk:S.dk.param}:{}),...(S.scope?S.scope():{})});
  try{
-  const r=await fetch('/api/ccwr?'+args);const d=await r.json();if(pg&&!pg.ok(tk))return;if(!r.ok)throw Error(d.error||'Hentning fejlede');
+  const r=await fetch('/api/ccwr?'+args);const d=await r.json();if(gen!==S.gen||(pg&&!pg.ok(tk)))return;if(!r.ok)throw Error(d.error||'Hentning fejlede');
   // #174: tabellen bygges med visningens Cisco-kolonner, når de kendes – og igen, hvis en ny import har andre kolonner
   const sig=JSON.stringify(d.raw_cols||[]);
   if(!S.built||S.sig!==sig){const again=S.built,keep=again?{v:Object.fromEntries(CC_FILTERS.map(f=>[f,val(f)])),f:{...(S.cf?S.cf.f:{})},sort:{...(S.cf?S.cf.sort:{col:'',dir:''})}}:null;
@@ -2191,7 +2192,7 @@ window.ccwrLoad=async function(view,more){
   // igen om lidt, så kolonnerne kommer i kolonnevalget af sig selv – så længe visningen er åben
   clearTimeout(S.rawTimer);S.rawTimer=null;
   if(d.raw_pending)S.rawTimer=setTimeout(()=>{S.rawTimer=null;const p=S.panel||document.querySelector('[data-ccwr="'+cat+'"]');if(p&&document.body.contains(p)&&p.offsetParent!==null)ccwrLoad(view)},2500);
- }catch(err){if(pg)pg.fail();if(more)return;const rows=$c(id('rows'));if(rows)rows.innerHTML='<tr><td colspan="'+(S.list||[]).length+'">Fejl: '+esc(err.message)+'</td></tr>';else{const panel=S.panel||document.querySelector('[data-ccwr="'+cat+'"]');if(panel)panel.innerHTML='<p class="hint">Fejl: '+esc(err.message)+'</p>'}}
+ }catch(err){if(gen!==S.gen)return;if(pg)pg.fail();if(more)return;const rows=$c(id('rows'));if(rows)rows.innerHTML='<tr><td colspan="'+(S.list||[]).length+'">Fejl: '+esc(err.message)+'</td></tr>';else{const panel=S.panel||document.querySelector('[data-ccwr="'+cat+'"]');if(panel)panel.innerHTML='<p class="hint">Fejl: '+esc(err.message)+'</p>'}}
 };
 /* v1.15.0: samme visning i Kundekartoteket, afgrænset til én koncern/ét selskab */
 window.ccwrMount=function(view,cat,panel,scope){state[view]={cat,offset:0,built:false,panel,scope};return ccwrLoad(view)};
@@ -7124,7 +7125,7 @@ function _render(d,more,b,can){
    '<div class="crm-note status--booked km-empty" role="status" id="msOk" tabindex="-1"><p>Ingen kunder har flere serviceansvarlige. Hver kunde har højst én navngiven ansvarlig på Service og Licenser.</p><p class="hint">Linjer helt uden ansvarlig findes på Min uge i kortet "Uden serviceansvarlig".</p></div>')}
  else{wrap.hidden=false;body.innerHTML=note;list.innerHTML=rows.map((r,i)=>row(r,i,can)).join('')}
  $('msFoot').textContent=(d.total?'Viser '+N(rows.length)+' af '+kunder(d.total)+' · Flest linjer øverst. ':'')+'Kun kunder, der er koblet sikkert via debitornummer eller godkendt alias. Linjer uden ansvarlig tæller ikke som en ekstra ansvarlig.';
- S.offset=d.offset||0;if(S.pg)S.pg.done(d.total,S.offset);
+ if(!more)S.offset=d.offset||0;if(S.pg)S.pg.done(d.total,S.offset);   // review PR #249 (Codex P1): en senere bid i "Alle" flytter ikke listens start
  $('msPrev').disabled=S.offset===0;$('msNext').disabled=S.offset+(S.pg?S.pg.limit():100)>=d.total}
 async function load(more,refresh){build();const b=box();if(!b)return;more=more===true;const my=++S.seq,tk=S.pg?S.pg.begin(more):0;S.failed=false;
  const body=$('msBody');if((!S.data||refresh)&&body){body.innerHTML='<p class="dk-wait" role="status"><span class="dk-spin" aria-hidden="true"></span>Kontrollerer serviceansvarlige …</p>';$('msWrap').hidden=true}
