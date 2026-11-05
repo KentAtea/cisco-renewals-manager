@@ -1166,7 +1166,7 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   tidligere og ny ansvarlig og antal linjer. Brugerfladen: `ownerCell` i Fornyelsesoverblikket og scriptet `#ow-229-js` sidst i
   `index.html` (`window.crmOwner.open`) – den ene fælles rettefunktion, som #244 og #235 skal genbruge.
 - **Uden serviceansvarlig (#244, ejerens krav og designspec 04-11-2026):** kortet `noowner` på Min uge (`users.LAYOUT_CARDS`, fuld
-  bredde efter rækken med Kvartalets fremdrift, vist som standard) tæller kun med de eksisterende regler: Service og Licenser pr. linje =
+  bredde umiddelbart efter Kvartalets fremdrift, vist som standard) tæller kun med de eksisterende regler: Service og Licenser pr. linje =
   `renewal.NOOWNER_SQL` (`VIEWS['noowner']`: hovedlinjer fra Cisco med `period_status.LINE_RULES` + uden slutdato og tom udledt ansvarlig
   `renewal_rows.owner` efter #228/#229); Subscriptions pr. aftale = `subscriptions.NOOWNER_ARGS` (Ansvarlig "Ikke tildelt", alle datoer,
   alle fire statusser). `renewal.noowner_counts`/`subscriptions.noowner_counts` regner tallene med præcis listens afgrænsning for begge valg

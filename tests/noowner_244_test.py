@@ -151,8 +151,8 @@ H = users.LAYOUT_CARDS['home']
 keys = [k for k, *_x in H]
 row = [x for x in H if x[0] == 'noowner']
 check(len(row) == 1 and row[0][1:] == ('Uden serviceansvarlig', 'full', ('renewal', 'subs')), f'Kortet hedder "Uden serviceansvarlig", fuld bredde, adgang via et af modulerne ({row})')
-check(keys.index('noowner') == keys.index('missing') + 1 and keys.index('progress') + 1 == keys.index('missing'),
-      'Standardplads: efter rækken med Kvartalets fremdrift (parret af halve kort brydes ikke)')
+check(keys.index('noowner') == keys.index('progress') + 1 and keys.index('missing') == keys.index('noowner') + 1,
+      'Standardplads: umiddelbart efter Kvartalets fremdrift (designspec afsnit 2)')
 check('noowner' not in users.LAYOUT_HIDDEN['home'], 'Vist som standard')
 c = sqlite3.connect(db)
 c.execute('CREATE TABLE IF NOT EXISTS employees (id INTEGER PRIMARY KEY, display_name TEXT, initials TEXT, aliases TEXT, active INTEGER DEFAULT 1)')
@@ -164,7 +164,7 @@ c.commit()
 L = users.get_layout(c, 'Anna', 'home', today=T)
 check(L['order'][-2:] == ['noowner', 'friday'] and 'noowner' in L['new'] and 'noowner' not in L['hidden'], f'Eget layout: nederst, synligt og med "Nyt" ({L["order"][-2:]}, {L["new"]})')
 L = users.get_layout(c, 'Bo', 'home', today=T)
-check(L['order'].index('noowner') == L['order'].index('missing') + 1 and L['new'] == [], 'Uden eget layout: standardpladsen uden "Nyt"')
+check(L['order'].index('noowner') == L['order'].index('progress') + 1 and L['new'] == [], 'Uden eget layout: standardpladsen uden "Nyt"')
 c.close()
 before = snapshot()   # layoutet ovenfor er testens egen opsætning
 
