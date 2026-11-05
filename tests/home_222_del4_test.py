@@ -45,7 +45,8 @@ check(E['total'] == 0 and E['top'] == [] and E['top_n'] == 0, 'Ingen åbne: tomm
 print('4) Tilpas siden (#186):')
 H = users.LAYOUT_CARDS['home']
 keys = [k for k, *_x in H]
-check(keys[:5] == ['tasks', 'period', 'progress', 'missing', 'topcust'], f'Standard: lige efter Status i kvartalet ({keys[:5]})')
+NO244 = lambda ks: [k for k in ks if k != 'noowner']   # #244: kortet Uden serviceansvarlig testes i tests/noowner_244_test.py
+check(NO244(keys)[:5] == ['tasks', 'period', 'progress', 'missing', 'topcust'], f'Standard: lige efter Status i kvartalet ({keys[:5]})')
 W = {k: (w, f) for k, _l, w, f in H}
 check(W['progress'] == ('half', ('renewal',)) and W['missing'] == ('half', ('renewal', 'subs')) and W['topcust'] == ('full', ('renewal', 'subs')),
       'Kort 1 og 2 halve, kort 3 fuld bredde indtil kurven findes; adgang: Fornyelsesoverblik (kort 1) eller mindst én af kilderne (kort 2 og 3)')
@@ -62,7 +63,7 @@ OLD = ['tasks', 'period', 'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fu
 c.execute("INSERT INTO user_prefs(employee_id,key,value) VALUES(1,'layout.home',?)", (json.dumps({'order': ['fun'] + OLD[:-1], 'hidden': ['quotes'], 'new_since': {}}),))
 L = users.get_layout(c, 'Anna', 'home', today=T)
 # #227: Snart fredag står også nederst, men skjult og uden "Nyt" (tests/home_227_test.py)
-check(L['order'] == ['fun'] + OLD[:-1] + ['progress', 'missing', 'topcust', 'friday'] and L['new'] == ['progress', 'missing', 'topcust'] and L['hidden'] == ['quotes', 'friday'],
+check(NO244(L['order']) == ['fun'] + OLD[:-1] + ['progress', 'missing', 'topcust', 'friday'] and NO244(L['new']) == ['progress', 'missing', 'topcust'] and L['hidden'] == ['quotes', 'friday'],
       f'Eget layout: de tre står nederst og synlige med "Nyt"; brugerens layout er uændret ({L["order"]})')
 L = users.get_layout(c, 'Bo', 'home', today=T)
 check(L['order'] == keys and L['new'] == [], 'Uden eget layout: standardpladsen uden "Nyt"')

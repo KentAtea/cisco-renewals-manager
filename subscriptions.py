@@ -529,6 +529,7 @@ def search(db,args,_skip=None,_raw=False):
  window=str(args.get('window','all'))
  if window not in WINDOWS:window='all'
  today=datetime.date.today().isoformat()
+ nexp=str(args.get('nexp',''))=='1'
  cutoff=(datetime.date.today()+datetime.timedelta(days=30)).isoformat()
  agents=sorted({x['agent'] for x in rows if x['agent']})
  def status_group(x):
@@ -574,6 +575,7 @@ def search(db,args,_skip=None,_raw=False):
   if from_date and (not d or d<from_date):continue
   if to_date and (not d or d>to_date):continue
   if qranges is not None and not period_status.inside(qranges,d):continue
+  if nexp and d and d<today:continue   # #244: "Medtag udløbne" slået fra – fornyelse i dag eller senere + aftaler uden dato
   x['grace_left']=grace_left(x)
   # v1.24.0 (ejerens beslutning): udløbet over 30 dage uden booking står under Fravalgt – årsagen skal fremgå tydeligt
   x['cat_reason']=EXPIRED_REASON if (lifecycle(x)=='expired' and x['grace_left'] is None and (x.get('status') or '').strip().casefold() not in ('booket','fravalgt')) else ''
@@ -644,6 +646,19 @@ def search(db,args,_skip=None,_raw=False):
   qopts=[dict(o,n=sum(1 for x in qitems if o['from']<=x['period']<=o['to'])) for o in opts]
  else:qopts=opts
  return {'quarter_options':qopts,'declined_hidden':0 if (show_declined or card) else stats['declined'],'period':period,'measure':measure,'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all,'scope':'me' if mine is not None else '','me':mine or '','source':source}
+
+
+# #244: boksen "Uden serviceansvarlig" på Min uge – aftaler uden ansvarlig i Subscriptions-overblikket med alle datoer (window=all),
+# alle fire statusser og fravalgte vist. Samme argumenter som kliklisten sender, så tallet altid er listens antal (én pr. aftale:
+# sub_rows har subscription-ID som nøgle). Synlighed som overblikket (EXPIRED/CANCELLED efter de 30 dage vises ikke; opsagte tæller
+# ikke – period_cat). Ingen egen regel for ansvarlig: tom ansvarlig = filteret "Ikke tildelt" ('__unassigned__').
+NOOWNER_ARGS={'agent':'__unassigned__','window':'all','show_declined':'1','cats':'none,in_progress,booked,declined'}
+
+def noowner_counts(db,today=None):
+ t=(today or datetime.date.today()).isoformat()
+ rows=search(db,dict(NOOWNER_ARGS),_raw=True)
+ exp=sum(1 for x in rows if x.get('renewal_iso') and x['renewal_iso']<t)
+ return {'with':len(rows),'without':len(rows)-exp,'expired':exp,'nodate':sum(1 for x in rows if not x.get('renewal_iso'))}
 
 
 def sheet(db,args):

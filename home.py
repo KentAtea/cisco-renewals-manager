@@ -412,6 +412,19 @@ def overview(db, args, allow=None, _basis=None):
         fun_data['focus_default'] = not (requested & set(options))  # nothing valid picked -> the quarter we are in
     except Exception as exc:  # the fun part must never break the start page
         fun_data = {'error': str(exc)}
+    # #244: boksen "Uden serviceansvarlig" – samme tal under Mine tal og Teamets tal (posterne har ingen ejer). Kun kilder med adgang.
+    import renewal as _rn
+    noowner = {'today': today.isoformat(), 'service': None, 'license': None, 'subs': None}
+    if allow is None or 'renewal' in allow:
+        try:
+            noowner.update(_rn.noowner_counts(db, today))
+        except Exception:
+            pass
+    if allow is None or 'subs' in allow:
+        try:
+            noowner['subs'] = subscriptions.noowner_counts(db, today)
+        except Exception:
+            pass
     access = {'renewal': allow is None or 'renewal' in allow, 'subs': allow is None or 'subs' in allow,
               'quotes': allow is None or bool({'quotes_renewal', 'quotes_ea'} & set(allow)),
               'quotes_renewal': allow is None or 'quotes_renewal' in allow}
@@ -429,7 +442,7 @@ def overview(db, args, allow=None, _basis=None):
             'pmc_loaded': bool(imp) or (use_new and bool(all_lines)), 'source': source,
             'lic_lines': sum(x['kind'] == 'license' for x in lines),
             'pmc_import': {'filename': imp['filename'], 'imported': imp['imported']} if imp else None,
-            'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'act': act, 'open_cards': open_cards, 'forecast': forecast, 'undated': undated,
+            'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'act': act, 'open_cards': open_cards, 'noowner': noowner, 'forecast': forecast, 'undated': undated,
             'quarters': quarters, 'subscriptions': subs, 'quotes': {'waiting': waiting[:15], 'waiting_total': len(waiting), 'drafts': drafts},
             'stale': [{'source': x['source'], 'age_days': x['age_days'], 'detail': x.get('detail', '')} for x in stale],
             'access': access,
