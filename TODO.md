@@ -99,6 +99,13 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - Ikke med: kryptering af databasen, "Se" på den enkelte funktion i lister og søgninger (#27), Entra ID (#31).
 - Merge, release og udlevering kræver ejerens særskilte godkendelse.
 
+## Udgivelse v1.52.0 – #229 Ret serviceansvarlig (04-11-2026)
+
+- #229 er lagt sammen i main med PR #247 (merge-commit `1154e03`) efter ejerens merge-godkendelse 04-11-2026 (AFL-247-5) og
+  review AFL-247-4.
+- Ejeren bestilte 04-11-2026 versions-PR og ZIP for v1.52.0 fra den aktuelle main: kun versionsnummer og versionsnoter.
+- Godkendelsen omfatter ikke merge af versions-PR'en, udlevering af ZIP'en til teamet eller installation.
+
 ## Udgivelse v1.51.1 – #228 og #241 samlet (04-11-2026)
 
 - v1.51.0 = #228 Ansvarlig på tværs af Cisco-konti (PR #240) og v1.51.1 = #241 Kundeklik fra Min uge (PR #243). Begge er
