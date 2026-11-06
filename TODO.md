@@ -99,6 +99,15 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - Ikke med: kryptering af databasen, "Se" på den enkelte funktion i lister og søgninger (#27), Entra ID (#31).
 - Merge, release og udlevering kræver ejerens særskilte godkendelse.
 
+## Udgivelse v1.53.0 – #235 Flere serviceansvarlige og #244 Uden serviceansvarlig (05-11-2026)
+
+- Ejerens beslutning 04-11-2026: #235 og #244 samles i v1.53.0 som to separate sager med egne krav og tests.
+- #244 er lagt sammen med PR #250 (merge-commit `43076d2`). #235 er lagt sammen med PR #249 (merge-commit `546f192`) efter
+  ejerens udtrykkelige merge-godkendelse 05-11-2026 og rent genreview AFL-249-8.
+- Ejeren bestilte 05-11-2026 versions-PR og ZIP for v1.53.0 fra den aktuelle main: kun versionsnummer og versionsnoter.
+- Godkendelsen omfatter ikke merge af versions-PR'en, udlevering af ZIP'en til teamet eller installation.
+- Til senere: Kundematch har samme "Alle" + Opdatér-svaghed, som blev rettet i kassen Flere serviceansvarlige (review PR #249).
+
 ## Udgivelse v1.52.0 – #229 Ret serviceansvarlig (04-11-2026)
 
 - #229 er lagt sammen i main med PR #247 (merge-commit `1154e03`) efter ejerens merge-godkendelse 04-11-2026 (AFL-247-5) og

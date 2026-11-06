@@ -78,6 +78,37 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.53.0 – Serviceansvarlig: kunder med flere ansvarlige og linjer uden ansvarlig (#235 og #244, 05-11-2026)
+**To nye steder at finde og rette serviceansvarlig: kassen "Flere serviceansvarlige" under Data og import (#235) og kortet
+"Uden serviceansvarlig" på Min uge (#244).** Krav, design, version og udviklingsstart er godkendt af ejeren 04-11-2026.
+#244 er lagt sammen med PR #250 og #235 med PR #249 (ejerens merge-godkendelse 05-11-2026). Begge retter med det samme
+vindue som i Fornyelsesoverblikket (#229).
+
+**Flere serviceansvarlige (#235)** – Indstillinger → Data og import, lige under Kundematch:
+- Viser de kunder, hvor Service- og Licenslinjerne har **mindst to forskellige navngivne** serviceansvarlige. Alle kundens
+  aktuelle linjer tæller med, også minor-linjer, licenser og udløb mere end 12 måneder fremme. Subscriptions og
+  periodehistorik er ikke med.
+- Linjer **uden ansvarlig** tæller ikke som en ekstra ansvarlig, men vises i en grå brik for sig.
+- Samme kunde = samme kundekort (debitornummer, godkendt alias eller sikker kobling af Cisco-kontoen). Konti, der ikke er
+  koblet sikkert, er ikke med. Navnelighed alene kobler aldrig.
+- **Ret serviceansvarlig …** åbner vinduet fra #229 for hele kunden. Efter gem forsvinder kunden fra listen, og tallet tælles
+  ned. **Vis i Fornyelsesoverblik** viser kundens linjer.
+- Ses af alle med Se på Fornyelsesoverblik; rettelse kræver Se og rette. Kun aflæsning – listen ændrer intet selv.
+
+**Uden serviceansvarlig (#244)** – nyt kort på Min uge, umiddelbart efter Kvartalets fremdrift:
+- Tæller Service og Licenser (pr. linje) og Subscriptions (pr. aftale), hvor der ikke er fundet nogen serviceansvarlig.
+- "Medtag udløbne" kan slås til og fra. Poster uden dato står altid med og vises for sig.
+- Hvert tal åbner listen med præcis de poster, tallet bygger på. Rettes ansvarlig, forsvinder posten.
+- Samme tal under Mine og Teamets tal. Kilder, man ikke har adgang til, vises ikke. Ingen automatisk tildeling.
+
+**Rettet undervejs:** Cisco-visningerne kunne ved første åbning fra Datakontrol vise alle linjer, selv om Datakontrol-mærket stod
+der. Nu vises altid kun kontrollens linjer.
+
+- **Uændret:** status, kommentarer, bookinger, periodehistorik, import, eksport og rettighedsregler. Ingen nye tabeller.
+
+Tests: `tests/flere_ansvarlige_235_test.py`, `tests/flere_ansvarlige_235_ui_test.py`, `tests/noowner_244_test.py` og
+`tests/noowner_244_ui_test.py` (nye). `tests/datakontrol_208_ui_test.py` har et nyt trin (5b) for første åbning fra Datakontrol.
+
 # v1.52.0 – Ret serviceansvarlig for hele kunden i Fornyelsesoverblikket (#229, 04-11-2026)
 **Serviceansvarlig kan nu rettes direkte i Fornyelsesoverblikket, og valget gælder hele kunden – også nye linjer ved senere
 import.** Krav (beslutning 7 og 8) og version er godkendt af ejeren 03-11-2026; designspec, valg A og udviklingsstart
