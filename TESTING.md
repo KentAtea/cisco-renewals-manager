@@ -140,7 +140,11 @@ Workflow: `.github/workflows/tests.yml`.
     sættes igen før merge (`AGENTS.md`, "Efter review"). En manuel kørsel tester grenen, som den er – ikke lagt sammen med `main`.
 - **Sikkerhed:** kun læseadgang (`contents: read`), ingen hemmeligheder, ingen `pull_request_target`, handlinger låst til
   faste versioner (commit-SHA), adgangsnøglen gemmes ikke i checkout. Ingen merge, udgivelse eller AI-kørsel.
-- **Forbrug:** én job på Linux, maks. 45 minutter. Målt ca. 4–5 minutter inkl. installation i oktober 2026 (56 tests;
+- **Tidsgrænser (#269, ejerens beslutning 06-11-2026):** jobbet stoppes efter 60 minutter (før 45). Trinnet "Systempakker
+  til browseren" stoppes efter 5 minutter pr. forsøg og prøves én gang til, fordi Ubuntus pakkespejl en dag kan være meget
+  langsomt; fejler også andet forsøg, fejler trinnet med en besked i loggen. Grænsen bruges kun, når noget er langsomt –
+  en almindelig kørsel bruger stadig ca. 40 minutter.
+- **Forbrug:** én job på Linux, maks. 60 minutter. Målt ca. 4–5 minutter inkl. installation i oktober 2026 (56 tests;
   Chromiums mindre "headless shell" – med fuld Chromium tog installationen alene over 5 minutter); i november 2026 ca.
   35–41 minutter pr. hel kørsel. 1.–5. november gav en kørsel ved hver commit på en PR og ved hver merge 102 kørsler og ca.
   3.100 minutter – derfor kun én kørsel før merge (#266). En ny kørsel på samme PR annullerer den gamle. Logs fra
