@@ -156,6 +156,34 @@ with sync_playwright() as p:
     t3 = pg.inner_text('#subImportStatus')
     check('3 subscriptions' in t3 and t3.endswith('ark256b.xlsx'), f'Efter genindlæsning: den nyeste import ({t3!r})')
 
+    print('5b) Review AFL-264-2: en anden importerer en nyere fil, før listen efter min import er hentet')
+    raced = {'n': 0, 'st': None}
+    def race(route):   # den første hentning af listen efter min import: en anden bruger når at importere ark256c.xlsx først
+        if not raced['n']:
+            raced['n'] = 1
+            raced['st'] = call('POST', '/api/subscriptions/import', raw=sheet([('Sub256U0%d' % i, 'TESTKUNDE SUB 256 A/S', 40 + 10 * i) for i in range(1, 6)]),
+                               profile=ADMIN, headers={'X-Filename': 'ark256c.xlsx'})[0]
+        route.continue_()
+    pg.route(re.compile(r'.*/api/subscriptions\?.*'), race)
+    pg.set_input_files('#subFile', files=[{'name': 'ark256d.xlsx', 'mimeType': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                           'buffer': sheet([('Sub256U01', 'TESTKUNDE SUB 256 A/S', 40), ('Sub256U02', 'TESTKUNDE SUB 256 A/S', 70), ('Sub256U03', 'TESTKUNDE SUB 256 A/S', 90),
+                                                            ('Sub256U04', 'TESTKUNDE SUB 256 A/S', 100)])}])
+    try: pg.wait_for_function("document.getElementById('subImportStatus').textContent.endsWith('ark256c.xlsx')", timeout=15000)
+    except Exception: pass   # fejlen meldes af kontrollen herunder
+    pg.wait_for_timeout(800)
+    pg.unroute(re.compile(r'.*/api/subscriptions\?.*'))
+    t4 = pg.inner_text('#subImportStatus')
+    check(raced['n'] == 1 and raced['st'] == 200 and t4.startswith('Seneste import ') and '5 subscriptions (Atea Header)' in t4 and 'ark256d.xlsx' not in t4,
+          f'Den nyere import (ark256c.xlsx) vises – ikke kvitteringen for min ældre import (ark256d.xlsx) ({t4!r})')
+    crm_login.nav(pg, '#homePanel'); pg.wait_for_timeout(600); crm_login.nav(pg, '#subPanel'); pg.wait_for_function("document.querySelector('#subRows tr')", timeout=30000); pg.wait_for_timeout(800)
+    t5 = pg.inner_text('#subImportStatus')
+    check(t5 == t4 and t5.endswith('ark256c.xlsx'), f'Listen hentet igen uden genindlæsning: stadig den nyeste import ({t5!r})')
+    pg.set_input_files('#subFile', files=[{'name': 'ark256e.xlsx', 'mimeType': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                           'buffer': sheet([('Sub256U01', 'TESTKUNDE SUB 256 A/S', 40), ('Sub256U02', 'TESTKUNDE SUB 256 A/S', 70)])}])
+    pg.wait_for_function("document.getElementById('subImportStatus').textContent.startsWith('2 subscriptions')", timeout=30000); pg.wait_for_timeout(1500)
+    t6 = pg.inner_text('#subImportStatus')
+    check(t6.startswith('2 subscriptions (Atea Header)') and t6.endswith('ark256e.xlsx'), f'Uden en anden import imens: kvitteringen for min import bliver stående ({t6!r})')
+
     print('6) Krav 4: Flere serviceansvarlige uden kundekort (ingen QS gemt)')
     st, fa = call('GET', '/api/flere-ansvarlige', profile=ADMIN)
     check(st == 200 and fa['has_data'] and fa['has_cards'] is False and fa['qs_saved'] is False and fa['count'] == 0,

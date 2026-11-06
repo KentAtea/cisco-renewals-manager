@@ -128,13 +128,15 @@ check(bool(m) and "'rækker':len(rows)" not in src and "parsed.get('rows'" in m.
 
 print('3) Krav 3: Subscriptions-overblikket får den seneste import')
 check(subscriptions.last_import(db) is None and subscriptions.search(db, {})['last_import'] is None, 'Ingen import endnu: ingen seneste import (starttekst som før)')
-subscriptions.save(db, 'ark.xlsx', hdr)
+r1 = subscriptions.save(db, 'ark.xlsx', hdr)
 li = subscriptions.last_import(db)
 check(li and li['filename'] == 'ark.xlsx' and li['count'] == 2 and li['source'] == 'Atea Header' and li['imported'][:10] == T.isoformat(),
       f'Efter import: filnavn, antal subscriptions, kilde og tidspunkt (fik {li})')
-subscriptions.save(db, 'cisco.xlsx', ll)
+check(r1.get('import_id') == li['id'], f'Svaret på importen har import-ID\'et = den seneste import (review AFL-264-2) (fik {r1.get("import_id")} / {li["id"]})')
+r2 = subscriptions.save(db, 'cisco.xlsx', ll)
 li2 = subscriptions.search(db, {'window': 'all'})['last_import']
-check(li2['filename'] == 'cisco.xlsx' and li2['count'] == 2 and li2['id'] > li['id'], f'Den nyeste import vises (fik {li2})')
+check(li2['filename'] == 'cisco.xlsx' and li2['count'] == 2 and li2['id'] > li['id'] and r2['import_id'] == li2['id'] != r1['import_id'],
+      f'Den nyeste import vises, og hver import har sit eget ID (fik {li2}, {r2.get("import_id")})')
 
 print('4) Krav 4: Flere serviceansvarlige uden kundekort')
 R = fa.report(db)

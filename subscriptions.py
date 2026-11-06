@@ -334,13 +334,13 @@ def save(db,filename,parsed):
     base=(x['sub_id'],x['item'],x['major_minor']);seen[base]=seen.get(base,0)+1
     payload.append((x['sub_id'],x['item']+'|'+x['major_minor']+'|'+str(seen[base]),x['item'],x['major_minor'],x['quantity'],x['description'],x['renewal'],x['end'],x.get('unit_net_price',''),x.get('unit_list_price',''),x.get('line_monthly',''),x.get('line_currency','')))
    c.executemany('INSERT INTO sub_lines(sub_id,line_key,item,major_minor,quantity,description,renewal,end,unit_net_price,unit_list_price,line_monthly,line_currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',payload)
-  c.execute('INSERT INTO sub_imports(filename,imported,count,source) VALUES(?,?,?,?)',(filename,stamp,len(items),source))
+  import_id=c.execute('INSERT INTO sub_imports(filename,imported,count,source) VALUES(?,?,?,?)',(filename,stamp,len(items),source)).lastrowid   # #256: kvitteringen hører til netop denne import
   if source=='Atea Header':
    # v1.19.0: keep the team's own sheet exactly as uploaded (kilde-visningen "Subscriptions-ark").
    c.execute('CREATE TABLE IF NOT EXISTS sub_sheet_rows (sub_id TEXT,customer TEXT,offer TEXT,agent TEXT,status TEXT,notice TEXT,renewal TEXT,end TEXT,start TEXT,monthly TEXT,currency TEXT,po TEXT,filename TEXT,imported TEXT)')
    c.execute('DELETE FROM sub_sheet_rows')
    c.executemany('INSERT INTO sub_sheet_rows VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[(x.get('sub_id',''),x.get('customer',''),x.get('offer',''),x.get('agent',''),x.get('status',''),x.get('notice',''),x.get('renewal',''),x.get('end',''),x.get('start',''),x.get('monthly',''),x.get('currency',''),x.get('po',''),filename,stamp) for x in items])
- return {'count':len(items),'line_count':len(lines) if lines is not None else None,'source':source,'new_period':rolled,'old_period_values':stale}
+ return {'count':len(items),'line_count':len(lines) if lines is not None else None,'source':source,'new_period':rolled,'old_period_values':stale,'import_id':import_id}
 
 def details(db,sid):
  with sqlite3.connect(db) as c:
