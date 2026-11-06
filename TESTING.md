@@ -141,8 +141,9 @@ Workflow: `.github/workflows/tests.yml`.
 - **Sikkerhed:** kun læseadgang (`contents: read`), ingen hemmeligheder, ingen `pull_request_target`, handlinger låst til
   faste versioner (commit-SHA), adgangsnøglen gemmes ikke i checkout. Ingen merge, udgivelse eller AI-kørsel.
 - **Tidsgrænser (#269, ejerens beslutning 06-11-2026):** jobbet stoppes efter 60 minutter (før 45). Trinnet "Systempakker
-  til browseren" stoppes efter 5 minutter pr. forsøg og prøves én gang til, fordi Ubuntus pakkespejl en dag kan være meget
-  langsomt; fejler også andet forsøg, fejler trinnet med en besked i loggen. Grænsen bruges kun, når noget er langsomt –
+  til browseren" varer højst 5 minutter pr. forsøg (stopsignal efter 4½ minut, hårdt stop senest efter 5) og prøves én
+  gang til, fordi Ubuntus pakkespejl en dag kan være meget langsomt; fejler også andet forsøg, fejler trinnet med en
+  besked i loggen. Grænsen bruges kun, når noget er langsomt –
   en almindelig kørsel bruger stadig ca. 40 minutter.
 - **Forbrug:** én job på Linux, maks. 60 minutter. Målt ca. 4–5 minutter inkl. installation i oktober 2026 (56 tests;
   Chromiums mindre "headless shell" – med fuld Chromium tog installationen alene over 5 minutter); i november 2026 ca.

@@ -55,20 +55,21 @@ jobs:
       - name: Browser til browsertests (Chromium headless shell)
         run: python -m playwright install --only-shell chromium
 
-      # #269: Ubuntus pakkespejl kan være meget langsomt. Hvert forsøg stoppes efter 5 minutter, og der prøves én gang til.
+      # #269: Ubuntus pakkespejl kan være meget langsomt. Hvert forsøg varer højst 5 minutter, og der prøves én gang til:
+      # stopsignal efter 270 sekunder og hårdt stop 30 sekunder senere (timeout -k 30 270 = højst 300 sekunder i alt).
       # dpkg --configure -a gør en installation færdig, hvis et stoppet forsøg efterlod den halvt færdig.
       - name: Systempakker til browseren
         timeout-minutes: 12
         run: |
           for forsoeg in 1 2; do
             status=0
-            timeout -k 30 300 python -m playwright install-deps chromium-headless-shell || status=$?
+            timeout -k 30 270 python -m playwright install-deps chromium-headless-shell || status=$?
             if [ "$status" -eq 0 ]; then
               echo "Systempakker installeret i forsøg $forsoeg af 2."
               exit 0
             fi
             if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-              echo "::warning::Systempakker til browseren: forsøg $forsoeg af 2 stoppet efter 5 minutter (langsomt pakkespejl)."
+              echo "::warning::Systempakker til browseren: forsøg $forsoeg af 2 stoppet ved tidsgrænsen på højst 5 minutter (langsomt pakkespejl)."
             else
               echo "::warning::Systempakker til browseren: forsøg $forsoeg af 2 fejlede (kode $status)."
             fi
