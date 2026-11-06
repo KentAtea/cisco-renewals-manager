@@ -17,7 +17,7 @@ Før hver commit, før en PR oprettes, og efter hver rettelse fra review.
 
 ## Trin
 
-1. Kør fra repo-roden: `python tools/run_tests.py` (suiten `ci` – den samme, som GitHub Actions kører på hvert PR).
+1. Kør fra repo-roden: `python tools/run_tests.py` (suiten `ci` – den samme, som GitHub Actions kører på en PR før merge, når mærket `klar-til-merge` sættes – #266).
    Første gang: `python -m pip install --require-hashes -r requirements-dev.txt` og
    `python -m playwright install chromium` (se `TESTING.md`).
 2. Kør desuden de tests, der hører til det ændrede område – se testtabellen i `AGENTS.md` ("Tests").
