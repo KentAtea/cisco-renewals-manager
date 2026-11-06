@@ -546,7 +546,8 @@ det, den selv læser på GitHub.
 **Når en PR er klar til gennemgang:**
 1. Læs og følg den aktuelle `AGENTS.md`.
 2. Sørg for, at issue, PR-beskrivelse og acceptkriterier er opdaterede.
-3. Kør de relevante tests og oplys de faktiske resultater.
+3. Kør de relevante tests lokalt og oplys de faktiske resultater. GitHub kører ikke testene endnu – det sker først, når
+   mærket `klar-til-merge` sættes efter et rent review (se "Tests" og "Efter review").
 4. Angiv dit eget præcise agent-/sessionsnavn som afsender og returmodtager.
 5. Gem overleveringen herunder som kommentar på PR'en. Skriv derefter til ejeren:
    **"Kent: Kopiér nedenstående til ChatGPT · CRM · PR-reviewer."** (ikke blot "send det til ChatGPT"), efterfulgt af
@@ -586,8 +587,16 @@ Start svaret med kvitteringen (se "Løbenummer og kvittering").
 3. Besvar hvert fund med rettelse eller begrundet uenighed.
 4. Hver ny commit giver en ny head-SHA og kræver en ny overlevering og et nyt review med næste AFL-nummer. Et review
    gælder kun den head-SHA, det har gennemgået.
-5. Et positivt review uden efterfølgende ændringer kan gå direkte til ejerens merge-beslutning.
-6. Vent på ejerens udtrykkelige merge-godkendelse. "Klar til ejerens merge-beslutning" er ikke en tilladelse til merge.
+5. Er reviewet rent uden åbne fund, sættes mærket `klar-til-merge` på PR'en. Det må revieweren, Project Manager og den
+   agent, der ejer PR'en, gøre (#266). Mærket starter testkørslen på GitHub (se "Tests").
+6. Den agent, der ejer PR'en, følger kørslen. Er den rød på grund af en fejl i PR'en, fjernes mærket, fejlen rettes, og
+   PR'en sendes til nyt review efter punkt 1–4. Mærket sættes først igen, når det nye review er rent. Skyldes den røde
+   kørsel en kendt ustabil test eller GitHub selv, må kørslen startes igen ("Re-run jobs") – skriv årsagen i PR'en.
+7. Et positivt review uden efterfølgende ændringer og med en grøn kørsel på GitHub kan gå direkte til ejerens
+   merge-beslutning.
+8. **Før merge:** er `main` ændret, efter kørslen startede, skal der køres igen mod den aktuelle `main` – fjern mærket
+   `klar-til-merge`, og sæt det igen. Vent på den nye grønne kørsel. Mærket og en grøn kørsel giver ikke tilladelse til merge.
+9. Vent på ejerens udtrykkelige merge-godkendelse. "Klar til ejerens merge-beslutning" er ikke en tilladelse til merge.
 
 ## Kundedata og hemmeligheder
 
@@ -606,9 +615,19 @@ Start svaret med kvitteringen (se "Løbenummer og kvittering").
 Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig `renewals.db`.
 
 **Én kommando (fra #70):** `python tools/run_tests.py` kører suiten `ci` i en isoleret midlertidig mappe med eget program –
-den samme, som GitHub Actions kører på hvert pull request. Udviklingsafhængigheder: `requirements-dev.txt`. Suiter,
+den samme, som GitHub Actions kører før merge (se herunder). Udviklingsafhængigheder: `requirements-dev.txt`. Suiter,
 rækkefølge, afhængigheder og hvad der ikke er dækket: `TESTING.md`. Nye tests tilføjes i `tools/run_tests.py` (og i
 tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kører – den stopper alle `app.py`-processer.
+
+**Hvornår GitHub kører testene (#266, ejerens beslutning 06-11-2026 – én kørsel før merge):**
+- På en PR mod `main` kører GitHub suiten `ci`, når mærket `klar-til-merge` sættes, og igen ved en ny commit, mens mærket
+  står på. Et andet mærke, der sættes eller fjernes, starter ingen kørsel.
+- Ingen kørsel ved push eller merge til `main`, og ingen kørsel, når en PR kun ændrer `.md`-filer eller `docs/`. En ny
+  kørsel på samme PR stopper den ældre. Manuel kørsel ("Run workflow" under Actions → Tests) kan altid bruges.
+- Agenterne kører fortsat hele suiten lokalt før hver PR og efter hver rettelse (punkt 4 i "Arbejdsgang"). GitHub-kørslen
+  erstatter ikke den lokale kørsel.
+- Kørslen tester PR'en lagt sammen med `main`, som den så ud, da kørslen startede. Er `main` ændret efter kørslen, køres
+  igen mod den aktuelle `main` før merge: fjern mærket `klar-til-merge`, og sæt det igen (se "Efter review").
 
 | Hvornår | Kommando |
 |---|---|
