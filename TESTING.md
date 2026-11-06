@@ -129,8 +129,9 @@ Workflow: `.github/workflows/tests.yml`.
   - manuelt med "Run workflow" (Actions → Tests → Run workflow, vælg grenen).
   - Ingen kørsel ved push eller merge til `main`, og ingen kørsel, når en PR kun ændrer `.md`-filer eller `docs/`.
   - Et andet mærke, der sættes eller fjernes, starter ingen kørsel. Sættes et andet mærke, eller kommer der en ny commit
-    uden `klar-til-merge`, viser GitHub det som en sprunget kørsel ("skipped") uden brugte minutter; den stopper aldrig en
-    kørsel, der er i gang. At fjerne et mærke giver slet ingen kørsel.
+    uden `klar-til-merge`, viser GitHub det som en sprunget kørsel ("skipped") uden brugte minutter. Et andet mærke stopper
+    aldrig en kørsel, der er i gang; en ny commit stopper altid en ældre kørsel, fordi den tester en gammel udgave. At
+    fjerne et mærke giver slet ingen kørsel. GitHub viser både en grøn og en senere sprunget check på samme commit.
   - Kørslen tester PR'en lagt sammen med `main`, som den så ud ved start. Er `main` ændret efter kørslen, fjernes mærket og
     sættes igen før merge (`AGENTS.md`, "Efter review"). En manuel kørsel tester grenen, som den er – ikke lagt sammen med `main`.
 - **Sikkerhed:** kun læseadgang (`contents: read`), ingen hemmeligheder, ingen `pull_request_target`, handlinger låst til
