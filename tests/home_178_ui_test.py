@@ -210,7 +210,7 @@ with sync_playwright() as p:
           'Ingen vandret rulning')
     check(not pg.is_visible('#homeCustomers thead') and pg.is_visible('#homeCustomers .home-act-arr'), 'Listen: navn + ›, ingen tabeloverskrift')
     t = pg.inner_text('#homeCustomers tbody tr:first-child')
-    check('Første udløb' in t and 'linje' in t and 'kr.' in t, f'Linjen "Første udløb … · n linjer · værdi" ({t!r})')
+    check('Første udløb' in t and 'linje' in t and 'USD' in t and 'kr.' not in t, f'Linjen "Første udløb … · n linjer · værdi" – værdien i USD, ikke "kr." (#256) ({t!r})')
     h44 = pg.eval_on_selector_all('.home-act-chips .crm-chip, #homeCustomers .home-act-cust', 'x=>x.every(e=>e.getBoundingClientRect().height>=43.5)')
     check(h44, 'Klikflader mindst 44 px')
     check(not errs, f'Ingen JavaScript-fejl ({errs[:2]})')

@@ -649,6 +649,11 @@ def column_values(db,filters):
   distinct=c.execute('SELECT COUNT(*) FROM ('+sql+')',args).fetchone()[0] if len(rows)>1000 else len(rows)
  return {'col':col,'values':[{'v':r['v'],'n':r['n']} for r in rows[:1000]],'more':len(rows)>1000,'distinct':distinct}
 
+def _currency(c):
+ """#256 (beslutning 7): valutaen fra indstillingen \"Valuta for PMC-priser\" – samme kilde som Min uge. '' = ikke bekræftet."""
+ import renewal
+ return renewal.currency(c)
+
 def search(db,filters):
  with sqlite3.connect(db) as c:
   mapping,links=_prepare(c,db)
@@ -688,4 +693,4 @@ def search(db,filters):
   optout=sum(1 for x in summary if statuses.is_optout(x['selection']))
   dashboard={'lines':len(summary),'booked':len(booked),'outstanding':len(outstanding),'booked_value':sum(money(x['opportunity']) for x in booked),'outstanding_value':sum(money(x['opportunity']) for x in outstanding),'total_value':sum(money(x['opportunity']) for x in summary),'booked_percent':round(100*len(booked)/len(summary),1) if summary else 0,'optout':optout}
 
-  return {'import':{'filename':imp['filename'],'imported':imp['imported'],'row_count':imp['row_count'],'mapping':json.loads(imp['mapping'])},'total':total,'rows':rows,'customers':customers,'owners':owners,'offset':offset,'dashboard':dashboard,'statuses':CUSTOMER_STATUSES,'ea_total':ea_total}
+  return {'import':{'filename':imp['filename'],'imported':imp['imported'],'row_count':imp['row_count'],'mapping':json.loads(imp['mapping'])},'total':total,'rows':rows,'customers':customers,'owners':owners,'offset':offset,'dashboard':dashboard,'statuses':CUSTOMER_STATUSES,'ea_total':ea_total,'currency':_currency(c)}   # #256: valuta for PMC-beløbene

@@ -198,6 +198,7 @@ def overview(db, args, allow=None, _basis=None):
         import renewal
         renewal.setup(db)
         use_new = renewal.active(c)
+        pmc_currency = renewal.currency(c)   # #256 (beslutning 7): beløbene vises med valutaen fra "Valuta for PMC-priser"
         # #84 (v1.35.3): med Fornyelsesoverblikket (use_new) erstattes PMC-grundlaget længere nede af renewal.work_lines().
         # PMC-rækkerne og EA-opslaget over alle Cisco-linjer bruges da ikke og hentes ikke – resultatet er det samme.
         rows = [dict(r) for r in c.execute('SELECT customer,product,expiry,owner,customer_status,opportunity,selection,instance,serial,service,offer FROM pmc_rows WHERE import_id=?', (imp['id'],))] if imp and not use_new else []
@@ -440,6 +441,7 @@ def overview(db, args, allow=None, _basis=None):
         open_cards['subs'] = None   # #222 del 4
     out = {'fun': fun_data, 'me': me, 'today': today.isoformat(), 'week': today.isocalendar()[1], 'owners': owners,
             'pmc_loaded': bool(imp) or (use_new and bool(all_lines)), 'source': source,
+            'currency': pmc_currency,   # #256: '' = "Ikke bekræftet" – siden viser så beløbet uden valuta (ingen omregning)
             'lic_lines': sum(x['kind'] == 'license' for x in lines),
             'pmc_import': {'filename': imp['filename'], 'imported': imp['imported']} if imp else None,
             'lines': len(lines), 'ea_hidden': ea_hidden, 'kpi': kpi, 'customers': customers, 'act': act, 'open_cards': open_cards, 'noowner': noowner, 'forecast': forecast, 'undated': undated,
