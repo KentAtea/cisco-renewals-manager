@@ -1,6 +1,13 @@
 # Automatiske tests (#70). Kører samme kommando som lokalt: python tools/run_tests.py --suite ci
+# Hvornår (#266, ejerens valg 06-11-2026 – mulighed A: én kørsel før merge):
+# - På en PR mod main: når mærket klar-til-merge sættes, og igen ved en ny commit, mens mærket står på.
+#   Et andet mærke, der sættes eller fjernes, starter ingen kørsel (GitHub viser den som sprunget over, 0 minutter).
+# - Manuelt med "Run workflow". Ingen kørsel ved push/merge til main.
+# - Ingen kørsel, når PR'en kun ændrer .md-filer eller docs/.
+# - Er main ændret efter kørslen: fjern mærket og sæt det igen før merge (AGENTS.md, "Efter review").
 # - Kun læseadgang til koden, ingen hemmeligheder, ingen merge/udgivelse, ingen AI-kørsel.
-# - En ny kørsel på samme PR annullerer den gamle (sparer minutter). Maks. 20 minutter pr. kørsel.
+# - En ny kørsel på samme PR annullerer den gamle (sparer minutter). Et andet mærke får sin egen gruppe,
+#   så det aldrig stopper en kørsel. Maks. 45 minutter pr. kørsel.
 # - Logs fra fejlede tests (kun syntetiske testdata) gemmes i 7 dage.
 # Se TESTING.md for indhold, rækkefølge og hvad der ikke er dækket.
 name: Tests
@@ -8,9 +15,7 @@ name: Tests
 on:
   pull_request:
     branches: [main]
-    paths-ignore: ['**/*.md', 'docs/**']
-  push:
-    branches: [main]
+    types: [labeled, synchronize]
     paths-ignore: ['**/*.md', 'docs/**']
   workflow_dispatch:
 
@@ -18,12 +23,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.event.pull_request.number || github.ref }}
+  group: tests-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'klar-til-merge' && format('-andet-maerke-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   tests:
     name: Testsuite ci (Linux, Python 3.10)
+    # Kør manuelt, når mærket klar-til-merge sættes, eller ved en ny commit, mens mærket står på
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'klar-til-merge') ||
+      (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'klar-til-merge'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
