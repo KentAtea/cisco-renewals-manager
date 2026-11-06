@@ -54,17 +54,35 @@ def q(n, **kw):
     for k, v in kw.items():
         d[alias.get(k, k)] = v
     return d
+class XNum(str):
+    """Et tal, der skal stå i en NUMERISK celle med præcis denne tekst (som Excel selv skriver, fx 0.30000000000000004).
+    xlsxwriter skriver højst 16 cifre, så cellens <v> rettes bagefter."""
 def qs_file(rows, headers=None):
     b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('Sheet1')
     hdr = headers or QS_HEADERS
     ws.write_row(0, 0, hdr)
+    raw = {}
     for i, r in enumerate(rows):
         for j, h in enumerate(hdr):
             v = r.get(h, '')
-            if isinstance(v, (int, float)): ws.write_number(1 + i, j, v)
+            if isinstance(v, XNum):
+                ws.write_number(1 + i, j, float(v)); raw[xlsxwriter.utility.xl_rowcol_to_cell(1 + i, j)] = str(v)
+            elif isinstance(v, (int, float)): ws.write_number(1 + i, j, v)
             else: ws.write_string(1 + i, j, str(v))
     wb.close()
-    return b.getvalue()
+    if not raw:
+        return b.getvalue()
+    import re as _re, zipfile as _zf
+    src, out = _zf.ZipFile(io.BytesIO(b.getvalue())), io.BytesIO()
+    with _zf.ZipFile(out, 'w', _zf.ZIP_DEFLATED) as z:
+        for it in src.infolist():
+            data = src.read(it.filename)
+            if it.filename == 'xl/worksheets/sheet1.xml':
+                data = _re.sub(rb'<c r="([A-Z]+[0-9]+)"( s="[0-9]+")?><v>[^<]*</v>',
+                               lambda m: (b'<c r="%s"%s><v>%s</v>' % (m.group(1), m.group(2) or b'', raw[m.group(1).decode()].encode()))
+                               if m.group(1).decode() in raw else m.group(0), data)
+            z.writestr(it, data)
+    return out.getvalue()
 def ncount(sql, *a):
     with sqlite3.connect(db) as c: return c.execute(sql, a).fetchone()[0]
 def preview(blob, name='qs.xlsx'):
@@ -99,7 +117,7 @@ ROWS = [
     q(14, table='FYRR', arch='SYNTH-0', qty=0.25, adj=30), q(14, table='FYRR', arch='SYNTH-1', qty=0.75, adj=70),   # … og FYRR -> 2 linjer
     q(15, arch='SYNTH-0', qty='abc'), q(15, arch='SYNTH-1', qty=1),                        # 15 Quantity ikke et tal -> konflikt
     q(16, arch='', qty=1), q(16, arch='', qty=2),                                          # 16 Architecture tom i to rækker -> konflikt
-    q(17, arch='SYNTH-0', qty='0.30000000000000004', adj=0.1), q(17, arch='SYNTH-1', qty=0.7, adj=0.2),   # 17 Excel-rest -> 1.0 / 0.3
+    q(17, arch='SYNTH-0', qty=XNum('0.30000000000000004'), adj=0.1), q(17, arch='SYNTH-1', qty=0.7, adj=0.2),   # 17 Excel-rest (talcelle) -> 1.0 / 0.3
     q(18, owner='<b>Anna</b>'), q(18, owner='Bo'),                                          # 18 HTML i en celle (vises som tekst i UI)
     q(19), q(20, arch='SYNTH-9'),                                                          # 19/20 enkeltstående
 ]
@@ -330,6 +348,52 @@ qs.confirm(db, pe2['token'], 'Anna')
 with sqlite3.connect(db) as c:
     q81 = c.execute('SELECT quantity FROM qs_lines WHERE instance=?', (INST(81),)).fetchone()[0]
 check(q81 == '1.0000000000000000000000000001', 'Genimport: summen er ikke lagt oven i den tidligere')
+
+print('12) Tal gemt som tekst bevarer alle cifre; kun en numerisk Excel-celle afrundes til 15 cifre (review AFL-268-4):')
+check(qs._num('1234567890123456') == decimal.Decimal('1234567890123456') and qs._sum(['1234567890123456', '0']) == '1234567890123456',
+      f"Tekst: _sum(['1234567890123456', '0']) = 1234567890123456 ({qs._sum(['1234567890123456', '0'])})")
+check(qs._num('0.30000000000000004', True) == decimal.Decimal('0.3') and qs._num('0.30000000000000004') == decimal.Decimal('0.30000000000000004'),
+      'Excel-rest-afrundingen gælder kun en numerisk celle')
+TXT = [q(121, arch='SYNTH-A', qty='1234567890123456', adj=1), q(121, arch='SYNTH-B', qty='0', adj=1),               # 121 16 cifre som tekst
+       q(122, arch='SYNTH-A', qty=1, adj='12345678901234.56'), q(122, arch='SYNTH-B', qty=1, adj='0.01'),           # 122 beløb som tekst
+       q(123, arch='SYNTH-A', qty=XNum('0.55000000000000004'), adj=XNum('0.30000000000000004')),                     # 123 Excel-rester i talceller
+       q(123, arch='SYNTH-B', qty=XNum('0.45000000000000001'), adj=0.7),
+       q(124, qty='1234567890123456', adj='98765432109876.54')]                                                      # 124 enkeltstående tekst
+pt = preview(qs_file(TXT), 'tekst.xlsx')
+ct = pt['counts']
+check((ct['split_groups'], ct['conflict_groups'], ct['single_rows']) == (3, 0, 1),
+      f"Forhåndsvisning: 3 opdelinger, 0 konflikter, 1 almindelig række ({ct['split_groups']}, {ct['conflict_groups']}, {ct['single_rows']})")
+spt = all_cards(pt, 'split')
+t121, t122, t123 = card_for(spt, INST(121)), card_for(spt, INST(122)), card_for(spt, INST(123))
+check(t121 and t121['sum'] == {'quantity': '1234567890123456', 'adj_opportunity': '2'},
+      f"Forhåndsvisning: 1234567890123456 + 0 = 1234567890123456 ({t121 and t121['sum']})")
+check(t122 and t122['sum'] == {'quantity': '2', 'adj_opportunity': '12345678901234.57'},
+      f"Forhåndsvisning: 12345678901234,56 + 0,01 = 12345678901234,57 ({t122 and t122['sum']})")
+check(t123 and t123['sum'] == {'quantity': '1.00', 'adj_opportunity': '1.0'},
+      f"Talceller med Excel-rest: 0,55 + 0,45 = 1,00 og 0,3 + 0,7 = 1,0 ({t123 and t123['sum']})")
+x121 = next((x for x in t121['cells'] if x['row'] == 2), {}) if t121 else {}
+check(x121.get('n', {}).get('quantity') == '1234567890123456' and x121['v']['quantity'] == '1234567890123456',
+      'Gruppekortet viser 16-cifret teksttal uden afrunding')
+pg = qs.stage_groups(db, pt['token'], 'split', 0)
+check(card_for(pg['items'], INST(121))['sum'] == t121['sum'] and card_for(pg['items'], INST(122))['sum'] == t122['sum'],
+      '"Vis 25 grupper mere" (stage_groups) giver de samme summer')
+rt = qs.confirm(db, pt['token'], 'Anna')
+check({k: rt['counts'][k] for k in qs.COUNT_KEYS} == {k: ct.get(k, 0) for k in qs.COUNT_KEYS}, 'Gem: tallene = forhåndsvisningen')
+def saved_txt():
+    with sqlite3.connect(db) as c:
+        return {r[0]: r[1:] for r in c.execute('SELECT instance,quantity,adj_opportunity FROM qs_lines WHERE instance IN (?,?,?,?)',
+                                               (INST(121), INST(122), INST(123), INST(124)))}
+st = saved_txt()
+check(st == {INST(121): ('1234567890123456', '2'), INST(122): ('2', '12345678901234.57'), INST(123): ('1.00', '1.0'),
+             INST(124): ('1234567890123456', '98765432109876.54')}, f'Gem: præcise cifre i den samlede linje og den enkeltstående ({st})')
+with sqlite3.connect(db) as c:
+    parts = c.execute('SELECT p.quantity,p.adj_opportunity FROM qs_line_parts p JOIN qs_lines l ON l.id=p.line_id '
+                      'WHERE l.instance=? ORDER BY p.row_number', (INST(122),)).fetchall()
+check(parts == [('1', '12345678901234.56'), ('1', '0.01')], f'Delrækkerne er gemt uændret ({parts})')
+pt2 = preview(qs_file(TXT), 'tekst.xlsx')
+check((pt2['counts']['new'], pt2['counts']['changed']) == (0, 0), f"Genimport: 0 nye, 0 ændrede ({pt2['counts']['new']}, {pt2['counts']['changed']})")
+qs.confirm(db, pt2['token'], 'Anna')
+check(saved_txt() == st, 'Genimport: de præcise cifre er uændrede, og summen er ikke lagt oven i')
 
 for x in (db, db + '-wal', db + '-shm', db + '-journal'):
     try: os.remove(x)
