@@ -123,6 +123,13 @@ class Stale(ValueError):
 
 STALE_MSG = ('Data er ændret, siden forhåndsvisningen blev lavet (fx en ny CCW-R-, PMC- eller QS-import). Intet er gemt. '
              'Indlæs QS-filen igen for at få en ny forhåndsvisning.')
+# Review AFL-268-5 (P2): beregningsmarkør i den gemte forhåndsvisning. Bekræftelse og "Vis 25 grupper mere" bruger kun en
+# forhåndsvisning, der er regnet med PRÆCIS de samme regler (grupper, sum, Excel-rest kun for talceller via `_xnum`).
+# En forhåndsvisning uden markøren eller med en anden markør (lavet af en ældre udgave af programmet) afvises – intet gemmes.
+# Tæl CALC op, hver gang en regel ændres, der kan give andre tal i forhåndsvisningen end ved Gem.
+CALC = 'qs-groups-2'
+OLD_CALC_MSG = ('Forhåndsvisningen er lavet med en ældre udgave af programmet og kan derfor give andre tal end dem, der blev vist. '
+                'Intet er gemt. Indlæs QS-filen igen for at få en ny forhåndsvisning.')
 
 
 def _norm(v):
@@ -788,6 +795,8 @@ def stage_groups(db, token, kind, offset=0):
     if (st[0] or '') < lim:
         raise Gone(GONE_MSG)
     data = json.loads(st[1])
+    if data.get('calc') != CALC:   # review AFL-268-5: ældre forhåndsvisning – vis ikke grupper regnet med andre regler
+        raise Gone(OLD_CALC_MSG)
     records = data['records']
     for rec in records:   # som ved bekræftelsen: en forhåndsvisning fra før et nyt felt/reglen
         for f in FIELDS:
@@ -916,7 +925,7 @@ def preview(db, blob, filename, actor='', sheet=None, canon=None):
         _drop_old_stage(c)
         c.execute('INSERT INTO qs_stage(token,created,actor,filename,sha256,sheet,fp,payload) VALUES(?,?,?,?,?,?,?,?)',
                   (token, datetime.datetime.now().isoformat(timespec='seconds'), str(actor or '')[:120], str(filename or '')[:160], sha,
-                   meta['sheet'], _fp(c), json.dumps({'records': records, 'meta': meta, 'counts': counts}, ensure_ascii=False)))
+                   meta['sheet'], _fp(c), json.dumps({'records': records, 'meta': meta, 'counts': counts, 'calc': CALC}, ensure_ascii=False)))
         last = c.execute('SELECT imported,filename FROM qs_imports ORDER BY id DESC LIMIT 1').fetchone()
         same = c.execute('SELECT imported FROM qs_imports WHERE sha256=? ORDER BY id DESC LIMIT 1', (sha,)).fetchone()
     return {'kind': 'qs', 'token': token, 'filename': filename, 'sheet': meta['sheet'], 'sheet_state': meta['sheet_state'],
@@ -954,6 +963,8 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
         if fp != _fp(c):
             raise Stale(STALE_MSG)
         data = json.loads(payload)
+        if data.get('calc') != CALC:   # review AFL-268-5: regnet med andre regler end Gem – intet gemmes
+            raise Stale(OLD_CALC_MSG)
         records = data['records']
         for rec in records:   # #185: en forhåndsvisning fra før et nyt felt – det manglende felt er tomt (overskriver intet)
             for f in FIELDS:

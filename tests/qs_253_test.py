@@ -395,6 +395,45 @@ check((pt2['counts']['new'], pt2['counts']['changed']) == (0, 0), f"Genimport: 0
 qs.confirm(db, pt2['token'], 'Anna')
 check(saved_txt() == st, 'Genimport: de præcise cifre er uændrede, og summen er ikke lagt oven i')
 
+print('13) Forhåndsvisning fra en ældre udgave (uden beregningsmarkør/_xnum) afvises – intet gemmes (review AFL-268-5, P2):')
+LEG = [q(125, arch='SYNTH-A', qty=XNum('0.55000000000000004'), adj=1), q(125, arch='SYNTH-B', qty=XNum('0.45000000000000001'), adj=1)]
+def stage_payload(tok):
+    with sqlite3.connect(db) as c:
+        return json.loads(c.execute('SELECT payload FROM qs_stage WHERE token=?', (tok,)).fetchone()[0])
+def set_payload(tok, pl):
+    with sqlite3.connect(db) as c:
+        c.execute('UPDATE qs_stage SET payload=? WHERE token=?', (json.dumps(pl), tok))
+pl_new = preview(qs_file(LEG), 'gammel.xlsx')
+shown = card_for(pl_new['groups']['split']['items'], INST(125))['sum']['quantity']
+payload = stage_payload(pl_new['token'])
+check(payload.get('calc') == qs.CALC and all('quantity' in r['_xnum'] for r in payload['records']),
+      f"En ny forhåndsvisning gemmer beregningsmarkøren ({payload.get('calc')}) og _xnum")
+legacy = json.loads(json.dumps(payload))
+legacy.pop('calc', None)
+for r in legacy['records']: r.pop('_xnum', None)
+alt = next(g for g in qs.groups(legacy['records']) if g['kind'] == 'split')['rec']['quantity']
+check(shown == '1.00' and alt != shown, f'Risikoen: uden _xnum giver den nye regel en anden sum ({alt}) end den viste ({shown})')
+for name, mutate in (('uden markør og uden _xnum (ældre udgave)', lambda pl: legacy),
+                     ('med _xnum, men uden markør', lambda pl: {k: v for k, v in pl.items() if k != 'calc'}),
+                     ('med en anden markør', lambda pl: dict(pl, calc='qs-groups-1'))):
+    pv_l = preview(qs_file(LEG), 'gammel.xlsx')
+    set_payload(pv_l['token'], mutate(stage_payload(pv_l['token'])))
+    before = dump()
+    try:
+        qs.confirm(db, pv_l['token'], 'Anna'); check(False, f'Bekræftelse {name} afvises')
+    except qs.Stale as e:
+        check('ældre udgave' in str(e) and 'Intet er gemt' in str(e), f'Bekræftelse {name}: afvist som forældet (409)')
+    check(dump() == before, f'{name}: intet er gemt (QS-linjer, delrækker, importer, aktivitetslog og forhåndsvisning uændret)')
+    try:
+        qs.stage_groups(db, pv_l['token'], 'split', 0); check(False, f'"Vis 25 grupper mere" {name} afvises')
+    except qs.Gone as e:
+        check('ældre udgave' in str(e), f'"Vis 25 grupper mere" {name}: afvist (410)')
+    qs.cancel(db, pv_l['token'])
+check(ncount('SELECT COUNT(*) FROM qs_lines WHERE instance=?', INST(125)) == 0, 'Enheden er ikke gemt af en afvist forhåndsvisning')
+r_ok = qs.confirm(db, pl_new['token'], 'Anna')
+check(r_ok.get('ok') and ncount('SELECT COUNT(*) FROM qs_lines WHERE instance=? AND quantity=?', INST(125), shown) == 1,
+      f'En ny forhåndsvisning (med markør) gemmer præcis den viste sum ({shown})')
+
 for x in (db, db + '-wal', db + '-shm', db + '-journal'):
     try: os.remove(x)
     except OSError: pass

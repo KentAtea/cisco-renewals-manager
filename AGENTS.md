@@ -852,7 +852,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   efter kommaet giver en konflikt med årsag, aldrig en fejl, der afbryder filen; delrækkerne gemmes i `qs_line_parts`, kun
   tilføjelse) eller en konflikt
   (gemmes ikke, vises med feltforskelle). `qs.groups` er den eneste regel og bruges af forhåndsvisning, "Vis 25 grupper
-  mere" (`/api/qs/groups`, kun administrator, kun læsning) og Gem. Summen regnes kun af den nyeste fil (R5). Sum = 1 er
+  mere" (`/api/qs/groups`, kun administrator, kun læsning) og Gem. Summen regnes kun af den nyeste fil (R5). Den gemte
+  forhåndsvisning har beregningsmarkøren `qs.CALC`; en forhåndsvisning uden den eller med en anden (fra en ældre udgave) afvises
+  ved Gem (409) og "Vis flere" (410) – tæl `CALC` op, når en regel ændres, der kan give andre tal (review AFL-268-5). Sum = 1 er
   ingen kontrol; ingen sum på tværs af PYRR/FYRR; match mod Cisco og #214 Valg A er uændrede.
   **v1.44.0 (#185):** `Debitor Nummer` gemmes som særskilt QS-kildefelt (`debitor_no`) – kræves ikke, bruges aldrig til
   match eller kundekobling. Et nyt felt i `qs.HEADERS` tilføjes en eksisterende database i `qs._setup` (`ALTER TABLE … ADD

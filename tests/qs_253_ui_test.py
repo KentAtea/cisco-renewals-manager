@@ -81,6 +81,20 @@ check(st == 410 and g.get('stale'), f'Ukendt/for gammel forhåndsvisning: 410 ({
 st, g = call('GET', '/api/qs/groups?token=%s&kind=alt&offset=0' % p1['token'], profile=ADMIN)
 check(st == 400, f'Ukendt slags: 400 ({st})')
 call('POST', '/api/qs/cancel', {'token': p1['token']}, ADMIN)
+# Review AFL-268-5 (P2): en forhåndsvisning fra en ældre udgave (uden beregningsmarkør og _xnum) afvises af serveren
+st, pl = call('POST', '/api/pmc/import', headers={'X-Filename': 'QS.xlsx'}, body=BLOB, profile=ADMIN)
+with sqlite3.connect('renewals.db') as c:
+    payload = json.loads(c.execute('SELECT payload FROM qs_stage WHERE token=?', (pl['token'],)).fetchone()[0])
+    payload.pop('calc', None)
+    for r in payload['records']: r.pop('_xnum', None)
+    c.execute('UPDATE qs_stage SET payload=? WHERE token=?', (json.dumps(payload), pl['token']))
+st, g = call('GET', '/api/qs/groups?token=%s&kind=conflict&offset=25' % pl['token'], profile=ADMIN)
+check(st == 410 and 'ældre udgave' in g.get('error', ''), f'Ældre forhåndsvisning: "Vis 25 grupper mere" giver 410 ({st})')
+st, x = call('POST', '/api/qs/confirm', {'token': pl['token']}, ADMIN)
+check(st == 409 and x.get('stale') and 'ældre udgave' in x.get('error', ''), f'Ældre forhåndsvisning: Gem giver 409 forældet ({st})')
+st, ov = call('GET', '/api/qs/overview', profile=ADMIN)
+check(st == 200 and not ov.get('import'), 'Ældre forhåndsvisning: intet QS-data er gemt')
+call('POST', '/api/qs/cancel', {'token': pl['token']}, ADMIN)
 
 with sync_playwright() as p:
     br = p.chromium.launch(); pg = crm_login.browser_page(br, ADMIN, viewport={'width': 1400, 'height': 1000})

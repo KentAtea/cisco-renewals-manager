@@ -179,7 +179,8 @@ Indtil da er PMC-arket det eneste, der kan gøre en linje Fravalgt.
   - **Samme enhed og slutdato i flere rækker** (#253 + #254): rækker og grupper for ens gentagelser,
     Architecture-opdelinger og konflikter, regnestykket (rækker i filen → QS-linjer) og gruppekort med 25 grupper ad
     gangen. "Vis 25 grupper mere" (`/api/qs/groups`, kun administrator) læser den gemte forhåndsvisning og skriver intet.
-    Tallene i forhåndsvisningen = det, der gemmes (samme funktion).
+    Tallene i forhåndsvisningen = det, der gemmes (samme funktion). En forhåndsvisning lavet af en ældre udgave af
+    programmet (uden den rigtige beregningsmarkør `qs.CALC`) afvises ved Gem og "Vis flere" – indlæs filen igen.
   - "Anden fornyelsesperiode end Ciscos nuværende" (ejerens ja 06-11-2026, kun tekst): eksemplerne forklarer
     "Tidligere fornyelse (PYRR): QS <dato> · Cisco <dato>." / "Senere fornyelse (FYRR): …". Tilstand og tal er uændrede.
 - **Forældet forhåndsvisning:**
