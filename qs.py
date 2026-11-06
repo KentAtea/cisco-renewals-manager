@@ -450,11 +450,20 @@ def _fp(c):
 def _existing(c):
     cols = ['id', 'uid', 'ident', 'end_iso', 'last_import'] + FIELDS
     by_uid, by_ident = {}, collections.defaultdict(list)
+    legacy = collections.defaultdict(list)
     for r in c.execute(f'SELECT {",".join(cols)} FROM qs_lines'):
         d = _clean(dict(zip(cols, r)))   # #252: et gemt "-" er tomt (en ny værdi i filen er så en ændring, en tom celle ikke)
         by_uid[d['uid']] = d
-        if d['ident']:
-            by_ident[d['ident']].append(d)
+        # #252 (review AFL-263-2 / Codex): en linje gemt før reglen med fx InstansId "-" har nøglen "I:-#…". Opslagsnøglen
+        # regnes af de rensede felter (kun i hukommelsen – den gemte nøgle omskrives ikke her), så genimporten finder linjen.
+        ident = ident_of(d)
+        if ident:
+            by_ident[ident].append(d)
+        if ident != (d['ident'] or '') and ident:
+            legacy[ident + '#' + (d['end_iso'] or '')].append(d)
+    for u, ds in legacy.items():
+        if u not in by_uid and len(ds) == 1:   # kun entydigt – ellers ingen præcis nøgle (som i _find: intet gættes)
+            by_uid[u] = ds[0]
     return by_uid, by_ident
 
 
@@ -578,7 +587,7 @@ def _plan(c, records, canon):
     counts['duplicate_rows'] = sum(len(d['rows']) for d in dups if not d['same'])
     counts['duplicate_same'] = sum(len(d['rows']) - 1 for d in dups if d['same'])
     plan_uids = {p['old_id'] for p in plan if p['old_id']}
-    counts['not_in_file'] = len([1 for d in by_uid.values() if d['id'] not in plan_uids])
+    counts['not_in_file'] = len({d['id'] for d in by_uid.values() if d['id'] not in plan_uids})   # #252: en linje kan stå under to nøgler
     return plan, dict(counts), dict(ex), [d for d in dups if not d['same']][:EXAMPLES]
 
 

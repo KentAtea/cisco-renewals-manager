@@ -584,8 +584,9 @@ def _where(filters,imp_id,mapping,skip_col=None):
  q=str(filters.get('q','')).strip()[:120]
  if q:
   qn=''.join(ch for ch in q.casefold() if ch not in '- ')
-  norm=[f"instr(replace(replace(lower({col}),'-',''),' ',''),?)>0" for col in ('serial','instance')] if len(qn)>=4 else []
-  where.append('('+' OR '.join([f'instr(UNICODE_CASEFOLD({col}), ?) > 0' for col in ['customer','product','serial','instance','description','offer']]+norm)+')');params.extend([q.casefold()]*6+[qn]*len(norm))
+  # #252 (review AFL-263-2, P3): søgningen læser de samme rensede værdier, som vises (en gemt "N/A" er et tomt felt)
+  norm=[f"instr(replace(replace(lower(BLANK({col})),'-',''),' ',''),?)>0" for col in ('serial','instance')] if len(qn)>=4 else []
+  where.append('('+' OR '.join([f'instr(UNICODE_CASEFOLD(BLANK({col})), ?) > 0' for col in ['customer','product','serial','instance','description','offer']]+norm)+')');params.extend([q.casefold()]*6+[qn]*len(norm))
  owner=str(filters.get('owner','')).strip()[:120]
  if owner:
   equivalents=[key for key,val in mapping.items() if val==owner]

@@ -16,6 +16,9 @@ ugyldige datoer giver stadig fejl. CCW-R er ikke omfattet.
      linjeoplysninger og Kundematch – intet omskrives.
   8  En forhåndsvisning gemt før reglen (qs_stage) bekræftes efter reglen.
   9  Dubletter i QS-filen: en række med "-" og en med tom celle er ens (ingen konflikt).
+ 10  Review AFL-263-2/Codex: PMC-assistenten i den gamle PMC-tilstand, PMC-arkets fritekstsøgning, en gemt QS-linje med
+     InstansId "-" genkendes ved genimport (ingen dublet; tvetydigt = ingen præcis nøgle), og overblikket bygges om én gang
+     efter opdateringen (ny regelversion i kontrolnøglen).
 Uden server. Kun opdigtede data (TESTKUNDE …, Anna/Bo/Carl). Fast dato. Kør fra repo-roden: python tests/tommarkoer_252_test.py"""
 import os, sys, io, json, sqlite3, datetime
 from pathlib import Path
@@ -24,7 +27,7 @@ sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
 import fixed_today
 T = fixed_today.install('2026-11-16')
 import openpyxl, xlsxwriter
-import app, ccwr_lines, pmc, renewal, qs, statuses, debitors, navstate, activity, blanks
+import app, ccwr_lines, pmc, renewal, qs, statuses, debitors, navstate, activity, blanks, pmc_assistant
 
 os.makedirs('tdb', exist_ok=True)
 DB = os.path.abspath('tdb/tommarkoer_252.db')
@@ -264,6 +267,55 @@ print('9  Dubletter i QS-filen:')
 p4 = qs.preview(DB, qs_file([qs_row(4, **{'[N Item End Date]': '-'}), qs_row(4, **{'[N Item End Date]': ''})]), 'qs4.xlsx', 'Anna')
 check(p4['counts']['duplicate_rows'] == 0 and p4['counts']['duplicate_same'] == 1, f'"-" og tom celle er ens – ingen konflikt ({p4["counts"]["duplicate_rows"]}, {p4["counts"]["duplicate_same"]})')
 qs.cancel(DB, p4['token'])
+
+print('10 Review AFL-263-2 og Codex:')
+fresh()
+pmc_import([pmc_row(n) for n in range(1, 7)])
+with sqlite3.connect(DB) as c:   # gemt ark fra før reglen
+    c.execute("UPDATE pmc_rows SET owner='-',customer='N/A',customer_status='--' WHERE instance IN (?,?)", (INST(1), INST(2)))
+    c.execute("UPDATE pmc_rows SET description='N/A' WHERE instance=?", (INST(3),))
+renewal.set_switch_date(DB, '2099-01-01')   # den gamle PMC-tilstand (Fornyelsesoverblikket ikke aktivt)
+a = pmc_assistant.ask(DB, 'hvad er ikke booket for hele teamet')
+names = [r['customer'] for r in a['rows']]
+check(a['count'] == 6 and a['customers'] == 2 and 'N/A' not in names, f'PMC-assistenten: gemt "N/A"/"-" er hverken kunde eller ansvarlig, og "--" tæller som ikke booket ({a["count"]}, {names})')
+a2 = pmc_assistant.ask(DB, 'hvad er ikke booket agent -')
+check('ansvarlig: -' not in a2['answer'], 'PMC-assistenten: "-" kan ikke vælges som ansvarlig')
+renewal.set_switch_date(DB, '2026-10-01')
+hits = pmc.search(DB, {'q': 'N/A', 'all': '1'})['total']
+check(hits == 0 and pmc.search(DB, {'q': 'TESTKUNDE MARKØR', 'all': '1'})['total'] == 4,
+      f'PMC-arkets fritekstsøgning finder ikke gemte markører (søgning og visning er enige: {hits})')
+# QS-linje gemt før reglen med InstansId "-": nøglen er "I:-#…"
+pmc_import([pmc_row(n) for n in range(1, 13)])
+p5 = qs.preview(DB, qs_file([qs_row(1)]), 'q5.xlsx', 'Anna'); qs.confirm(DB, p5['token'], 'Anna')
+with sqlite3.connect(DB) as c:
+    c.execute("UPDATE qs_lines SET instance='-',ident='I:-',uid=? WHERE instance=?", ('I:-#' + END[1].isoformat(), INST(1)))
+n0 = q('SELECT COUNT(*) FROM qs_lines')[0][0]
+p6 = qs.preview(DB, qs_file([qs_row(1, InstansId='')]), 'q6.xlsx', 'Anna')
+check(p6['counts']['new'] == 0 and p6['counts']['unchanged'] == 1 and p6['counts']['not_in_file'] == 0,
+      f'Gemt linje med InstansId "-" genkendes på serienummeret ({ {k: p6["counts"][k] for k in ("new","unchanged","not_in_file")} })')
+qs.confirm(DB, p6['token'], 'Anna')
+check(q('SELECT COUNT(*) FROM qs_lines')[0][0] == n0 and q("SELECT instance FROM qs_lines WHERE serial=?", SER(1)) == [('-',)],
+      'Ingen dublet, og den gemte linje er ikke slettet eller omskrevet (instans "-" står der stadig)')
+p6b = qs.preview(DB, qs_file([qs_row(1, InstansId='')]), 'q6b.xlsx', 'Anna'); qs.cancel(DB, p6b['token'])
+check(p6b['counts']['new'] == 0, 'Også ved næste genimport')
+with sqlite3.connect(DB) as c:   # to gemte linjer, som begge renses til samme enhed og periode -> tvetydigt
+    c.execute("INSERT INTO qs_lines(uid,ident,end_iso,instance,serial,product,d_item_end,first_import,last_import) VALUES(?,?,?,?,?,?,?,1,1)",
+              ('I:N/A#' + END[2].isoformat(), 'I:N/A', END[2].isoformat(), 'N/A', SER(2), 'C9300-48P', END[2].isoformat()))
+    c.execute("INSERT INTO qs_lines(uid,ident,end_iso,instance,serial,product,d_item_end,first_import,last_import) VALUES(?,?,?,?,?,?,?,1,1)",
+              ('I:--#' + END[2].isoformat(), 'I:--', END[2].isoformat(), '--', SER(2), 'C9300-48P', END[2].isoformat()))
+p7 = qs.preview(DB, qs_file([qs_row(2, InstansId='')]), 'q7.xlsx', 'Anna'); qs.cancel(DB, p7['token'])
+check(p7['counts']['new'] == 1, f'To gemte linjer passer: ingen gættes – linjen gemmes som ny, de gamle røres ikke ({p7["counts"]["new"]})')
+# Regelversionen: et overblik bygget af den forrige version bygges om én gang uden force
+fresh()
+pmc_import([pmc_row(n) for n in range(1, 4)])
+with sqlite3.connect(DB) as c:
+    c.execute("UPDATE pmc_rows SET owner='-' WHERE instance=?", (INST(1),))
+    c.execute("UPDATE renewal_rows SET owner='-' WHERE instance=?", (INST(1),))   # som bygget af den forrige version
+    fp = c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone()[0]
+    c.execute("UPDATE renewal_meta SET v=? WHERE k='fp'", ('v11|' + fp.split('|', 1)[1],))
+check(fp.startswith('v12|'), f'Kontrolnøglen har den nye regelversion ({fp[:4]})')
+renewal.rebuild(DB)
+check(q("SELECT owner FROM renewal_rows WHERE instance=?", INST(1))[0][0] != '-', 'Et overblik fra den forrige version bygges om ved næste almindelige ombygning')
 
 print()
 if fails:

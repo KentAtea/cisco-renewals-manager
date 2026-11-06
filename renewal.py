@@ -105,7 +105,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v11|' + '|'.join(parts)  # v11 (#229): nye kolonner card_key/owner_auto -> bygges om én gang
+    return 'v12|' + '|'.join(parts)  # v12 (#252): tommarkører læses som tomme -> bygges om én gang (v11: #229)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
