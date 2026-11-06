@@ -544,9 +544,13 @@ def _cmp_val(f, v):
     return v
 
 
+NUM_DIGITS = 30   # teknisk grænse (P2-1, AFL-268-2): højst 30 cifre før og 30 efter kommaet i et antal/beløb, der lægges sammen
+
+
 def _num(v):
     """Decimaltal (eksakt) for et antal/beløb fra filen; None, hvis det ikke kan læses som tal (også en tom celle).
-    Excel gemmer højst 15 betydende cifre – en rest som 0.55000000000000004 afrundes derfor til 0.55."""
+    Excel gemmer højst 15 betydende cifre – en rest som 0.55000000000000004 afrundes derfor til 0.55.
+    Et tal uden for NUM_DIGITS (fx 1e400) returneres uændret; `_num_ok` afgør, om det kan lægges sammen."""
     s = str(v or '').strip().replace('\u00a0', '').replace(' ', '')
     if not s:
         return None
@@ -556,14 +560,23 @@ def _num(v):
         s = s.replace(',', '.')
     if not re.fullmatch(r'[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?', s):
         return None
-    d = decimal.Decimal(s)
-    if len(d.as_tuple().digits) > 15:
-        d = decimal.Context(prec=15).create_decimal(d)
-        if d == d.to_integral_value():
-            d = d.quantize(decimal.Decimal(1))
-        else:
-            d = d.normalize()
+    try:
+        d = decimal.Decimal(s)
+    except (decimal.DecimalException, ValueError):
+        return None
+    if len(d.as_tuple().digits) > 15 and _num_ok(d):
+        # Lokal præcision: beregningen afhænger aldrig af Decimals standard (28 cifre) og kan ikke afbryde importen.
+        with decimal.localcontext(decimal.Context(prec=2 * NUM_DIGITS + 2)):
+            d = decimal.Context(prec=15).create_decimal(d)
+            d = d.quantize(decimal.Decimal(1)) if d == d.to_integral_value() else d.normalize()
     return d
+
+
+def _num_ok(d):
+    """Kan tallet lægges sammen eksakt? Højst NUM_DIGITS cifre før og efter kommaet (0 tæller altid med)."""
+    if d is None or not d.is_finite():
+        return False
+    return d.is_zero() or (d.adjusted() < NUM_DIGITS and _places(d) <= NUM_DIGITS)
 
 
 def _places(d):
@@ -572,11 +585,17 @@ def _places(d):
 
 
 def _sum(values):
-    """Eksakt sum af tekstværdier ('' når alle er tomme). Antal decimaler = den værdi, der har flest (designspec 7)."""
+    """Eksakt sum af tekstværdier ('' når alle er tomme). Antal decimaler = den værdi, der har flest (designspec 7).
+    Regnes med en lokal præcision, der rækker til alle tal inden for NUM_DIGITS og alle delrækker – intet afrundes.
+    Et tal, der ikke kan læses eller er uden for grænsen, giver ValueError (gruppen bliver en konflikt, se `groups`)."""
     nums = [_num(v) for v in values]
-    total = sum(nums, decimal.Decimal(0))
+    if not all(_num_ok(d) for d in nums):
+        raise ValueError('tal uden for grænsen')
     places = max(_places(d) for d in nums)
-    return format(total.quantize(decimal.Decimal(1).scaleb(-places)), 'f')
+    with decimal.localcontext(decimal.Context(prec=2 * NUM_DIGITS + len(str(len(nums))) + 2, traps=[
+            decimal.InvalidOperation, decimal.Inexact, decimal.Overflow, decimal.DivisionByZero])):
+        total = sum(nums, decimal.Decimal(0))
+        return format(total.quantize(decimal.Decimal(1).scaleb(-places)), 'f')
 
 
 def _and(names):
@@ -618,6 +637,11 @@ def _judge(recs):
         bad = [r['row_number'] for r in recs if _num(r[f]) is None]
         if bad:
             why.append((f'{HEADERS[f]} kan ikke læses som tal i {_rows_txt(bad)}. Rækkerne kan derfor ikke lægges sammen.', [f]))
+            continue
+        big = [r['row_number'] for r in recs if not _num_ok(_num(r[f]))]
+        if big:
+            why.append((f'{HEADERS[f]} er for stort eller har for mange decimaler i {_rows_txt(big)} (højst {NUM_DIGITS} cifre før '
+                        f'og {NUM_DIGITS} efter kommaet). Rækkerne kan derfor ikke lægges sammen.', [f]))
     for _, fs in why:
         marked.update(fs)
     return ('conflict' if why else 'split'), diff, why, marked
@@ -642,8 +666,15 @@ def groups(records):
         elif kind == 'split':
             rec = dict(recs[0])
             rec['architecture'] = ''   # ingen række vælges: Architecture står på delrækkerne (en tom værdi overskriver intet)
-            for f in SPLIT_SUM:
-                rec[f] = _sum([r[f] for r in recs]) if any(str(r[f]).strip() for r in recs) else ''
+            try:
+                for f in SPLIT_SUM:
+                    rec[f] = _sum([r[f] for r in recs]) if any(str(r[f]).strip() for r in recs) else ''
+            except (ValueError, ArithmeticError):
+                # Sikkerhedsnet: en sum, der ikke kan regnes eksakt, gør kun denne gruppe til en konflikt – resten af filen behandles.
+                g.update(kind='conflict', why=[('Quantity og [Adjusted Opportunity] kan ikke lægges sammen eksakt.', list(SPLIT_SUM))],
+                         marked=set(SPLIT_SUM))
+                out.append(g)
+                continue
             g['rec'] = rec
             g['parts'] = [{'row_number': r['row_number'], 'architecture': r['architecture'], 'quantity': r['quantity'],
                            'adj_opportunity': r['adj_opportunity'], 'source_table': r['source_table']} for r in recs]
@@ -694,7 +725,9 @@ def _card(g, colpos):
         for f in shown:
             if f in SPLIT_SUM and str(r[f]).strip():
                 d = _num(r[f])
-                cell['n'][f] = format(d, 'f') if d is not None else None
+                cell['n'][f] = format(d, 'f') if _num_ok(d) else None   # uden for grænsen: vises som i filen (aldrig 400 nuller)
+                if d is not None and not _num_ok(d):
+                    cell.setdefault('big', []).append(f)
         a = str(r['architecture']).strip()
         if g['kind'] == 'conflict' and 'architecture' in shown and a and twice[a] > 1:
             cell['twice'] = twice[a]

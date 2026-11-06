@@ -60,7 +60,7 @@ ROWS = [q(1), q(1),                                                             
         q(2, Architecture='SYNTH-0', Quantity=0.55, **{'[Adjusted Opportunity]': 55}), q(2, Architecture='SYNTH-1', Quantity=0.36, **{'[Adjusted Opportunity]': 36}),
         q(2, Architecture='SYNTH-2', Quantity=0.08, **{'[Adjusted Opportunity]': 8}), q(2, Architecture='SYNTH-3', Quantity=0.01, **{'[Adjusted Opportunity]': 1234.5}),
         q(3, **{'Service Ansvarlig': '<b>Anna</b>'}), q(3, **{'Service Ansvarlig': ''}),     # konflikt: HTML og (tom)  (rækker 8–9)
-        q(4, Architecture='SYNTH-0', Quantity='abc'), q(4, Architecture='SYNTH-1')]          # konflikt: ikke et tal (rækker 10–11)
+        q(4, Architecture='SYNTH-0', Quantity='abc'), q(4, Architecture='SYNTH-1', Quantity='1e400')]   # konflikt: ikke et tal + for stort tal (rækker 10–11, P2-1)
 ROWS += [q(5, Architecture='SYNTH-0', Quantity=k) for k in range(1, 23)]                    # konflikt med 22 rækker (Vis alle 22 rækker)
 ROWS += [r for n in range(6, 33) for r in (q(n, **{'Service Ansvarlig': 'Anna'}), q(n, **{'Service Ansvarlig': 'Bo'}))]   # 27 konflikter mere
 ROWS += [q(40)]
@@ -125,6 +125,8 @@ with sync_playwright() as p:
     check(c3.get_attribute('role') == 'group' and c3.locator('caption').count() == 1, 'Kortet er role="group" med en skjult caption')
     c4 = reg.locator('[data-qs253-card]').filter(has_text='Rækkerne 10 og 11 i filen').first
     check('abc' in c4.inner_text() and 'ikke et tal' in c4.inner_text() and 'kan ikke læses som tal i række 10' in c4.inner_text(), '"ikke et tal" under værdien og årsagen')
+    check('1e400' in c4.inner_text() and 'for stort tal' in c4.inner_text() and '0000000000' not in c4.inner_text(),
+          '"for stort tal" under et tal uden for grænsen – vist som i filen, ingen lange nulrækker (P2-1)')
     c5 = reg.locator('[data-qs253-card]').filter(has_text='(22 rækker)').first
     check(c5.count() == 0, 'Sammenhængende rækker skrives som interval (ikke "… (22 rækker)")')
     c5 = reg.locator('[data-qs253-card]').filter(has_text='Rækkerne 12–33 i filen').first

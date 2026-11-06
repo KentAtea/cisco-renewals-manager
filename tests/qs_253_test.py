@@ -285,6 +285,52 @@ pn = preview(qs_file([q(19), q(20)]))
 check(all(pn['counts'][k] == 0 for k in ('same_groups', 'split_groups', 'conflict_groups')) and pn['counts']['single_rows'] == 2,
       'Hver enhed og slutdato står kun én gang: alle grupper = 0')
 
+print('11) Meget store/små tal (P2-1, AFL-268-2): eksakt sum eller forståelig konflikt – resten af filen behandles:')
+check(qs._sum(['1', '1e-28']) == '1.0000000000000000000000000001' and qs._sum(['1e28', '1']) == '10000000000000000000000000001',
+      'Eksakt sum uden afrunding: 1 + 1e-28 og 1e28 + 1')
+check(qs._num('1e400') is not None and not qs._num_ok(qs._num('1e400')) and qs._num_ok(qs._num('1e-30')) and not qs._num_ok(qs._num('1e-31')),
+      f'Eksplicit grænse: højst {qs.NUM_DIGITS} cifre før og efter kommaet')
+try: qs._sum(['1', '1e400']); check(False, 'Sum uden for grænsen afvises kontrolleret')
+except ValueError: check(True, 'Sum uden for grænsen giver ValueError (ikke decimal.InvalidOperation)')
+EXT = [q(81, arch='SYNTH-A', qty=1, adj=1), q(81, arch='SYNTH-B', qty=1e-28, adj=1),          # 81 lille tal -> eksakt opdeling
+       q(82, arch='SYNTH-A', qty=1e28, adj=1), q(82, arch='SYNTH-B', qty=1, adj=1),             # 82 stort tal -> eksakt opdeling
+       q(83, arch='SYNTH-A', qty=1, adj='1e400'), q(83, arch='SYNTH-B', qty=1, adj=1),          # 83 uden for grænsen -> konflikt
+       q(84, arch='SYNTH-A', qty='1e-999999999', adj=1), q(84, arch='SYNTH-B', qty=1, adj=1),   # 84 ekstremt lille -> konflikt
+       q(85)]                                                                                   # 85 almindelig række ved siden af
+EXT += [r for n in range(86, 112) for r in (q(n, owner='Anna'), q(n, owner='Bo'))]             # 26 konflikter -> 83/84 på side 2
+pe = preview(qs_file(EXT), 'ekstrem.xlsx')
+ce = pe['counts']
+check((ce['split_groups'], ce['conflict_groups'], ce['single_rows']) == (2, 28, 1),
+      f"Forhåndsvisningen afbrydes ikke: 2 opdelinger, 28 konflikter, 1 almindelig række ({ce['split_groups']}, {ce['conflict_groups']}, {ce['single_rows']})")
+spl = all_cards(pe, 'split'); cfl = all_cards(pe, 'conflict')
+s81, s82 = card_for(spl, INST(81)), card_for(spl, INST(82))
+check(s81 and s81['sum']['quantity'] == '1.0000000000000000000000000001' and s82 and s82['sum']['quantity'] == '10000000000000000000000000001',
+      f"Summerne er eksakte ({s81 and s81['sum']}, {s82 and s82['sum']})")
+c83, c84 = card_for(cfl, INST(83)), card_for(cfl, INST(84))
+check(c83 and c83['why'] == [f'[Adjusted Opportunity] er for stort eller har for mange decimaler i række 6 (højst {qs.NUM_DIGITS} cifre før og '
+                             f'{qs.NUM_DIGITS} efter kommaet). Rækkerne kan derfor ikke lægges sammen.'],
+      f"Uden for grænsen: forståelig konflikt ({c83 and c83['why']})")
+check(c84 and 'for stort eller har for mange decimaler i række 8' in c84['why'][0], f"Ekstremt lille tal: konflikt ({c84 and c84['why']})")
+x83 = next((x for x in c83['cells'] if x['row'] == 6), {}) if c83 else {}
+check(x83.get('n', {}).get('adj_opportunity', 1) is None and x83.get('big') == ['adj_opportunity'] and x83['v']['adj_opportunity'] == '1e400',
+      'Gruppekortet viser tallet som i filen og mærker det "for stort tal" (ingen 400 nuller)')
+check(pe['groups']['conflict']['total'] == 28 and c83 and c84, '"Vis 25 grupper mere" (stage_groups) giver samme konflikter uden fejl')
+re_ = qs.confirm(db, pe['token'], 'Anna')
+check({k: re_['counts'][k] for k in qs.COUNT_KEYS} == {k: ce.get(k, 0) for k in qs.COUNT_KEYS}, 'Gem: tallene = forhåndsvisningen')
+with sqlite3.connect(db) as c:
+    sv = {r[0]: r[1:] for r in c.execute('SELECT instance,quantity,adj_opportunity FROM qs_lines WHERE instance IN (?,?,?,?,?)',
+                                         (INST(81), INST(82), INST(83), INST(84), INST(85)))}
+check(sv.get(INST(81)) == ('1.0000000000000000000000000001', '2') and sv.get(INST(82)) == ('10000000000000000000000000001', '2')
+      and INST(85) in sv and INST(83) not in sv and INST(84) not in sv,
+      f'Gem: eksakte summer og den almindelige række er gemt; konflikterne er ikke ({sorted(sv)})')
+pe2 = preview(qs_file(EXT), 'ekstrem.xlsx')
+check((pe2['counts']['new'], pe2['counts']['changed']) == (0, 0) and pe2['counts']['conflict_groups'] == 28,
+      f"Genimport af samme fil: 0 nye, 0 ændrede, samme konflikter ({pe2['counts']['new']}, {pe2['counts']['changed']})")
+qs.confirm(db, pe2['token'], 'Anna')
+with sqlite3.connect(db) as c:
+    q81 = c.execute('SELECT quantity FROM qs_lines WHERE instance=?', (INST(81),)).fetchone()[0]
+check(q81 == '1.0000000000000000000000000001', 'Genimport: summen er ikke lagt oven i den tidligere')
+
 for x in (db, db + '-wal', db + '-shm', db + '-journal'):
     try: os.remove(x)
     except OSError: pass

@@ -102,11 +102,14 @@ og bedste række.
   - **Architecture-opdeling:** kun Architecture, Quantity og [Adjusted Opportunity] er forskellige (listen står ét sted:
     `qs.SPLIT_VARY`), hver række har sin egen udfyldte Architecture, og Quantity/[Adjusted Opportunity] kan læses som
     tal → én samlet QS-linje. Quantity og [Adjusted Opportunity] er summen af delrækkerne (eksakte decimaltal; antal
-    decimaler = den delrække med flest). Architecture sættes ikke på den samlede linje (ingen række vælges).
-    Delrækkerne gemmes uændret i `qs_line_parts`.
+    decimaler = den delrække med flest; regnet med egen præcision, så intet afrundes). Architecture sættes ikke på den
+    samlede linje (ingen række vælges). Delrækkerne gemmes uændret i `qs_line_parts`.
+    Teknisk grænse (`qs.NUM_DIGITS`, review AFL-268-2): et tal med flere end 30 cifre før eller efter kommaet (fx 1e400)
+    lægges ikke sammen – gruppen bliver en konflikt med årsagen "… er for stort eller har for mange decimaler …", og resten
+    af filen behandles som normalt.
   - **Konflikt:** alt andet (fx forskellig TableName, ansvarlig, KAM, Servicetilstand, tilbudsnr., startdato,
     [N Item End Date], fornyelsesstatus eller debitornummer, samme Architecture flere gange, tom Architecture, eller et
-    antal/beløb, der ikke kan læses som tal). Gruppen gemmes ikke og giver ingen ansvarlig eller KAM. Forhåndsvisningen
+    antal/beløb, der ikke kan læses som tal eller er uden for grænsen). Gruppen gemmes ikke og giver ingen ansvarlig eller KAM. Forhåndsvisningen
     viser rækkenumrene, nøglen, årsagen og kun de felter, der er forskellige.
   - At Quantity summerer til 1, beviser intet og bruges ikke som kontrol (R3). PYRR og FYRR med hver sin slutdato er to
     grupper og to linjer – ingen sum på tværs (R6). Samme slutdato under PYRR og FYRR er en konflikt.

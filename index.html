@@ -7391,7 +7391,7 @@ function title(r){const n=r.length,contig=r.every((x,i)=>!i||x===r[i-1]+1);
 function rowsTxt(r){const n=r.length,contig=r.every((x,i)=>!i||x===r[i-1]+1);return n>2&&contig?r[0]+'–'+r[n-1]:n===2?r[0]+' og '+r[1]:r.length>6?r.slice(0,3).join(', ')+' … ('+n+')':r.join(', ')}
 function keyline(k){const a=[];if(k.instance)a.push('Instans '+k.instance);if(k.serial)a.push('Serie '+k.serial);if(k.product)a.push('Produkt '+k.product);if(k.end)a.push('Slut '+dmy(k.end));if(k.table)a.push('TableName '+k.table);return a.join(' · ')}
 function cell(f,c){const v=c.v[f.key];if(!String(v||'').trim())return '<span class="qs253-empty">(tom)</span>';let h;
- if(f.num){const n=c.n[f.key];h=n==null?esc(v)+'<small class="qs253-sub">ikke et tal</small>':esc(dec(n))}else h=esc(v);
+ if(f.num){const n=c.n[f.key];h=n==null?esc(v)+'<small class="qs253-sub">'+((c.big||[]).includes(f.key)?'for stort tal':'ikke et tal')+'</small>':esc(dec(n))}else h=esc(v);
  if(f.key==='architecture'&&c.twice)h+='<small class="qs253-sub">står '+c.twice+' gange</small>';return h}
 function body(c,all){return c.cells.slice(0,all?c.cells.length:MAXROWS).map(x=>'<tr><td>'+x.row+'</td>'+c.fields.map(f=>'<td'+(f.num?' class="num"':'')+'>'+cell(f,x)+'</td>').join('')+'</tr>').join('')}
 function card(c,kind,id){const t=title(c.rows),n=c.rows.length;
