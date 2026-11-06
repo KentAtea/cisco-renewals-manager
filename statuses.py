@@ -8,6 +8,7 @@ Vigtigt:
 * Kategorien Fravalgt er en STATUS. Den er ikke det samme som tabt omsætning.
 * Navisions "Fravalgt" (Servicetilstand) tæller i kategorien Fravalgt; kilden vises fortsat som Navision.
 """
+import blanks   # #252: tommarkører = tomt felt
 
 NONE, IN_PROGRESS, BOOKED_CAT, DECLINED = 'none', 'in_progress', 'booked', 'declined'
 LABELS = {NONE: 'Ikke behandlet', IN_PROGRESS: 'I gang', BOOKED_CAT: 'Booket', DECLINED: 'Fravalgt'}
@@ -61,7 +62,10 @@ def classify(status, nav_optout=False, offer='', treatment='', cisco=False):
     Den afledte status vises kun; den overskriver aldrig kildens status (PMC-arket/programmet)."""
     if nav_optout:
         return DECLINED, ''
-    st = str(status or '').strip()
+    # #252: "-", "--", "–" og "N/A" i PMC-arket/QS-filen er et tomt felt – også i en allerede gemt kundestatus og et
+    # gemt tilbudsnr. ("-" gav før afledt "Tilbud sendt")
+    st = str(blanks.clean(status) or '').strip()
+    offer = blanks.clean(offer)
     if st:
         if st in BOOKED:
             return BOOKED_CAT, ''

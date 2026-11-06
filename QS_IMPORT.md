@@ -16,6 +16,9 @@ overskrifter og ingen datarækker, så der er ikke læst kundedata.
   - Programmet læser Excel-datoer (tal) og tekstdatoer som `19-10-2026`, `19/10/2026` og `2026-10-19`, ligesom
     PMC-importen.
   - Ugyldige datoer markeres som fejl i linjen.
+- **Tommarkører (#252, ejerens beslutninger 05- og 06-11-2026):** `-`, `--`, `–` og `N/A` (uanset store/små bogstaver og
+  mellemrum) betyder en tom celle i alle felter – også datoer, Debitor Nummer, KAM og Tilbuds nr. En markør i et datofelt er
+  en manglende dato, ikke en ugyldig. En markør sletter aldrig en gemt værdi. Allerede gemte markører læses som tomme.
 - **Debitornummer:** findes ikke i filen fra 22-10-2026. Nyere QS-filer (ejerens tomme kopi 30-10-2026) har kolonnen
   `Debitor Nummer`. Fra v1.44.0 (#185) gemmes den som særskilt QS-felt, når den findes. Den kræves ikke, og der bygges
   ingen debitorkobling (afventer #58).

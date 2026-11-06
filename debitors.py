@@ -34,6 +34,7 @@ import sqlite3
 import threading
 
 import activity
+import blanks   # #252: tommarkører ("-", "--", "–", "N/A") = tomt felt
 import customers
 
 # Årsager i køen (designspec afsnit 4). Rækkefølgen er visningens vigtighed (ikke sortering – listen sorteres efter antal).
@@ -167,7 +168,13 @@ def name_key(name):
 
 
 def clean_no(v):
-    return str(v or '').strip()
+    """#252: "-", "--", "–" og "N/A" er intet debitornummer (før blev alle linjer uden debitor samlet som debitor "-")."""
+    return str(blanks.clean(str(v or '').strip()) or '')
+
+
+def clean_name(v):
+    """#252: et debitornavn, der kun er en tommarkør, er intet navn."""
+    return clean_no(v)
 
 
 # ---------------------------------------------------------------- lageret (aflæsning)
@@ -315,8 +322,9 @@ def primary_name(debs):
 
 def _obs(c):
     try:
-        return [r for r in c.execute("SELECT TRIM(COALESCE(debitor_no,'')),TRIM(COALESCE(debitor_name,'')),COALESCE(last_import,0) "
-                                     "FROM qs_lines") if r[0] or r[1]]
+        rows = [(clean_no(r[0]), clean_name(r[1]), r[2]) for r in c.execute(   # #252: gemt "-" = tomt
+            "SELECT TRIM(COALESCE(debitor_no,'')),TRIM(COALESCE(debitor_name,'')),COALESCE(last_import,0) FROM qs_lines")]
+        return [r for r in rows if r[0] or r[1]]
     except sqlite3.OperationalError:
         return []
 
@@ -639,7 +647,7 @@ def cached(db):
 def preview_counts(c, db, plan):
     """Tallene til QS-forhåndsvisningen: som om importen var gemt (samme regler som ved gemning)."""
     try:
-        cur = {r[0]: [r[1], r[2], r[3]] for r in c.execute(
+        cur = {r[0]: [clean_no(r[1]), clean_name(r[2]), r[3]] for r in c.execute(   # #252: gemt "-" = tomt
             "SELECT id,TRIM(COALESCE(debitor_no,'')),TRIM(COALESCE(debitor_name,'')),COALESCE(last_import,0) FROM qs_lines")}
         nxt = (c.execute('SELECT MAX(id) FROM qs_imports').fetchone()[0] or 0) + 1
     except sqlite3.OperationalError:
@@ -649,7 +657,7 @@ def preview_counts(c, db, plan):
     extra = []
     for p in plan:
         rec = p['rec']
-        no, name = str(rec.get('debitor_no') or '').strip(), str(rec.get('debitor_name') or '').strip()
+        no, name = clean_no(rec.get('debitor_no')), clean_name(rec.get('debitor_name'))   # #252
         if p.get('old_id') is not None and p['old_id'] in lines:
             o = lines[p['old_id']]
             o[0], o[1], o[2] = no or o[0], name or o[1], nxt   # en tom QS-celle sletter aldrig en gemt værdi

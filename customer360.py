@@ -1,5 +1,6 @@
 """Read-only 360-degree customer overview, linked to saved quote lines."""
 import sqlite3,json,io,zipfile,re
+import blanks   # #252
 from xml.sax.saxutils import escape
 
 def _norm(s):return ' '.join(str(s or '').strip().casefold().split())
@@ -14,7 +15,7 @@ def overview(db,customer,only_unquoted=False):
   c.row_factory=sqlite3.Row
   aliases=[customer]+[r[0] for r in c.execute('SELECT alias FROM customer_aliases WHERE customer=? COLLATE NOCASE',(customer,))]
   allowed={_norm(a) for a in aliases}
-  pmc_rows=[dict(x) for x in c.execute('SELECT id,customer,product,serial,instance,service,expiry,owner,offer,description FROM pmc_rows') if _norm(x['customer']) in allowed]
+  pmc_rows=[blanks.clean_dict(dict(x),skip=('id',)) for x in c.execute('SELECT id,customer,product,serial,instance,service,expiry,owner,offer,description FROM pmc_rows') if _norm(x['customer']) in allowed]   # #252
   subs=[dict(x) for x in c.execute('SELECT sub_id,customer,offer,agent,status,renewal,end FROM sub_rows') if _norm(x['customer']) in allowed]
   quote_rows=c.execute('SELECT id,name,draft,version,status,lines FROM quotes WHERE COALESCE(deleted,0)=0').fetchall()
   # Quote/customer match is mandatory. A serial number alone cannot connect two customers.

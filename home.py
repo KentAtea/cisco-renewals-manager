@@ -6,6 +6,7 @@ Licences have no amount: they are counted as lines, service lines carry the list
 import jokes
 import sqlite3, json, datetime, collections
 import pmc, subscriptions, ccwr_lines, navstate, eastate, fun, statuses
+import blanks   # #252
 
 # v1.24.0: fælles statuskategorier (statuses.py). LOST = kategorien Fravalgt (ikke tabt omsætning).
 BOOKED, LOST = statuses.BOOKED, statuses.LOST
@@ -200,7 +201,7 @@ def overview(db, args, allow=None, _basis=None):
         use_new = renewal.active(c)
         # #84 (v1.35.3): med Fornyelsesoverblikket (use_new) erstattes PMC-grundlaget længere nede af renewal.work_lines().
         # PMC-rækkerne og EA-opslaget over alle Cisco-linjer bruges da ikke og hentes ikke – resultatet er det samme.
-        rows = [dict(r) for r in c.execute('SELECT customer,product,expiry,owner,customer_status,opportunity,selection,instance,serial,service,offer FROM pmc_rows WHERE import_id=?', (imp['id'],))] if imp and not use_new else []
+        rows = [blanks.clean_dict(dict(r)) for r in c.execute('SELECT customer,product,expiry,owner,customer_status,opportunity,selection,instance,serial,service,offer FROM pmc_rows WHERE import_id=?', (imp['id'],))] if imp and not use_new else []   # #252
         owners = sorted({canon(r['owner']) for r in rows if str(r['owner'] or '').strip()} | set(names), key=str.casefold)
         try:
             quotes = [dict(r) for r in c.execute("SELECT id,name,draft,version,owner,status,created,archived,deleted,COALESCE(kind,'renewal') AS kind FROM quotes ORDER BY id DESC LIMIT 3000")]

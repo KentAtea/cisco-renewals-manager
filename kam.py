@@ -4,6 +4,7 @@ Local only. The workbook contains customer data and is marked INTERNAL – it is
 not for the customer. Scores are indications, never Cisco EA eligibility.
 """
 import sqlite3, datetime, io, re
+import blanks   # #252
 import ea_engine
 import navstate
 import qs
@@ -51,6 +52,7 @@ def _lines(db, key):
             latest = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
             if latest:
                 for r in c.execute('SELECT instance,serial,owner,kam,customer_status,opportunity FROM pmc_rows WHERE import_id=?', (latest,)):
+                    r = blanks.clean_dict(dict(r))   # #252: gemt "-" = tomt felt
                     for k in (('I', (r['instance'] or '').strip().upper()), ('S', (r['serial'] or '').strip().upper())):
                         if k[1] and k not in pmc:
                             pmc[k] = dict(r)
