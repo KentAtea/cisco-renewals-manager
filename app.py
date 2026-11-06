@@ -792,29 +792,35 @@ def preview_xlsx(data):
   initials=match.group(1).upper() if match else ''
   with zipfile.ZipFile(io.BytesIO(data)) as z:
    root=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
-   customers_found=set()
+   # AFL-273-2 (P2): slutkunderne læses fra de linjer, der kan importeres (samme linjer som /api/import og import_scope) –
+   # et navn, der kun står på rækker med antal 0, kan derfor hverken vælges eller udløse et unødvendigt valg.
+   customers_found={x['end_customer'] for x in lines if x.get('end_customer')}
    ids_found=set()
    for row in root.findall('.//x:sheetData/x:row',NS):
     if int(row.attrib.get('r','0'))<=27:continue
     for cell in row.findall('x:c',NS):
      ref=cell.attrib.get('r','');col=''.join(k for k in ref if k.isalpha())
-     if col not in ('AE','AD'):continue
+     if col!='AD':continue
      v=cell.find('x:v',NS);inline=cell.find('x:is',NS)
      value=v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
      if cell.attrib.get('t')=='s' and value:value=strings[int(value)]
-     if col=='AE' and value.strip():customers_found.add(value.strip())
-     if col=='AD' and value.strip():ids_found.add(value.strip())
+     if value.strip():ids_found.add(value.strip())
   raw_customer=next(iter(customers_found)) if len(customers_found)==1 else ''
   resolved=customers.resolve(DB,raw_customer) if raw_customer else {'customer':'','status':'missing','candidates':[]}
   if len(customers_found)>1:resolved={'customer':'','status':'multiple','candidates':sorted(customers_found)}
   ci=getattr(lines,'customer_info',None) or {}   # #272: antal linjer pr. slutkunde og fælles koncern (GU)
+  top_pp=ccwr_date(fields.get('price protection',''))
+  line_pp=[x['price_protection'] for x in lines if x.get('price_protection')]
   return {'customer_raw':raw_customer,'customer_status':resolved['status'],'customer_candidates':resolved['candidates'],'customer_ids':sorted(ids_found),
           'customer_counts':{c:(ci.get('counts') or {}).get(c,0) for c in customers_found},'customer_group':ci.get('group'),
           'lines_count':len(lines),'quote_number':fields.get('quote number',''),
           'quote_name':fields.get('quote name',''),'created_by':creator,
           'creator_initials':initials,'currency':fields.get('quote currency',''),
           'customer':resolved['customer'],'navision_draft':'',
-          'price_protection':ccwr_date(fields.get('price protection','')) or min([x['price_protection'] for x in lines if x.get('price_protection')] or ['']),
+          'price_protection':top_pp or min(line_pp or ['']),
+          # AFL-273-2 (P1): koncernvalget tager alle linjer med – derfor den tidligste dato af topfeltet og alle linjerne,
+          # så tilbuddets gyldighed aldrig bliver længere end beskyttelsen på en af linjerne. Enkeltkunde er uændret.
+          'price_protection_group':min([d for d in [top_pp]+line_pp if d] or ['']),
           'price_protection_by_customer':{c:min([x['price_protection'] for x in lines if x.get('end_customer')==c and x.get('price_protection')] or ['']) for c in customers_found},
           'notes':['Kundenavn aflæses fra End Customer Name (kolonne AE). Kontrollér kunden og udfyld Navision-kladdenummer manuelt.']}
 

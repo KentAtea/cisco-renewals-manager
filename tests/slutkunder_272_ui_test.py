@@ -27,6 +27,10 @@ RAW_SAME = ccwr(SAME)
 RAW_DIFF = ccwr([(A, '700001', G, 1, '05-Mar-2030'), (B_, '700009', 'TESTKONCERN ANDEN A/S', 1, '05-Mar-2030'),
                  (B_, '700009', 'TESTKONCERN ANDEN A/S', 1, '05-Mar-2030')])
 open(F_SAME, 'wb').write(RAW_SAME); open(F_DIFF, 'wb').write(RAW_DIFF)
+# AFL-273-2: topfelt senere end en linje (P1) og et navn kun på en linje med antal 0 (P2)
+F_TOP = os.path.abspath('tdb/slutkunder_272_top.xlsx')
+RAW_TOP = ccwr(SAME + [('TESTKUNDE NUL', '700001', G, 0, '')], pp_top='10-Mar-2030')
+open(F_TOP, 'wb').write(RAW_TOP)
 
 print('1) Serveren:')
 st, pv = crm_login.call('POST', '/api/preview-import', body=RAW_SAME, headers={'Content-Type': 'application/octet-stream'})
@@ -82,6 +86,17 @@ with sync_playwright() as p:
     check(f'5 servicelinjer importeret for alle 3 slutkunder i koncernen {G}' in msg, f'Kvitteringen ({msg[:120]})')
     src = pg.evaluate('source.map(x=>x.end_customer)')
     check(len(src) == 5 and sorted(set(src)) == sorted([A, B_, C]), f'Tilbuddet har alle linjer med hver sin slutkunde ({src})')
+    # AFL-273-2: topfelt 10.03.2030 og en linje 20.01.2030 – koncernvalget foreslår den tidligste; enkeltkunde som før.
+    # Et navn kun på en linje med antal 0 står ikke i valglisten.
+    pg.evaluate('newQuote()'); pg.wait_for_timeout(500)
+    pg.set_input_files('#file', F_TOP); pg.wait_for_selector(PICK, timeout=15000)
+    vals = pg.eval_on_selector_all(PICK + ' option', 'o=>o.map(e=>e.value)')
+    check(vals == ['', 'gu:id:700001', 'ec:' + A, 'ec:' + B_, 'ec:' + C], f'Kun navne med importerbare linjer i valglisten ({vals})')
+    pg.select_option(PICK, 'gu:id:700001'); pg.wait_for_timeout(300)
+    check(pg.input_value('#price_protection') == '2030-01-20',
+          f'Koncernvalget med topfelt: tidligste dato ({pg.input_value("#price_protection")})')
+    pg.select_option(PICK, 'ec:' + A); pg.wait_for_timeout(300)
+    check(pg.input_value('#price_protection') == '2030-03-05', f'Enkeltkunde: dato som før ({pg.input_value("#price_protection")})')
     # Ny fil: valget nulstilles; flere GU'er = intet koncernvalg, ét navn = kun dets linjer
     pg.evaluate('newQuote()'); pg.wait_for_timeout(500)
     check(pg.evaluate('chosenEndGroup') == '', 'Nyt tilbud nulstiller koncernvalget')

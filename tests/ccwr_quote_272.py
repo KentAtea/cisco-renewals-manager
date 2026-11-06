@@ -8,10 +8,12 @@ STD = {0: 'Product Number', 1: 'Product Description', 3: 'PAK/Serial Number', 4:
        9: 'Service Level', 16: 'Start Date', 17: 'End Date', 18: 'Quantity', 25: 'Extended Net Price', 29: 'End Customer ID',
        30: 'End Customer Name', 35: 'Line Type', 68: 'Price Protection Expiry Date'}
 
-def ccwr(rows, gid_col=27, gname_col=28, gid_head='End Customer GU ID', gname_head='End Customer GU Name'):
-    """Opdigtet CCW-R-tilbudsfil. rows: (slutkunde, gu_id, gu_navn, antal, price protection)."""
+def ccwr(rows, gid_col=27, gname_col=28, gid_head='End Customer GU ID', gname_head='End Customer GU Name', pp_top=''):
+    """Opdigtet CCW-R-tilbudsfil. rows: (slutkunde, gu_id, gu_navn, antal, price protection).
+    pp_top: Price Protection i filens topfelt (række 3, B/C) – tom = intet topfelt (AFL-273-2)."""
     b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet()
     ws.write(1, 0, 'Quote Info'); ws.write(1, 1, 'Quote Number'); ws.write(1, 2, 'Q-SYN-272')
+    if pp_top: ws.write_string(2, 1, 'Price Protection Expiry Date'); ws.write_string(2, 2, pp_top)
     head = dict(STD)
     if gid_col is not None: head[gid_col] = gid_head
     if gname_col is not None: head[gname_col] = gname_head
