@@ -98,7 +98,7 @@ with sync_playwright() as p:
     tl = pg.inner_text('#homeFun .fun-teamline')
     check(tl == 'Teamet: 6 af 12 booket · 5 tilbage · 50 %', f'Teamets linje ({tl!r})')
     txt = pg.inner_text('#homeFun')
-    check('kr.' not in txt and '$' not in txt and 'listepris' not in txt.lower(), 'Ingen beløb i konkurrencen')
+    check('kr.' not in txt and 'USD' not in txt and '$' not in txt and 'listepris' not in txt.lower(), 'Ingen beløb i konkurrencen')   # #256: beløb vises nu med USD
     check(pg.get_attribute(MORE, 'aria-expanded') == 'false' and pg.inner_text(MORE).replace('\n', ' ').strip() == 'Vis hele konkurrencen ▾' and not pg.is_visible('#homeFunExtra'),
           'Knappen Vis hele konkurrencen; resten er foldet sammen')
 
@@ -108,7 +108,7 @@ with sync_playwright() as p:
           and pg.inner_text(MORE).replace('\n', ' ').strip() == 'Fold sammen ▴', 'Foldet ud på siden; fokus bliver på knappen')
     check(vis_heads() == ['Plads', 'Navn', 'Booket %', 'Booket', 'Tilbage', 'Fravalgt', 'I alt'], f'Tabellen får Booket, Fravalgt og I alt ({vis_heads()})')
     ex = pg.inner_text('#homeFunExtra')
-    check('Oprydningspokalen' in ex and 'Streak' in ex and 'Ugens highlights' in ex and 'Faktiske bookinger' in ex and '6 af 12 booket' in ex and 'kr.' not in ex,
+    check('Oprydningspokalen' in ex and 'Streak' in ex and 'Ugens highlights' in ex and 'Faktiske bookinger' in ex and '6 af 12 booket' in ex and 'kr.' not in ex and 'USD' not in ex,
           'Teamet, Oprydningspokalen, Streak, highlights og Faktiske bookinger – uden beløb')
     pg.keyboard.press('Enter')
     check(pg.get_attribute(MORE, 'aria-expanded') == 'false' and not pg.is_visible('#homeFunExtra'), 'Enter folder sammen igen')

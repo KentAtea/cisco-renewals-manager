@@ -96,7 +96,7 @@ with sync_playwright() as p:
     check('Kommende udløb' in pg.inner_text('#homeChips') and '31–60 dage' in pg.inner_text('#homeChips') and '61–90 dage' in pg.inner_text('#homeChips'), 'Chips 31–60 og 61–90 dage under kortene')
     check(all(pg.get_attribute(f'#homeKpis [data-go="{g}"]', 'aria-description') for g in ('overdue', 'd30', 'nostatus', 'subs')) and 'hverken er booket eller fravalgt' in pg.inner_text('#homeKpis'),
           'Forklaringen (før kun som title) står synligt og som aria-description')
-    check('kr.*' in pg.inner_text('#homeKpis [data-go="overdue"]') and pg.inner_text('#homeKpiNote').startswith('*'), 'Værdi med * og fodnote')
+    check('USD*' in pg.inner_text('#homeKpis [data-go="overdue"]') and 'kr.' not in pg.inner_text('#homeKpis') and pg.inner_text('#homeKpiNote').startswith('*'), 'Værdi med * og fodnote – i USD fra "Valuta for PMC-priser", ikke "kr." (#256)')
     check(pg.get_attribute('#homeQuotesN', 'class').count('k-zero') == 1 and pg.inner_text('#homeDrafts').endswith('kladder'), 'Tilbud: antal ved overskriften (0 vises dæmpet) og "x kladder" under listen')
     check(pg.get_attribute('#homeKpis [data-go="subs"]', 'class').count('k-zero') == 1 and pg.inner_text('#homeKpis [data-go="subs"] .crm-card-n') == '0', 'Kort med 0 er dæmpet, men har stadig tal og tekst')
     check(pg.eval_on_selector_all('#homeKpis [data-go], #homeChips [data-go], #homeQuotesN', 'x=>x.every(e=>e.tagName==="BUTTON")'), 'Kort, chips og antal er rigtige knapper')

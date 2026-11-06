@@ -2100,9 +2100,10 @@ class Handler(BaseHTTPRequestHandler):
     from urllib.parse import unquote
     filename=unquote(self.headers.get('X-Filename','Subscriptions.xlsx'))[:160]
     if not filename.lower().endswith(('.xlsx','.csv')):raise ValueError('Vælg en .xlsx- eller .csv-fil')
-    raw=self.rfile.read(length);rows=subscriptions.parse_file(raw,filename)
-    res=subscriptions.save(DB,filename,rows)
-    self.alog('import_subs','import',filename,source='import',ref=filename,details={'sha256':hashlib.sha256(raw).hexdigest(),'rækker':len(rows)})
+    raw=self.rfile.read(length);parsed=subscriptions.parse_file(raw,filename)
+    res=subscriptions.save(DB,filename,parsed)
+    # #256 (N1): antal rækker i filen (ikke antal nøgler i svaret fra parse_file, der altid gav 3) + antal subscriptions
+    self.alog('import_subs','import',filename,source='import',ref=filename,details={'sha256':hashlib.sha256(raw).hexdigest(),'rækker':parsed.get('rows',len(parsed['items'])),'subscriptions':res['count']})
     self.respond(200,{'ok':True,**res});return
    if p=='/api/subscriptions/edit':
     length=int(self.headers.get('Content-Length','0'))

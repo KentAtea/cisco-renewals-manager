@@ -44,8 +44,19 @@ def _order(owners):
     return [{'owner': o, 'n': n} for o, n in sorted(owners.items(), key=lambda x: (-x[1], x[0].casefold()))]
 
 
-def customers(db):
-    """Alle kunder med mindst to forskellige navngivne serviceansvarlige. Returnerer (rækker, har_data, forældet)."""
+def _qs_saved(c):
+    """#256: er der gemt en QS-fil? (Kun en gemt import tæller – ikke en forhåndsvisning.)"""
+    try:
+        return c.execute('SELECT 1 FROM qs_imports LIMIT 1').fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+def customers(db, _info=None):
+    """Alle kunder med mindst to forskellige navngivne serviceansvarlige. Returnerer (rækker, har_data, forældet).
+    _info (#256): en dict, der får has_cards (mindst én linje er koblet sikkert til et kundekort) og qs_saved."""
+    info = _info if _info is not None else {}
+    info.update(has_cards=False, qs_saved=False)
     try:
         c = _ro(db)
     except sqlite3.OperationalError:
@@ -57,6 +68,7 @@ def customers(db):
         except sqlite3.OperationalError:
             return [], False, False
         has_data = bool(rows)
+        info['qs_saved'] = _qs_saved(c)
         stale = False
         try:
             import debitors
@@ -67,6 +79,7 @@ def customers(db):
     finally:
         c.close()
     cards = {}
+    info['has_cards'] = any(r[0] for r in rows)   # uden kundekort kan kontrollen ikke finde nogen kunde (#256, krav 4)
     for ck, cid, cname, cat, owner in rows:
         if not ck:
             continue   # kontoen er ikke koblet sikkert til et kundekort – indgår ikke (krav 4)
@@ -102,9 +115,11 @@ def _match(r, q):
 
 def report(db, q='', offset=0, limit=100):
     """Svaret til siden: count = antal kunder i kontrollen (mærket), total = antal efter søgning, rows = siden."""
-    rows, has_data, stale = customers(db)
+    info = {}
+    rows, has_data, stale = customers(db, info)
     q = str(q or '').strip()
     shown = [r for r in rows if _match(r, q)] if q else rows
     offset = max(0, int(offset or 0))
     return {'count': len(rows), 'total': len(shown), 'offset': offset, 'rows': shown[offset:offset + limit], 'q': q,
-            'has_data': has_data, 'stale': stale, 'checked': datetime.datetime.now().isoformat(timespec='seconds')}
+            'has_data': has_data, 'stale': stale, 'checked': datetime.datetime.now().isoformat(timespec='seconds'),
+            'has_cards': info['has_cards'], 'qs_saved': info['qs_saved']}   # #256: uden kundekort siger siden, at kontrollen kræver QS
