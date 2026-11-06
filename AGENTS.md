@@ -547,7 +547,8 @@ det, den selv læser på GitHub.
 1. Læs og følg den aktuelle `AGENTS.md`.
 2. Sørg for, at issue, PR-beskrivelse og acceptkriterier er opdaterede.
 3. Kør de relevante tests lokalt og oplys de faktiske resultater. GitHub kører ikke testene endnu – det sker først, når
-   mærket `klar-til-merge` sættes efter et rent review (se "Tests" og "Efter review").
+   mærket `klar-til-merge` sættes efter et rent review (se "Tests" og "Efter review"). En ren dokumentations-PR køres
+   aldrig på GitHub; den har i stedet fritagelsen i "Tests".
 4. Angiv dit eget præcise agent-/sessionsnavn som afsender og returmodtager.
 5. Gem overleveringen herunder som kommentar på PR'en. Skriv derefter til ejeren:
    **"Kent: Kopiér nedenstående til ChatGPT · CRM · PR-reviewer."** (ikke blot "send det til ChatGPT"), efterfulgt af
@@ -592,10 +593,13 @@ Start svaret med kvitteringen (se "Løbenummer og kvittering").
 6. Den agent, der ejer PR'en, følger kørslen. Er den rød på grund af en fejl i PR'en, fjernes mærket, fejlen rettes, og
    PR'en sendes til nyt review efter punkt 1–4. Mærket sættes først igen, når det nye review er rent. Skyldes den røde
    kørsel en kendt ustabil test eller GitHub selv, må kørslen startes igen ("Re-run jobs") – skriv årsagen i PR'en.
-7. Et positivt review uden efterfølgende ændringer og med en grøn kørsel på GitHub kan gå direkte til ejerens
-   merge-beslutning.
+7. Et positivt review uden efterfølgende ændringer og med en grøn kørsel på GitHub – eller, for en ren
+   dokumentations-PR, med den dokumenterede fritagelse (se "Tests") – kan gå direkte til ejerens merge-beslutning.
+   "Skipped", fordi mærket manglede, er hverken en grøn kørsel eller en fritagelse.
 8. **Før merge:** er `main` ændret, efter kørslen startede, skal der køres igen mod den aktuelle `main` – fjern mærket
-   `klar-til-merge`, og sæt det igen. Vent på den nye grønne kørsel. Mærket og en grøn kørsel giver ikke tilladelse til merge.
+   `klar-til-merge`, og sæt det igen. Vent på den nye grønne kørsel. En ren dokumentations-PR med fritagelsen køres ikke
+   igen; kontrollér kun, at PR'ens samlede ændringer stadig kun er `**/*.md` eller `docs/**`. Mærket, en grøn kørsel og en
+   fritagelse giver ikke tilladelse til merge.
 9. Vent på ejerens udtrykkelige merge-godkendelse. "Klar til ejerens merge-beslutning" er ikke en tilladelse til merge.
 
 ## Kundedata og hemmeligheder
@@ -624,6 +628,12 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
   står på. Et andet mærke, der sættes eller fjernes, starter ingen kørsel.
 - Ingen kørsel ved push eller merge til `main`, og ingen kørsel, når en PR kun ændrer `.md`-filer eller `docs/`. En ny
   kørsel på samme PR stopper den ældre. Manuel kørsel ("Run workflow" under Actions → Tests) kan altid bruges.
+- **Fritagelse for en ren dokumentations-PR:** ændrer PR'ens **samlede** ændringer mod `main` (alle commits, fanen
+  "Files changed" – ikke kun sidste commit) udelukkende filer, der matcher `**/*.md` eller `docs/**`, kører GitHub ikke
+  testene, heller ikke når mærket `klar-til-merge` sættes. Den agent, der sætter mærket, skriver fritagelsen i PR'en med
+  listen over ændrede filer. Det erstatter den grønne kørsel. Kommer der senere en fil uden for de to mønstre i PR'en,
+  bortfalder fritagelsen, og den grønne kørsel kræves. En kørsel med "skipped", fordi mærket `klar-til-merge` manglede, er
+  **ikke** en fritagelse – den viser kun, at testene ikke er kørt.
 - Agenterne kører fortsat hele suiten lokalt før hver PR og efter hver rettelse (punkt 4 i "Arbejdsgang"). GitHub-kørslen
   erstatter ikke den lokale kørsel.
 - Kørslen tester PR'en lagt sammen med `main`, som den så ud, da kørslen startede. Er `main` ændret efter kørslen, køres

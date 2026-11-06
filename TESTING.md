@@ -127,7 +127,11 @@ Workflow: `.github/workflows/tests.yml`.
 - **Hvornår (#266, ejerens beslutning 06-11-2026 – én kørsel før merge):**
   - på en PR mod `main`, når mærket `klar-til-merge` sættes, og igen ved en ny commit, mens mærket står på,
   - manuelt med "Run workflow" (Actions → Tests → Run workflow, vælg grenen).
-  - Ingen kørsel ved push eller merge til `main`, og ingen kørsel, når en PR kun ændrer `.md`-filer eller `docs/`.
+  - Ingen kørsel ved push eller merge til `main`, og ingen kørsel, når en PR kun ændrer `.md`-filer eller `docs/`
+    (`paths-ignore: ['**/*.md', 'docs/**']`, vurderet på PR'ens samlede ændringer mod `main`). En sådan ren
+    dokumentations-PR får ingen kørsel – heller ikke ved `klar-til-merge` – og går til merge med en dokumenteret fritagelse
+    i PR'en i stedet for en grøn kørsel (`AGENTS.md`, "Tests" og "Efter review"). "Skipped", fordi mærket manglede, er
+    ikke en fritagelse.
   - Et andet mærke, der sættes eller fjernes, starter ingen kørsel. Sættes et andet mærke, eller kommer der en ny commit
     uden `klar-til-merge`, viser GitHub det som en sprunget kørsel ("skipped") uden brugte minutter. Et andet mærke stopper
     aldrig en kørsel, der er i gang; en ny commit stopper altid en ældre kørsel, fordi den tester en gammel udgave. At

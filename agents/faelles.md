@@ -86,7 +86,7 @@ EA-specialist). Indtil automatikken er slået til (fase 5), gælder den manuelle
 | `fejl` + `godkendt` | Kun Kent eller PA | Starter fejlretning automatisk |
 | `i-gang` | Agent | Arbejdet er startet |
 | `til-review` | Agent | PR er oprettet |
-| `klar-til-merge` | Reviewer/PL, eller agenten, der ejer PR'en, når reviewet er rent uden åbne fund (#266) | Venter på Kent. Starter testkørslen på GitHub (`AGENTS.md`, "Tests") |
+| `klar-til-merge` | Reviewer/PL, eller agenten, der ejer PR'en, når reviewet er rent uden åbne fund (#266) | Venter på Kent. Starter testkørslen på GitHub – ikke for en ren dokumentations-PR, som får en dokumenteret fritagelse i stedet (`AGENTS.md`, "Tests") |
 | `blokeret` | Alle | Venter på noget, årsag i kommentar |
 
 De eksisterende mærker fra `AGENTS.md` ("To slags status – hold dem adskilt": `krav: afklaring`, `krav: besluttet`,
@@ -103,7 +103,8 @@ De eksisterende mærker fra `AGENTS.md` ("To slags status – hold dem adskilt":
    dokumentation), samler og opretter PR.
 7. Codex reviewer automatisk. Udviklingschefen retter.
 8. Når review er rent: `klar-til-merge`. Mærket starter testkørslen på GitHub – den eneste automatiske kørsel før merge
-   (#266). PA'en giver Kent en kort status med link.
+   (#266). En ren dokumentations-PR (kun `**/*.md` eller `docs/**` i PR'ens samlede ændringer) køres ikke; fritagelsen
+   skrives i PR'en (`AGENTS.md`, "Tests"). PA'en giver Kent en kort status med link.
 9. Kent afprøver og beslutter merge og release.
 
 Automatisk start (trin 6) og automatisk review (trin 7) virker først, når Kent har slået dem til (fase 4 og 5 i
