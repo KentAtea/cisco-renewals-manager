@@ -78,6 +78,37 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.53.1 – Tomme felter i QS og PMC ("-" og "N/A") og små rettelser (#252 og #256, 06-11-2026)
+**"-", "--", "–" og "N/A" betyder nu et tomt felt i QS-filen og PMC-arket (#252), og Min uge viser den rigtige valuta i stedet
+for "kr." (#256).** Version og udviklingsstart er godkendt af ejeren 06-11-2026 (#255). #252 er lagt sammen med PR #263 og #256
+med PR #264.
+
+**Tomme felter i QS-filen og PMC-arket (#252):**
+- "-", "--", "–" og "N/A" (uanset store/små bogstaver og mellemrum) betyder et tomt felt i alle felter i QS-filen og PMC-arket –
+  også i værdier, der allerede er gemt. Intet i databasen slettes eller omskrives.
+- "-" i en dato giver ikke længere datofejl, så QS-linjerne kan matches sikkert.
+- "-" i Tilbuds nr. giver ikke længere "Tilbud sendt" (I gang). Linjerne står nu som det, de faktisk er.
+- "-" i Debitor Nummer bliver ikke længere til én fælles, falsk debitor. Linjerne vises i stedet efter navn i Kundematch til
+  afklaring, så der kan komme flere punkter dér. Intet kobles automatisk på navn.
+- Et tomt felt sletter aldrig en gemt værdi – det gælder også markørerne. Ægte ugyldige datoer giver stadig fejl. CCW-R-filerne er
+  ikke omfattet.
+- Første gang efter opdateringen bygges Fornyelsesoverblikket om én gang.
+- Bemærk: er der allerede gemt et kundekort med debitornummeret "-" fra en tidligere QS-import, fjernes det ikke automatisk.
+
+**Små rettelser (#256):**
+- Min uge (Kritisk, Haster, Kommende udløb, Kunder at tage fat i, prognose og kvartalsmål) og PMC-arkets dashboard viser valutaen
+  fra "Valuta for PMC-priser" (USD, DKK – eller ingen valuta ved "Ikke bekræftet") i stedet for "kr.". Beløbene er de samme.
+- Kritisk-kortet skriver "Åbne linjer …" i stedet for "Åbne PMC-linjer …".
+- Aktivitetsloggen skriver det rigtige antal rækker ved import af Subscriptions-filen.
+- Subscriptions-overblikket viser den seneste import (dato, antal, kilde og filnavn), og kvitteringen efter en import bliver stående.
+- Flere serviceansvarlige siger "Kontrollen kræver kundekort fra QS", når der endnu ingen kundekort er.
+
+- **Uændret:** status, kommentarer, bookinger, periodehistorik, rettigheder og eksport. Ingen nye tabeller. Ny programfil
+  `blanks.py` kommer med i opdateringen. KAM-pakkens Excel skriver stadig "kr." – det rettes i en senere version (#265).
+
+Tests: `tests/tommarkoer_252_test.py`, `tests/smaa_256_test.py` og `tests/smaa_256_ui_test.py` (nye).
+`tests/home_178_ui_test.py`, `tests/home_b1_ui_test.py` og `tests/fun_222_ui_test.py` forventer nu "USD" i stedet for "kr.".
+
 # v1.53.0 – Serviceansvarlig: kunder med flere ansvarlige og linjer uden ansvarlig (#235 og #244, 05-11-2026)
 **To nye steder at finde og rette serviceansvarlig: kassen "Flere serviceansvarlige" under Data og import (#235) og kortet
 "Uden serviceansvarlig" på Min uge (#244).** Krav, design, version og udviklingsstart er godkendt af ejeren 04-11-2026.
