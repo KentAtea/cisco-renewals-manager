@@ -9,7 +9,7 @@
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE …, TESTKONCERN …, Anna = administrator). Kør fra repo-roden: python tests/slutkunder_272_ui_test.py"""
 import crm_login   # #183 (v1.40.0): testene logger ind som de opdigtede brugere (fælles hjælpefunktion)
-import os, sys, urllib.parse
+import json, os, sys, urllib.parse
 sys.path.insert(0, os.path.abspath('tests'))
 from playwright.sync_api import sync_playwright
 from ccwr_quote_272 import ccwr, A, B_, C, G, SAME   # samme opdigtede filer som kernetesten
@@ -58,6 +58,10 @@ with sync_playwright() as p:
     ctx = crm_login.browser_context(br, viewport={'width': 1400, 'height': 1000})
     ctx.add_init_script("try{localStorage.setItem('crm_me','Anna')}catch(e){}")
     pg = ctx.new_page(); errs = []
+    # Fast, opdigtet ECB-kurs: testen skal gå samme vej med og uden internet (kørsel 42226417491 fejlede kun,
+    # fordi GitHub kunne hente den rigtige kurs og testen derfor sprang den manuelle kurs over).
+    pg.route('**/api/fx/latest', lambda r: r.fulfill(status=200, content_type='application/json',
+             body=json.dumps({'usd_dkk': '6.9', 'date': '2026-11-06', 'source': 'ECB', 'rates': {'DKK': '6.9'}})))
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('dialog', lambda dl: dl.accept())
     pg.goto(B + '/'); pg.wait_for_timeout(1200)
@@ -75,11 +79,11 @@ with sync_playwright() as p:
           f'Kundefeltet = GU-navnet, Price Protection = tidligste ({pg.input_value("#name")}, {pg.input_value("#price_protection")})')
     check('Alle slutkunder i koncernen valgt' in pg.inner_text('#customerMatchNotice'), 'Bekræftelse: alle slutkunder i koncernen valgt')
     pg.fill('#draft', 'KL-27201')
-    pg.evaluate("()=>{const s=document.getElementById('owner');const o=[...s.options].find(o=>o.value);if(o){s.value=o.value;s.dispatchEvent(new Event('change'))}}")
-    if not pg.input_value('#fx'):   # uden internet hentes ingen ECB-kurs – manuel testkurs som i basket_quote_ui_test
-        pg.click('#unlock'); pg.fill('#fx', '6.9'); pg.fill('#fxdate', '2026-11-06'); pg.fill('#fxReason', 'Testkurs (opdigtet)'); pg.click('#relock')
+    owner = pg.evaluate("[...document.querySelectorAll('#owner option')].map(o=>o.value).find(v=>v)")
+    pg.select_option('#owner', owner)   # som en bruger: udløser input + change, så knappen opdateres
+    pg.wait_for_function("()=>!!document.getElementById('fx').value", timeout=10000)
     pg.wait_for_timeout(300)
-    check(pg.evaluate('validateOffer()') == [], f'Tilbuddet kan oprettes ({pg.evaluate("validateOffer()")})')
+    check(pg.evaluate('validateOffer()') == [] and not pg.is_disabled('#createQuote'), f'Tilbuddet kan oprettes ({pg.evaluate("validateOffer()")})')
     pg.click('#createQuote', timeout=10000)
     pg.wait_for_function("()=>/servicelinjer importeret/.test(document.getElementById('importMessage').textContent)", timeout=20000)
     msg = pg.inner_text('#importMessage')
@@ -107,10 +111,11 @@ with sync_playwright() as p:
     pg.select_option(PICK, 'ec:' + B_); pg.wait_for_timeout(200)
     check(pg.input_value('#name') == B_ and pg.evaluate('chosenEndGroup') == '' and pg.evaluate('chosenEndCustomer') == B_, 'Ét navn vælges som før')
     pg.fill('#draft', 'KL-27202')
-    pg.evaluate("()=>{const s=document.getElementById('owner');if(!s.value){const o=[...s.options].find(o=>o.value);if(o){s.value=o.value;s.dispatchEvent(new Event('change'))}}}")
-    if not pg.input_value('#fx'):
-        pg.click('#unlock'); pg.fill('#fx', '6.9'); pg.fill('#fxdate', '2026-11-06'); pg.fill('#fxReason', 'Testkurs (opdigtet)'); pg.click('#relock')
-    pg.wait_for_timeout(300); pg.click('#createQuote', timeout=10000)
+    pg.select_option('#owner', owner)
+    pg.wait_for_function("()=>!!document.getElementById('fx').value", timeout=10000)
+    pg.wait_for_timeout(300)
+    check(pg.evaluate('validateOffer()') == [] and not pg.is_disabled('#createQuote'), 'Opret tilbud kan klikkes (anden fil)')
+    pg.click('#createQuote', timeout=10000)
     pg.wait_for_function("()=>/servicelinjer importeret/.test(document.getElementById('importMessage').textContent)", timeout=20000)
     check(pg.evaluate('source.length') == 2 and f'2 servicelinjer importeret for {B_}' in pg.inner_text('#importMessage'),
           f'Kun den valgte slutkundes linjer ({pg.inner_text("#importMessage")[:100]})')
