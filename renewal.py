@@ -22,6 +22,7 @@ import datetime
 import json
 import re
 import sqlite3
+import blanks   # #252: tommarkører ("-", "--", "–", "N/A") = tomt felt i PMC/QS
 import sys
 import threading
 import time
@@ -104,7 +105,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v11|' + '|'.join(parts)  # v11 (#229): nye kolonner card_key/owner_auto -> bygges om én gang
+    return 'v12|' + '|'.join(parts)  # v12 (#252): tommarkører læses som tomme -> bygges om én gang (v11: #229)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -209,7 +210,7 @@ def _offers(c, pmc_ids):
     for k in range(0, len(ids), 900):
         part = ids[k:k + 900]
         try:
-            out.update({r[0]: (r[1] or '').strip() for r in c.execute(f'SELECT id,offer FROM pmc_rows WHERE id IN ({",".join("?" * len(part))})', part)})
+            out.update({r[0]: blanks.clean((r[1] or '').strip()) for r in c.execute(f'SELECT id,offer FROM pmc_rows WHERE id IN ({",".join("?" * len(part))})', part)})   # #252
         except sqlite3.OperationalError:
             break
     return out
@@ -401,7 +402,7 @@ def _reapply(c, start):
         if kind == 'pmc':
             p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (int(key),)).fetchone()
             if p:
-                c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', int(key)))
+                c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (blanks.clean(p[0] or ''), blanks.clean(p[1] or ''), int(key)))   # #252
                 _restate_rows(c, 'pmc_id=?', (int(key),))
                 _refresh_stext(c, 'pmc_id=?', (int(key),))
         else:
@@ -465,8 +466,8 @@ def _roll(c, roll_edit, roll_pmc, fill_period, cisco_roll=None):
     for pid, (p, r, old_s, old_c) in roll_pmc.items():
         cur = c.execute("SELECT customer_status,comment,COALESCE(st_period,''),customer,product,serial,instance,COALESCE(cm_period,'') "
                         'FROM pmc_rows WHERE id=?', (pid,)).fetchone()
-        if not cur or (cur[0] or '') != (p['customer_status'] or '') or (cur[1] or '') != (p['comment'] or ''):
-            continue  # ændret imens – rør den ikke
+        if not cur or blanks.clean(cur[0] or '') != (p['customer_status'] or '') or blanks.clean(cur[1] or '') != (p['comment'] or ''):
+            continue  # ændret imens – rør den ikke (#252: et gemt "-" er det samme som det tomme felt, ombygningen læste)
         key = '|'.join(str(v or '') for v in cur[3:7])
         exp = pmc._per(p['expiry'])
         # v1.23.1: status og kommentar hver for sig – kun det felt, der hører til en tidligere periode, flyttes til historikken.
@@ -536,7 +537,7 @@ def _handover(c, handover, roll_pmc):
         roll = roll_pmc.get(pid)   # felter, _roll har flyttet til historikken, er nu tomme på PMC-rækken
         exp_s = '' if roll and roll[2] else (p['customer_status'] or '')
         exp_c = '' if roll and roll[3] else (p['comment'] or '')
-        if (cur_p[0] or '') != exp_s or (cur_p[1] or '') != exp_c:
+        if blanks.clean(cur_p[0] or '') != exp_s or blanks.clean(cur_p[1] or '') != exp_c:   # #252
             ok = False
             continue
         _transfer(c, pid, r['ident'], r['end_iso'])
@@ -820,7 +821,8 @@ def _rebuild(db, force):
             imp = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
         except sqlite3.OperationalError:
             imp = None
-        prow = [dict(r) for r in c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,comment,selection,'
+        # #252: et gemt PMC-ark fra før reglen kan have "-"/"N/A" – de læses som tomme felter (intet omskrives)
+        prow = [blanks.clean_dict(dict(r), skip=('id',)) for r in c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,comment,selection,'
                                             "opportunity,service,description,quantity,COALESCE(st_period,'') AS st_period,COALESCE(cm_period,'') AS cm_period FROM pmc_rows WHERE import_id=?", (imp,))] if imp else []
         p_inst, p_ser = {}, {}
         # #207 (ejerens regel 01-11-2026): opslaget på serienummer bevares (en fornyet licens får nyt instansnummer, men
@@ -1294,12 +1296,12 @@ def line_extras(c, rows):
     pids = [r['pmc_id'] for r in rows if r.get('pmc_id') is not None]
     try:
         if qids:
-            qkam = dict(c.execute(f"SELECT id,TRIM(COALESCE(kam,'')) FROM qs_lines WHERE id IN ({','.join('?' * len(qids))})", qids).fetchall())
+            qkam = {k: blanks.clean(v) for k, v in c.execute(f"SELECT id,TRIM(COALESCE(kam,'')) FROM qs_lines WHERE id IN ({','.join('?' * len(qids))})", qids)}   # #252
     except sqlite3.OperationalError:
         pass
     try:
         if pids:
-            pkam = dict(c.execute(f"SELECT id,TRIM(COALESCE(kam,'')) FROM pmc_rows WHERE id IN ({','.join('?' * len(pids))})", pids).fetchall())
+            pkam = {k: blanks.clean(v) for k, v in c.execute(f"SELECT id,TRIM(COALESCE(kam,'')) FROM pmc_rows WHERE id IN ({','.join('?' * len(pids))})", pids)}   # #252
     except sqlite3.OperationalError:
         pass
     for r in rows:

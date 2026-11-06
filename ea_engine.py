@@ -11,6 +11,7 @@ The scores are leads, never a Cisco EA eligibility decision. Minimum spend, suit
 programme rules must always be confirmed with Cisco.
 """
 import sqlite3, datetime, re, io, json, os, threading
+import blanks   # #252
 import colfilter   # #222 del 2: fælles sidestørrelser
 import navstate
 import qs
@@ -96,6 +97,7 @@ def _load(db):
             latest = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
             if latest:
                 for r in c.execute('SELECT instance,serial,owner,kam,customer_status,selection FROM pmc_rows WHERE import_id=?', (latest,)):
+                    r = blanks.clean_dict(dict(r))   # #252: gemt "-" = tomt felt
                     for k in (('I', (r['instance'] or '').strip().upper()), ('S', (r['serial'] or '').strip().upper())):
                         if k[1]:
                             pmc[k] = (r['owner'] or '', r['kam'] or '', r['customer_status'] or '', r['selection'] or '')

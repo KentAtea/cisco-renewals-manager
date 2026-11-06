@@ -33,6 +33,7 @@ import colfilter
 import debitors
 import history
 import navstate
+import blanks   # #252: tommarkører ("-", "--", "–", "N/A") = tomt felt
 import periods
 import pmc
 
@@ -235,11 +236,29 @@ def detect(blob):
 
 def iso(value):
     """Excel-dato (tal) eller tekst -> 'YYYY-MM-DD'; tom -> ''; ugyldig -> None."""
-    v = str(value or '').strip()
+    v = str(blanks.clean(str(value or '').strip()) or '')   # #252: en tommarkør er en manglende dato (ikke en ugyldig)
     if not v:
         return ''
     x = pmc.iso_date(v)[:10]
     return x if periods._d(x) else None
+
+
+def _check(x):
+    """Datokontrol, slutdato og fejl for én QS-linje (bruges af parse og ved bekræftelse af en gemt forhåndsvisning)."""
+    errs = []
+    for f in DATE_FIELDS:
+        if iso(x[f]) is None:
+            errs.append(f'Ugyldig dato i {HEADERS[f]}')
+    x['end_iso'] = iso(x['d_item_end']) or ''
+    if not (x['instance'] or x['serial']):
+        errs.append('Hverken InstansId eller SerieNummer')
+    x['errors'] = errs
+    return x
+
+
+def _clean(d):
+    """#252: en gemt QS-linje fra før reglen kan have "-"/"N/A" – de læses som tomme felter (intet omskrives)."""
+    return blanks.clean_dict(d, skip=('id', 'uid', 'ident', 'end_iso', 'last_import', 'first_import', 'row_number', 'match_note'))
 
 
 def parse(blob, sheet=None):
@@ -267,21 +286,14 @@ def parse(blob, sheet=None):
                 continue
             if rowno < 1 or not cells:
                 continue
-            x = {k: str(cells.get(col, '') or '').strip() for k, col in mapping.items()}
+            # #252: en tommarkør er en tom celle – i alle felter (så sletter den heller aldrig en gemt værdi)
+            x = {k: blanks.clean(str(cells.get(col, '') or '').strip()) for k, col in mapping.items()}
             for k in FIELDS:
                 x.setdefault(k, '')
             if not any(x[k] for k in ('product', 'serial', 'instance')):
                 continue
             x['row_number'] = rowno
-            errs = []
-            for f in DATE_FIELDS:
-                if iso(x[f]) is None:
-                    errs.append(f'Ugyldig dato i {HEADERS[f]}')
-            x['end_iso'] = iso(x['d_item_end']) or ''
-            if not (x['instance'] or x['serial']):
-                errs.append('Hverken InstansId eller SerieNummer')
-            x['errors'] = errs
-            records.append(x)
+            records.append(_check(x))
             if len(records) > MAX_ROWS:
                 raise ValueError(f'QS-filen har flere end {MAX_ROWS:,} linjer'.replace(',', '.'))
     if not records:
@@ -391,6 +403,7 @@ def overlay(c, rows, canon):
         return 0
     if not lines:
         return 0
+    lines = [_clean(q) for q in lines]   # #252
     cisco = [r for r in rows if r.get('src') == 'cisco']
     idx = Index(cisco)
     best = {}
@@ -437,11 +450,20 @@ def _fp(c):
 def _existing(c):
     cols = ['id', 'uid', 'ident', 'end_iso', 'last_import'] + FIELDS
     by_uid, by_ident = {}, collections.defaultdict(list)
+    legacy = collections.defaultdict(list)
     for r in c.execute(f'SELECT {",".join(cols)} FROM qs_lines'):
-        d = dict(zip(cols, r))
+        d = _clean(dict(zip(cols, r)))   # #252: et gemt "-" er tomt (en ny værdi i filen er så en ændring, en tom celle ikke)
         by_uid[d['uid']] = d
-        if d['ident']:
-            by_ident[d['ident']].append(d)
+        # #252 (review AFL-263-2 / Codex): en linje gemt før reglen med fx InstansId "-" har nøglen "I:-#…". Opslagsnøglen
+        # regnes af de rensede felter (kun i hukommelsen – den gemte nøgle omskrives ikke her), så genimporten finder linjen.
+        ident = ident_of(d)
+        if ident:
+            by_ident[ident].append(d)
+        if ident != (d['ident'] or '') and ident:
+            legacy[ident + '#' + (d['end_iso'] or '')].append(d)
+    for u, ds in legacy.items():
+        if u not in by_uid and len(ds) == 1:   # kun entydigt – ellers ingen præcis nøgle (som i _find: intet gættes)
+            by_uid[u] = ds[0]
     return by_uid, by_ident
 
 
@@ -473,6 +495,7 @@ def _pmc_info(c):
         if imp:
             when = imp[1] or ''
             for inst, ser, kam in c.execute('SELECT instance,serial,kam FROM pmc_rows WHERE import_id=?', (imp[0],)):
+                inst, ser, kam = blanks.clean(inst), blanks.clean(ser), blanks.clean(kam)   # #252: gemt "-" = tomt felt
                 if str(kam or '').strip():
                     if _norm(inst):
                         kam_i.setdefault(_norm(inst), kam.strip())
@@ -564,7 +587,7 @@ def _plan(c, records, canon):
     counts['duplicate_rows'] = sum(len(d['rows']) for d in dups if not d['same'])
     counts['duplicate_same'] = sum(len(d['rows']) - 1 for d in dups if d['same'])
     plan_uids = {p['old_id'] for p in plan if p['old_id']}
-    counts['not_in_file'] = len([1 for d in by_uid.values() if d['id'] not in plan_uids])
+    counts['not_in_file'] = len({d['id'] for d in by_uid.values() if d['id'] not in plan_uids})   # #252: en linje kan stå under to nøgler
     return plan, dict(counts), dict(ex), [d for d in dups if not d['same']][:EXAMPLES]
 
 
@@ -640,7 +663,8 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
         records = data['records']
         for rec in records:   # #185: en forhåndsvisning fra før et nyt felt – det manglende felt er tomt (overskriver intet)
             for f in FIELDS:
-                rec.setdefault(f, '')
+                rec[f] = blanks.clean(rec.get(f, '') or '')   # #252: også en forhåndsvisning fra før reglen
+            _check(rec)
         canon = canon or renewal._employees(c)
         plan, counts, _, _ = _plan(c, records, canon)
         now = datetime.datetime.now().isoformat(timespec='seconds')
@@ -725,7 +749,7 @@ def overview(db, state='', q='', offset=0, limit=100):
         cisco = _cisco_rows(c)
         idx = Index(cisco)
         cols = ['id', 'end_iso', 'last_import', 'match_note'] + FIELDS
-        lines = [dict(zip(cols, r)) for r in c.execute(f'SELECT {",".join(cols)} FROM qs_lines ORDER BY id')]
+        lines = [_clean(dict(zip(cols, r))) for r in c.execute(f'SELECT {",".join(cols)} FROM qs_lines ORDER BY id')]   # #252
         items = []
         for d in lines:
             d['errors'] = [f'Ugyldig dato i {HEADERS[f]}' for f in DATE_FIELDS if iso(d.get(f)) is None]
@@ -835,6 +859,7 @@ def _list_build(c, db):
     mem = sqlite3.connect('file::memory:', uri=True, check_same_thread=False)
     mem.isolation_level = None
     colfilter.register(mem)
+    mem.create_function('BLANK', 1, blanks.clean, deterministic=True)   # #252
     mem.execute('ATTACH DATABASE ? AS src', (pathlib.Path(db).resolve().as_uri() + '?mode=ro',))
     mem.execute('BEGIN')   # ét sammenhængende øjebliksbillede af QS-lageret
     imp = mem.execute('SELECT id,filename,imported,row_count FROM src.qs_imports ORDER BY id DESC LIMIT 1').fetchone()
@@ -842,7 +867,7 @@ def _list_build(c, db):
     cols = ['id', 'end_iso', 'last_import', 'first_import', 'instance', 'serial', 'product', 'selection'] + list(DATE_FIELDS)
     items = []
     for r in mem.execute(f'SELECT {",".join(cols)} FROM src.qs_lines ORDER BY id'):
-        d = dict(zip(cols, r))
+        d = _clean(dict(zip(cols, r)))   # #252
         isos = {f: iso(d[f]) for f in DATE_FIELDS}   # én gang pr. felt (bruges både til fejl og visning)
         d['_iso'] = isos
         d['errors'] = [f'Ugyldig dato i {HEADERS[f]}' for f in DATE_FIELDS if isos[f] is None]
@@ -867,14 +892,14 @@ def _list_build(c, db):
                     [isos[f] or '' for f in DATE_FIELDS])
     mem.executemany(f'INSERT INTO k VALUES ({",".join("?" for _ in range(9 + len(DATE_FIELDS)))})', rows)
     vcols = [x for x in VIEW_COLS if x != 'match']
-    T_ = lambda e: f"TRIM(COALESCE({e},''))"
+    T_ = lambda e: f"TRIM(COALESCE(BLANK({e}),''))"   # #252: gemte tommarkører vises som tomme felter
     expr = {x: T_('q.' + x) for x in vcols if x in FIELDS}
-    expr['customer'] = T_("COALESCE(NULLIF(TRIM(COALESCE(q.debitor_name,'')),''),q.lookup_customer)")
+    expr['customer'] = T_("COALESCE(NULLIF(TRIM(COALESCE(BLANK(q.debitor_name),'')),''),q.lookup_customer)")
     for f in DATE_FIELDS:
         expr[f] = f"COALESCE(NULLIF(k.i_{f},''),{T_('q.' + f)})"
     expr['selection'] = f"COALESCE(NULLIF(k.sel,''),{T_('q.selection')})"
     expr['last_import'], expr['first_import'] = 'k.li', 'k.fi'
-    search = 'UNICODE_CASEFOLD(' + "||' '||".join(f"COALESCE(q.{x},'')" for x in LIST_SEARCH) + ')'
+    search = 'UNICODE_CASEFOLD(' + "||' '||".join(f"COALESCE(BLANK(q.{x}),'')" for x in LIST_SEARCH) + ')'
     mem.execute('CREATE TABLE main.v AS SELECT k.qs_id AS rid, k.qs_id AS qs_id, k.rank AS rank, k.match AS match, k.state AS state, '
                 'k.note AS note, k.end_sort AS end_sort, ' + search + ' AS search, ' +
                 ', '.join(f'{expr[x]} AS {x}' for x in vcols) + ' FROM src.qs_lines q JOIN k ON k.qs_id=q.id')
@@ -1031,7 +1056,7 @@ def line_info(db, ident):
         if not r:
             return {'qs': None}
         cols = ['id', 'end_iso', 'last_import', 'first_import'] + FIELDS
-        d = dict(zip(cols, c.execute(f'SELECT {",".join(cols)} FROM qs_lines WHERE id=?', (r[0],)).fetchone()))
+        d = _clean(dict(zip(cols, c.execute(f'SELECT {",".join(cols)} FROM qs_lines WHERE id=?', (r[0],)).fetchone())))   # #252
         when = {i: w for i, w in c.execute('SELECT id,imported FROM qs_imports WHERE id IN (?,?)', (d['first_import'], d['last_import']))}
         hist = [{'field': LABELS.get(f, HEADERS.get(f, f)), 'old': o, 'new': n, 'changed': ch} for f, o, n, ch in c.execute(
             "SELECT field,old,new,changed FROM qs_field_log WHERE line_id=? AND field IN ('offer','owner','kam','selection') ORDER BY id", (d['id'],))]
@@ -1048,7 +1073,8 @@ def kam_map(c):
     try:
         for ident, kam in c.execute("SELECT r.ident,q.kam FROM renewal_rows r JOIN qs_lines q ON q.id=r.qs_id "
                                     "WHERE r.src='cisco' AND TRIM(COALESCE(q.kam,''))<>'' AND COALESCE(r.ident,'')<>''"):
-            out.setdefault(ident, kam.strip())
+            if blanks.clean(kam.strip()):   # #252: gemt "-" = ingen KAM (PMC-arkets KAM bruges som hidtil)
+                out.setdefault(ident, kam.strip())
     except sqlite3.OperationalError:
         pass
     return out

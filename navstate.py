@@ -8,6 +8,7 @@ Cisco data itself cannot be deselected, so this state follows the instance numbe
 number into Service, Licenser, EA Finder, KAM package, Min uge and the PMC dashboard.
 """
 import sqlite3
+import blanks   # #252
 
 FRAVALGT, TILVALGT, NOT_IN_NAV = 'Fravalgt', 'Tilvalgt', 'Ikke i Navision'
 MIXED = 'Blandet'
@@ -32,8 +33,9 @@ def load(c):
         if not latest:
             return by_inst, by_ser
         rows = c.execute('SELECT instance,serial,selection FROM pmc_rows WHERE import_id=?', (latest,)).fetchall()
-        cisco_inst = cisco_instances(c, [r[0] for r in rows if r[2] and str(r[0] or '').strip()])
+        cisco_inst = cisco_instances(c, [r[0] for r in rows if blanks.clean(r[2]) and str(blanks.clean(r[0]) or '').strip()])
         for inst, ser, sel in rows:
+            inst, ser, sel = blanks.clean(inst), blanks.clean(ser), blanks.clean(sel)   # #252: gemt "-" = tomt felt
             st = label(sel)
             if not st:
                 continue

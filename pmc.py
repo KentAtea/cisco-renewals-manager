@@ -7,6 +7,7 @@ import periods
 import statuses
 import eastate, xml.etree.ElementTree as ET
 import colfilter   # #222 del 2: fælles sidestørrelser
+import blanks   # #252: tommarkører ("-", "--", "–", "N/A") = tomt felt
 import baskets as baskets_mod   # v1.31.0 (#59)
 from pathlib import Path
 NS={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main','r':'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
@@ -49,7 +50,7 @@ def import_pmc(blob):
      for required in ('product','serial','instance','expiry','owner'):
       if required not in mapped:raise ValueError('PMC Data mangler forventet kolonne: '+FIELDS[required][0])
     elif rowno>1 and cells:
-     x={key:str(cells.get(col,'') or '').strip() for key,col in mapped.items()}
+     x={key:blanks.clean(str(cells.get(col,'') or '').strip()) for key,col in mapped.items()}   # #252: tommarkør = tom celle
      if not any(x.get(k) for k in ('product','serial','instance')):el.clear();continue
      x['row_number']=rowno
      items.append(x)
@@ -143,7 +144,7 @@ def _apply_edits(c,iid,stats):
    if fld in lo:
     kept+=1;sets.append(fld+'=?');vals.append(lo[fld] or '');pers[fld]=lp.get(fld) or e[3]
     if str(xv or '').strip() and str(xv or '').strip()!=str(lo[fld] or '').strip():differs+=1
-   elif ev is not None and not str(xv or '').strip():sets.append(fld+'=?');vals.append(ev);pers[fld]=e[3]
+   elif ev is not None and not str(xv or '').strip():sets.append(fld+'=?');vals.append(blanks.clean(ev));pers[fld]=e[3]   # #252: gemt "-" = tom
    elif ev is not None and str(xv or '').strip()!=str(ev or '').strip():
     overruled+=1;c.execute(f'UPDATE pmc_edits SET {fld}=? WHERE line_key=?',(str(xv).strip(),e[0]))
   if sets:
@@ -168,13 +169,15 @@ def _apply_edits(c,iid,stats):
 
 def save_import(db,filename,items,meta,stats=None):
  if stats is None:stats={}
+ # #252: en tommarkør i arket er en tom celle – også for kaldere, der giver rækkerne direkte (samme regler som en tom celle)
+ items=[blanks.clean_dict(x,skip=('row_number',)) for x in items]
  with sqlite3.connect(db) as c:
   cur=c.execute('INSERT INTO pmc_imports(filename,imported,row_count,mapping) VALUES(?,?,?,?)',(filename,datetime.datetime.now().isoformat(timespec='seconds'),len(items),json.dumps(meta,ensure_ascii=False)))
   iid=cur.lastrowid
   KEY="customer||'|'||product||'|'||serial||'|'||instance"
-  before={r[0]:r[1] or '' for r in c.execute(f'SELECT {KEY},customer_status FROM pmc_rows WHERE import_id<>?',(iid,))}
+  before={r[0]:blanks.clean(r[1] or '') for r in c.execute(f'SELECT {KEY},customer_status FROM pmc_rows WHERE import_id<>?',(iid,))}   # #252: gemt "-" = tom
   # v1.23.0: det forrige arks udløbsdato og egne værdier pr. linje – til at genkende en status, der er ført videre fra sidste periode
-  prev_xl={r[0]:(r[1] or '',r[2] or '',r[3] or '',r[4] or '',r[5] or '') for r in c.execute(f"SELECT {KEY},expiry,COALESCE(xl_status,''),COALESCE(xl_comment,''),COALESCE(xl_period,''),COALESCE(xl_cm_period,xl_period,'') FROM pmc_rows WHERE import_id<>?",(iid,))}
+  prev_xl={r[0]:(r[1] or '',blanks.clean(r[2] or ''),blanks.clean(r[3] or ''),r[4] or '',r[5] or '') for r in c.execute(f"SELECT {KEY},expiry,COALESCE(xl_status,''),COALESCE(xl_comment,''),COALESCE(xl_period,''),COALESCE(xl_cm_period,xl_period,'') FROM pmc_rows WHERE import_id<>?",(iid,))}
   keys=['row_number','customer','product','serial','instance','service','expiry','owner','kam','status','offer','description','comment','quantity','cancelled','renewal_status','customer_status','opportunity','d_item_end','n_item_end','selection','source_table']
   c.executemany('INSERT INTO pmc_rows(import_id,'+','.join(keys)+') VALUES('+','.join(['?']*(len(keys)+1))+')',((iid,)+tuple(x.get(k,'') for k in keys) for x in items))
   # Preserve user edits (columns AD Kommentar / AE Status på kunden) across imports.
@@ -283,7 +286,7 @@ def follow_pmc_c(c,line_id,field=''):
  for fld in fields:
   if not c.execute('SELECT 1 FROM field_overrides WHERE line_key=? AND field=?',(key,fld)).fetchone():continue
   c.execute('DELETE FROM field_overrides WHERE line_key=? AND field=?',(key,fld))
-  xl=(c.execute(f"SELECT COALESCE({'xl_status' if fld=='customer_status' else 'xl_comment'},'') FROM pmc_rows WHERE id=?",(line_id,)).fetchone()[0] or '').strip()
+  xl=blanks.clean((c.execute(f"SELECT COALESCE({'xl_status' if fld=='customer_status' else 'xl_comment'},'') FROM pmc_rows WHERE id=?",(line_id,)).fetchone()[0] or '').strip())   # #252: arkets "-" = tom celle
   # v1.23.1 (gennemgang af PR #17): arkets værdi overtages med ARKETS periode. Hører den til en tidligere periode end
   # linjens nuværende (Ciscos slutdato), gælder den ikke nu: feltet bliver tomt i den nuværende periode, og arkets værdi
   # står fortsat i arket og i historikken. Ellers kunne en gammel "Booket" blive til en ny booking.
@@ -330,7 +333,7 @@ def override_info(c,ids):
  try:
   q=f"SELECT r.id,o.field,o.value,r.xl_status,r.xl_comment FROM pmc_rows r JOIN field_overrides o ON o.line_key=COALESCE(r.customer,'')||'|'||COALESCE(r.product,'')||'|'||COALESCE(r.serial,'')||'|'||COALESCE(r.instance,'') WHERE r.id IN ({','.join('?'*len(ids))})"
   for rid,fld,val,xs,xc in c.execute(q,ids):
-   xl=(xs if fld=='customer_status' else xc) or ''
+   xl=blanks.clean((xs if fld=='customer_status' else xc) or '')   # #252
    out.setdefault(rid,{})[fld]={'local':True,'pmc':xl,'differs':bool(xl.strip()) and xl.strip()!=(val or '').strip()}
  except sqlite3.OperationalError:
   return {}
@@ -543,7 +546,7 @@ def iso_date(value):
   except ValueError:pass
  return v
 def _col_expr(col):
- return 'COALESCE(TRIM('+COLUMN_EXPR[col]+'),\'\')'
+ return 'COALESCE(TRIM(BLANK('+COLUMN_EXPR[col]+')),\'\')'   # #252: gemte tommarkører vises og filtreres som tomme
 def _parse_column_filters(raw):
  if not raw:return {}
  try:data=json.loads(raw)
@@ -569,6 +572,7 @@ def _prepare(c,db):
  links=quote_links(db)
  c.create_function('OWNERMAP',1,lambda v: mapping.get(str(v or '').strip().casefold(),v or ''),deterministic=True)
  c.create_function('ISODATE',1,iso_date,deterministic=True)
+ c.create_function('BLANK',1,blanks.clean,deterministic=True)   # #252
  ea_inst,ea_ser=eastate.load(c)
  c.create_function('EASTATE',3,lambda i,se,lvl: eastate.lookup(ea_inst,ea_ser,i,se,lvl),deterministic=True)
  c.create_function('TREATMENT',3,lambda i,s,e: TREATMENT_LABELS[link_for_row({'instance':i,'serial':s,'expiry':e},links)['treatment']],deterministic=True)
@@ -580,8 +584,9 @@ def _where(filters,imp_id,mapping,skip_col=None):
  q=str(filters.get('q','')).strip()[:120]
  if q:
   qn=''.join(ch for ch in q.casefold() if ch not in '- ')
-  norm=[f"instr(replace(replace(lower({col}),'-',''),' ',''),?)>0" for col in ('serial','instance')] if len(qn)>=4 else []
-  where.append('('+' OR '.join([f'instr(UNICODE_CASEFOLD({col}), ?) > 0' for col in ['customer','product','serial','instance','description','offer']]+norm)+')');params.extend([q.casefold()]*6+[qn]*len(norm))
+  # #252 (review AFL-263-2, P3): søgningen læser de samme rensede værdier, som vises (en gemt "N/A" er et tomt felt)
+  norm=[f"instr(replace(replace(lower(BLANK({col})),'-',''),' ',''),?)>0" for col in ('serial','instance')] if len(qn)>=4 else []
+  where.append('('+' OR '.join([f'instr(UNICODE_CASEFOLD(BLANK({col})), ?) > 0' for col in ['customer','product','serial','instance','description','offer']]+norm)+')');params.extend([q.casefold()]*6+[qn]*len(norm))
  owner=str(filters.get('owner','')).strip()[:120]
  if owner:
   equivalents=[key for key,val in mapping.items() if val==owner]
@@ -664,7 +669,8 @@ def search(db,filters):
    direction='DESC' if str(filters.get('dir',''))=='desc' else 'ASC'
    expr=_col_expr(sort)
    order=f"{expr}='' ,UNICODE_CASEFOLD({expr}) {direction},customer,product"
-  rows=[dict(r) for r in c.execute('SELECT * FROM pmc_rows WHERE '+clause+' ORDER BY '+order+' LIMIT ? OFFSET ?',params+[limit,0 if limit==20000 else offset])]
+  # #252: et gemt ark fra før reglen kan have "-"/"N/A" – de vises som tomme felter (intet omskrives i databasen)
+  rows=[blanks.clean_dict(dict(r),skip=('id','import_id','row_number')) for r in c.execute('SELECT * FROM pmc_rows WHERE '+clause+' ORDER BY '+order+' LIMIT ? OFFSET ?',params+[limit,0 if limit==20000 else offset])]
   ea_i,ea_s=eastate.load(c)
   for row in rows:
    row['ea']=eastate.lookup(ea_i,ea_s,row.get('instance'),row.get('serial'),row.get('service'))
@@ -673,10 +679,10 @@ def search(db,filters):
   info=override_info(c,[r['id'] for r in rows])  # v1.22.0: programmets forrang + arkets værdi
   for r in rows:
    if r['id'] in info:r['ov']=info[r['id']]
-  owners=sorted({mapping.get(str(r[0]).strip().casefold(),r[0]) for r in c.execute("SELECT DISTINCT owner FROM pmc_rows WHERE import_id=? AND owner<>'' ORDER BY owner",(imp['id'],))})
+  owners=sorted({mapping.get(str(r[0]).strip().casefold(),r[0]) for r in c.execute("SELECT DISTINCT owner FROM pmc_rows WHERE import_id=? AND owner<>'' ORDER BY owner",(imp['id'],)) if blanks.clean(r[0])})
   customers=c.execute('SELECT COUNT(DISTINCT customer) FROM pmc_rows WHERE '+clause,params).fetchone()[0]
   ea_total=c.execute("SELECT COUNT(*) FROM pmc_rows WHERE import_id=? AND EASTATE(instance,serial,service)<>''",(imp['id'],)).fetchone()[0]
-  summary=c.execute('SELECT customer_status,opportunity,selection,offer,instance,serial,expiry FROM pmc_rows WHERE '+clause,params).fetchall()
+  summary=[blanks.clean_dict(dict(x)) for x in c.execute('SELECT customer_status,opportunity,selection,offer,instance,serial,expiry FROM pmc_rows WHERE '+clause,params)]
   def money(v):
    try:return float(str(v or '0').replace(',','.'))
    except (ValueError,TypeError):return 0.0
