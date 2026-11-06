@@ -99,6 +99,18 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - Ikke med: kryptering af databasen, "Se" på den enkelte funktion i lister og søgninger (#27), Entra ID (#31).
 - Merge, release og udlevering kræver ejerens særskilte godkendelse.
 
+## Udgivelse v1.53.1 – #252 Tommarkører og #256 Små rettelser (06-11-2026)
+
+- Ejerens beslutning 06-11-2026 kl. 00:35 (#255): v1.53.1 = #252 + #256, og udviklingsstarten er godkendt.
+- #252 er lagt sammen med PR #263 (merge-commit `4aea2d7`). #256 er lagt sammen med PR #264 (merge-commit `89f1f93`) efter
+  ejerens godkendelse kl. 09:42.
+- Ejerens beslutning kl. 09:43 (#256): versionsnummeret v1.53.1 sættes i en særskilt versions-PR, når PR #251 (v1.53.0) er lagt
+  sammen. Samtidig ja til to nye sager: KAM-pakkens "PMC-værdi" med valuta (#265) og færre testkørsler på GitHub (#266).
+- Ejerens beslutning kl. 11:54 (PR #251): versions-PR'en for v1.53.1 testes og reviewes før ejerens næste merge-beslutning.
+- Ejerens beslutning kl. 12:21: Kundematch-fejlen med "Alle" + Opdatér (#270 – "Til senere" under v1.53.0) placeres i v1.54.0
+  med lav prioritet. Udviklingsstart er ikke godkendt.
+- Godkendelserne omfatter ikke merge af versions-PR'en, udlevering af ZIP'en til teamet eller installation.
+
 ## Udgivelse v1.53.0 – #235 Flere serviceansvarlige og #244 Uden serviceansvarlig (05-11-2026)
 
 - Ejerens beslutning 04-11-2026: #235 og #244 samles i v1.53.0 som to separate sager med egne krav og tests.
