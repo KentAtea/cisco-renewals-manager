@@ -1565,9 +1565,9 @@ pmcEl('pmcFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(!f
  pmcEl('pmcImportStatus').textContent='Indlæser filen…';try{let r=await fetch('/api/pmc/import',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:await f.arrayBuffer()}),d=await r.json();if(!r.ok)throw Error(d.error||'Importfejl');if(d.kind==='qs'){pmcEl('pmcImportStatus').textContent='QS-fil genkendt – se forhåndsvisningen under Indstillinger → Dataimport';qsShowPreview(d);return}pmcOffset=0;pmcSelectedIds.clear();await pmcLoad();document.getElementById('settingsPmcStatus').textContent=d.count.toLocaleString('da-DK')+' linjer importeret fra '+f.name;alert(`${d.count.toLocaleString('da-DK')} PMC-linjer importeret.`+(d.edits&&d.edits.edits_total?`\n\nEgne rettelser (Status på kunden / Kommentar): ${d.edits.edits_applied.toLocaleString('da-DK')} genbrugt`+(d.edits.edits_rekeyed?` (heraf ${d.edits.edits_rekeyed.toLocaleString('da-DK')} fundet via instans-/serienummer, fordi fx kundenavnet var ændret)`:'')+(d.edits.edits_unmatched?`\n${d.edits.edits_unmatched.toLocaleString('da-DK')} rettelser hører til linjer, der ikke er i den nye fil – de gemmes og bruges igen, hvis linjerne kommer tilbage.`:''):'')+(d.edits&&d.edits.edits_ambiguous?`\n\n⚠ ${d.edits.edits_ambiguous.toLocaleString('da-DK')} rettelser er IKKE lagt på, fordi samme instans- eller serienummer findes på flere linjer i det nye ark. De er gemt uændret – tjek linjerne i PMC-arket.`:'')+(d.edits&&d.edits.local_kept?`\n\nÆndret i programmet (beholdt): ${d.edits.local_kept.toLocaleString('da-DK')} felter`+(d.edits.local_differs?` – heraf ${d.edits.local_differs.toLocaleString('da-DK')}, hvor PMC-arket siger noget andet (vises med mærket "Excel: …").`:'.'):'')+(d.edits&&d.edits.carried_old_period?`\n\nStatus ført videre fra sidste periode: ${d.edits.carried_old_period.toLocaleString('da-DK')} linjer har fået en ny udløbsdato, men samme status som i det forrige ark. Statussen hører til sidste periode, tæller ikke som en ny booking og vises som "↺ Tidligere" på linjen. En ny booking sættes i programmet eller ved at ændre status i arket.`:'')+(d.edits&&d.edits.carried_old_comment?`\nKommentar ført videre fra sidste periode: ${d.edits.carried_old_comment.toLocaleString('da-DK')} linjer.`:''))}catch(err){pmcEl('pmcImportStatus').textContent='Importfejl: '+err.message}finally{e.target.value=''}};
 // #66: QS-import – forhåndsvisning, bekræftelse og oversigt (samme felt som PMC-arket; filtypen genkendes på serveren)
 let qsPending=null;
-const QS_COUNT_LABELS=[['rows','Rækker i filen'],['new','Nye QS-linjer'],['changed','Ændrede QS-linjer'],['unchanged','Uændrede QS-linjer'],['matched','Sikkert matchet med Cisco'],['unmatched','Kun i QS – ikke afstemt'],['ambiguous','Kræver afklaring: flere mulige Cisco-linjer'],['ids_conflict','Kræver afklaring: modstridende instans-/serienummer'],['period_other','Kræver afklaring: anden fornyelsesperiode'],['period_unknown','Kræver afklaring: slutdato mangler'],['invalid','Fejl i linjen (fx ugyldig dato)'],['duplicate_rows','Dubletter med forskellige værdier (gemmes ikke)'],['duplicate_same','Ens dubletter (tælles som én)'],['owner_changes','Serviceansvarlig ændres'],['kam_changes','KAM ændres'],['offer_changes','QS-tilbudsnr. ændres (kun reference)'],['selection_conflicts','Servicetilstand: uenighed med PMC-arket (PMC gælder)'],['selection_qs_optout','Servicetilstand: Fravalgt i QS, men ingen værdi i PMC-arket (bruges ikke – kræver afklaring)'],['not_in_file','Gemte QS-linjer, der ikke er i filen (bevares)']];
+const QS_COUNT_LABELS=[['rows','Rækker i filen'],['new','Nye QS-linjer'],['changed','Ændrede QS-linjer'],['unchanged','Uændrede QS-linjer'],['matched','Sikkert matchet med Cisco'],['unmatched','Kun i QS – ikke afstemt'],['ambiguous','Kræver afklaring: flere mulige Cisco-linjer'],['ids_conflict','Kræver afklaring: modstridende instans-/serienummer'],['period_other','Anden fornyelsesperiode end Ciscos nuværende <span class="crm-status status--pending">Kræver afklaring</span><div class="hint">Typisk PYRR-rækker: den forrige fornyelse, som Cisco allerede har afløst. Gemmes, men tæller ikke med.</div>'],['period_unknown','Kræver afklaring: slutdato mangler'],['invalid','Fejl i linjen (fx ugyldig dato)'],['owner_changes','Serviceansvarlig ændres'],['kam_changes','KAM ændres'],['offer_changes','QS-tilbudsnr. ændres (kun reference)'],['selection_conflicts','Servicetilstand: uenighed med PMC-arket (PMC gælder)'],['selection_qs_optout','Servicetilstand: Fravalgt i QS, men ingen værdi i PMC-arket (bruges ikke – kræver afklaring)'],['not_in_file','Gemte QS-linjer, der ikke er i filen (bevares)']];
 const qsN=v=>Number(v||0).toLocaleString('da-DK');
-function qsExample(rows,kind){if(!rows||!rows.length)return '';return '<details style="margin:4px 0 8px"><summary class="hint" style="cursor:pointer">Vis eksempler ('+rows.length+')</summary><div style="overflow:auto"><table><thead><tr><th>Række</th><th>Instans</th><th>Serie</th><th>Produkt</th><th>Slutdato</th><th>Debitor</th><th>Detaljer</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+x.row+'</td><td>'+pmcEsc(x.instance)+'</td><td>'+pmcEsc(x.serial)+'</td><td>'+pmcEsc(x.product)+'</td><td>'+pmcEsc(x.end)+'</td><td>'+pmcEsc(x.customer)+'</td><td>'+(x.note?pmcEsc(x.note):x.changes?x.changes.map(c=>pmcEsc(c.field)+': '+pmcEsc(c.old||'(tom)')+' → '+pmcEsc(c.new)).join('<br>'):kind.startsWith('selection')?'PMC-arket: <b>'+pmcEsc(x.pmc)+'</b>'+(x.pmc_date?' ('+pmcEsc(String(x.pmc_date).replace('T',' ').slice(0,16))+')':'')+' · QS: <b>'+pmcEsc(x.qs)+'</b> (denne fil) – '+(kind==='selection_conflicts'?'PMC gælder':'bruges ikke i testfasen'):pmcEsc(x.old||'(tom)')+(x.old_src?' <span class="hint">('+pmcEsc(x.old_src)+')</span>':'')+' → '+pmcEsc(x.new))+'</td></tr>').join('')+'</tbody></table></div></details>'}
+function qsExample(rows,kind){if(!rows||!rows.length)return '';return '<details style="margin:4px 0 8px"><summary class="hint" style="cursor:pointer">Vis eksempler ('+rows.length+')</summary><div style="overflow:auto"><table><thead><tr><th>Række</th><th>Instans</th><th>Serie</th><th>Produkt</th><th>Slutdato</th><th>Debitor</th><th>Detaljer</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+x.row+'</td><td>'+pmcEsc(x.instance)+'</td><td>'+pmcEsc(x.serial)+'</td><td>'+pmcEsc(x.product)+'</td><td>'+pmcEsc(x.end)+'</td><td>'+pmcEsc(x.customer)+'</td><td>'+(x.note?pmcEsc(x.note):x.changes?x.changes.map(c=>c.sum_of&&window.qs253?qs253.chg(c):pmcEsc(c.field)+': '+pmcEsc(c.old||'(tom)')+' → '+pmcEsc(c.new)).join('<br>'):kind.startsWith('selection')?'PMC-arket: <b>'+pmcEsc(x.pmc)+'</b>'+(x.pmc_date?' ('+pmcEsc(String(x.pmc_date).replace('T',' ').slice(0,16))+')':'')+' · QS: <b>'+pmcEsc(x.qs)+'</b> (denne fil) – '+(kind==='selection_conflicts'?'PMC gælder':'bruges ikke i testfasen'):pmcEsc(x.old||'(tom)')+(x.old_src?' <span class="hint">('+pmcEsc(x.old_src)+')</span>':'')+' → '+pmcEsc(x.new))+'</td></tr>').join('')+'</tbody></table></div></details>'}
 // #230 (designspec afsnit 6): gruppen "Kunder (debitornummer)" – kun tal, ingen lister eller knapper. Tallene tæller debitorer.
 function qsDebHtml(k){if(!k)return '';const row=(key,t,v,badge)=>'<tr data-qs-deb="'+key+'"><td>'+t+(badge?' <span class="crm-status status--pending">Tjek</span>':'')+'</td><td style="text-align:right;width:90px"><b>'+qsN(v)+'</b></td></tr>';
  return '<table style="table-layout:fixed;width:100%;margin-top:8px" aria-labelledby="qsDebH"><caption id="qsDebH" style="text-align:left;font-weight:600;padding:6px 0">Kunder (debitornummer)</caption><tbody>'+
@@ -1578,12 +1578,12 @@ function qsShowPreview(d){const box=pmcEl('qsPreview'),st=pmcEl('settingsPmcStat
  st.textContent='QS-fil genkendt: '+d.filename+' (fanen '+d.sheet+(d.sheet_state&&d.sheet_state!=='visible'?', skjult':'')+'). Intet er gemt endnu.';
  const warn=[];if(d.same_file_imported)warn.push('Præcis den samme fil er indlæst før ('+String(d.same_file_imported).replace('T',' ').slice(0,16)+'). En ny import giver ingen dubletter.');
  if(d.extra_columns&&d.extra_columns.length)warn.push('Ukendte kolonner bliver ikke læst: '+d.extra_columns.map(pmcEsc).join(', '));
- if(d.missing_columns&&d.missing_columns.length)warn.push('Kolonner, der mangler i filen: '+d.missing_columns.map(pmcEsc).join(', '));
- if(c.duplicate_rows)warn.push(qsN(c.duplicate_rows)+' rækker har samme instans/serie og slutdato, men forskellige værdier. De gemmes ikke – ret dem i QS-filen.');
- box.innerHTML='<div class="ccwr-preview" id="qsPreviewBox"><b>Forhåndsvisning af QS-filen</b><table style="table-layout:fixed;width:100%"><tbody>'+QS_COUNT_LABELS.filter(([k])=>k==='rows'||c[k]).map(([k,t])=>'<tr data-qs-count="'+k+'"><td>'+t+'</td><td style="text-align:right;width:90px"><b>'+qsN(c[k])+'</b></td></tr>'+((d.examples||{})[k]&&(d.examples||{})[k].length?'<tr data-qs-ex="'+k+'"><td colspan="2" style="padding-top:0"><div style="max-width:100%;overflow:auto">'+qsExample((d.examples||{})[k],k)+'</div></td></tr>':'')).join('')+'</tbody></table>'+qsDebHtml(d.debitors)+
- (warn.length?'<p class="hint" style="color:#5C4609">⚠ '+warn.join('<br>⚠ ')+'</p>':'')+
+ if(d.missing_columns&&d.missing_columns.length)warn.push('Kolonner, der mangler i filen: '+d.missing_columns.map(pmcEsc).join(', ')+'.'+(d.missing_columns.includes('Architecture')?' Rækker med samme enhed og slutdato kan derfor ikke lægges sammen og står som konflikter.':''));   // #253
+ box.innerHTML='<div class="ccwr-preview" id="qsPreviewBox"><b>Forhåndsvisning af QS-filen</b><table style="table-layout:fixed;width:100%"><tbody>'+QS_COUNT_LABELS.filter(([k])=>k==='rows'||c[k]).map(([k,t])=>'<tr data-qs-count="'+k+'"><td>'+t+'</td><td style="text-align:right;width:90px"><b>'+qsN(c[k])+'</b></td></tr>'+((d.examples||{})[k]&&(d.examples||{})[k].length?'<tr data-qs-ex="'+k+'"><td colspan="2" style="padding-top:0"><div style="max-width:100%;overflow:auto">'+qsExample((d.examples||{})[k],k)+'</div></td></tr>':'')).join('')+'</tbody></table>'+(window.qs253?qs253.html(d):'')+qsDebHtml(d.debitors)+
+ (warn.length?'<p class="hint" style="color:#5C4609">⚠ '+warn.join('<br>⚠ ')+'</p>':'')+(window.qs253?qs253.warn(d):'')+
  '<p class="hint">QS-filen ændrer <b>ikke</b> status, kommentarer, tilbud, gentegningskladder, booking eller fravalg, og den erstatter ikke PMC-arket. Tomme QS-celler sletter intet. Der laves en sikkerhedskopi før gemning.</p>'+
  '<div class="ccwr-actions"><button id="qsConfirm" class="primary">Gem QS-data</button><button class="secondary" id="qsCancel">Annullér</button></div></div>';
+ if(window.qs253)qs253.bind(box);   // #253/#254
  pmcEl('qsCancel').onclick=async()=>{try{await fetch('/api/qs/cancel',{method:'POST',body:JSON.stringify({token:qsPending.token})})}catch(e){}qsPending=null;box.innerHTML='';st.textContent='QS-import annulleret. Intet er ændret.'};
  pmcEl('qsConfirm').onclick=async e=>{e.target.disabled=true;e.target.textContent='Gemmer…';
   try{const r=await fetch('/api/qs/confirm',{method:'POST',body:JSON.stringify({token:qsPending.token})}),x=await r.json();if(!r.ok){const er=Error(x.error||'Gemning fejlede');er.stale=x.stale;throw er}
@@ -7320,6 +7320,146 @@ async function done(o,res,kind){const before=o.total;let n=null;
  if(same){same.focus();return}const next=list.querySelector('[data-owner-cid]');if(next)next.focus()}
 
 window.crmOwner={button,open};
+})();
+</script>
+<style id="qs-253">/* #253 + #254 (designspec issuecomment-6679699702, godkendt 06-11-2026): grupper i QS-forhåndsvisningen – ens
+   gentagelser, Architecture-opdelinger og konflikter med feltforskelle. Kun farver fra assets/atea-tokens.css. */
+.qs253{margin:12px 0 4px}
+.qs253-h{font-size:15px;font-weight:var(--font-weight-semibold);margin:0 0 6px}
+.qs253-sumtbl{width:100%;border-collapse:collapse}
+.qs253-sumtbl th,.qs253-sumtbl td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid var(--color-grey-100)}
+.qs253-sumtbl td{text-align:right;white-space:nowrap;width:90px}.qs253-sumtbl td.qs253-to{width:130px}
+.qs253-sumtbl thead th{font-size:13px;color:var(--color-grey-600);font-weight:var(--font-weight-semibold)}
+.qs253-sumtbl thead th:not(:first-child){text-align:right}
+.qs253-sumtbl tbody th{font-weight:var(--font-weight-regular);white-space:normal;position:static}   /* tabellers th er ellers nowrap/sticky */
+.qs253-help{font-size:13px;color:var(--color-grey-600);margin-top:2px;max-width:70ch}
+.qs253-m{display:none;font-size:14px;margin-top:4px}
+.qs253-xrow td{text-align:left!important;width:auto!important;white-space:normal!important;padding-top:0!important}
+.qs253-toggle,.qs253-more,.qs253-all,.qs253-retry{min-height:40px}
+button.qs253-toggle{background:none;border:0;color:var(--color-teal-600);padding:4px 0;font:inherit;font-size:14px;cursor:pointer;text-decoration:underline}
+button.qs253-toggle:focus-visible,.qs253 h4[tabindex]:focus-visible,.qs253 button:focus-visible{outline:var(--focus-outline);outline-offset:2px}
+.qs253-region{margin:6px 0 10px}
+.qs253-showing{font-size:13px;color:var(--color-grey-600);margin:6px 0}
+.qs253-card{background:var(--color-white);border:1px solid var(--color-grey-100);border-radius:8px;padding:12px;margin:0 0 10px}
+.qs253-head{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.qs253-head h4{font-size:14px;font-weight:var(--font-weight-bold);margin:0}
+.qs253-tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:var(--font-weight-semibold);background:var(--color-white);border:1px solid var(--color-grey-200);color:var(--color-grey-700);white-space:nowrap}
+.qs253-key{font-size:13px;color:var(--color-grey-600);margin-top:4px;overflow-wrap:anywhere}
+.qs253-why{font-size:14px;margin-top:8px}.qs253-why b{display:block}
+.qs253{width:0;min-width:100%}   /* gør aldrig forhåndsvisningens kolonne bredere end skærmen (375 px) */
+/* width:0 + min-width:100%: tabellen ruller i sin egen ramme og gør aldrig kolonnen/siden bredere (designspec 5.8, 11) */
+.qs253-scroll{overflow-x:auto;margin-top:8px;width:0;min-width:100%;position:relative}   /* relative: den skjulte caption (crm-sr) bliver i rammen */
+.qs253-tbl{border-collapse:collapse;width:auto;max-width:none}
+.qs253-tbl th,.qs253-tbl td{border:1px solid var(--color-grey-100);padding:4px 8px;text-align:left;vertical-align:top;max-width:280px;overflow-wrap:anywhere;font-size:14px}
+.qs253-tbl thead th{background:var(--color-grey-25);font-weight:var(--font-weight-semibold);white-space:nowrap;overflow-wrap:normal}
+.qs253-tbl td.num{white-space:nowrap}
+.qs253 .qs253-tbl td.num{text-align:right}
+.qs253-tbl tfoot th,.qs253-tbl tfoot td{background:var(--color-grey-25);color:var(--color-grey-800);font-weight:var(--font-weight-bold)}
+.qs253-empty{color:var(--color-grey-500);font-style:italic}
+.qs253-sub{display:block;font-size:12px;color:var(--color-grey-600)}
+.qs253-why-tag{margin:0 0 0 4px}
+.qs253-warn{background:var(--status-pending-bg);color:var(--status-pending-fg);border-radius:var(--radius-sm);padding:8px 12px;font-size:14px;margin:10px 0}
+.qs253-err{background:var(--status-lost-bg);color:var(--status-lost-fg);border-radius:var(--radius-sm);padding:8px 12px;font-size:14px;margin:6px 0}
+.qs253 button.qs253-more:disabled{color:var(--color-grey-500)}
+@media(max-width:600px){
+ .qs253-sumtbl thead{display:none}.qs253-sumtbl,.qs253-sumtbl tbody,.qs253-sumtbl tr{display:block;width:auto}.qs253-sumtbl tbody th{display:block;border-bottom:0}
+ .qs253-sumtbl tbody td:not(.qs253-x){display:none}.qs253-m{display:block}
+ .qs253-xrow td{display:block}.qs253-card .qs253-head{display:block}.qs253-card .qs253-head .crm-status,.qs253-card .qs253-head .qs253-tag{margin-top:4px}
+ .qs253-scroll{box-shadow:inset -8px 0 6px -6px var(--color-grey-200)}
+ .qs253-toggle,.qs253-all,.qs253-retry{min-height:44px}.qs253-more{width:100%;min-height:44px}
+ #qsPreviewBox .ccwr-actions button{width:100%;min-height:44px}
+}
+</style>
+<script id="qs-253-js">/* #253 + #254: grupperne i QS-forhåndsvisningen. Kun visning af serverens svar (qs.groups / qs.stage_groups) – reglerne
+   (R1–R3) står kun i qs.py. "Vis 25 grupper mere" henter fra den gemte forhåndsvisning (/api/qs/groups) og skriver intet. */
+(function(){
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const N=v=>Number(v||0).toLocaleString('da-DK');
+const STEP=25,MAXROWS=20;
+const KINDS={
+ same:{label:'Ens gentagelser',help:'Helt ens rækker. Tælles som én linje.',show:n=>'Vis eksempler ('+(n>STEP?STEP+' af '+N(n):N(n))+' grupper)',hide:'Skjul eksempler',noun:'grupper'},
+ split:{label:'Architecture-opdelinger',help:'Kun Architecture, Quantity og [Adjusted Opportunity] er forskellige. Lægges sammen til én QS-linje pr. gruppe, hvor Quantity og [Adjusted Opportunity] er summen. Delrækkerne gemmes.',show:n=>'Vis eksempler ('+(n>STEP?STEP+' af '+N(n):N(n))+' grupper)',hide:'Skjul eksempler',noun:'grupper'},
+ conflict:{label:'Konflikter',help:'Andre felter er forskellige. Gruppen gemmes ikke og giver ingen serviceansvarlig eller KAM.',show:n=>'Vis konfliktgrupper ('+(n>STEP?STEP+' af '+N(n):N(n))+')',hide:'Skjul konfliktgrupper',noun:'konfliktgrupper'}};
+let S=null;   // {token, kinds:{same:{items,total,loading}, …}}
+function dec(x){let s=String(x);let sign='';if(s[0]==='-'||s[0]==='+'){sign=s[0]==='-'?'-':'';s=s.slice(1)}const p=s.split('.');return sign+p[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.')+(p[1]?','+p[1]:'')}
+const dmy=x=>/^\d{4}-\d{2}-\d{2}/.test(String(x||''))?String(x).slice(8,10)+'-'+String(x).slice(5,7)+'-'+String(x).slice(0,4):String(x||'');
+function title(r){const n=r.length,contig=r.every((x,i)=>!i||x===r[i-1]+1);
+ if(n===2)return 'Rækkerne '+r[0]+' og '+r[1]+' i filen';
+ if(contig)return 'Rækkerne '+r[0]+'–'+r[n-1]+' i filen';
+ if(n<=6)return 'Rækkerne '+r.slice(0,-1).join(', ')+' og '+r[n-1]+' i filen';
+ return 'Rækkerne '+r.slice(0,3).join(', ')+' … ('+n+' rækker) i filen'}
+function rowsTxt(r){const n=r.length,contig=r.every((x,i)=>!i||x===r[i-1]+1);return n>2&&contig?r[0]+'–'+r[n-1]:n===2?r[0]+' og '+r[1]:r.length>6?r.slice(0,3).join(', ')+' … ('+n+')':r.join(', ')}
+function keyline(k){const a=[];if(k.instance)a.push('Instans '+k.instance);if(k.serial)a.push('Serie '+k.serial);if(k.product)a.push('Produkt '+k.product);if(k.end)a.push('Slut '+dmy(k.end));if(k.table)a.push('TableName '+k.table);return a.join(' · ')}
+function cell(f,c){const v=c.v[f.key];if(!String(v||'').trim())return '<span class="qs253-empty">(tom)</span>';let h;
+ if(f.num){const n=c.n[f.key];h=n==null?esc(v)+'<small class="qs253-sub">ikke et tal</small>':esc(dec(n))}else h=esc(v);
+ if(f.key==='architecture'&&c.twice)h+='<small class="qs253-sub">står '+c.twice+' gange</small>';return h}
+function body(c,all){return c.cells.slice(0,all?c.cells.length:MAXROWS).map(x=>'<tr><td>'+x.row+'</td>'+c.fields.map(f=>'<td'+(f.num?' class="num"':'')+'>'+cell(f,x)+'</td>').join('')+'</tr>').join('')}
+function card(c,kind,id){const t=title(c.rows),n=c.rows.length;
+ let h='<div class="qs253-card" role="group" aria-labelledby="'+id+'" data-qs253-card="'+id+'"><div class="qs253-head"><h4 id="'+id+'" tabindex="-1">'+esc(t)+'</h4>'+
+  (kind==='conflict'?'<span class="crm-status status--pending">Kræver afklaring</span>':'<span class="qs253-tag">Samles til 1 linje</span>')+'</div>'+
+  '<div class="qs253-key">'+esc(keyline(c.key))+'</div>'+(c.customer?'<div class="qs253-key">Kunde i QS: '+esc(c.customer)+'</div>':'');
+ if(c.why&&c.why.length)h+='<div class="qs253-why"><b>Hvorfor:</b>'+c.why.map(w=>'<div>'+esc(w)+'</div>').join('')+'</div>';
+ h+='<div class="qs253-scroll"><table class="qs253-tbl"><caption class="crm-sr">'+esc(t.replace(/ i filen$/,''))+': '+(kind==='split'?'delrækker og summen':'felter, der er forskellige')+'</caption><thead><tr><th scope="col">Række</th>'+
+  c.fields.map(f=>'<th scope="col">'+esc(f.label)+(f.reason?' <span class="crm-status status--pending qs253-why-tag">Årsag</span>':'')+'</th>').join('')+'</tr></thead><tbody data-qs253-body>'+body(c,false)+'</tbody>';
+ if(kind==='split'&&c.sum)h+='<tfoot><tr><th scope="row" colspan="2">QS-linjen · sum af '+n+' rækker</th>'+c.fields.filter(f=>f.key!=='architecture').map(f=>f.num?'<td class="num" aria-label="'+esc((c.sum[f.key]?dec(c.sum[f.key]):'tom')+', sum af '+n+' delrækker')+'">'+(c.sum[f.key]?esc(dec(c.sum[f.key])):'<span class="qs253-empty">(tom)</span>')+'</td>':'<td></td>').join('')+'</tr></tfoot>';
+ h+='</table></div>';
+ if(c.cells.length>MAXROWS)h+='<button type="button" class="qs253-all" data-qs253-all="'+id+'">Vis alle '+c.cells.length+' rækker</button>';
+ if(kind==='split')h+='<p class="hint" style="margin:6px 0 0">Alle andre felter er ens i de '+n+' rækker. Delrækkerne gemmes uændret og kan ses i QS-listen.</p>';
+ return h+'</div>'}
+function sameTable(items){return '<div class="qs253-scroll"><table class="qs253-tbl"><caption class="crm-sr">Ens gentagelser</caption><thead><tr><th scope="col">Rækker i filen</th><th scope="col">Instans</th><th scope="col">Slut</th><th scope="col">Kunde i QS</th><th scope="col">Bliver til</th></tr></thead><tbody>'+
+ items.map(c=>'<tr><td>'+esc(rowsTxt(c.rows))+'</td><td>'+esc(c.key.instance||c.key.serial||'')+'</td><td>'+esc(dmy(c.key.end))+'</td><td>'+esc(c.customer||'')+'</td><td>1 QS-linje</td></tr>').join('')+'</tbody></table></div>'}
+function showing(kind){const k=S.kinds[kind],n=k.items.length;return 'Viser '+N(n)+' af '+N(k.total)+' '+KINDS[kind].noun+(n>=k.total?' · alle er vist':' · i filens rækkefølge')}
+function list(kind){const k=S.kinds[kind];return kind==='same'?sameTable(k.items):k.items.map((c,i)=>card(c,kind,'qsg-'+kind+'-'+i)).join('')}
+function region(kind){const k=S.kinds[kind];
+ return (kind==='conflict'?'<div class="crm-note"><b>Sådan løser du en konflikt:</b> Find rækkerne i QS-filen – rækkenummeret er rækken i Excel. Afklar med den QS-ansvarlige, hvilken værdi der er rigtig, og ret filen. Indlæs den igen. Rettede grupper bliver så gemt. Kun de felter, der er forskellige, vises. Alle andre felter er ens i gruppen.</div>':'')+
+  '<p class="qs253-showing" aria-live="polite" data-qs253-showing>'+showing(kind)+'</p><div data-qs253-list>'+list(kind)+'</div>'+
+  '<p class="qs253-showing" data-qs253-showing2>'+showing(kind)+'</p><div data-qs253-msg></div>'+
+  (k.items.length<k.total?'<button type="button" class="qs253-more" data-qs253-more="'+kind+'">Vis 25 grupper mere</button>':'')}
+function html(d){const c=d.counts||{},g=d.groups||{};
+ S={token:d.token,kinds:{}};for(const k of Object.keys(KINDS))S.kinds[k]={items:((g[k]||{}).items||[]).slice(),total:(g[k]||{}).total||0,loading:false};
+ const ng=(c.same_groups||0)+(c.split_groups||0)+(c.conflict_groups||0);
+ let h='<div class="qs253" id="qs253"><h4 class="qs253-h" id="qs253H">Samme enhed og slutdato i flere rækker</h4>';
+ if(!ng)return h+'<p class="hint" data-qs253-none>Hver enhed og slutdato står kun én gang i filen.</p></div>';
+ h+='<table class="qs253-sumtbl" aria-labelledby="qs253H"><thead><tr><th scope="col"><span class="crm-sr">Slags</span></th><th scope="col">Rækker</th><th scope="col">Grupper</th><th scope="col">Bliver til</th></tr></thead><tbody>';
+ for(const k of Object.keys(KINDS)){const K=KINDS[k],r=c[k+'_rows']||0,gr=c[k+'_groups']||0,conf=k==='conflict';
+  const to=conf?(gr?'Gemmes ikke':'–'):N(gr)+' QS-linjer';
+  const help=conf&&!gr?'Ingen konflikter. Alle rækker kan gemmes.':K.help;
+  h+='<tr data-qs-group="'+k+'"><th scope="row"><b>'+K.label+'</b>'+(conf&&gr?' <span class="crm-status status--pending">Kræver afklaring</span>':'')+'<div class="qs253-help">'+help+'</div>'+
+   '<div class="qs253-m">'+N(r)+' rækker · '+N(gr)+' grupper → '+(conf?(gr?'gemmes ikke':'–'):N(gr)+' QS-linjer')+'</div></th>'+
+   '<td data-qs253-rows>'+N(r)+'</td><td data-qs253-groups>'+N(gr)+'</td><td class="qs253-to">'+to+'</td></tr>';
+  if(gr)h+='<tr class="qs253-xrow"><td colspan="4" class="qs253-x"><button type="button" class="qs253-toggle" aria-expanded="false" aria-controls="qs253-'+k+'" data-qs253-toggle="'+k+'">▸ '+K.show(gr)+'</button><div class="qs253-region" id="qs253-'+k+'" hidden></div></td></tr>'}
+ h+='</tbody></table>';
+ const lines=(c.single_rows||0)+(c.same_groups||0)+(c.split_groups||0);
+ h+='<p class="hint" data-qs253-sum>En gruppe er rækker med samme enhed (instansnummer, ellers serienummer + produkt) og samme [D Item End Date]. Sådan bliver <b>'+N(c.rows)+' rækker</b> til <b>'+N(lines)+' QS-linjer</b>: '+
+  N(c.single_rows)+' enkeltstående rækker + '+N(c.same_groups)+' ens gentagelser + '+N(c.split_groups)+' samlede opdelinger.'+(c.conflict_rows?' De '+N(c.conflict_rows)+' rækker i konflikt gemmes ikke.':'')+'</p>';
+ return h+'</div>'}
+function warn(d){const c=d.counts||{};if(!c.conflict_groups)return '';
+ return '<div class="qs253-warn" role="status" data-qs253-warn><b>'+N(c.conflict_groups)+' '+(c.conflict_groups===1?'konfliktgruppe':'konfliktgrupper')+' ('+N(c.conflict_rows)+' rækker) gemmes ikke.</b> Resten af filen kan gemmes nu. Ret grupperne i QS-filen, og indlæs den igen – se "Vis konfliktgrupper".</div>'}
+async function more(btn,kind){const k=S.kinds[kind],reg=btn.closest('.qs253-region'),msg=reg.querySelector('[data-qs253-msg]');if(k.loading)return;
+ k.loading=true;btn.disabled=true;btn.textContent='Henter …';msg.innerHTML='';
+ try{const r=await fetch('/api/qs/groups?'+new URLSearchParams({token:S.token,kind,offset:String(k.items.length)})),x=await r.json();
+  if(r.status===410){msg.innerHTML='<div class="qs253-warn" role="status">'+esc(x.error||'Forhåndsvisningen er for gammel (over 2 timer). Indlæs filen igen for at se flere grupper. Intet er gemt.')+'</div>';btn.remove();return}
+  if(!r.ok)throw Error(x.error||'');
+  const start=k.items.length;k.items.push(...(x.items||[]));k.total=x.total;
+  const lst=reg.querySelector('[data-qs253-list]');
+  if(kind==='same')lst.innerHTML=sameTable(k.items);else lst.insertAdjacentHTML('beforeend',(x.items||[]).map((c,i)=>card(c,kind,'qsg-'+kind+'-'+(start+i))).join(''));
+  reg.querySelector('[data-qs253-showing]').textContent=showing(kind);reg.querySelector('[data-qs253-showing2]').textContent=showing(kind);
+  if(k.items.length>=k.total)btn.remove();else{btn.disabled=false;btn.textContent='Vis 25 grupper mere'}
+  const first=kind==='same'?null:document.getElementById('qsg-'+kind+'-'+start);if(first)first.focus();else if(btn.isConnected)btn.focus()}
+ catch(e){msg.innerHTML='<div class="qs253-err" role="alert">Grupperne kunne ikke hentes. <button type="button" class="qs253-retry" data-qs253-retry="'+kind+'">Prøv igen</button></div>';btn.disabled=false;btn.textContent='Vis 25 grupper mere'}
+ finally{k.loading=false}}
+function bind(box){const root=box.querySelector('#qs253');if(!root)return;
+ root.addEventListener('click',e=>{const t=e.target.closest('button');if(!t||!root.contains(t))return;
+  if(t.dataset.qs253Toggle){const k=t.dataset.qs253Toggle,reg=document.getElementById('qs253-'+k),open=t.getAttribute('aria-expanded')==='true';
+   if(!open&&!reg.dataset.ready){reg.innerHTML=region(k);reg.dataset.ready='1'}
+   reg.hidden=open;t.setAttribute('aria-expanded',String(!open));t.textContent=(open?'▸ '+KINDS[k].show(S.kinds[k].total):'▾ '+KINDS[k].hide);t.focus();return}
+  if(t.dataset.qs253More){more(t,t.dataset.qs253More);return}
+  if(t.dataset.qs253Retry){const reg=t.closest('.qs253-region'),b=reg.querySelector('[data-qs253-more]');if(b)more(b,t.dataset.qs253Retry);return}
+  if(t.dataset.qs253All){const id=t.dataset.qs253All,m=/^qsg-(\w+)-(\d+)$/.exec(id),c=S.kinds[m[1]].items[+m[2]],cd=root.querySelector('[data-qs253-card="'+id+'"]');
+   cd.querySelector('[data-qs253-body]').innerHTML=body(c,true);const h=document.getElementById(id);t.remove();if(h)h.focus()}})}
+// Ændret sum ved ny import (designspec 7): "Quantity: 0,92 → 1,00 (sum af 4 delrækker)"
+function chg(c){const f=v=>/^[+-]?\d+(\.\d+)?$/.test(String(v||''))?dec(v):String(v||'');return esc(c.field)+': '+esc(c.old?f(c.old):'(tom)')+' → '+esc(f(c.new))+' (sum af '+c.sum_of+' delrækker)'}
+window.qs253={html,warn,bind,chg};
 })();
 </script>
 </body></html>

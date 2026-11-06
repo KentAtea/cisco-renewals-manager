@@ -16,6 +16,7 @@ Kilde og afgrænsning (ejerens beslutninger 22-10-2026):
 """
 import collections
 import datetime
+import decimal
 import hashlib
 import io
 import json
@@ -100,7 +101,18 @@ STAGE_HOURS = 2
 EXAMPLES = 25
 COUNT_KEYS = ('rows', 'new', 'changed', 'unchanged', 'matched', 'unmatched', 'ambiguous', 'ids_conflict', 'period_other', 'period_unknown',
               'invalid', 'duplicate_rows', 'duplicate_same', 'owner_changes', 'kam_changes', 'offer_changes', 'selection_conflicts',
-              'selection_qs_optout', 'not_in_file')
+              'selection_qs_optout', 'not_in_file',
+              # #253/#254: rækker og grupper for de tre slags grupper (R2). duplicate_rows (= rækker i konflikt) og
+              # duplicate_same (= de ekstra rækker i ens gentagelser) beregnes som før, men vises ikke længere.
+              'single_rows', 'same_rows', 'same_groups', 'split_rows', 'split_groups', 'conflict_rows', 'conflict_groups')
+# #253 (R2.2, designspec 6.4): de ENESTE felter, der må være forskellige i en Architecture-opdeling. Listen står kun her.
+# Besvarer ejeren senere spørgsmålet om flere felter (fx Look-Up Customer Name), tilføjes de her – så flytter grupper
+# mellem "Architecture-opdeling" og "Konflikt", og intet andet ændres.
+SPLIT_VARY = ('architecture', 'quantity', 'adj_opportunity')
+# … og de felter, der lægges sammen på den samlede linje (R2.2/R3). Andre beløbsfelter summeres ikke.
+SPLIT_SUM = ('quantity', 'adj_opportunity')
+GROUP_KINDS = ('same', 'split', 'conflict')
+GROUP_ROWS = 20   # rækker pr. gruppekort i svaret, før "Vis alle N rækker" (designspec 5.9) – svaret har altid alle rækker
 
 NS = pmc.NS
 
@@ -150,6 +162,13 @@ def _setup(c):
     c.execute('CREATE INDEX IF NOT EXISTS qs_field_log_line ON qs_field_log(line_id)')
     c.execute('CREATE TABLE IF NOT EXISTS qs_stage (token TEXT PRIMARY KEY, created TEXT, actor TEXT, filename TEXT, sha256 TEXT, '
               'sheet TEXT, fp TEXT, payload TEXT)')
+    # #253 (R4): delrækkerne i en Architecture-opdeling gemmes uændret pr. import, koblet til den samlede QS-linje.
+    # Kun tilføjelse – summen på linjen regnes altid af delrækkerne i den NYESTE fil (R5), aldrig oven i en tidligere import.
+    c.execute('CREATE TABLE IF NOT EXISTS qs_line_parts (id INTEGER PRIMARY KEY, line_id INTEGER, import_id INTEGER, row_number INTEGER, '
+              'architecture TEXT, quantity TEXT, adj_opportunity TEXT, source_table TEXT)')
+    c.execute('CREATE INDEX IF NOT EXISTS qs_line_parts_line ON qs_line_parts(line_id, import_id)')
+    c.execute("CREATE TRIGGER IF NOT EXISTS qs_line_parts_no_delete BEFORE DELETE ON qs_line_parts BEGIN SELECT RAISE(ABORT,'QS-delrækker kan ikke slettes'); END")
+    c.execute("CREATE TRIGGER IF NOT EXISTS qs_line_parts_no_update BEFORE UPDATE ON qs_line_parts BEGIN SELECT RAISE(ABORT,'QS-delrækker kan ikke ændres'); END")
     c.execute("CREATE TRIGGER IF NOT EXISTS qs_lines_no_delete BEFORE DELETE ON qs_lines BEGIN SELECT RAISE(ABORT,'QS-linjer kan ikke slettes'); END")
     c.execute("CREATE TRIGGER IF NOT EXISTS qs_imports_no_delete BEFORE DELETE ON qs_imports BEGIN SELECT RAISE(ABORT,'QS-importer kan ikke slettes'); END")
     c.execute("CREATE TRIGGER IF NOT EXISTS qs_field_log_no_delete BEFORE DELETE ON qs_field_log BEGIN SELECT RAISE(ABORT,'QS-historik kan ikke slettes'); END")
@@ -506,6 +525,237 @@ def _pmc_info(c):
     return nav, kam_i, kam_s, when
 
 
+# ---------------------------------------------------------------- grupper i filen (#253 + #254, regler R1–R3)
+#
+# En gruppe = rækker med samme enhed (instansnummer, ellers serienummer + produkt) og samme [D Item End Date] – samme
+# nøgle som uid_of (R1, uændret). Grupper med flere rækker er én af tre slags (R2):
+#   same     – ens gentagelse: alle felter ens (datoer sammenlignet som datoer) -> én QS-linje (som før),
+#   split    – Architecture-opdeling: kun felterne i SPLIT_VARY er forskellige, hver Architecture står præcis én gang,
+#              og Quantity/[Adjusted Opportunity] kan læses som tal -> én samlet QS-linje med summen (delrækkerne gemmes),
+#   conflict – alt andet -> gemmes ikke (som før) og vises med de felter, der er forskellige (#254).
+# Grupperingen afhænger kun af filen – ikke af databasen – så forhåndsvisning, "Vis 25 grupper mere" og Gem giver det samme.
+
+def _cmp_val(f, v):
+    """Værdien, felterne sammenlignes på: datoer som datoer (2027-01-31 = 31-01-2027), ellers teksten som i filen."""
+    v = str(v or '')
+    if f in DATE_FIELDS:
+        x = iso(v)
+        return v if x is None else x   # en ugyldig dato sammenlignes som teksten
+    return v
+
+
+def _num(v):
+    """Decimaltal (eksakt) for et antal/beløb fra filen; None, hvis det ikke kan læses som tal (også en tom celle).
+    Excel gemmer højst 15 betydende cifre – en rest som 0.55000000000000004 afrundes derfor til 0.55."""
+    s = str(v or '').strip().replace('\u00a0', '').replace(' ', '')
+    if not s:
+        return None
+    if ',' in s:
+        if '.' in s:
+            return None   # fx 1.234,50 eller 1,234.50 – tvetydigt, gættes ikke
+        s = s.replace(',', '.')
+    if not re.fullmatch(r'[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?', s):
+        return None
+    d = decimal.Decimal(s)
+    if len(d.as_tuple().digits) > 15:
+        d = decimal.Context(prec=15).create_decimal(d)
+        if d == d.to_integral_value():
+            d = d.quantize(decimal.Decimal(1))
+        else:
+            d = d.normalize()
+    return d
+
+
+def _places(d):
+    e = d.as_tuple().exponent
+    return -e if isinstance(e, int) and e < 0 else 0
+
+
+def _sum(values):
+    """Eksakt sum af tekstværdier ('' når alle er tomme). Antal decimaler = den værdi, der har flest (designspec 7)."""
+    nums = [_num(v) for v in values]
+    total = sum(nums, decimal.Decimal(0))
+    places = max(_places(d) for d in nums)
+    return format(total.quantize(decimal.Decimal(1).scaleb(-places)), 'f')
+
+
+def _and(names):
+    return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' og ' + names[-1]
+
+
+def _rows_txt(rows):
+    return 'række ' + _and([str(r) for r in rows])
+
+
+def _judge(recs):
+    """(slags, forskellige felter, årsager [(tekst, felter)], felter med årsag) for en gruppe med flere rækker."""
+    diff = [f for f in FIELDS if len({_cmp_val(f, r[f]) for r in recs}) > 1]
+    if not diff:
+        return 'same', diff, [], set()
+    why, marked = [], set()
+    other = [f for f in diff if f not in SPLIT_VARY]
+    if other:
+        names = [HEADERS[f] for f in other]
+        why.append((names[0] + ' er forskellig.' if len(names) == 1 else _and(names) + ' er forskellige.', other))
+        marked.update(other)
+        if 'source_table' in other and {str(r['source_table']).strip().upper() for r in recs} == {'PYRR', 'FYRR'}:
+            why.append(('PYRR og FYRR har samme slutdato.', ['source_table']))
+        return 'conflict', diff, why, marked
+    # Kun SPLIT_VARY er forskellige: en opdeling kræver, at hver række har sin egen Architecture …
+    empty = [r['row_number'] for r in recs if not str(r['architecture']).strip()]
+    if empty:
+        why.append((f'Architecture er tom i {_rows_txt(empty)}.', ['architecture']))
+    seen = collections.Counter(str(r['architecture']).strip() for r in recs if str(r['architecture']).strip())
+    for a, n in seen.items():
+        if n > 1:
+            same = len({json.dumps([_cmp_val(f, r[f]) for f in FIELDS]) for r in recs if str(r['architecture']).strip() == a}) == 1
+            why.append((f'Architecture {a} står {n} gange' + ('.' if same else ' med forskellige værdier.'), ['architecture']))
+    # … og at antal og beløb kan lægges sammen (R3). Er feltet tomt i alle rækker, er der intet at lægge sammen.
+    for f in SPLIT_SUM:
+        vals = [r[f] for r in recs]
+        if not any(str(v).strip() for v in vals):
+            continue
+        bad = [r['row_number'] for r in recs if _num(r[f]) is None]
+        if bad:
+            why.append((f'{HEADERS[f]} kan ikke læses som tal i {_rows_txt(bad)}. Rækkerne kan derfor ikke lægges sammen.', [f]))
+    for _, fs in why:
+        marked.update(fs)
+    return ('conflict' if why else 'split'), diff, why, marked
+
+
+def groups(records):
+    """Alle rækker i filen fordelt på grupper (i filens rækkefølge). Hver gruppe: kind ('single', 'same', 'split',
+    'conflict'), recs (rækkerne), rec (den QS-linje, gruppen bliver til – None ved konflikt), parts (delrækker ved
+    opdeling), diff (forskellige felter), why (årsager) og marked (felter med årsag)."""
+    order = collections.OrderedDict()
+    for rec in records:
+        order.setdefault(uid_of(rec) or f"#row{rec['row_number']}", []).append(rec)
+    out = []
+    for recs in order.values():
+        if len(recs) == 1:
+            out.append({'kind': 'single', 'recs': recs, 'rec': recs[0], 'parts': None, 'diff': [], 'why': [], 'marked': set()})
+            continue
+        kind, diff, why, marked = _judge(recs)
+        g = {'kind': kind, 'recs': recs, 'rec': None, 'parts': None, 'diff': diff, 'why': why, 'marked': marked}
+        if kind == 'same':
+            g['rec'] = recs[0]
+        elif kind == 'split':
+            rec = dict(recs[0])
+            rec['architecture'] = ''   # ingen række vælges: Architecture står på delrækkerne (en tom værdi overskriver intet)
+            for f in SPLIT_SUM:
+                rec[f] = _sum([r[f] for r in recs]) if any(str(r[f]).strip() for r in recs) else ''
+            g['rec'] = rec
+            g['parts'] = [{'row_number': r['row_number'], 'architecture': r['architecture'], 'quantity': r['quantity'],
+                           'adj_opportunity': r['adj_opportunity'], 'source_table': r['source_table']} for r in recs]
+        out.append(g)
+    return out
+
+
+def group_counts(gs):
+    k = collections.Counter()
+    for g in gs:
+        n = len(g['recs'])
+        if g['kind'] == 'single':
+            k['single_rows'] += 1
+        else:
+            k[g['kind'] + '_rows'] += n
+            k[g['kind'] + '_groups'] += 1
+            if g['kind'] == 'same':
+                k['duplicate_same'] += n - 1
+            elif g['kind'] == 'conflict':
+                k['duplicate_rows'] += n
+    return {x: k.get(x, 0) for x in ('single_rows', 'same_rows', 'same_groups', 'split_rows', 'split_groups', 'conflict_rows',
+                                     'conflict_groups', 'duplicate_rows', 'duplicate_same')}
+
+
+def _colpos(columns):
+    """Feltets plads i filens kolonnerækkefølge (kolonner kan være flyttet); ukendt -> efter de kendte, i HEADERS' orden."""
+    pos = {_hn(h): i for i, h in enumerate(columns or [])}
+    return {f: pos.get(_hn(HEADERS[f]), 1000 + j) for j, f in enumerate(FIELDS)}
+
+
+def _card(g, colpos):
+    """Gruppekortet (designspec afsnit 5) som data. Værdierne er rå tekst fra filen – brugerfladen sikrer dem mod HTML."""
+    recs, r0 = g['recs'], g['recs'][0]
+    key = {'instance': r0['instance'], 'serial': r0['serial'], 'product': r0['product'], 'end': r0['end_iso']}
+    if len({str(r['source_table']) for r in recs}) == 1 and str(r0['source_table']).strip():
+        key['table'] = r0['source_table']
+    out = {'kind': g['kind'], 'rows': [r['row_number'] for r in recs], 'key': key,
+           'customer': r0['debitor_name'] or r0['lookup_customer'] or ''}
+    if g['kind'] == 'same':
+        return out
+    other = sorted([f for f in g['diff'] if f not in SPLIT_VARY], key=lambda f: colpos.get(f, 9999))
+    shown = list(SPLIT_VARY) if g['kind'] == 'split' else other + [f for f in SPLIT_VARY if f in g['diff'] or f in g['marked']]
+    twice = collections.Counter(str(r['architecture']).strip() for r in recs)
+    out['fields'] = [{'key': f, 'label': HEADERS[f], 'reason': f in g['marked'], 'num': f in SPLIT_SUM} for f in shown]
+    out['cells'] = []
+    for r in recs:
+        cell = {'row': r['row_number'], 'v': {f: str(r[f] or '') for f in shown}, 'n': {}}
+        for f in shown:
+            if f in SPLIT_SUM and str(r[f]).strip():
+                d = _num(r[f])
+                cell['n'][f] = format(d, 'f') if d is not None else None
+        a = str(r['architecture']).strip()
+        if g['kind'] == 'conflict' and 'architecture' in shown and a and twice[a] > 1:
+            cell['twice'] = twice[a]
+        out['cells'].append(cell)
+    if g['kind'] == 'conflict':
+        out['why'] = [t for t, _ in g['why']]
+    else:
+        out['sum'] = {f: g['rec'][f] for f in SPLIT_SUM}
+    return out
+
+
+def group_page(gs, kind, offset=0, limit=EXAMPLES, columns=None):
+    """Én side gruppekort af én slags (i filens rækkefølge) + det samlede antal grupper af den slags."""
+    sel = [g for g in gs if g['kind'] == kind]
+    offset = max(0, int(offset or 0))
+    colpos = _colpos(columns)
+    return {'kind': kind, 'total': len(sel), 'offset': offset, 'items': [_card(g, colpos) for g in sel[offset:offset + limit]]}
+
+
+class Gone(ValueError):
+    """Forhåndsvisningen findes ikke længere eller er over STAGE_HOURS gammel."""
+
+
+GONE_MSG = 'Forhåndsvisningen er for gammel (over 2 timer). Indlæs filen igen for at se flere grupper. Intet er gemt.'
+
+
+def stage_groups(db, token, kind, offset=0):
+    """"Vis 25 grupper mere" (designspec 6.2): næste side fra den gemte forhåndsvisning. Kun læsning – filen læses ikke
+    igen, og intet skrives (skrivebeskyttet forbindelse)."""
+    if kind not in GROUP_KINDS:
+        raise ValueError('Ukendt gruppetype')
+    try:
+        with _ro(db) as c:
+            st = c.execute('SELECT created,payload FROM qs_stage WHERE token=?', (str(token or ''),)).fetchone()
+    except sqlite3.OperationalError:
+        st = None
+    if not st:
+        raise Gone(GONE_MSG)
+    lim = (datetime.datetime.now() - datetime.timedelta(hours=STAGE_HOURS)).isoformat(timespec='seconds')
+    if (st[0] or '') < lim:
+        raise Gone(GONE_MSG)
+    data = json.loads(st[1])
+    records = data['records']
+    for rec in records:   # som ved bekræftelsen: en forhåndsvisning fra før et nyt felt/reglen
+        for f in FIELDS:
+            rec[f] = blanks.clean(rec.get(f, '') or '')
+        _check(rec)
+    return group_page(groups(records), kind, offset, columns=(data.get('meta') or {}).get('columns'))
+
+
+def period_text(rec, cisco_end):
+    """Designspec afsnit 9 (ejerens ja 06-11-2026 – kun tekst): forklaringen for "anden fornyelsesperiode". Tidligere/
+    Senere følger kun datoerne (QS-slut før Ciscos = tidligere). TableName i parentes, når feltet er udfyldt."""
+    qe, ce = rec.get('end_iso') or '', str(cisco_end or '')[:10]
+    if not qe or not ce:
+        return ''
+    dmy = lambda x: f'{x[8:10]}-{x[5:7]}-{x[0:4]}'
+    t = str(rec.get('source_table') or '').strip()
+    return (f"{'Tidligere' if qe < ce else 'Senere'} fornyelse{f' ({t})' if t else ''}: QS {dmy(qe)} · Cisco {dmy(ce)}.")
+
+
 def _plan(c, records, canon):
     """Beregn hele importen uden at skrive. Bruges både af forhåndsvisningen og (igen) ved bekræftelsen."""
     by_uid, by_ident = _existing(c)
@@ -513,23 +763,11 @@ def _plan(c, records, canon):
     idx = Index(cisco)
     by_cid = {r['ident']: r for r in cisco}
     nav, kam_i, kam_s, pmc_when = _pmc_info(c)
-    # Dubletter i filen: samme enhed og slutdato flere gange. Ens rækker tælles som én; forskellige gemmes ikke.
-    groups = collections.OrderedDict()
-    for rec in records:
-        groups.setdefault(uid_of(rec) or f"#row{rec['row_number']}", []).append(rec)
-    keep, dups = [], []
-    for u, recs in groups.items():
-        if len(recs) == 1:
-            keep.append(recs[0])
-            continue
-        vals = {json.dumps([r[f] for f in FIELDS]) for r in recs}
-        if len(vals) == 1:
-            keep.append(recs[0])
-            dups.append({'rows': [r['row_number'] for r in recs], 'same': True, 'instance': recs[0]['instance'],
-                         'serial': recs[0]['serial'], 'product': recs[0]['product'], 'end': recs[0]['end_iso']})
-        else:
-            dups.append({'rows': [r['row_number'] for r in recs], 'same': False, 'instance': recs[0]['instance'],
-                         'serial': recs[0]['serial'], 'product': recs[0]['product'], 'end': recs[0]['end_iso']})
+    # #253/#254 (R1–R3): grupper i filen. Ens gentagelser bliver én linje, Architecture-opdelinger én samlet linje med
+    # summen (delrækkerne gemmes), konflikter gemmes ikke. Samme funktion i forhåndsvisning, "Vis flere" og Gem.
+    gs = groups(records)
+    keep = [g['rec'] for g in gs if g['rec'] is not None]
+    parts = {id(g['rec']): g['parts'] for g in gs if g['parts']}
     items = _settle([(rec,) + classify(rec, idx) for rec in keep])
     plan, ex = [], collections.defaultdict(list)
     counts = collections.Counter({k: 0 for k in COUNT_KEYS})
@@ -550,14 +788,18 @@ def _plan(c, records, canon):
         counts[kind] += 1
         counts[st] += 1
         p = {'rec': rec, 'state': st, 'cid': cid if st == 'matched' else '', 'note': note, 'old_id': old['id'] if old else None,
-             'changes': changes, 'kind': kind}
+             'changes': changes, 'kind': kind, 'parts': parts.get(id(rec))}
         plan.append(p)
         base = {'row': rec['row_number'], 'instance': rec['instance'], 'serial': rec['serial'], 'product': rec['product'],
                 'end': rec['end_iso'], 'customer': rec['debitor_name'] or rec['lookup_customer'] or rec['site']}
         if len(ex[kind]) < EXAMPLES:
-            ex[kind].append(dict(base, changes=[{'field': HEADERS[f], 'old': o, 'new': n} for f, o, n in changes[:6]]))
+            ex[kind].append(dict(base, changes=[dict({'field': HEADERS[f], 'old': o, 'new': n},
+                                                     **({'sum_of': len(p['parts'])} if p['parts'] and f in SPLIT_SUM else {}))
+                                                for f, o, n in changes[:6]]))
         if st != 'matched' and len(ex[st]) < EXAMPLES:
-            ex[st].append(dict(base, note=note))
+            # designspec afsnit 9: forklaringen for anden fornyelsesperiode (kun tekst – tilstand og tal er uændrede)
+            txt = period_text(rec, (by_cid.get(cid) or {}).get('end_iso')) if st == 'period_other' else ''
+            ex[st].append(dict(base, note=txt or note))
         # Virkninger på sikkert matchede linjer
         if st == 'matched':
             cur = by_cid.get(cid) or {}
@@ -584,11 +826,10 @@ def _plan(c, records, canon):
                 if len(ex[k]) < EXAMPLES:
                     ex[k].append(dict(base, pmc=pmc_sel or '(ingen værdi i PMC-arket)', pmc_date=pmc_when, qs=navstate.label(rec['selection'])))
     counts['rows'] = len(records)
-    counts['duplicate_rows'] = sum(len(d['rows']) for d in dups if not d['same'])
-    counts['duplicate_same'] = sum(len(d['rows']) - 1 for d in dups if d['same'])
+    counts.update(group_counts(gs))
     plan_uids = {p['old_id'] for p in plan if p['old_id']}
     counts['not_in_file'] = len({d['id'] for d in by_uid.values() if d['id'] not in plan_uids})   # #252: en linje kan stå under to nøgler
-    return plan, dict(counts), dict(ex), [d for d in dups if not d['same']][:EXAMPLES]
+    return plan, dict(counts), dict(ex), gs
 
 
 def selection_conflict(pmc_sel, qs_raw):
@@ -618,7 +859,7 @@ def preview(db, blob, filename, actor='', sheet=None, canon=None):
     with sqlite3.connect(db, timeout=30) as c:
         setup(c)
         canon = canon or renewal._employees(c)
-        plan, counts, ex, dups = _plan(c, records, canon)
+        plan, counts, ex, gs = _plan(c, records, canon)
         deb = debitors.preview_counts(c, db, plan)   # #230: kunder (debitornummer) – samme regler som ved gemning
         token = uuid.uuid4().hex
         _drop_old_stage(c)
@@ -628,7 +869,9 @@ def preview(db, blob, filename, actor='', sheet=None, canon=None):
         last = c.execute('SELECT imported,filename FROM qs_imports ORDER BY id DESC LIMIT 1').fetchone()
         same = c.execute('SELECT imported FROM qs_imports WHERE sha256=? ORDER BY id DESC LIMIT 1', (sha,)).fetchone()
     return {'kind': 'qs', 'token': token, 'filename': filename, 'sheet': meta['sheet'], 'sheet_state': meta['sheet_state'],
-            'counts': counts, 'debitors': deb, 'examples': ex, 'duplicates': dups, 'extra_columns': meta['extra_columns'],
+            'counts': counts, 'debitors': deb, 'examples': ex, 'extra_columns': meta['extra_columns'],
+            # #253/#254: første side gruppekort af hver slags; flere hentes med stage_groups (/api/qs/groups)
+            'groups': {k: group_page(gs, k, 0, columns=meta['columns']) for k in GROUP_KINDS},
             'missing_columns': meta['missing_columns'], 'state_labels': STATE_LABELS,
             'last_import': {'imported': last[0], 'filename': last[1]} if last else None,
             'same_file_imported': same[0] if same else ''}
@@ -676,11 +919,12 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
         for p in plan:
             rec = p['rec']
             if p['old_id'] is None:
-                c.execute(f'INSERT INTO qs_lines(uid,ident,end_iso,{",".join(cols)},row_number,first_import,last_import,match_state,match_ident,match_note) '
+                lid = c.execute(f'INSERT INTO qs_lines(uid,ident,end_iso,{",".join(cols)},row_number,first_import,last_import,match_state,match_ident,match_note) '
                           f'VALUES(?,?,?,{",".join("?" for _ in cols)},?,?,?,?,?,?)',
                           [_unique_uid(c, uid_of(rec) or f'#{iid}:{rec["row_number"]}'), ident_of(rec), rec['end_iso']] +
-                          [rec[f] for f in cols] + [rec['row_number'], iid, iid, p['state'], p['cid'], p['note']])
+                          [rec[f] for f in cols] + [rec['row_number'], iid, iid, p['state'], p['cid'], p['note']]).lastrowid
             else:
+                lid = p['old_id']
                 sets = [f'{f}=?' for f, _, _ in p['changes']]
                 vals = [nv for _, _, nv in p['changes']]
                 if rec['end_iso']:
@@ -695,6 +939,10 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
                 c.execute(f'UPDATE qs_lines SET {",".join(sets)} WHERE id=?', vals + [p['old_id']])
                 c.executemany('INSERT INTO qs_field_log(line_id,import_id,field,old,new,changed) VALUES(?,?,?,?,?,?)',
                               [(p['old_id'], iid, f, o, nv, now) for f, o, nv in p['changes']])
+            if p['parts']:   # #253 (R4): delrækkerne fra denne fil, uændret, koblet til den samlede linje
+                c.executemany('INSERT INTO qs_line_parts(line_id,import_id,row_number,architecture,quantity,adj_opportunity,source_table) '
+                              'VALUES(?,?,?,?,?,?,?)', [(lid, iid, x['row_number'], x['architecture'], x['quantity'], x['adj_opportunity'],
+                                                          x['source_table']) for x in p['parts']])
             n += 1
             if _fail_after is not None and n >= _fail_after:
                 raise RuntimeError('Testfejl midt i QS-importen')
