@@ -36,7 +36,7 @@ import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import flere_ansvarlige   # #235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige, kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.53.1'
+VERSION='1.55.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -1339,6 +1339,14 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(200,baskets.detail(DB,int(args.get('id','0') or 0)));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p=='/api/qs/parts':   # #253 (designspec 8): delrækkerne bag en samlet QS-linje – se-ret til Fornyelsesoverblikket; kun læsning
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('renewal','view')
+    self.respond(200,qs.line_parts(DB,args.get('id','')));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p in ('/api/qs/lines','/api/qs/values'):   # #214: QS-listen – se-ret til Fornyelsesoverblikket (liste, filterværdier og antal)
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
@@ -1346,6 +1354,15 @@ class Handler(BaseHTTPRequestHandler):
     self.need('renewal','view')
     self.respond(200,qs.list_lines(DB,args) if p=='/api/qs/lines' else qs.list_values(DB,args));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p=='/api/qs/groups':   # #253/#254: "Vis 25 grupper mere" i QS-forhåndsvisningen – kun administrator (som forhåndsvisningen); kun læsning
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need_admin()
+    self.respond(200,qs.stage_groups(DB,args.get('token',''),args.get('kind',''),int(args.get('offset','0') or 0)));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except qs.Gone as e:self.respond(410,{'error':str(e),'stale':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p in ('/api/qs/overview','/api/qs/line'):   # #66: QS-data – se-ret til Fornyelsesoverblikket
    from urllib.parse import parse_qs

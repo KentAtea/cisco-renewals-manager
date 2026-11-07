@@ -109,6 +109,18 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - Ikke med: kryptering af databasen, "Se" på den enkelte funktion i lister og søgninger (#27), Entra ID (#31).
 - Merge, release og udlevering kræver ejerens særskilte godkendelse.
 
+## Udgivelse v1.55.0 – #253 + #254 QS-grupper og #259 Kundekortets navn (07-11-2026)
+
+- Ejerens beslutninger 05- og 06-11-2026: reglerne R1–R7 for QS-grupper, designspec (inkl. afsnit 8 og 9) og placering af
+  #253 + #254 i v1.55.0. Beslutning 8 (06-11-2026): Look-Up Customer Name er kundekortets visningsnavn (#259).
+- #253 + #254 er lagt sammen med PR #268 (merge-commit `8e62ccd`) og PR #276 (merge-commit `3af8b11`). #259 er lagt sammen med
+  PR #277 (merge-commit `ef8760b`) efter ejerens udtrykkelige godkendelse 07-11-2026.
+- Ejerens beslutning 07-11-2026 kl. 17.27 (#255): v1.55.0 = #253 + #254 + #259 nu, uden #257 og #258. Det tidligere v1.54.0
+  (#234, #265, #270) bliver v1.55.1, og #257 del 1 + #258 bliver v1.55.2. Milestonen v1.54.0 bruges ikke længere.
+  Versions-PR'en er godkendt til klargøring.
+- PR #273 (#272) har ingen versionsplacering og kommer ikke med i v1.55.0.
+- Godkendelserne omfatter ikke merge af versions-PR'en, ZIP, udgivelse, udlevering til teamet eller installation.
+
 ## Udgivelse v1.53.1 – #252 Tommarkører og #256 Små rettelser (06-11-2026)
 
 - Ejerens beslutning 06-11-2026 kl. 00:35 (#255): v1.53.1 = #252 + #256, og udviklingsstarten er godkendt.

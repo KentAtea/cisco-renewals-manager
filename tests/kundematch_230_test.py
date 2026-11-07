@@ -100,7 +100,7 @@ print('1) Første QS-fil: forhåndsvisning = Kundematch efter gemning')
 before = card('GU:900100')
 check(before['name'] == 'TESTKUNDE ALFA A/S' and not before['kundematch']['debitors'], 'Før: kortet ALFA har Ciscos navn og intet debitornummer')
 p, r = imp(F1)
-check(p['debitors'] == {'known': 0, 'created': 1, 'renamed': 0, 'pending': 4}, f'Forhåndsvisning: 0 kendte · 1 nyt kort · 4 til afklaring (fik {p["debitors"]})')
+check(p['debitors'] == {'known': 0, 'created': 1, 'renamed': 0, 'display': 0, 'pending': 4}, f'Forhåndsvisning: 0 kendte · 1 nyt kort · 4 til afklaring (fik {p["debitors"]})')
 check(r['debitors'] == p['debitors'], f'Tallene efter gemning = forhåndsvisningen ({r["debitors"]})')
 R = rep()
 check(R['counts']['pending'] == 4 and R['total'] == 4, 'Kundematch viser 4 rækker – én pr. debitor/navn, ikke pr. QS-linje (8 linjer)')
@@ -173,7 +173,7 @@ F2 = [qrow('886001', 'FOCA0001', '10001', 'TESTKUNDE ALFA HOLDING A/S'),   # ken
       qrow('886095', 'FOCZ0095', '', 'TESTKUNDE BETTA A/S'),
       qrow('886004', 'FOCA0004', '10009', 'TESTKUNDE BETAA A/S')]
 p2, r2 = imp(F2, 'qs2.xlsx')
-check(p2['debitors'] == r2['debitors'] == {'known': 2, 'created': 0, 'renamed': 1, 'pending': 2}, f'Forhåndsvisning = gemt: 2 kendte · 1 nyt hovednavn · 2 til afklaring ({r2["debitors"]})')
+check(p2['debitors'] == r2['debitors'] == {'known': 2, 'created': 0, 'renamed': 1, 'display': 0, 'pending': 2}, f'Forhåndsvisning = gemt: 2 kendte · 1 nyt hovednavn · 2 til afklaring ({r2["debitors"]})')
 a2 = card('GU:900100')
 check(a2['key'] == 'GU:900100' and a2['name'] == 'TESTKUNDE ALFA HOLDING A/S', 'Beslutning 3: kortet ALFA har nu det nye QS-navn som hovednavn (samme nøgle)')
 check(any(x['name'] == 'TESTKUNDE ALFA A/S' and x['source'] == 'previous' for x in a2['kundematch']['aliases']), 'Det gamle hovednavn er gemt som alias ("Tidligere hovednavn")')

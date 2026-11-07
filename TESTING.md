@@ -6,7 +6,8 @@
 python tools/run_tests.py
 ```
 
-Den kører suiten **ci** – den samme, som GitHub kører automatisk på hvert pull request.
+Den kører suiten **ci** – den samme, som GitHub kører på en PR før merge (når mærket `klar-til-merge` sættes – se
+"GitHub Actions" nederst). Kør den altid lokalt før en PR; GitHub-kørslen erstatter ikke den lokale.
 
 ## Før første kørsel (kun udviklere)
 
@@ -76,7 +77,7 @@ En test, der regner med "i dag", kan bestå den ene dag og fejle den næste (fx 
 | Suite | Indhold | Tid (Linux, ca.) | Hvor |
 |---|---|---|---|
 | `core` | 38 hurtige tests uden server | ca. 1 min. | lokalt |
-| `ci` (standard) | `core` + 30 udvalgte server-/browsertests | ca. 5 min. lokalt; ca. 4–5 min. i GitHub inkl. installation | **GitHub på hver PR** og lokalt |
+| `ci` (standard) | `core` + 30 udvalgte server-/browsertests | ca. 5 min. lokalt; ca. 35–41 min. i GitHub inkl. installation (november 2026) | **GitHub før merge** (#266) og lokalt |
 | `full` | `ci` + resten af server-/browsertestene | 10–12 min. | lokalt/manuelt |
 | `slow` | `speed_test` (60.000 linjer) og `large_import_test` (120.003 linjer) | 5–6 min. | lokalt/manuelt |
 | `all` | `full` + `slow` | 16–18 min. | lokalt/manuelt |
@@ -123,14 +124,34 @@ svarer programmet 503. Ingen tests afhænger af svaret.
 ## GitHub Actions
 
 Workflow: `.github/workflows/tests.yml`.
-- **Hvornår:** pull requests mod `main` og push til `main` (ikke når kun `.md`-filer eller `docs/` ændres), og manuelt.
+- **Hvornår (#266, ejerens beslutning 06-11-2026 – én kørsel før merge):**
+  - på en PR mod `main`, når mærket `klar-til-merge` sættes, og igen ved en ny commit, mens mærket står på,
+  - manuelt med "Run workflow" (Actions → Tests → Run workflow, vælg grenen).
+  - Ingen kørsel ved push eller merge til `main`, og ingen kørsel, når en PR kun ændrer `.md`-filer eller `docs/`
+    (`paths-ignore: ['**/*.md', 'docs/**']`, vurderet på PR'ens samlede ændringer mod `main`). En sådan ren
+    dokumentations-PR får ingen kørsel – heller ikke ved `klar-til-merge` – og går til merge med en dokumenteret fritagelse
+    i PR'en i stedet for en grøn kørsel (`AGENTS.md`, "Tests" og "Efter review"). "Skipped", fordi mærket manglede, er
+    ikke en fritagelse.
+  - Et andet mærke, der sættes eller fjernes, starter ingen kørsel. Sættes et andet mærke, eller kommer der en ny commit
+    uden `klar-til-merge`, viser GitHub det som en sprunget kørsel ("skipped") uden brugte minutter. Et andet mærke stopper
+    aldrig en kørsel, der er i gang; en ny commit stopper altid en ældre kørsel, fordi den tester en gammel udgave. At
+    fjerne et mærke giver slet ingen kørsel. GitHub viser både en grøn og en senere sprunget check på samme commit.
+  - Kørslen tester PR'en lagt sammen med `main`, som den så ud ved start. Er `main` ændret efter kørslen, fjernes mærket og
+    sættes igen før merge (`AGENTS.md`, "Efter review"). En manuel kørsel tester grenen, som den er – ikke lagt sammen med `main`.
 - **Sikkerhed:** kun læseadgang (`contents: read`), ingen hemmeligheder, ingen `pull_request_target`, handlinger låst til
   faste versioner (commit-SHA), adgangsnøglen gemmes ikke i checkout. Ingen merge, udgivelse eller AI-kørsel.
-- **Forbrug:** én job på Linux, maks. 20 minutter, målt ca. 4–5 minutter inkl. installation (oktober 2026, 56 tests; Chromiums mindre
-  "headless shell" – med fuld Chromium tog installationen alene over 5 minutter). Ca. 5 minutter pr. push til en PR svarer
-  til omkring 400 kørsler inden for de 2.000 minutter. En ny kørsel på samme PR
-  annullerer den gamle. Logs fra fejlede tests gemmes 7 dage (kun syntetiske testdata). Repoet er privat på en personlig
+- **Tidsgrænser (#269, ejerens beslutning 06-11-2026):** jobbet stoppes efter 60 minutter (før 45). Trinnet "Systempakker
+  til browseren" varer højst 5 minutter pr. forsøg (stopsignal efter 4½ minut, hårdt stop senest efter 5) og prøves én
+  gang til, fordi Ubuntus pakkespejl en dag kan være meget langsomt; fejler også andet forsøg, fejler trinnet med en
+  besked i loggen. Grænsen bruges kun, når noget er langsomt –
+  en almindelig kørsel bruger stadig ca. 40 minutter.
+- **Forbrug:** én job på Linux, maks. 60 minutter. Målt ca. 4–5 minutter inkl. installation i oktober 2026 (56 tests;
+  Chromiums mindre "headless shell" – med fuld Chromium tog installationen alene over 5 minutter); i november 2026 ca.
+  35–41 minutter pr. hel kørsel. 1.–5. november gav en kørsel ved hver commit på en PR og ved hver merge 102 kørsler og ca.
+  3.100 minutter – derfor kun én kørsel før merge (#266). En ny kørsel på samme PR annullerer den gamle. Logs fra
+  fejlede tests gemmes 7 dage (kun syntetiske testdata). Repoet er privat på en personlig
   GitHub Free-konto: 2.000 minutter/md. er inkluderet, og ifølge GitHubs dokumentation blokeres kørsler, når kvoten er brugt,
   medmindre der er en betalingsmetode og et budget, der tillader mere. Det aktuelle forbrug og budget kan kun ses af ejeren
   under GitHub → Settings → Billing.
 - **Resultat:** checken "Tests / Testsuite ci" vises på PR'ens aktuelle commit; rapporten står i kørslens oversigt.
+  Alle kørsler, også de sprungne, står under Actions → Tests.

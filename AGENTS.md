@@ -546,7 +546,9 @@ det, den selv læser på GitHub.
 **Når en PR er klar til gennemgang:**
 1. Læs og følg den aktuelle `AGENTS.md`.
 2. Sørg for, at issue, PR-beskrivelse og acceptkriterier er opdaterede.
-3. Kør de relevante tests og oplys de faktiske resultater.
+3. Kør de relevante tests lokalt og oplys de faktiske resultater. GitHub kører ikke testene endnu – det sker først, når
+   mærket `klar-til-merge` sættes efter et rent review (se "Tests" og "Efter review"). En ren dokumentations-PR køres
+   aldrig på GitHub; den har i stedet fritagelsen i "Tests".
 4. Angiv dit eget præcise agent-/sessionsnavn som afsender og returmodtager.
 5. Gem overleveringen herunder som kommentar på PR'en. Skriv derefter til ejeren:
    **"Kent: Kopiér nedenstående til ChatGPT · CRM · PR-reviewer."** (ikke blot "send det til ChatGPT"), efterfulgt af
@@ -586,8 +588,19 @@ Start svaret med kvitteringen (se "Løbenummer og kvittering").
 3. Besvar hvert fund med rettelse eller begrundet uenighed.
 4. Hver ny commit giver en ny head-SHA og kræver en ny overlevering og et nyt review med næste AFL-nummer. Et review
    gælder kun den head-SHA, det har gennemgået.
-5. Et positivt review uden efterfølgende ændringer kan gå direkte til ejerens merge-beslutning.
-6. Vent på ejerens udtrykkelige merge-godkendelse. "Klar til ejerens merge-beslutning" er ikke en tilladelse til merge.
+5. Er reviewet rent uden åbne fund, sættes mærket `klar-til-merge` på PR'en. Det må revieweren, Project Manager og den
+   agent, der ejer PR'en, gøre (#266). Mærket starter testkørslen på GitHub (se "Tests").
+6. Den agent, der ejer PR'en, følger kørslen. Er den rød på grund af en fejl i PR'en, fjernes mærket, fejlen rettes, og
+   PR'en sendes til nyt review efter punkt 1–4. Mærket sættes først igen, når det nye review er rent. Skyldes den røde
+   kørsel en kendt ustabil test eller GitHub selv, må kørslen startes igen ("Re-run jobs") – skriv årsagen i PR'en.
+7. Et positivt review uden efterfølgende ændringer og med en grøn kørsel på GitHub – eller, for en ren
+   dokumentations-PR, med den dokumenterede fritagelse (se "Tests") – kan gå direkte til ejerens merge-beslutning.
+   "Skipped", fordi mærket manglede, er hverken en grøn kørsel eller en fritagelse.
+8. **Før merge:** er `main` ændret, efter kørslen startede, skal der køres igen mod den aktuelle `main` – fjern mærket
+   `klar-til-merge`, og sæt det igen. Vent på den nye grønne kørsel. En ren dokumentations-PR med fritagelsen køres ikke
+   igen; kontrollér kun, at PR'ens samlede ændringer stadig kun er `**/*.md` eller `docs/**`. Mærket, en grøn kørsel og en
+   fritagelse giver ikke tilladelse til merge.
+9. Vent på ejerens udtrykkelige merge-godkendelse. "Klar til ejerens merge-beslutning" er ikke en tilladelse til merge.
 
 ## Kundedata og hemmeligheder
 
@@ -606,9 +619,25 @@ Start svaret med kvitteringen (se "Løbenummer og kvittering").
 Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig `renewals.db`.
 
 **Én kommando (fra #70):** `python tools/run_tests.py` kører suiten `ci` i en isoleret midlertidig mappe med eget program –
-den samme, som GitHub Actions kører på hvert pull request. Udviklingsafhængigheder: `requirements-dev.txt`. Suiter,
+den samme, som GitHub Actions kører før merge (se herunder). Udviklingsafhængigheder: `requirements-dev.txt`. Suiter,
 rækkefølge, afhængigheder og hvad der ikke er dækket: `TESTING.md`. Nye tests tilføjes i `tools/run_tests.py` (og i
 tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kører – den stopper alle `app.py`-processer.
+
+**Hvornår GitHub kører testene (#266, ejerens beslutning 06-11-2026 – én kørsel før merge):**
+- På en PR mod `main` kører GitHub suiten `ci`, når mærket `klar-til-merge` sættes, og igen ved en ny commit, mens mærket
+  står på. Et andet mærke, der sættes eller fjernes, starter ingen kørsel.
+- Ingen kørsel ved push eller merge til `main`, og ingen kørsel, når en PR kun ændrer `.md`-filer eller `docs/`. En ny
+  kørsel på samme PR stopper den ældre. Manuel kørsel ("Run workflow" under Actions → Tests) kan altid bruges.
+- **Fritagelse for en ren dokumentations-PR:** ændrer PR'ens **samlede** ændringer mod `main` (alle commits, fanen
+  "Files changed" – ikke kun sidste commit) udelukkende filer, der matcher `**/*.md` eller `docs/**`, kører GitHub ikke
+  testene, heller ikke når mærket `klar-til-merge` sættes. Den agent, der sætter mærket, skriver fritagelsen i PR'en med
+  listen over ændrede filer. Det erstatter den grønne kørsel. Kommer der senere en fil uden for de to mønstre i PR'en,
+  bortfalder fritagelsen, og den grønne kørsel kræves. En kørsel med "skipped", fordi mærket `klar-til-merge` manglede, er
+  **ikke** en fritagelse – den viser kun, at testene ikke er kørt.
+- Agenterne kører fortsat hele suiten lokalt før hver PR og efter hver rettelse (punkt 4 i "Arbejdsgang"). GitHub-kørslen
+  erstatter ikke den lokale kørsel.
+- Kørslen tester PR'en lagt sammen med `main`, som den så ud, da kørslen startede. Er `main` ændret efter kørslen, køres
+  igen mod den aktuelle `main` før merge: fjern mærket `klar-til-merge`, og sæt det igen (se "Efter review").
 
 | Hvornår | Kommando |
 |---|---|
@@ -675,6 +704,8 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Adressen åbner sin egen side ved direkte åbning/genindlæsning (#34, v1.37.1) | med server (tom database): `python tests/homepanel_address_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | QS-listen (#214, v1.46.0): matchtilstand (alle tilstande + uenighed med PMC), nøgletal = liste, gammel/ny fil, flyttede kolonner, Debitor Nummer som tekst med nuller, gentagen import, Kun i QS tæller ikke, ingen kobling på navn/nummer, intet skrives ved aflæsning; brugerfladen: menupunkt, tom tilstand, rettigheder (403 på liste/værdier/kolonnevalg), filtre, filtermærker, firmaklik, Kolonner … pr. profil, Find enheden, links fra Data og import, Min menu, 375 px; hastighed med stor QS-fil | `python tests/qs_214_test.py` · `python tests/qs_214_speed_test.py` (stor: `python tests/qs_214_speed_test.py 300000`) · med server (tom database): `python tests/qs_214_ui_test.py` · regression: `python tests/qs_ui_test.py` |
+| QS-grupper (#253 + #254): regressionsmatrixen (helt ens, kun Architecture/Quantity/beløb, fire delrækker 0,55/0,36/0,08/0,01 = 1,00, startdato, fornyelsesstatus, N Item End Date, ansvarlig, slutdato +1 dag/+1 år, ISO = dd-mm-åååå), PYRR/FYRR, ikke et tal, tom Architecture, summer med decimaltal, meget store/små tal (1e-28, 1e28: eksakt sum; 1e400: konflikt, resten af filen behandles – forhåndsvisning, Vis 25 grupper mere, Gem, genimport), delrækker gemt (kun tilføjelse), genimport 0/0 og ny sum = ændret linje, "Vis 25 grupper mere" skriver intet, for gammel forhåndsvisning, tal = Gem, fil uden Architecture, flyttede kolonner og "Dublet"; brugerfladen: rækker og grupper, regnestykket, gruppekort (kun forskellige felter, Årsag, (tom), ikke et tal, for stort tal, står N gange, sikret mod HTML), sum med dansk komma, Vis alle N rækker, fejl + Prøv igen, tastatur/fokus/oplæsning, kun administrator, 375 px | `python tests/qs_253_test.py` · med server (tom database): `python tests/qs_253_ui_test.py` · regression: `python tests/qs_test.py` · `python tests/qs_ui_test.py` · `python tests/qs_185_test.py` · `python tests/qs_214_test.py` · `python tests/qs_214_ui_test.py` · `python tests/kundematch_230_test.py` · `python tests/tommarkoer_252_test.py` |
+| QS-listen med samlede linjer (#253 PR 2): mærket "Samlet af N delrækker", Vis/Skjul delrækker (tastatur, fokus), delrækker fra seneste import med dansk komma og "Sum på QS-linjen", tidligere importer kun til sporbarhed, "sum af N", "Opdelt på flere" i filteret, kolonnen Delrækker (sortering), importlinjen "heraf N samlet", forklaringen "Tidligere/Senere fornyelse (PYRR/FYRR)", nøgletal uændrede, intet skrives, `/api/qs/parts` 403 uden Se, 375 px | `python tests/qs_253_test.py` (afsnit 14) · med server (tom database): `python tests/qs_253_ui_test.py` (afsnit 7) · regression: `python tests/qs_214_test.py` · `python tests/qs_214_ui_test.py` |
 | QS-feltet Debitor Nummer (#185, v1.44.0): ny fil med nummer, gammel fil uden, genimport, tom celle, ændring logges, flyttet/ukendt kolonne, migration af database fra før feltet, forhåndsvisning fra før feltet, ingen match på nummeret | `python tests/qs_185_test.py` |
 | Kundeportal, model og kunde-API (#95 fase B1, v1.39.0) | `python tests/portal_scope_test.py` · med server (tom database): `python tests/portal_http_test.py` · `python tests/portal_ui_test.py` (B2: fanen Kundeportal og "Vis som kunde") |
 | Kundeportal trin 1 (#219, v1.47.0): "Log ind i kundeportal" – konti kun under GU'en (konto under to GU'er/anden GU udelades), manipuleret GU/konto, kategoriregel (Subscription Number / licens / service med serienummer), ingen priser i svaret, Kræver din opmærksomhed, faner, kontovalg, intet i `portal_users`/`portal_grants`, aktivitetslog; brugerfladen: knap kun i fanen Kundeportal med ret, adgangskoden sendes aldrig, Vis linjerne, piletaster, Escape, Log ud/Luk, "Vis som kunde" uændret, 375 px | `python tests/portal_219_test.py` · med server (tom database): `python tests/portal_219_ui_test.py` · regression: `python tests/portal_scope_test.py` · `python tests/portal_ui_test.py` |
@@ -685,6 +716,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | PMC-koblingen (#207): serienummer kun når PMC-rækkens eget instansnummer ikke er i Ciscos seneste eksport (også Servicetilstand), egen rettelse på ny instans bevares og flyttes til PMC-rækken, når den gamle forsvinder | `python tests/pmc_link_207_test.py` |
 | Datakontrol (#208, v1.46.0): kontrol 1, 2, 3, 4 og 6 (#184-scenarierne, #204-par er ingen dublet, #207-koblingen), tal = den afgrænsede liste (Cisco-visninger, PMC-ark, Kun i PMC), CCW-R-forhåndsvisningens advarsler for kontrol 1 og 6 = siden efter importen (komplet og partiel fil, Line Category), adgang pr. modul, intet ændres; brugerfladen: placering A (fanen Data og import også uden administrator, kun Datakontrol), Se som, klik/✕/Tilbage med fokus, første åbning af en Cisco-visning fra Datakontrol (en langsom, uafgrænset hentning overskriver ikke den afgrænsede), 375 px | `python tests/datakontrol_208_test.py` · med server (tom database): `python tests/datakontrol_208_ui_test.py` · hastighed: `tests/ccwr_speed_test.py 800000` (Cisco-visningerne uændrede) |
 | Kundematch (#230, v1.50.0): debitornummer og -navn fra QS – nyt kundekort ved helt nyt nummer, kendt nummer kobles, nyt navn = nyt hovednavn med gammelt navn som alias (nøgle, kontakter, noter og koblinger uændrede), præcis anden kunde = kø, én række pr. debitor/navn, årsagerne, afgørelser (Knyt, Vælg kunde, Opret, Flyt, Behold, Ikke samme kunde, Lad stå, Fortryd) genbruges ved næste import, Fjern/Brug som hovednavn/alias på kortet, tal i forhåndsvisning = efter gemning, aflæsning skriver intet, intet slettes; brugerfladen: gruppen i QS-forhåndsvisningen, kassen Kundematch under Datakontrol, dialogen (fokus, Escape), Se på Kundekartotek uden knapper, afgøre kræver Koncernstruktur (403 fra serveren, "Se som …"), Kundekartotekets advarsel/søgning/kort, 375 px | `python tests/kundematch_230_test.py` · med server (tom database): `python tests/kundematch_230_ui_test.py` · regression: `python tests/qs_185_test.py` · `python tests/qs_test.py` · `python tests/qs_214_test.py` · `python tests/datakontrol_208_ui_test.py` |
+| Kundekortets navn (#259, v1.55.0): Look-Up Customer Name fra QS (læst på kolonnenavnet, også flyttet) er hoveddebitorens visningsnavn, når det er udfyldt – tomt, "-" og "N/A" giver Debitor Navn som før; Debitor Navn gemmes som alias "Debitor Navn (QS)"; Look-Up Customer Name indgår ikke i Kundematchs forslag, #228's navneregel eller koncernens alias-kobling; nyt navn ved genimport = kun visningsnavnet + hændelsen `debitor_display_renamed` (nøgle, noter, kontakter, debitorkoblinger og #229-regler urørte, ingen navneskift-boks); tom celle sletter ikke; flere forskellige navne på samme debitor = intet ændres; kort med flere debitorer og "Brug som hovednavn"; forhåndsvisningens "nyt visningsnavn" = tallet efter gem; aflæsning skriver intet; database fra før feltet; forhåndsvisning fra før `qs-groups-4` afvises; brugerfladen: rækken i QS-forhåndsvisningen, statuslinjen, Kundekartotekets liste/kort/alias, Kundematchs forslag, 375 px | `python tests/kundekort_259_test.py` · med server (tom database): `python tests/kundekort_259_ui_test.py` · regression: `python tests/kundematch_230_test.py` · `python tests/kundematch_230_ui_test.py` · `python tests/ansvarlig_228_test.py` · `python tests/qs_185_test.py` · `python tests/qs_253_test.py` · `python tests/qs_253_ui_test.py` |
 | Ansvarlig på tværs af Cisco-konti (#228, v1.51.0): samme kunde via debitornummer (sikkert QS-match) eller kortets navne/aliaser, stavefejl og nærliggende kunde uden kobling, flertal, uafgjort afgjort på startdato, stadig lige = tom (også uden "samme koncern"), konto med to debitornumre (række i Kundematch, Knyt til/Lad stå/Fortryd, nye debitornumre = ny afklaring, straks efter QS-import uden ombygning imellem, note efter CCW-R-import), alias på to kort, "samme Cisco-konto" først, eksisterende ansvarlig urørt, nyt alias ved næste ombygning | `python tests/ansvarlig_228_test.py` · med server (tom database): `python tests/ansvarlig_228_ui_test.py` (Kundematch-kontorækken: visning, Knyt til, Lad stå, Fortryd, rettigheder, noten og "Åbn Fornyelsesoverblikket", 375 px) · regression: `python tests/kundematch_230_test.py` · `python tests/kundematch_230_ui_test.py` · `python tests/pmc_link_207_test.py` |
 | Ret serviceansvarlig (#229, v1.52.0): regel pr. kundekort (alle konti, minor, licenser, også uden for filter/side) eller kun Cisco-kontoen ved usikkert kundematch (valg A), forhåndsvisning = det, der gemmes, andre kunder (også med lignende navn) urørte, regel overlever genimport af PMC/QS/CCW-R og gælder nye linjer, kortets regel vinder over kontoens, "Brug automatisk ansvarlig" = "Forventet bagefter", ændret imens (409), status/kommentar/historik/PMC-kilde uændret, aktivitetslog, kun tilføjelse; brugerfladen: Ret/Vælg i cellen, vinduet, "N af dem vises ikke i listen", Gem grå ved samme person, Escape/fokus, Se (Bo) og "Se som …" uden knap og 403, Se og rette uden administrator, 375 px | `python tests/serviceansvarlig_229_test.py` · med server (tom database): `python tests/serviceansvarlig_229_ui_test.py` · regression: `python tests/ansvarlig_228_test.py` · `python tests/kundematch_230_test.py` · `python tests/ansvarlig_228_ui_test.py` |
 | Flere serviceansvarlige (#235, v1.53.0): mindst to navngivne ansvarlige, uden ansvarlig særskilt (krav 3-eksemplet), kun sikkert koblede kunder (ens/lignende navne og usikker konto indgår ikke), alle aktuelle Service-/Licenslinjer (minor, licenser, udløb > 12 mdr.), Subscriptions påvirker ikke, mærke = antal kunder, søgning, sideskift, aflæsning skriver intet, #229's vindue med samme tal, gem tager kunden ud / Brug automatisk sætter den ind igen; brugerfladen: placering under Kundematch, rækker og brikker, søgning, Escape/fokus, besked og tom tilstand efter gem, Opdatér, Vis i Fornyelsesoverblik, Se (Bo) med info-besked, uden Se ingen kasse og 403, "Se som …" uden knap, "Alle" + Opdatér henter fra første kunde, 375 px | `python tests/flere_ansvarlige_235_test.py` · med server (tom database): `python tests/flere_ansvarlige_235_ui_test.py` · regression: `python tests/serviceansvarlig_229_test.py` · `python tests/serviceansvarlig_229_ui_test.py` · `python tests/kundematch_230_ui_test.py` |
@@ -846,6 +878,21 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme
   fornyelse – aldrig kundenavn. QS må sætte serviceansvarlig (`qs.overlay` i `renewal.build`) og KAM (`qs.kam_map`);
   QS-tilbudsnr. er kun en reference; Servicetilstand: PMC-arket gælder i testfasen. Feltmapping: `QS_IMPORT.md`.
+  **QS-grupper (#253 + #254, regler R1–R7 og designspec godkendt 06-11-2026):** rækker med samme enhed og [D Item End
+  Date] (uændret nøgle, datoer som datoer) er en ens gentagelse (én linje), en Architecture-opdeling (kun felterne i
+  `qs.SPLIT_VARY` er forskellige, hver Architecture præcis én gang, tal kan læses → én samlet linje med summen af Quantity
+  og [Adjusted Opportunity] i eksakte decimaltal med egen præcision – tal med flere end `qs.NUM_DIGITS` (30) cifre før eller
+  efter kommaet giver en konflikt med årsag, aldrig en fejl, der afbryder filen; delrækkerne gemmes i `qs_line_parts`, kun
+  tilføjelse) eller en konflikt
+  (gemmes ikke, vises med feltforskelle). `qs.groups` er den eneste regel og bruges af forhåndsvisning, "Vis 25 grupper
+  mere" (`/api/qs/groups`, kun administrator, kun læsning) og Gem. Summen regnes kun af den nyeste fil (R5). Den gemte
+  forhåndsvisning har beregningsmarkøren `qs.CALC`; en forhåndsvisning uden den eller med en anden (fra en ældre udgave) afvises
+  ved Gem (409) og "Vis flere" (410) – tæl `CALC` op, når en regel ændres, der kan give andre tal (review AFL-268-5). Sum = 1 er
+  ingen kontrol; ingen sum på tværs af PYRR/FYRR; match mod Cisco og #214 Valg A er uændrede.
+  **QS-listen (#253 PR 2, designspec afsnit 8–9):** en samlet linje = delrækker fra linjens seneste import (`qs_line_parts` med
+  `import_id = last_import`); kolonnen `parts` (1 for en almindelig linje) og Architecture = `qs.SPLIT_LABEL` ("Opdelt på flere")
+  regnes i `qs._list_build`. Delrækkerne vises kun via `qs.line_parts`/`GET /api/qs/parts` (se-ret til Fornyelsesoverblikket,
+  skrivebeskyttet). Tidligere importers delrækker er kun sporbarhed. Nøgletallene og matchtilstanden er uændrede.
   **v1.44.0 (#185):** `Debitor Nummer` gemmes som særskilt QS-kildefelt (`debitor_no`) – kræves ikke, bruges aldrig til
   match eller kundekobling. Et nyt felt i `qs.HEADERS` tilføjes en eksisterende database i `qs._setup` (`ALTER TABLE … ADD
   COLUMN`, kun tilføjelse); en tom celle sletter aldrig en gemt værdi.
@@ -1160,6 +1207,20 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   (`previous`), medmindre det præcis er en ANDEN kundes navn (kø). Navnelighed (`debitors.core`/`close`) giver kun forslag. QS-linjer
   kobles fortsat kun til Cisco på instans/serie (#66/#185). Et alias kobler kun et navn, der ellers ville stå under "Ikke koblet".
   Brugerfladen: scriptet `#km-230-js` sidst i `index.html` (`window.crmKmLoad`, `window.kcKm`) og kassen `#kmBlock` (`data-km`).
+  **Kundekortets navn (#259, ejerens beslutning 8 af 06-11-2026 – ændrer reglen om hovednavnet ovenfor):** kortets visningsnavn
+  (`debitors.display_name`, `g['display']`) er hoveddebitorens Look-Up Customer Name fra QS (`cust_debitors.lookup_name`, kolonnen tilføjes
+  i `debitors._setup`), når det er udfyldt – ellers hoveddebitorens Debitor Navn som før. Feltet læses på kolonnenavnet; tommarkører er tomme
+  (#252), og en tom celle sletter aldrig et gemt navn. Det er KUN visning: Look-Up Customer Name bruges aldrig i `debitors.analyze`/`Cards`,
+  `debitors.account_cards` (#228) eller koncernens alias-kobling og bliver aldrig et alias. Debitor Navn gemmes som visningsalias (kilde
+  `debitor`, "Debitor Navn (QS)", kun tilføjelse); navnereglerne bruger fortsat Debitor Navn fra debitorkoblingen som i dag og ignorerer
+  visningsaliaset (`debitors.match_aliases`). Et nyt Look-Up Customer Name sættes kun ved QS-import (`apply_import`, samme transaktion) for en
+  sikkert koblet debitor, der ikke står i Kundematch, og ved en afgørelse (Knyt/Opret – kun hvis kortet ikke allerede har et gemt navn);
+  det logges som `debitor_display_renamed`. Ved import tæller KUN de udfyldte celler i selve filen – alle rækker før grupperingen, også en konfliktgruppe, der ikke gemmes
+  (`debitors.file_lookups(records)`, review AFL-277-4) – ikke
+  et gammelt navn, som en QS-linje har bevaret ved en tom celle (review af PR #277). Står der flere forskellige navne for samme debitor i
+  filen, ændres intet. Forhåndsvisningens tal `display` (eksisterende kort, der får nyt
+  visningsnavn fra Look-Up Customer Name) regnes med samme funktion som ved gem (`qs.CALC` = `qs-groups-4`). Kortets nøgle, kontakter, noter,
+  koblinger og #229's regler flyttes aldrig.
 - **Ansvarlig på tværs af Cisco-konti (#228, v1.51.0, ejerens beslutninger 03-11-2026 – beslutning 5, 6 og 6b):** rækkefølgen for
   ansvarlig i `renewal._rebuild` er PMC-arket → QS → samme Cisco-konto → **samme kunde (andre Cisco-konti)** → samme koncern →
   Kundekartotek → tilbud. Kunden findes kun i `debitors.account_cards`: kontoens debitornummer (linjer sikkert matchet til QS på
