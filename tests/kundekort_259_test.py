@@ -248,6 +248,23 @@ pe, re_ = imp([rho('887201', '-'), rho('887202', 'N/A')], 'qs_rho5.xlsx')
 check(pe['debitors'] == re_['debitors'] and re_['debitors']['display'] == 0 and card(g9)['name'] == 'Rho Ny',
       'Kun tommarkører i filen: intet ændres')
 
+print('8c) Konfliktgruppe i filen: også rækker, der ikke gemmes, tæller i entydigheden (review af PR #277, AFL-277-4)')
+def tau(inst, lookup, owner='Anna'): return dict(qrow(inst, 'FOCZ' + inst[-4:], '20030', 'TESTKUNDE TAU ApS', lookup), **{'Service Ansvarlig': owner})
+imp([tau('887301', 'Tau Gammel')], 'qs_tau1.xlsx')
+g10 = card_of('20030')
+check(card(g10)['name'] == 'Tau Gammel', 'Udgangspunkt: kortet vises med "Tau Gammel"')
+# 887302 står to gange med forskellig serviceansvarlig -> konfliktgruppe (gemmes ikke); den har et andet Look-Up-navn
+F_tau = [tau('887301', 'Tau Ny'), tau('887302', 'Tau Anden', 'Anna'), tau('887302', 'Tau Anden', 'Bo')]
+ptau = qs.preview(db, qs_file(F_tau), 'qs_tau2.xlsx', 'Anna')
+check(any(g['kind'] == 'conflict' for g in qs.groups(qs.parse(qs_file(F_tau))[0])), 'Testfilen har en konfliktgruppe for samme debitor')
+rtau = qs.confirm(db, ptau['token'], 'Anna')
+check(ptau['debitors'] == rtau['debitors'] and rtau['debitors']['display'] == 0 and card(g10)['name'] == 'Tau Gammel',
+      f'Gyldig række "Tau Ny" + konfliktgruppe "Tau Anden": intet ændres – forhåndsvisning = gem ({ptau["debitors"]} / {rtau["debitors"]})')
+check(not q1("SELECT 1 FROM qs_lines WHERE instance='887302'"), 'Konfliktgruppen er ikke gemt (uændret #253-regel)')
+pt3, rt3 = imp([tau('887301', 'Tau Ny'), tau('887302', 'Tau Ny', 'Anna'), tau('887302', 'Tau Ny', 'Bo')], 'qs_tau3.xlsx')
+check(pt3['debitors'] == rt3['debitors'] and rt3['debitors']['display'] == 1 and card(g10)['name'] == 'Tau Ny',
+      f'Samme navn i den gyldige række og konfliktgruppen: navnet skiftes ({rt3["debitors"]})')
+
 print('9) Database fra før feltet og forhåndsvisning fra en ældre udgave')
 old = os.path.abspath('tdb/kundekort_259_old.db')
 if os.path.exists(old): os.remove(old)

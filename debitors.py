@@ -732,19 +732,19 @@ def cached(db):
 
 # ---------------------------------------------------------------- QS-import: forhåndsvisning og automatiske handlinger
 
-def file_lookups(plan):
-    """#259: debitornummer -> de udfyldte Look-Up Customer Name i selve QS-filen (tommarkører er tomme). Samme grundlag ved
-    forhåndsvisning og gem (begge regner af importens plan)."""
+def file_lookups(records):
+    """#259: debitornummer -> de udfyldte Look-Up Customer Name i selve QS-filen (tommarkører er tomme). Regnes af ALLE rækker i
+    filen før grupperingen (#253) – også rækker i en konfliktgruppe, som ikke gemmes – så et navn kun ændres, når filen er
+    entydig for debitoren (review af PR #277, AFL-277-4). Samme grundlag ved forhåndsvisning og gem (de samme gemte rækker)."""
     out = collections.defaultdict(set)
-    for p in plan:
-        rec = p['rec']
+    for rec in records or ():
         no, lookup = clean_no(rec.get('debitor_no')), clean_name(rec.get('lookup_customer'))
         if no and lookup:
             out[no].add(lookup)
     return dict(out)
 
 
-def preview_counts(c, db, plan):
+def preview_counts(c, db, plan, records=None):
     """Tallene til QS-forhåndsvisningen: som om importen var gemt (samme regler som ved gemning)."""
     try:
         cur = {r[0]: [clean_no(r[1]), clean_name(r[2]), r[3], clean_name(r[4])] for r in c.execute(   # #252: gemt "-" = tomt
@@ -766,7 +766,7 @@ def preview_counts(c, db, plan):
         else:
             extra.append([no, name, nxt, lookup])
     obs = [tuple(v) for v in lines.values() if v[0] or v[1]] + [tuple(v) for v in extra if v[0] or v[1]]
-    res = _analyze_conn(c, db, obs=obs, new_import=nxt, file_lookups=file_lookups(plan))
+    res = _analyze_conn(c, db, obs=obs, new_import=nxt, file_lookups=file_lookups(records if records is not None else [p['rec'] for p in plan]))
     return summary(res)
 
 
@@ -828,11 +828,11 @@ def _promote(c, group):
         c.execute('UPDATE cust_debitors SET is_primary=1 WHERE id=?', (r[0],))
 
 
-def apply_import(c, db, import_id, actor='', plan=None):
+def apply_import(c, db, import_id, actor='', records=None):
     """Kaldes af qs.confirm i SAMME transaktion, efter at QS-linjerne er skrevet: udfør de automatiske handlinger
     (beslutning 1 og 3) og log dem. Returnerer tallene (samme som forhåndsvisningen)."""
     _setup(c)
-    res = _analyze_conn(c, db, new_import=import_id, file_lookups=file_lookups(plan) if plan is not None else None)
+    res = _analyze_conn(c, db, new_import=import_id, file_lookups=file_lookups(records) if records is not None else None)
     vmap = {}
     for a in res['auto']:
         if a['kind'] == 'create':
