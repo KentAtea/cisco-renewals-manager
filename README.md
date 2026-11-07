@@ -78,6 +78,43 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.55.0 – QS: samlede Architecture-linjer, delrækker og kundekortets navn (#253, #254 og #259, 07-11-2026)
+**QS-filens opdelte rækker bliver til én samlet linje (#253 + #254), og kundekortet viser Look-Up Customer Name fra QS (#259).**
+Versionsplanen er godkendt af ejeren 07-11-2026 (#255). #253 + #254 er lagt sammen med PR #268 og PR #276, #259 med PR #277.
+
+**Samme enhed og slutdato i flere rækker (#254 og #253 PR 1):**
+- Rækker med samme enhed og slutdato deles i tre slags: en **ens gentagelse** tælles som én linje (som før). En
+  **Architecture-opdeling** (kun Architecture, Quantity og [Adjusted Opportunity] er forskellige) bliver til **én samlet QS-linje**
+  med summen af Quantity og [Adjusted Opportunity] – regnet præcist, så 0,55 + 0,36 + 0,08 + 0,01 = 1,00. Alt andet er en
+  **konflikt**, som ikke gemmes (som før).
+- Forhåndsvisningen viser både rækker og grupper og et kort for hver gruppe med rækkenumrene i Excel, årsagen og kun de felter,
+  der er forskellige – 25 ad gangen med "Vis 25 grupper mere".
+- Et meget stort tal eller et tal med for mange decimaler gør kun sin egen gruppe til en konflikt. Resten af filen behandles.
+- De oprindelige delrækker gemmes uændret (kun tilføjelse).
+
+**QS-listen (#253 PR 2):**
+- En samlet linje har mærket "Samlet af N delrækker" og "Vis delrækker" med rækkerne fra den seneste import og "Sum på QS-linjen".
+- Quantity og Adjusted Opportunity viser "sum af N". Architecture viser "Opdelt på N" (i filteret "Opdelt på flere"). Ny
+  tilvalgskolonne Delrækker.
+- Teksten for en anden fornyelsesperiode hedder nu "Tidligere fornyelse (PYRR)" / "Senere fornyelse".
+
+**Kundekortets navn (#259):**
+- Kundekortet viser hoveddebitorens **Look-Up Customer Name** fra QS, når feltet er udfyldt. Ellers Debitor Navn som før.
+- Debitor Navn gemmes som alias "Debitor Navn (QS)". Look-Up Customer Name er kun et visningsnavn: det bruges ikke i Kundematchs
+  forslag, i reglen om ansvarlig på tværs af Cisco-konti (#228) eller i koncernens navnekobling.
+- Et nyt navn ved en senere QS-import ændrer kun visningsnavnet og logges i aktivitetsloggen. Kortets kontakter, noter, koblinger
+  og regler for serviceansvarlig (#229) røres ikke. Står der flere forskellige navne for samme debitor i filen, ændres intet.
+- QS-forhåndsvisningen viser "Kundekort, der får nyt visningsnavn".
+
+- **Anbefaling ved første rigtige QS-import efter opdateringen:** kontrollér forhåndsvisningen før Gem – især gruppen "Samme
+  enhed og slutdato i flere rækker" (konflikterne) og tallet "Kundekort, der får nyt visningsnavn". En forhåndsvisning lavet før
+  opdateringen kan ikke gemmes; lav den igen.
+- **Uændret:** matchningen mod Cisco, nøgletallene i QS-listen, status, kommentarer, bookinger, periodehistorik, rettigheder og
+  eksport. Ny tabel `qs_line_parts` og ny kolonne `cust_debitors.lookup_name` tilføjes ved opstart – intet slettes.
+
+Tests: `tests/qs_253_test.py`, `tests/qs_253_ui_test.py`, `tests/kundekort_259_test.py` og `tests/kundekort_259_ui_test.py`
+(nye). `tests/qs_214_test.py` og `tests/kundematch_230_test.py` er tilpasset.
+
 # v1.53.1 – Tomme felter i QS og PMC ("-" og "N/A") og små rettelser (#252 og #256, 06-11-2026)
 **"-", "--", "–" og "N/A" betyder nu et tomt felt i QS-filen og PMC-arket (#252), og Min uge viser den rigtige valuta i stedet
 for "kr." (#256).** Version og udviklingsstart er godkendt af ejeren 06-11-2026 (#255). #252 er lagt sammen med PR #263 og #256
