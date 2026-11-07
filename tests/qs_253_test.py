@@ -434,6 +434,43 @@ r_ok = qs.confirm(db, pl_new['token'], 'Anna')
 check(r_ok.get('ok') and ncount('SELECT COUNT(*) FROM qs_lines WHERE instance=? AND quantity=?', INST(125), shown) == 1,
       f'En ny forhåndsvisning (med markør) gemmer præcis den viste sum ({shown})')
 
+print('14) QS-listen (PR 2, designspec afsnit 8–9): samlede linjer, delrækker, "Opdelt på flere", importlinjen, intet skrives:')
+before = dump()
+L = qs.list_lines(db, {'limit': '1000'})
+R = {}
+for r in L['rows']:
+    R.setdefault(r['instance'], []).append(r)
+r5, r19 = R[INST(5)][0], R[INST(19)][0]
+check(r5['parts'] == 4 and r5['architecture'] == qs.SPLIT_LABEL and r5['quantity'] == '0.92' and r5['adj_opportunity'] == '100',
+      f"Samlet linje: 4 delrækker, Architecture '{qs.SPLIT_LABEL}', Quantity = summen 0.92 ({r5['parts']}, {r5['architecture']}, {r5['quantity']})")
+check(r19['parts'] == 1 and r19['architecture'] == 'SYNTH-0', 'Almindelig linje: 1 delrække og sin egen Architecture')
+check(set(L['stats']) == set(qs.MATCH_ORDER) | {'lines'} and 'sum' not in json.dumps(L['stats']), 'Nøgletallene er uændrede (ingen nye tal eller summer)')
+check(L['import']['lines'] == 1 and L['import']['split'] == 1, f"Importlinjen: QS-linjer i seneste import og heraf samlede ({L['import']})")
+r14 = sorted(R[INST(14)], key=lambda r: r['d_item_end'])
+d14 = (END - datetime.timedelta(days=365)).strftime('%d-%m-%Y')
+check(r14[0]['state'] == 'period_other' and r14[0]['note'] == f'Tidligere fornyelse (PYRR): QS {d14} · Cisco {END.strftime("%d-%m-%Y")}. Tæller ikke med.',
+      f"Forklaringen: 'Tidligere fornyelse (PYRR): QS … · Cisco …. Tæller ikke med.' ({r14[0]['note']})")
+check(r14[1]['state'] == 'matched' and all(r['parts'] == 2 for r in r14), 'PYRR og FYRR: to samlede linjer med hver 2 delrækker')
+vals = qs.list_values(db, {'col': 'architecture'})['values']
+check(any(v['v'] == qs.SPLIT_LABEL for v in vals), f"Kolonnefilteret Architecture har værdien '{qs.SPLIT_LABEL}'")
+only = qs.list_lines(db, {'cf': json.dumps({'architecture': {'in': [qs.SPLIT_LABEL]}}), 'limit': '1000'})
+check(only['total'] > 0 and all(r['parts'] > 1 for r in only['rows']), f"Filteret '{qs.SPLIT_LABEL}' viser kun samlede linjer ({only['total']})")
+top = qs.list_lines(db, {'sort': 'parts', 'dir': 'desc'})['rows'][0]
+check(top['parts'] == 4, f"Kolonnen Delrækker kan sorteres (højeste først: {top['parts']})")
+srt = [r['quantity'] for r in qs.list_lines(db, {'sort': 'quantity', 'dir': 'desc', 'cf': json.dumps({'architecture': {'in': [qs.SPLIT_LABEL]}})})['rows']]
+check(srt == sorted(srt, key=lambda v: float(v or 0), reverse=True) and '0.92' == srt[-1], f'Sortering på Quantity bruger summen (fælles talsortering) ({srt})')
+P = qs.line_parts(db, r5['qs_id'])
+check(P['current'] and [x['row'] for x in P['current']['parts']] == [10, 11, 12, 13] and [x['quantity'] for x in P['current']['parts']] == ['0.47', '0.36', '0.08', '0.01'],
+      f"Delrækker fra linjens seneste import, uændrede ({P['current'] and [x['quantity'] for x in P['current']['parts']]})")
+check(P['sum'] == {'quantity': '0.92', 'adj_opportunity': '100'}, f"Sum på QS-linjen = linjens værdier ({P['sum']})")
+check(len(P['earlier']) == 2 and all(len(g['parts']) == 4 for g in P['earlier']) and all(g['import']['id'] < P['current']['import']['id'] for g in P['earlier'])
+      and P['earlier'][0]['parts'][0]['quantity'] == '0.55', 'Tidligere importer (kun sporbarhed): 2 imports med hver 4 delrækker, nyeste først')
+check(qs.line_parts(db, r19['qs_id'])['current'] is None, 'Almindelig linje: ingen delrækker')
+for bad in ('', 'x', '999999'):
+    try: qs.line_parts(db, bad); check(False, f'Ugyldig linje {bad!r} afvises')
+    except ValueError: pass
+check(dump() == before, 'QS-listen og delrækkerne skriver intet i databasen')
+
 for x in (db, db + '-wal', db + '-shm', db + '-journal'):
     try: os.remove(x)
     except OSError: pass

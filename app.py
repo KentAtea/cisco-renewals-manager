@@ -1283,6 +1283,14 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(200,baskets.detail(DB,int(args.get('id','0') or 0)));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p=='/api/qs/parts':   # #253 (designspec 8): delrækkerne bag en samlet QS-linje – se-ret til Fornyelsesoverblikket; kun læsning
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('renewal','view')
+    self.respond(200,qs.line_parts(DB,args.get('id','')));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p in ('/api/qs/lines','/api/qs/values'):   # #214: QS-listen – se-ret til Fornyelsesoverblikket (liste, filterværdier og antal)
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}

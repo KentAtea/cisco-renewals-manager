@@ -1111,9 +1111,10 @@ MATCH_LABELS = {'conflict': 'Uenig med PMC', 'review': 'Kræver afklaring', 'unm
 VIEW_COLS = ('customer', 'match', 'debitor_no', 'product', 'serial', 'instance', 'd_item_end', 'selection', 'owner', 'kam', 'offer',
              'lookup_customer', 'site', 'site_global', 'service', 'description', 'quantity', 'architecture', 'begin_date',
              'n_item_end', 'eos_date', 'contract_expiry', 'exp_month', 'adj_opportunity', 'include_calcs', 'renewal_status',
-             'otrr_status', 'otrr_adjusted', 'cancelled', 'qs_status', 'source_table', 'last_import', 'first_import')
+             'otrr_status', 'otrr_adjusted', 'cancelled', 'qs_status', 'source_table', 'last_import', 'first_import', 'parts')
+SPLIT_LABEL = 'Opdelt på flere'   # #253 (designspec 8): Architecture-værdien for en samlet linje i QS-listen og dens kolonnefilter
 LIST_DATES = DATE_FIELDS + ('last_import', 'first_import')
-LIST_NUMERIC = ('quantity', 'adj_opportunity')
+LIST_NUMERIC = ('quantity', 'adj_opportunity', 'parts')
 LIST_SEARCH = ('debitor_name', 'lookup_customer', 'debitor_no', 'product', 'serial', 'instance', 'owner', 'kam', 'offer')
 PAGE = 50
 _LIST = {'stamp': None, 'mem': None, 'info': None}
@@ -1144,8 +1145,10 @@ def _plain(state, note, sel_conf, d, pmc_sel, pmc_when, qs_when):
     elif state == 'ids_conflict':
         txt = 'Instans- og serienummer passer ikke sammen.'
     elif state == 'period_other':
+        # #253 designspec afsnit 9 (ejerens ja 06-11-2026 – kun tekst): "Tidligere/Senere fornyelse (PYRR/FYRR): QS … · Cisco …."
         ds = re.findall(r'\d{4}-\d{2}-\d{2}', note)
-        txt = f'Anden fornyelsesperiode: QS {_dk(ds[0])} · Cisco {_dk(ds[1])}.' if len(ds) >= 2 else 'Anden fornyelsesperiode end Ciscos.'
+        txt = (period_text({'end_iso': ds[0], 'source_table': d.get('source_table')}, ds[1]) if len(ds) >= 2
+               else 'Anden fornyelsesperiode end Ciscos.')
     elif state == 'period_unknown':
         txt = 'Slutdato mangler.'
     elif state == 'invalid':
@@ -1174,7 +1177,13 @@ def _list_build(c, db):
     mem.execute('BEGIN')   # ét sammenhængende øjebliksbillede af QS-lageret
     imp = mem.execute('SELECT id,filename,imported,row_count FROM src.qs_imports ORDER BY id DESC LIMIT 1').fetchone()
     when = {i: w for i, w in mem.execute('SELECT id,imported FROM src.qs_imports')}
-    cols = ['id', 'end_iso', 'last_import', 'first_import', 'instance', 'serial', 'product', 'selection'] + list(DATE_FIELDS)
+    cols = ['id', 'end_iso', 'last_import', 'first_import', 'instance', 'serial', 'product', 'selection', 'source_table'] + list(DATE_FIELDS)
+    # #253 (R4/R5): antal delrækker fra linjens SENESTE import (den, summen kommer fra). Ingen delrækker = 1 (almindelig linje).
+    try:
+        nparts = dict(mem.execute('SELECT p.line_id, COUNT(*) FROM src.qs_line_parts p JOIN src.qs_lines q ON q.id=p.line_id '
+                                  'AND p.import_id=q.last_import GROUP BY p.line_id'))
+    except sqlite3.OperationalError:   # database fra før #253 (tabellen oprettes ved næste opstart)
+        nparts = {}
     items = []
     for r in mem.execute(f'SELECT {",".join(cols)} FROM src.qs_lines ORDER BY id'):
         d = _clean(dict(zip(cols, r)))   # #252
@@ -1184,7 +1193,7 @@ def _list_build(c, db):
         items.append((d,) + classify(d, idx))
     items = _settle(items)
     mem.execute('CREATE TEMP TABLE k (qs_id INTEGER PRIMARY KEY, rank INTEGER, match TEXT, state TEXT, note TEXT, end_sort TEXT, '
-                'sel TEXT, li TEXT, fi TEXT, ' + ', '.join(f'i_{f} TEXT' for f in DATE_FIELDS) + ')')
+                'sel TEXT, li TEXT, fi TEXT, parts INTEGER, ' + ', '.join(f'i_{f} TEXT' for f in DATE_FIELDS) + ')')
     stats = collections.Counter({k: 0 for k in MATCH_ORDER})
     rank = {k: i for i, k in enumerate(MATCH_ORDER)}
     rows = []
@@ -1198,9 +1207,9 @@ def _list_build(c, db):
         qs_when = when.get(d['last_import'], '')
         isos = d['_iso']
         rows.append([d['id'], rank[m], m, st, _plain(st, note, sel_conf, d, pmc_sel, pmc_when, qs_when), isos['d_item_end'] or '9999',
-                     navstate.label(d['selection']) or '', str(qs_when or '')[:10], str(when.get(d['first_import'], '') or '')[:10]] +
-                    [isos[f] or '' for f in DATE_FIELDS])
-    mem.executemany(f'INSERT INTO k VALUES ({",".join("?" for _ in range(9 + len(DATE_FIELDS)))})', rows)
+                     navstate.label(d['selection']) or '', str(qs_when or '')[:10], str(when.get(d['first_import'], '') or '')[:10],
+                     max(1, nparts.get(d['id'], 0))] + [isos[f] or '' for f in DATE_FIELDS])
+    mem.executemany(f'INSERT INTO k VALUES ({",".join("?" for _ in range(10 + len(DATE_FIELDS)))})', rows)
     vcols = [x for x in VIEW_COLS if x != 'match']
     T_ = lambda e: f"TRIM(COALESCE(BLANK({e}),''))"   # #252: gemte tommarkører vises som tomme felter
     expr = {x: T_('q.' + x) for x in vcols if x in FIELDS}
@@ -1209,6 +1218,8 @@ def _list_build(c, db):
         expr[f] = f"COALESCE(NULLIF(k.i_{f},''),{T_('q.' + f)})"
     expr['selection'] = f"COALESCE(NULLIF(k.sel,''),{T_('q.selection')})"
     expr['last_import'], expr['first_import'] = 'k.li', 'k.fi'
+    expr['parts'] = 'k.parts'
+    expr['architecture'] = f"CASE WHEN k.parts>1 THEN '{SPLIT_LABEL}' ELSE {T_('q.architecture')} END"   # #253: samlet linje
     search = 'UNICODE_CASEFOLD(' + "||' '||".join(f"COALESCE(BLANK(q.{x}),'')" for x in LIST_SEARCH) + ')'
     mem.execute('CREATE TABLE main.v AS SELECT k.qs_id AS rid, k.qs_id AS qs_id, k.rank AS rank, k.match AS match, k.state AS state, '
                 'k.note AS note, k.end_sort AS end_sort, ' + search + ' AS search, ' +
@@ -1219,7 +1230,10 @@ def _list_build(c, db):
     mem.execute('CREATE INDEX v_default ON v(rank, end_sort, rid)')   # standardrækkefølgen (også sidste side)
     mem.execute('CREATE UNIQUE INDEX v_rid ON v(rid)')
     stats['lines'] = len(items)
-    info = {'import': {'id': imp[0], 'filename': imp[1], 'imported': imp[2], 'rows': imp[3]} if imp else None,
+    # #253 (designspec 8): importlinjen – QS-linjer i den seneste import og heraf samlede (nøgletallene er uændrede)
+    latest = [d for d, *_ in items if imp and d['last_import'] == imp[0]]
+    info = {'import': {'id': imp[0], 'filename': imp[1], 'imported': imp[2], 'rows': imp[3], 'lines': len(latest),
+                       'split': sum(1 for d in latest if nparts.get(d['id'], 0) > 1)} if imp else None,
             'stats': dict(stats), 'cisco': has_cisco or bool(cisco)}
     return mem, info
 
@@ -1356,6 +1370,35 @@ def list_values(db, args):
             vals = [{'v': MATCH_LABELS[k], 'n': n[k]} for k in MATCH_ORDER if n.get(k)]
             return {'values': vals, 'more': False, 'distinct': len(vals)}
         return colfilter.sql_values(mem, 'FROM v' + where, params, LIST_EXPR[col], str(args.get('search') or '').strip()[:200])
+
+
+def line_parts(db, qs_id):
+    """#253 (designspec 8): delrækkerne bag én samlet QS-linje – fra linjens seneste import (summen) og fra tidligere importer
+    (kun sporbarhed, tæller ikke med i summen). Kun læsning på en skrivebeskyttet forbindelse."""
+    try:
+        qs_id = int(qs_id)
+    except (TypeError, ValueError):
+        raise ValueError('Ukendt QS-linje')
+    c = _ro(db)
+    try:
+        line = c.execute('SELECT id,last_import,quantity,adj_opportunity FROM qs_lines WHERE id=?', (qs_id,)).fetchone()
+        if not line:
+            raise ValueError('Ukendt QS-linje')
+        try:
+            parts = c.execute('SELECT p.import_id,i.filename,i.imported,p.row_number,p.architecture,p.quantity,p.adj_opportunity,'
+                              'p.source_table FROM qs_line_parts p LEFT JOIN qs_imports i ON i.id=p.import_id WHERE p.line_id=? '
+                              'ORDER BY p.import_id DESC, p.row_number', (qs_id,)).fetchall()
+        except sqlite3.OperationalError:
+            parts = []
+    finally:
+        c.close()
+    by = collections.OrderedDict()
+    for iid, fn, when, rn, arch, qty, adj, tbl in parts:
+        g = by.setdefault(iid, {'import': {'id': iid, 'filename': fn or '', 'imported': when or ''}, 'parts': []})
+        g['parts'].append({'row': rn, 'architecture': arch or '', 'quantity': qty or '', 'adj_opportunity': adj or '', 'source_table': tbl or ''})
+    cur = by.pop(line[1], None)
+    return {'id': line[0], 'current': cur, 'sum': {'quantity': blanks.clean(line[2] or ''), 'adj_opportunity': blanks.clean(line[3] or '')},
+            'earlier': list(by.values())}
 
 
 def line_info(db, ident):
