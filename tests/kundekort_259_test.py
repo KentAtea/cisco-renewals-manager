@@ -280,16 +280,21 @@ with sqlite3.connect(old) as c:
     debitors.setup(c)
     check('lookup_name' in {r[1] for r in c.execute('PRAGMA table_info(cust_debitors)')} and
           c.execute('SELECT qs_name FROM cust_debitors').fetchone()[0] == 'TESTKUNDE GAMMEL ApS', 'Opstart tilføjer kolonnen uden at ændre data')
-p8 = qs.preview(db, qs_file(F5), 'qs8.xlsx', 'Anna')
-with sqlite3.connect(db) as c:
-    pl = json.loads(c.execute('SELECT payload FROM qs_stage WHERE token=?', (p8['token'],)).fetchone()[0])
-    pl['calc'] = 'qs-groups-2'
-    c.execute('UPDATE qs_stage SET payload=? WHERE token=?', (json.dumps(pl), p8['token']))
-try:
-    qs.confirm(db, p8['token'], 'Anna'); ok = False
-except qs.Stale:
-    ok = True
-check(ok, 'En forhåndsvisning fra før #259 (qs-groups-2) gemmes ikke (CALC er talt op)')
+check(qs.CALC == 'qs-groups-4', f'Beregningsmarkøren er talt op til qs-groups-4 (review AFL-277-6) ({qs.CALC})')
+# En forhåndsvisning fra før #259 (qs-groups-2) og fra før rettelsen af konfliktgrupperne (qs-groups-3, f45a37f) må ikke gemmes:
+# tallet "nyt visningsnavn" kan være regnet med en anden regel. Afvises uden at skrive noget.
+for old in ('qs-groups-2', 'qs-groups-3'):
+    p8 = qs.preview(db, qs_file(F_tau), f'qs8_{old}.xlsx', 'Anna')
+    with sqlite3.connect(db) as c:
+        pl = json.loads(c.execute('SELECT payload FROM qs_stage WHERE token=?', (p8['token'],)).fetchone()[0])
+        pl['calc'] = old
+        c.execute('UPDATE qs_stage SET payload=? WHERE token=?', (json.dumps(pl), p8['token']))
+    pre = dbhash()
+    try:
+        qs.confirm(db, p8['token'], 'Anna'); ok = False
+    except qs.Stale:
+        ok = True
+    check(ok and dbhash() == pre, f'En forhåndsvisning med {old} afvises ved Gem, og intet skrives (kundekort, aliaser, log, QS-linjer)')
 
 print()
 print('ALLE OK' if not fails else f'{len(fails)} FEJL')
