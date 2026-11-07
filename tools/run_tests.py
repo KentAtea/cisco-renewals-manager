@@ -98,6 +98,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('noowner_244_test', [], ()),   # #244: Uden serviceansvarlig på Min uge – tal = klikliste (med/uden udløbne, uden dato), ingen egen ansvarlig-regel, adgang, layout   # #241: kundeklik fra Min uge – "Udløbet eller inden 90 dage", kundemærket = samme linjer som kassen, periode/status adskilt
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
     ('tommarkoer_252_test', [], ()),   # #252: "-", "--", "–", "N/A" = tomt felt i PMC-arket og QS-filen (også gemte værdier)
+    ('qs_253_test', [], ()),   # #253 + #254: QS-grupper – ens gentagelser, Architecture-opdelinger (sum, delrækker), konflikter med feltforskelle
     ('pmc_link_207_test', [], ()),   # #207: PMC-række lånes ikke via serienummer af en anden instans; egen rettelse bevares
     ('datakontrol_208_test', [], ()),   # #208 (v1.46.0): Datakontrol – kontrol 1, 2, 3, 4, 6 og CCW-R-forhåndsvisningens advarsler (tal = listen)
     ('kundematch_230_test', [], ()),   # #230 (v1.50.0): Kundematch – debitornummer/-navn fra QS, kundekort, aliaser, køen, afgørelser, tal = forhåndsvisning
@@ -123,6 +124,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('link_report_ui_test', [], (S, F, B)),
     ('qs_ui_test', [], (S, F, B)),
     ('qs_214_ui_test', [], (S, F, B)),           # #214 (v1.46.0): QS-listen i brugerfladen – egen tom database
+    ('qs_253_ui_test', [], (S, F, B)),           # #253 + #254: gruppen "Samme enhed og slutdato i flere rækker" i QS-forhåndsvisningen – egen tom database
     ('deadline_move_ui_test', [], (S, F, B)),
     ('subs_search_ui_test', ['cisco'], (S, F, B)),
     ('gk_terms_ui_test', [], (S, F, B)),          # #73 (v1.35.4)

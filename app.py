@@ -1291,6 +1291,15 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(200,qs.list_lines(DB,args) if p=='/api/qs/lines' else qs.list_values(DB,args));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p=='/api/qs/groups':   # #253/#254: "Vis 25 grupper mere" i QS-forhåndsvisningen – kun administrator (som forhåndsvisningen); kun læsning
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need_admin()
+    self.respond(200,qs.stage_groups(DB,args.get('token',''),args.get('kind',''),int(args.get('offset','0') or 0)));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except qs.Gone as e:self.respond(410,{'error':str(e),'stale':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p in ('/api/qs/overview','/api/qs/line'):   # #66: QS-data – se-ret til Fornyelsesoverblikket
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
