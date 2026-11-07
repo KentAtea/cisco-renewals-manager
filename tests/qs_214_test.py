@@ -102,7 +102,7 @@ d = L(); R = by_inst(d)
 check(d['stats'] == st, f'Samme nøgletal med flyttede kolonner ({d["stats"]})')
 exp = {INST(1): ('conflict', 'Servicetilstand: QS Fravalgt'), INST(2): ('conflict', 'QS siger Fravalgt, PMC-arket er tomt'),
        INST(3): ('matched', 'Koblet til Ciscos linje'), INST(4): ('review', 'To QS-linjer peger på samme Cisco-linje'),
-       SER(4) + '/QS-4b': ('review', 'To QS-linjer peger på samme Cisco-linje'), INST(5): ('review', 'Anden fornyelsesperiode: QS'),
+       SER(4) + '/QS-4b': ('review', 'To QS-linjer peger på samme Cisco-linje'), INST(5): ('review', 'Senere fornyelse (Service): QS'),   # #253 designspec 9 (TableName i parentes)
        INST(6): ('review', 'Instans- og serienummer passer ikke sammen'), INST(7): ('review', 'Slutdato mangler'),
        INST(8): ('review', 'Fejl i linjen: ugyldig dato i [D Item Begin Date]'), '214991': ('unmatched', 'Instansnummeret findes ikke'),
        'FOCQ0992': ('unmatched', 'Serienummer + produkt findes ikke')}

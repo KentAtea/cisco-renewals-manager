@@ -209,6 +209,15 @@ Indtil da er PMC-arket det eneste, der kan gøre en linje Fravalgt.
     og links med antal (Uenig med PMC / Kræver afklaring / Kun i QS / Sikkert matchet), der åbner QS-listen
   - Fornyelsesoverblik → QS-liste (#214, v1.46.0): alle QS-linjer med matchtilstand og forklaring, søgning, filtre,
     sortering og kolonnevalg pr. profil. Kun visning – samme matchregler som importen
+    - Samlede linjer (#253, designspec afsnit 8): mærket "Samlet af N delrækker" og "Vis delrækker" i Matchtilstand.
+      Delrækkerne fra linjens seneste import foldes ud under rækken med "Sum på QS-linjen"; delrækker fra tidligere
+      importer kan vises til sporbarhed og tæller ikke med i summen (`qs.line_parts`, `GET /api/qs/parts`, se-ret til
+      Fornyelsesoverblikket, kun læsning). Quantity og Adjusted Opportunity viser summen med "sum af N"; Architecture viser
+      "Opdelt på N" og har filterværdien "Opdelt på flere" (`qs.SPLIT_LABEL`). Tilvalgskolonnen "Delrækker" (1 for en
+      almindelig linje). Importlinjen: "… · N linjer · heraf M samlet af flere delrækker" (QS-linjer i den seneste import).
+      Nøgletallene er uændrede.
+    - Forklaringen for anden fornyelsesperiode: "Tidligere fornyelse (PYRR): QS <dato> · Cisco <dato>. Tæller ikke med." /
+      "Senere fornyelse (…)" (ejerens ja 06-11-2026 – kun tekst).
   - Datakilder: PMC-arket og QS-filen vises hver for sig
   - Linjens historik i Fornyelsesoverblikket: QS-ansvarlig, KAM, QS-tilbudsnr. (kun reference), Servicetilstand
     i QS og tidligere QS-værdier
