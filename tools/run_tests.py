@@ -102,6 +102,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('pmc_link_207_test', [], ()),   # #207: PMC-række lånes ikke via serienummer af en anden instans; egen rettelse bevares
     ('datakontrol_208_test', [], ()),   # #208 (v1.46.0): Datakontrol – kontrol 1, 2, 3, 4, 6 og CCW-R-forhåndsvisningens advarsler (tal = listen)
     ('kundematch_230_test', [], ()),   # #230 (v1.50.0): Kundematch – debitornummer/-navn fra QS, kundekort, aliaser, køen, afgørelser, tal = forhåndsvisning
+    ('kundekort_259_test', [], ()),   # #259: Look-Up Customer Name som kundekortets visningsnavn – udfyldt/tomt/tommarkør, genimport, flere debitorer, #228 uændret, tal = forhåndsvisning
     ('ansvarlig_228_test', [], ()),   # #228 (v1.51.0): ansvarlig på tværs af Cisco-konti for samme kunde – debitornummer/alias, flertal, uafgjort på startdato, tom ved stadig lige
     ('serviceansvarlig_229_test', [], ()),   # #229 (v1.52.0): manuel serviceansvarlig pr. kunde/konto – forhåndsvisning = gem, andre kunder urørte, genimport, Brug automatisk, 409, log
     ('flere_ansvarlige_235_test', [], ()),   # #235: Flere serviceansvarlige – mindst to navngivne, uden ansvarlig særskilt, kun sikkert koblede kunder, tal = liste, intet skrives, #229 tager kunden ud
@@ -165,6 +166,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('noowner_244_ui_test', [], (S, F, B)),        # #244: kortet Uden serviceansvarlig – felter, Medtag udløbne, landinger, Tilbage, ✕, tastatur, adgang, tom tilstand, 375 px – egen tom database      # #241: kundeklik fra Min uge – kundemærke, synlig periode, periode-/statusskift, ✕, Nulstil, 375 px – egen tom database
     ('datakontrol_208_ui_test', [], (S, F, B)),    # #208: Datakontrol – placering A, adgang pr. modul, Se som, klik/✕/Tilbage, advarsler i CCW-R, 375 px – egen tom database
     ('kundematch_230_ui_test', [], (S, F, B)),     # #230: Kundematch – QS-forhåndsvisning, kassen, dialog, rettigheder, kundekortet, 375 px – egen tom database
+    ('kundekort_259_ui_test', [], (S, F, B)),      # #259: visningsnavn i QS-forhåndsvisningen, statuslinjen, Kundekartoteket og Kundematch, 375 px – egen tom database
     ('ansvarlig_228_ui_test', [], (S, F, B)),      # #228: Kundematch-kontorække (Knyt til, Lad stå, Fortryd, rettigheder), note når overblikket ikke er opdateret, 375 px – egen tom database
     ('serviceansvarlig_229_ui_test', [], (S, F, B)),   # #229: Ret serviceansvarlig – vinduet, forhåndsvisning, gem, usikker konto, ændret imens, Brug automatisk, rettigheder, Se som, 375 px – egen tom database
     ('flere_ansvarlige_235_ui_test', [], (S, F, B)),   # #235: kassen Flere serviceansvarlige – placering, rækker, søgning, #229's vindue, gem, Opdatér, Vis i Fornyelsesoverblik, rettigheder, Se som, 375 px – egen tom database

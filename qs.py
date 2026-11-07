@@ -127,7 +127,7 @@ STALE_MSG = ('Data er ændret, siden forhåndsvisningen blev lavet (fx en ny CCW
 # forhåndsvisning, der er regnet med PRÆCIS de samme regler (grupper, sum, Excel-rest kun for talceller via `_xnum`).
 # En forhåndsvisning uden markøren eller med en anden markør (lavet af en ældre udgave af programmet) afvises – intet gemmes.
 # Tæl CALC op, hver gang en regel ændres, der kan give andre tal i forhåndsvisningen end ved Gem.
-CALC = 'qs-groups-2'
+CALC = 'qs-groups-4'   # #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
 OLD_CALC_MSG = ('Forhåndsvisningen er lavet med en ældre udgave af programmet og kan derfor give andre tal end dem, der blev vist. '
                 'Intet er gemt. Indlæs QS-filen igen for at få en ny forhåndsvisning.')
 
@@ -920,7 +920,7 @@ def preview(db, blob, filename, actor='', sheet=None, canon=None):
         setup(c)
         canon = canon or renewal._employees(c)
         plan, counts, ex, gs = _plan(c, records, canon)
-        deb = debitors.preview_counts(c, db, plan)   # #230: kunder (debitornummer) – samme regler som ved gemning
+        deb = debitors.preview_counts(c, db, plan, records)   # #230: kunder (debitornummer) – samme regler som ved gemning
         token = uuid.uuid4().hex
         _drop_old_stage(c)
         c.execute('INSERT INTO qs_stage(token,created,actor,filename,sha256,sheet,fp,payload) VALUES(?,?,?,?,?,?,?,?)',
@@ -1011,7 +1011,7 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
         summary = {k: counts.get(k, 0) for k in COUNT_KEYS}
         # #230: kendte debitornumre kobles, helt nye får et kundekort, og et nyt Debitor Navn bliver hovednavn – i samme
         # transaktion som QS-linjerne (fejler noget, gemmes intet). Usikre debitorer står i Kundematch (intet gættes).
-        deb = debitors.apply_import(c, db, iid, actor)
+        deb = debitors.apply_import(c, db, iid, actor, records)   # #259: Look-Up kun fra filens egne celler (alle rækker)
         counts['debitors'] = deb
         c.execute('UPDATE qs_imports SET counts=? WHERE id=?', (json.dumps(counts, ensure_ascii=False), iid))
         activity.log(c, 'import_qs', 'import', filename, source='import', ref=filename,

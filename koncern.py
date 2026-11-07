@@ -146,7 +146,7 @@ def _build(db):
         debs, kaliases = debitors.load_cards(c)
         alias_to = collections.defaultdict(set)
         for gk, al in kaliases.items():
-            for a in al:
+            for a in debitors.match_aliases(al):   # #259: visningsaliaset (Debitor Navn) kobler ikke – som før #259
                 alias_to[a['name'].casefold()].add(gk)
         aliases = {r[0].casefold(): r[1] for r in c.execute('SELECT alias,customer FROM customer_aliases')}
         manual = {r[0].casefold(): (r[1], r[2]) for r in c.execute('SELECT name,group_key,entity_key FROM cust_name_links')}
@@ -184,10 +184,11 @@ def _build(db):
             if l['source'] == 'manuel':
                 l['origin_label'] = 'Tilføjet af en bruger'
         # #230 (spec-svar 1): hovednavnet = hoveddebitorens Debitor Navn fra QS; ellers som før (Cisco-GU-navn / manuelt navn)
+        # #259 (beslutning 8): hoveddebitorens Look-Up Customer Name går forud, når det er udfyldt – kun det viste navn
         for k, g in groups.items():
             s0 = stored.get(k, {})
             base = s0.get('name') if s0.get('manual') else g['name']
-            g['display'] = debitors.primary_name(debs.get(k, [])) or base
+            g['display'] = debitors.display_name(debs.get(k, [])) or base
             g['debitors'] = [d['no'] for d in debs.get(k, [])]
             g['aliases'] = [a['name'] for a in kaliases.get(k, [])]
         for n, l in links.items():
