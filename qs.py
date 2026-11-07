@@ -1011,7 +1011,7 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
         summary = {k: counts.get(k, 0) for k in COUNT_KEYS}
         # #230: kendte debitornumre kobles, helt nye får et kundekort, og et nyt Debitor Navn bliver hovednavn – i samme
         # transaktion som QS-linjerne (fejler noget, gemmes intet). Usikre debitorer står i Kundematch (intet gættes).
-        deb = debitors.apply_import(c, db, iid, actor)
+        deb = debitors.apply_import(c, db, iid, actor, plan)   # #259: Look-Up kun fra filens egne celler
         counts['debitors'] = deb
         c.execute('UPDATE qs_imports SET counts=? WHERE id=?', (json.dumps(counts, ensure_ascii=False), iid))
         activity.log(c, 'import_qs', 'import', filename, source='import', ref=filename,

@@ -488,7 +488,7 @@ class Cards:
 
 # ---------------------------------------------------------------- analysen (bruges af forhåndsvisning, import og køen)
 
-def _collect(obs):
+def _collect(obs, file_lookups=None):
     """QS-linjer samlet pr. debitornummer – og pr. navn for linjer uden nummer. Navnene er dem fra den nyeste import,
     der har et navn for debitoren (ældre linjer kan stadig bære et tidligere navn)."""
     deb, miss = {}, {}
@@ -516,9 +516,16 @@ def _collect(obs):
         for raw, n in (d['by_imp'][top].most_common() if top is not None else []):
             names.setdefault(raw.casefold(), raw)   # samme navn med andre store/små bogstaver er samme navn
         d['names'] = sorted(names.values(), key=str.casefold)
-        # #259: Look-Up Customer Name fra den nyeste import, der har feltet udfyldt for debitoren (en tom celle sletter aldrig en
-        # gemt værdi). Står der flere forskellige navne i den import, er navnet ikke entydigt – så ændres intet (None).
-        lk = d['lk_imp'][max(d['lk_imp'])] if d['lk_imp'] else set()
+        # #259: Look-Up Customer Name. Ved en QS-import (forhåndsvisning og gem) bruges KUN de navne, der faktisk står udfyldt i den
+        # aktuelle fil (file_lookups) – en QS-linje bevarer sit gamle navn ved en tom celle, men får den nye import som
+        # last_import, så den gemte værdi må ikke ligne en værdi fra filen (review af PR #277, AFL-277-2 og Codex P1). En tom celle
+        # ændrer derfor intet. Uden for en import: den nyeste import, der har feltet for debitoren. Flere forskellige navne = ikke
+        # entydigt – så ændres intet (None).
+    for no, d in deb.items():
+        if file_lookups is not None:
+            lk = file_lookups.get(no, set())
+        else:
+            lk = d['lk_imp'][max(d['lk_imp'])] if d['lk_imp'] else set()
         d['lookup'] = next(iter(lk)) if len(lk) == 1 else None
     return deb, miss
 
@@ -527,12 +534,12 @@ def _sig(names):
     return sorted(n.casefold() for n in names)
 
 
-def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None, accounts=None):
+def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None, accounts=None, file_lookups=None):
     """Regn køen og de automatiske handlinger ud. Skriver intet. Returnerer
     {'items': [...], 'auto': [...], 'counts': {...}}. Deterministisk: samme data giver samme resultat (forhåndsvisning
     og import regner med samme funktion – tallene er de samme)."""
     cards = Cards(kd, debs, aliases)
-    deb, miss = _collect(obs)
+    deb, miss = _collect(obs, file_lookups)
     dec_by = collections.defaultdict(list)
     for d in decisions:
         dec_by[d['item']].append(d)
@@ -688,13 +695,14 @@ def _koncern(db):
     return koncern._build(db)
 
 
-def _analyze_conn(c, db, obs=None, new_import=None):
+def _analyze_conn(c, db, obs=None, new_import=None, file_lookups=None):
     active, ever, dec = _state(c)
     debs, aliases = load_cards(c)
     # #228: Cisco-konti med flere debitornumre står kun i selve køen (listen og afgørelserne) – ikke i QS-forhåndsvisningens
     # og importens tal, fordi de regnes af overblikket, der først bygges efter importen.
     accts = account_conflicts(c) if obs is None and new_import is None else None
-    return analyze(_koncern(db), _obs(c) if obs is None else obs, active, ever, dec, debs, aliases, new_import=new_import, accounts=accts)
+    return analyze(_koncern(db), _obs(c) if obs is None else obs, active, ever, dec, debs, aliases, new_import=new_import, accounts=accts,
+                   file_lookups=file_lookups)
 
 
 def _fp(c):
@@ -724,6 +732,18 @@ def cached(db):
 
 # ---------------------------------------------------------------- QS-import: forhåndsvisning og automatiske handlinger
 
+def file_lookups(plan):
+    """#259: debitornummer -> de udfyldte Look-Up Customer Name i selve QS-filen (tommarkører er tomme). Samme grundlag ved
+    forhåndsvisning og gem (begge regner af importens plan)."""
+    out = collections.defaultdict(set)
+    for p in plan:
+        rec = p['rec']
+        no, lookup = clean_no(rec.get('debitor_no')), clean_name(rec.get('lookup_customer'))
+        if no and lookup:
+            out[no].add(lookup)
+    return dict(out)
+
+
 def preview_counts(c, db, plan):
     """Tallene til QS-forhåndsvisningen: som om importen var gemt (samme regler som ved gemning)."""
     try:
@@ -746,7 +766,7 @@ def preview_counts(c, db, plan):
         else:
             extra.append([no, name, nxt, lookup])
     obs = [tuple(v) for v in lines.values() if v[0] or v[1]] + [tuple(v) for v in extra if v[0] or v[1]]
-    res = _analyze_conn(c, db, obs=obs, new_import=nxt)
+    res = _analyze_conn(c, db, obs=obs, new_import=nxt, file_lookups=file_lookups(plan))
     return summary(res)
 
 
@@ -808,11 +828,11 @@ def _promote(c, group):
         c.execute('UPDATE cust_debitors SET is_primary=1 WHERE id=?', (r[0],))
 
 
-def apply_import(c, db, import_id, actor=''):
+def apply_import(c, db, import_id, actor='', plan=None):
     """Kaldes af qs.confirm i SAMME transaktion, efter at QS-linjerne er skrevet: udfør de automatiske handlinger
     (beslutning 1 og 3) og log dem. Returnerer tallene (samme som forhåndsvisningen)."""
     _setup(c)
-    res = _analyze_conn(c, db, new_import=import_id)
+    res = _analyze_conn(c, db, new_import=import_id, file_lookups=file_lookups(plan) if plan is not None else None)
     vmap = {}
     for a in res['auto']:
         if a['kind'] == 'create':
@@ -1002,7 +1022,9 @@ def _decide(c, db, action, key, d, actor):
             cur = c.execute('SELECT id,group_key FROM cust_debitors WHERE debitor_no=? AND removed IS NULL', (no,)).fetchone()
             if cur and action == 'link' and cur[1] == gkey:
                 c.execute('UPDATE cust_debitors SET qs_name=? WHERE id=?', (name[:160], cur[0]))
-                if it.get('lookup'):   # #259
+                # #259: kun hvis der ikke allerede er et gemt navn – uden for en import kan QS-linjerne bære et bevaret, ældre navn
+                # (en tom celle), så en afgørelse ændrer aldrig et visningsnavn, en import har sat (review af PR #277)
+                if it.get('lookup') and not c.execute("SELECT 1 FROM cust_debitors WHERE id=? AND lookup_name<>''", (cur[0],)).fetchone():
                     c.execute('UPDATE cust_debitors SET lookup_name=? WHERE id=?', (it['lookup'][:160], cur[0]))
                     a = _debitor_alias(c, gkey, no, name, it['lookup'], actor)
                     if a:

@@ -229,6 +229,25 @@ p7, r7 = imp(F7, 'qs7.xlsx')
 check(p7['debitors'] == r7['debitors'] and r7['debitors']['display'] == 0 and card(g2)['name'] == 'Sigma Holding',
       'Ikke entydigt: det gemte visningsnavn beholdes (intet gættes)')
 
+print('8b) Tom celle i den nye fil: kun filens egne navne tæller (review af PR #277, AFL-277-2 og Codex P1)')
+def rho(inst, lookup): return qrow(inst, 'FOCZ' + inst[-4:], '20020', 'TESTKUNDE RHO ApS', lookup)
+pa, ra = imp([rho('887201', 'Rho Gammel'), rho('887202', 'Rho Gammel')], 'qs_rho1.xlsx')
+g9 = card_of('20020')
+check(card(g9)['name'] == 'Rho Gammel', 'Udgangspunkt: to QS-linjer med samme Look-Up Customer Name')
+pb, rb = imp([rho('887201', ''), rho('887202', 'Rho Ny')], 'qs_rho2.xlsx')
+check(pb['debitors'] == rb['debitors'] and rb['debitors']['display'] == 1 and card(g9)['name'] == 'Rho Ny',
+      f'Tom celle på den ene linje + nyt navn på den anden: nyt visningsnavn i forhåndsvisning og gem ({pb["debitors"]} / {rb["debitors"]})')
+check(q1("SELECT lookup_customer FROM qs_lines WHERE instance=?", '887201')[0] == 'Rho Gammel', 'QS-linjen bevarer sit gamle navn ved tom celle (uændret QS-regel)')
+pc, rc = imp([rho('887201', '')], 'qs_rho3.xlsx')   # kun linjen med det bevarede gamle navn, og cellen er tom
+check(pc['debitors'] == rc['debitors'] and rc['debitors']['display'] == 0 and card(g9)['name'] == 'Rho Ny',
+      f'Kun tom celle: visningsnavnet går ikke tilbage til det gamle navn ({rc["debitors"]})')
+pd, rd = imp([rho('887201', 'Rho X'), rho('887202', 'Rho Y')], 'qs_rho4.xlsx')
+check(pd['debitors'] == rd['debitors'] and rd['debitors']['display'] == 0 and card(g9)['name'] == 'Rho Ny',
+      f'To forskellige udfyldte navne i filen: intet ændres ({rd["debitors"]})')
+pe, re_ = imp([rho('887201', '-'), rho('887202', 'N/A')], 'qs_rho5.xlsx')
+check(pe['debitors'] == re_['debitors'] and re_['debitors']['display'] == 0 and card(g9)['name'] == 'Rho Ny',
+      'Kun tommarkører i filen: intet ændres')
+
 print('9) Database fra før feltet og forhåndsvisning fra en ældre udgave')
 old = os.path.abspath('tdb/kundekort_259_old.db')
 if os.path.exists(old): os.remove(old)

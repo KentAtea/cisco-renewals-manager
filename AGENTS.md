@@ -1202,8 +1202,10 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `debitors.account_cards` (#228) eller koncernens alias-kobling og bliver aldrig et alias. Debitor Navn gemmes som visningsalias (kilde
   `debitor`, "Debitor Navn (QS)", kun tilføjelse); navnereglerne bruger fortsat Debitor Navn fra debitorkoblingen som i dag og ignorerer
   visningsaliaset (`debitors.match_aliases`). Et nyt Look-Up Customer Name sættes kun ved QS-import (`apply_import`, samme transaktion) for en
-  sikkert koblet debitor, der ikke står i Kundematch, og ved en afgørelse (Knyt/Opret); det logges som `debitor_display_renamed`. Står der
-  flere forskellige navne for samme debitor i den nyeste import, ændres intet. Forhåndsvisningens tal `display` (eksisterende kort, der får nyt
+  sikkert koblet debitor, der ikke står i Kundematch, og ved en afgørelse (Knyt/Opret – kun hvis kortet ikke allerede har et gemt navn);
+  det logges som `debitor_display_renamed`. Ved import tæller KUN de udfyldte celler i selve filen (`debitors.file_lookups(plan)`), ikke
+  et gammelt navn, som en QS-linje har bevaret ved en tom celle (review af PR #277). Står der flere forskellige navne for samme debitor i
+  filen, ændres intet. Forhåndsvisningens tal `display` (eksisterende kort, der får nyt
   visningsnavn fra Look-Up Customer Name) regnes med samme funktion som ved gem (`qs.CALC` = `qs-groups-3`). Kortets nøgle, kontakter, noter,
   koblinger og #229's regler flyttes aldrig.
 - **Ansvarlig på tværs af Cisco-konti (#228, v1.51.0, ejerens beslutninger 03-11-2026 – beslutning 5, 6 og 6b):** rækkefølgen for
