@@ -58,7 +58,17 @@ LEGAL = {'as', 'aps', 'a', 's', 'ab', 'oy', 'oyj', 'ltd', 'limited', 'gmbh', 'in
          'fmba', 'smba', 'asa', 'plc', 'llc', 'co', 'corp'}
 SIMILAR = 0.8             # mindste lighed (0–1) pr. ord for et forslag "ligner" (fx BETA ~ BETTA, men ikke BETA ~ DELTA)
 RENAME_NOTICE_DAYS = 30   # designspec afsnit 7: infoboksen om et automatisk navneskift vises i 30 dage
-SOURCE_LABELS = {'previous': 'Tidligere hovednavn', 'kundematch': 'Kundematch', 'user': 'Tilføjet af en bruger'}
+SOURCE_LABELS = {'previous': 'Tidligere hovednavn', 'kundematch': 'Kundematch', 'user': 'Tilføjet af en bruger',
+                 'debitor': 'Debitor Navn (QS)'}
+# #259 (beslutning 8): Debitor Navn gemmes som alias med kilden 'debitor', når Look-Up Customer Name er kortets visningsnavn.
+# Det alias er KUN en registrering til visning: navnereglerne (Cards, #228's account_cards og koncern.py's alias-kobling)
+# bruger fortsat Debitor Navn fra debitorkoblingen som i dag – ikke dette alias. Look-Up Customer Name er aldrig et alias.
+DISPLAY_ALIAS = 'debitor'
+
+
+def match_aliases(al):
+    """#259: kortets aliaser, som navnereglerne må bruge (uden visningsaliaset 'debitor')."""
+    return [a for a in al if a.get('source') != DISPLAY_ALIAS]
 
 _LOCK = threading.Lock()
 _CACHE = {'key': None, 'data': None}
@@ -88,6 +98,9 @@ def _setup(c):
     # Beslutning 2: et debitornummer hører kun til ét kundekort ad gangen (fjernede koblinger bevares som historik)
     c.execute('CREATE UNIQUE INDEX IF NOT EXISTS cust_debitors_one ON cust_debitors(debitor_no) WHERE removed IS NULL')
     c.execute('CREATE INDEX IF NOT EXISTS cust_debitors_group ON cust_debitors(group_key)')
+    # #259: Look-Up Customer Name fra QS pr. debitor – kun kundekortets visningsnavn (tilføjes en ældre database)
+    if 'lookup_name' not in {r[1] for r in c.execute('PRAGMA table_info(cust_debitors)')}:
+        c.execute("ALTER TABLE cust_debitors ADD COLUMN lookup_name TEXT NOT NULL DEFAULT ''")
     c.execute('CREATE TABLE IF NOT EXISTS cust_name_aliases (id INTEGER PRIMARY KEY, group_key TEXT NOT NULL, alias TEXT NOT NULL, '
               "source TEXT NOT NULL DEFAULT 'user', note TEXT NOT NULL DEFAULT '{}', added TEXT, actor TEXT NOT NULL DEFAULT '', "
               "removed TEXT, removed_by TEXT NOT NULL DEFAULT '')")
@@ -179,12 +192,22 @@ def clean_name(v):
 
 # ---------------------------------------------------------------- lageret (aflæsning)
 
+def _lookup_col(c):
+    """#259: kolonnen lookup_name – eller en tom tekst, hvis databasen er fra før kolonnen (aflæsning skriver intet)."""
+    try:
+        return 'lookup_name' if 'lookup_name' in {r[1] for r in c.execute('PRAGMA table_info(cust_debitors)')} else "''"
+    except sqlite3.OperationalError:
+        return "''"
+
+
 def load_cards(c):
     """Til koncern.py: aktive debitorer pr. kundekort og aliaser. Tom, hvis tabellerne ikke findes endnu."""
     debs, aliases = collections.defaultdict(list), collections.defaultdict(list)
     try:
-        for r in c.execute('SELECT id,debitor_no,group_key,qs_name,is_primary,source,added FROM cust_debitors WHERE removed IS NULL ORDER BY id'):
-            debs[r[2]].append({'id': r[0], 'no': r[1], 'name': r[3], 'primary': bool(r[4]), 'source': r[5], 'added': r[6]})
+        lc = _lookup_col(c)
+        for r in c.execute(f'SELECT id,debitor_no,group_key,qs_name,is_primary,source,added,{lc} FROM cust_debitors WHERE removed IS NULL ORDER BY id'):
+            debs[r[2]].append({'id': r[0], 'no': r[1], 'name': r[3], 'primary': bool(r[4]), 'source': r[5], 'added': r[6],
+                               'lookup': r[7] or ''})
         for r in c.execute('SELECT id,group_key,alias,source,note,added FROM cust_name_aliases WHERE removed IS NULL ORDER BY id'):
             try:
                 note = json.loads(r[4] or '{}')
@@ -258,7 +281,7 @@ def account_cards(c, rows):
             if _account_name(d['name']):
                 name_cards[_account_name(d['name'])].add(gk)
     for gk, al in aliases.items():
-        for a in al:
+        for a in match_aliases(al):   # #259: Debitor Navn indgår via debitorkoblingen som i dag – visningsaliaset ikke
             if _account_name(a['name']):
                 name_cards[_account_name(a['name'])].add(gk)
     acc = _account_obs(c, rows)
@@ -320,10 +343,33 @@ def primary_name(debs):
     return p['name']
 
 
+def _primary(debs):
+    return next((d for d in debs if d['primary']), debs[0]) if debs else None
+
+
+def display_name(debs):
+    """#259 (beslutning 8): kundekortets visningsnavn = hoveddebitorens Look-Up Customer Name, når feltet er udfyldt –
+    ellers som i #230 (hoveddebitorens Debitor Navn). Kun visning: bruges aldrig til match eller kobling."""
+    p = _primary(debs)
+    if not p:
+        return ''
+    return p.get('lookup') or p['name']
+
+
+def name_source(debs):
+    """#259: hvor visningsnavnet kommer fra: 'lookup' (Look-Up Customer Name), 'debitor' (Debitor Navn) eller ''."""
+    p = _primary(debs)
+    if not p:
+        return ''
+    return 'lookup' if p.get('lookup') else ('debitor' if p['name'] else '')
+
+
 def _obs(c):
+    """QS-linjerne som (debitornummer, Debitor Navn, import, Look-Up Customer Name). #252: gemt "-" = tomt."""
     try:
-        rows = [(clean_no(r[0]), clean_name(r[1]), r[2]) for r in c.execute(   # #252: gemt "-" = tomt
-            "SELECT TRIM(COALESCE(debitor_no,'')),TRIM(COALESCE(debitor_name,'')),COALESCE(last_import,0) FROM qs_lines")]
+        rows = [(clean_no(r[0]), clean_name(r[1]), r[2], clean_name(r[3])) for r in c.execute(
+            "SELECT TRIM(COALESCE(debitor_no,'')),TRIM(COALESCE(debitor_name,'')),COALESCE(last_import,0),"
+            "TRIM(COALESCE(lookup_customer,'')) FROM qs_lines")]
         return [r for r in rows if r[0] or r[1]]
     except sqlite3.OperationalError:
         return []
@@ -332,10 +378,11 @@ def _obs(c):
 def _state(c):
     active, ever = {}, set()
     try:
-        for r in c.execute('SELECT id,debitor_no,group_key,qs_name,is_primary,removed FROM cust_debitors ORDER BY id'):
+        lc = _lookup_col(c)
+        for r in c.execute(f'SELECT id,debitor_no,group_key,qs_name,is_primary,removed,{lc} FROM cust_debitors ORDER BY id'):
             ever.add(r[1])
             if r[5] is None:
-                active[r[1]] = {'id': r[0], 'no': r[1], 'group': r[2], 'name': r[3], 'primary': bool(r[4])}
+                active[r[1]] = {'id': r[0], 'no': r[1], 'group': r[2], 'name': r[3], 'primary': bool(r[4]), 'lookup': r[6] or ''}
         dec = [dict(zip(('id', 'item', 'action', 'group', 'name', 'details', 'at', 'actor'), r)) for r in c.execute(
             'SELECT id,item_key,action,group_key,name,details,at,actor FROM cust_match_decisions WHERE undone IS NULL ORDER BY id')]
     except sqlite3.OperationalError:
@@ -366,10 +413,12 @@ class Cards:
             stored = kd['stored'].get(key, {})
             base = stored.get('name') if stored.get('manual') else g['name']
             dl = debs.get(key, [])
-            self.info[key] = {'key': key, 'name': primary_name(dl) or base or key, 'gu': g.get('gu', ''),
+            # #259: info['name'] er kun det viste navn (Look-Up Customer Name, når det findes). Navnene, der sammenlignes, er
+            # de samme som i #230 – Look-Up Customer Name og visningsaliaset er ikke med.
+            self.info[key] = {'key': key, 'name': display_name(dl) or base or key, 'gu': g.get('gu', ''),
                               'entities': len(g.get('entities') or ()), 'debitors': [d['no'] for d in dl]}
             for n in [base, g['name']] + [kd['entities'][e]['name'] for e in g.get('entities') or () if e in kd['entities']] + \
-                    list(g.get('names') or ()) + [a['name'] for a in aliases.get(key, [])] + [d['name'] for d in dl]:
+                    list(g.get('names') or ()) + [a['name'] for a in match_aliases(aliases.get(key, []))] + [d['name'] for d in dl]:
                 self.add(key, n)
 
     def add(self, key, name):
@@ -403,9 +452,9 @@ class Cards:
         self._near[t] = (hit, len(self.order))
         return hit
 
-    def new_card(self, key, name):
-        self.info[key] = {'key': key, 'name': name, 'gu': '', 'entities': 0, 'debitors': []}
-        self.add(key, name)
+    def new_card(self, key, name, display=''):
+        self.info[key] = {'key': key, 'name': display or name, 'gu': '', 'entities': 0, 'debitors': []}
+        self.add(key, name)   # #259: kun Debitor Navn sammenlignes – aldrig Look-Up Customer Name
 
     def exact(self, name, exclude=()):
         return sorted(k for k in self.core.get(core(name), ()) if k not in exclude and k in self.info)
@@ -443,13 +492,18 @@ def _collect(obs):
     """QS-linjer samlet pr. debitornummer – og pr. navn for linjer uden nummer. Navnene er dem fra den nyeste import,
     der har et navn for debitoren (ældre linjer kan stadig bære et tidligere navn)."""
     deb, miss = {}, {}
-    for no, name, imp in obs:
+    for ob in obs:
+        no, name, imp = ob[0], ob[1], ob[2]
+        lookup = ob[3] if len(ob) > 3 else ''
         if no:
-            d = deb.setdefault(no, {'lines': 0, 'imps': set(), 'by_imp': collections.defaultdict(collections.Counter)})
+            d = deb.setdefault(no, {'lines': 0, 'imps': set(), 'by_imp': collections.defaultdict(collections.Counter),
+                                    'lk_imp': collections.defaultdict(set)})
             d['lines'] += 1
             d['imps'].add(imp)
             if name:
                 d['by_imp'][imp][name] += 1
+            if lookup:
+                d['lk_imp'][imp].add(lookup)
         elif name:
             k = name_key(name)
             m = miss.setdefault(k, {'lines': 0, 'imps': set(), 'names': collections.Counter()})
@@ -462,6 +516,10 @@ def _collect(obs):
         for raw, n in (d['by_imp'][top].most_common() if top is not None else []):
             names.setdefault(raw.casefold(), raw)   # samme navn med andre store/små bogstaver er samme navn
         d['names'] = sorted(names.values(), key=str.casefold)
+        # #259: Look-Up Customer Name fra den nyeste import, der har feltet udfyldt for debitoren (en tom celle sletter aldrig en
+        # gemt værdi). Står der flere forskellige navne i den import, er navnet ikke entydigt – så ændres intet (None).
+        lk = d['lk_imp'][max(d['lk_imp'])] if d['lk_imp'] else set()
+        d['lookup'] = next(iter(lk)) if len(lk) == 1 else None
     return deb, miss
 
 
@@ -479,8 +537,17 @@ def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None, ac
     for d in decisions:
         dec_by[d['item']].append(d)
     items, auto = [], []
-    counts = collections.Counter({k: 0 for k in ('known', 'created', 'renamed', 'pending', 'done', 'rejected', 'in_file')})
+    counts = collections.Counter({k: 0 for k in ('known', 'created', 'renamed', 'display', 'pending', 'done', 'rejected', 'in_file')})
     man_n = [0]
+    after = {}   # #259: debitornummer -> (Debitor Navn, Look-Up Customer Name) efter importen (kun de ændrede)
+
+    def lookup_auto(no, a, name):
+        """#259: et nyt Look-Up Customer Name på en sikkert koblet debitor ændrer kun visningsnavnet."""
+        new = deb[no]['lookup']
+        if new and new != a['lookup']:
+            auto.append({'kind': 'lookup', 'debitor_no': no, 'group': a['group'], 'old': a['lookup'], 'new': new,
+                         'primary': a['primary'], 'id': a['id'], 'debitor_name': name or a['name']})
+            after[no] = (name or a['name'], new)
 
     def rejected_groups(key):
         return {d['group'] for d in dec_by.get(key, []) if d['action'] == 'reject' and d['group']}
@@ -500,7 +567,8 @@ def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None, ac
         in_file = new_import is not None and new_import in d['imps']
         counts['in_file'] += in_file
         names = d['names']
-        base = {'key': key, 'debitor_no': no, 'names': names, 'name': names[0] if names else '', 'lines': d['lines']}
+        base = {'key': key, 'debitor_no': no, 'names': names, 'name': names[0] if names else '', 'lines': d['lines'],
+                'lookup': d['lookup'] or ''}
         if no in active:
             a = active[no]
             g = a['group']
@@ -508,6 +576,7 @@ def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None, ac
                 dl = last(key, DONE_ACTIONS)
                 if dl and dl['details'].get('names') == _sig(names):
                     counts['known'] += in_file
+                    lookup_auto(no, a, '')
                     continue
                 pairs = [(g, 'exact')] if g in cards.info else []
                 seen = {g}
@@ -520,6 +589,7 @@ def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None, ac
             name = names[0] if names else ''
             if not name or name.casefold() == a['name'].casefold():
                 counts['known'] += in_file
+                lookup_auto(no, a, '')
                 continue
             other = [k for k in cards.exact(name, exclude={g}) if k not in rejected_groups(key)]
             if other:
@@ -530,7 +600,9 @@ def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None, ac
                 continue
             # Beslutning 3: automatisk nyt navn – det gamle bliver alias
             auto.append({'kind': 'rename', 'debitor_no': no, 'group': g, 'old': a['name'], 'new': name, 'primary': a['primary'],
-                         'id': a['id']})
+                         'id': a['id'], 'lookup': deb[no]['lookup'] or a['lookup']})
+            after[no] = (name, after.get(no, (name, a['lookup']))[1])
+            lookup_auto(no, a, name)
             cards.add(g, name)
             counts['renamed'] += 1
             counts['known'] += in_file
@@ -563,8 +635,8 @@ def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None, ac
         # Beslutning 1: helt nyt nummer uden mulig kunde -> nyt kundekort (nøglen gives først ved import)
         man_n[0] += 1
         vkey = f'NEW:{man_n[0]}'
-        auto.append({'kind': 'create', 'debitor_no': no, 'name': name, 'vkey': vkey})
-        cards.new_card(vkey, name)
+        auto.append({'kind': 'create', 'debitor_no': no, 'name': name, 'vkey': vkey, 'lookup': d['lookup'] or ''})
+        cards.new_card(vkey, name, d['lookup'] or '')
         counts['created'] += 1
     for k in sorted(miss):
         m = miss[k]
@@ -593,6 +665,14 @@ def analyze(kd, obs, active, ever, decisions, debs, aliases, new_import=None, ac
                       'debitors': [{'no': no, 'lines': a['nos'][no], 'card': (cards.info.get(active[no]['group']) or {}).get('name', '')
                                     if no in active else ''} for no in sig],
                       'candidates': cand_list(pairs)})
+    # #259 (krav 6): antal eksisterende kundekort, der får et nyt visningsnavn fra Look-Up Customer Name (samme beregning ved
+    # forhåndsvisning og gemning). Et nyt Debitor Navn uden Look-Up tælles som før under 'renamed'; nye kort under 'created'.
+    if after:
+        for gk, dl in debs.items():
+            if not any(x['no'] in after for x in dl):
+                continue
+            new_dl = [dict(x, name=after[x['no']][0], lookup=after[x['no']][1]) if x['no'] in after else x for x in dl]
+            counts['display'] += display_name(new_dl) != display_name(dl) and name_source(new_dl) == 'lookup'
     for it in items:
         it['tab'] = 'pending'
         it['kind_label'] = KINDS[it['kind']]
@@ -647,8 +727,9 @@ def cached(db):
 def preview_counts(c, db, plan):
     """Tallene til QS-forhåndsvisningen: som om importen var gemt (samme regler som ved gemning)."""
     try:
-        cur = {r[0]: [clean_no(r[1]), clean_name(r[2]), r[3]] for r in c.execute(   # #252: gemt "-" = tomt
-            "SELECT id,TRIM(COALESCE(debitor_no,'')),TRIM(COALESCE(debitor_name,'')),COALESCE(last_import,0) FROM qs_lines")}
+        cur = {r[0]: [clean_no(r[1]), clean_name(r[2]), r[3], clean_name(r[4])] for r in c.execute(   # #252: gemt "-" = tomt
+            "SELECT id,TRIM(COALESCE(debitor_no,'')),TRIM(COALESCE(debitor_name,'')),COALESCE(last_import,0),"
+            "TRIM(COALESCE(lookup_customer,'')) FROM qs_lines")}
         nxt = (c.execute('SELECT MAX(id) FROM qs_imports').fetchone()[0] or 0) + 1
     except sqlite3.OperationalError:
         cur, nxt = {}, 1
@@ -658,11 +739,12 @@ def preview_counts(c, db, plan):
     for p in plan:
         rec = p['rec']
         no, name = clean_no(rec.get('debitor_no')), clean_name(rec.get('debitor_name'))   # #252
+        lookup = clean_name(rec.get('lookup_customer'))   # #259
         if p.get('old_id') is not None and p['old_id'] in lines:
             o = lines[p['old_id']]
-            o[0], o[1], o[2] = no or o[0], name or o[1], nxt   # en tom QS-celle sletter aldrig en gemt værdi
+            o[0], o[1], o[2], o[3] = no or o[0], name or o[1], nxt, lookup or o[3]   # en tom QS-celle sletter aldrig en gemt værdi
         else:
-            extra.append([no, name, nxt])
+            extra.append([no, name, nxt, lookup])
     obs = [tuple(v) for v in lines.values() if v[0] or v[1]] + [tuple(v) for v in extra if v[0] or v[1]]
     res = _analyze_conn(c, db, obs=obs, new_import=nxt)
     return summary(res)
@@ -670,7 +752,8 @@ def preview_counts(c, db, plan):
 
 def summary(res):
     k = res['counts']
-    return {'known': k.get('known', 0), 'created': k.get('created', 0), 'renamed': k.get('renamed', 0), 'pending': k.get('pending', 0)}
+    return {'known': k.get('known', 0), 'created': k.get('created', 0), 'renamed': k.get('renamed', 0), 'display': k.get('display', 0),
+            'pending': k.get('pending', 0)}
 
 
 def _new_group_key(c):
@@ -685,19 +768,35 @@ def _add_alias(c, group, name, source, actor, note=None):
     name = str(name or '').strip()[:160]
     if not name:
         return None
-    if c.execute('SELECT 1 FROM cust_name_aliases WHERE group_key=? AND alias=? COLLATE NOCASE AND removed IS NULL', (group, name)).fetchone():
+    # #259: visningsaliaset ('debitor') og de aliaser, navnereglerne bruger, tjekkes hver for sig – et Debitor Navn, der står som
+    # visningsalias, forhindrer derfor aldrig et 'Tidligere hovednavn' (og omvendt)
+    disp = 1 if source == DISPLAY_ALIAS else 0
+    if c.execute('SELECT 1 FROM cust_name_aliases WHERE group_key=? AND alias=? COLLATE NOCASE AND removed IS NULL AND '
+                 '(source=?)=?', (group, name, DISPLAY_ALIAS, disp)).fetchone():
         return None
     return c.execute('INSERT INTO cust_name_aliases(group_key,alias,source,note,added,actor) VALUES(?,?,?,?,?,?)',
                      (group, name, source, json.dumps(note or {}, ensure_ascii=False), _now(), str(actor or '')[:120])).lastrowid
 
 
-def _link(c, no, group, name, source, actor):
-    """Knyt et debitornummer til et kundekort. Det første aktive nummer på kortet bliver hoveddebitor (spec-svar 1)."""
+def _link(c, no, group, name, source, actor, lookup=''):
+    """Knyt et debitornummer til et kundekort. Det første aktive nummer på kortet bliver hoveddebitor (spec-svar 1).
+    #259: lookup = Look-Up Customer Name fra QS (kun visningsnavn); Debitor Navn gemmes da også som visningsalias."""
     if c.execute('SELECT 1 FROM cust_debitors WHERE debitor_no=? AND removed IS NULL', (no,)).fetchone():
         raise Conflict(f'Debitor {no} er allerede knyttet til et kundekort. Opdatér listen.')
     first = not c.execute('SELECT 1 FROM cust_debitors WHERE group_key=? AND removed IS NULL', (group,)).fetchone()
-    return c.execute('INSERT INTO cust_debitors(debitor_no,group_key,qs_name,is_primary,source,added,actor) VALUES(?,?,?,?,?,?,?)',
-                     (no, group, str(name or '')[:160], 1 if first else 0, source, _now(), str(actor or '')[:120])).lastrowid, first
+    lid = c.execute('INSERT INTO cust_debitors(debitor_no,group_key,qs_name,is_primary,source,added,actor,lookup_name) VALUES(?,?,?,?,?,?,?,?)',
+                    (no, group, str(name or '')[:160], 1 if first else 0, source, _now(), str(actor or '')[:120],
+                     str(lookup or '')[:160])).lastrowid
+    _debitor_alias(c, group, no, name, lookup, actor)
+    return lid, first
+
+
+def _debitor_alias(c, group, no, name, lookup, actor):
+    """#259 (krav 3): er Look-Up Customer Name udfyldt og forskelligt fra Debitor Navn, gemmes Debitor Navn som alias på kortet
+    (kun tilføjelse – findes det allerede, sker intet). Returnerer alias-id eller None."""
+    if not lookup or not name or str(lookup).casefold() == str(name).casefold():
+        return None
+    return _add_alias(c, group, name, DISPLAY_ALIAS, actor, {'debitor': no})
 
 
 def _promote(c, group):
@@ -720,14 +819,24 @@ def apply_import(c, db, import_id, actor=''):
             gkey = _new_group_key(c)
             vmap[a['vkey']] = gkey
             c.execute("INSERT INTO cust_groups(key,name,manual,updated) VALUES(?,?,1,?)", (gkey, a['name'][:160], _now()))
-            _link(c, a['debitor_no'], gkey, a['name'], 'qs_new', actor)
-            activity.log(c, 'debitor_card_created', 'koncern', gkey, new=a['name'], source='import',
-                         details={'debitor': a['debitor_no'], 'import_id': import_id})
-        else:
+            _link(c, a['debitor_no'], gkey, a['name'], 'qs_new', actor, a.get('lookup') or '')
+            det = {'debitor': a['debitor_no'], 'import_id': import_id}
+            if a.get('lookup'):
+                det['visningsnavn'] = a['lookup']   # #259: kortet vises med Look-Up Customer Name
+            activity.log(c, 'debitor_card_created', 'koncern', gkey, new=a['name'], source='import', details=det)
+        elif a['kind'] == 'rename':
             c.execute('UPDATE cust_debitors SET qs_name=? WHERE id=?', (a['new'][:160], a['id']))
-            _add_alias(c, a['group'], a['old'], 'previous', actor, {'debitor': a['debitor_no'], 'primary': a['primary'], 'new': a['new']})
+            # #259: var kortet vist med Look-Up Customer Name, var det gamle Debitor Navn ikke kortets navn (ingen navneskift-boks)
+            _add_alias(c, a['group'], a['old'], 'previous', actor, {'debitor': a['debitor_no'], 'primary': a['primary'], 'new': a['new'],
+                                                                     'display': not a.get('lookup')})
+            _debitor_alias(c, a['group'], a['debitor_no'], a['new'], a.get('lookup'), actor)
             activity.log(c, 'debitor_renamed', 'koncern', a['group'], field='Debitor Navn', old=a['old'], new=a['new'], source='import',
                          details={'debitor': a['debitor_no'], 'hovednavn': a['primary'], 'import_id': import_id})
+        else:   # #259 (krav 5): nyt Look-Up Customer Name – kun visningsnavnet ændres; nøgle, kontakter, noter og koblinger er urørte
+            c.execute('UPDATE cust_debitors SET lookup_name=? WHERE id=?', (a['new'][:160], a['id']))
+            _debitor_alias(c, a['group'], a['debitor_no'], a['debitor_name'], a['new'], actor)
+            activity.log(c, 'debitor_display_renamed', 'koncern', a['group'], field='Look-Up Customer Name', old=a['old'], new=a['new'],
+                         source='import', details={'debitor': a['debitor_no'], 'hovednavn': a['primary'], 'import_id': import_id})
     if res['auto']:
         _bump(c)
     return summary(res)
@@ -893,6 +1002,11 @@ def _decide(c, db, action, key, d, actor):
             cur = c.execute('SELECT id,group_key FROM cust_debitors WHERE debitor_no=? AND removed IS NULL', (no,)).fetchone()
             if cur and action == 'link' and cur[1] == gkey:
                 c.execute('UPDATE cust_debitors SET qs_name=? WHERE id=?', (name[:160], cur[0]))
+                if it.get('lookup'):   # #259
+                    c.execute('UPDATE cust_debitors SET lookup_name=? WHERE id=?', (it['lookup'][:160], cur[0]))
+                    a = _debitor_alias(c, gkey, no, name, it['lookup'], actor)
+                    if a:
+                        alias_ids.append(a)
             else:
                 if cur:
                     if action != 'move':
@@ -901,7 +1015,7 @@ def _decide(c, db, action, key, d, actor):
                               (_now(), str(actor or '')[:120], cur[0]))
                     det['moved_from'] = cur[1]
                     _promote(c, cur[1])
-                lid, _ = _link(c, no, gkey, name, 'kundematch', actor)
+                lid, _ = _link(c, no, gkey, name, 'kundematch', actor, it.get('lookup') or '')
                 link_ids.append(lid)
             for other in it['names']:
                 if other.casefold() != name.casefold():
@@ -917,9 +1031,9 @@ def _decide(c, db, action, key, d, actor):
             raise ValueError('Uden debitornummer oprettes intet kundekort. Vælg en kunde eller "Lad stå".')
         gkey = _new_group_key(c)
         c.execute("INSERT INTO cust_groups(key,name,manual,updated) VALUES(?,?,1,?)", (gkey, name[:160], _now()))
-        lid, _ = _link(c, no, gkey, name, 'kundematch', actor)
+        lid, _ = _link(c, no, gkey, name, 'kundematch', actor, it.get('lookup') or '')
         link_ids.append(lid)
-        det['group_name'] = name
+        det['group_name'] = it.get('lookup') or name
     elif action == 'reject':
         if not gkey:
             raise ValueError('Forslaget mangler')
@@ -1054,9 +1168,9 @@ def card_info(c, key, g, kd_links, entities, debs, aliases, display):
     rename = None
     lim = (datetime.date.today() - datetime.timedelta(days=RENAME_NOTICE_DAYS)).isoformat()
     for a in reversed(aliases.get(key, [])):
-        if a['source'] == 'previous' and a['note'].get('primary') and str(a['added'] or '')[:10] >= lim:
+        if a['source'] == 'previous' and a['note'].get('primary') and a['note'].get('display', True) and str(a['added'] or '')[:10] >= lim:
             rename = {'old': a['name'], 'date': str(a['added'] or '')[:10]}
             break
     return {'debitors': [{'no': d['no'], 'name': d['name'], 'primary': d['primary'], 'source': d['source'], 'added': str(d['added'] or '')[:10]}
                          for d in dl],
-            'aliases': out_aliases, 'rename': rename, 'name_from_qs': bool(dl)}
+            'aliases': out_aliases, 'rename': rename, 'name_from_qs': bool(dl), 'name_source': name_source(dl)}

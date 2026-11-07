@@ -71,6 +71,7 @@ CATALOG = {
     # #230 (v1.50.0): debitornummer og -navn fra QS – kundekort, aliaser og Kundematch
     'debitor_card_created': 'Kundekort oprettet fra QS (nyt debitornummer)',
     'debitor_renamed': 'Nyt Debitor Navn fra QS – det gamle navn er gemt som alias',
+    'debitor_display_renamed': 'Nyt Look-Up Customer Name fra QS – kun kundekortets visningsnavn er ændret',   # #259
     'debitor_primary': 'Hovednavn skiftet (anden hoveddebitor)',
     'debitor_removed': 'Debitornummer fjernet fra kundekortet',
     'customer_alias_added': 'Alias tilføjet på kundekortet',
