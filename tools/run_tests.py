@@ -48,7 +48,7 @@ S, F, B = 'server', 'fresh', 'browser'
 CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database i tdb/.
     ('history_test', [], ()), ('uncovered_test', [], ()), ('fx_parse_test', [], ()),
     ('users_test', [], ()), ('home_subs_access_test', [], ()), ('override_test', [], ()),
-    ('subs_window_test', [], ()), ('period_test', [], ()), ('status_category_test', [], ()),
+    ('subs_window_test', [], ()), ('period_test', [], ()), ('status_category_test', [], ()), ('ingen_svar_234_test', [], ()),
     ('journal_optout_test', [], ()), ('journal_137_test', [], ()), ('minor_sku_200_test', [], ()), ('renewal_v127_test', [], ()), ('jokes_postman_test', [], ()),
     ('ea_accounts_test', [], ()), ('ea_fy27_import_test', [], ()), ('quote_booking_test', [], ()),
     ('activity_test', [], ()), ('activity_quote_test', [], ()), ('basket_test', [], ()),

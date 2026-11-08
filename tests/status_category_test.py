@@ -19,7 +19,8 @@ def iso(days): return (T + datetime.timedelta(days=days)).isoformat()
 print('1) Den godkendte fordeling (alle 20 statusser):')
 EXPECT = {'': 'Ikke behandlet',
           'Afventer kunden': 'I gang', 'Afventer salg': 'I gang', 'Cisco Case': 'I gang', 'Kvalificeret': 'I gang', 'Sendt Til Riga': 'I gang',
-          'Tilbud sendt': 'I gang', 'Udbud': 'I gang', 'Ingen svar fra kunden': 'I gang', 'Cisco Case Vundet': 'I gang',
+          'Tilbud sendt': 'I gang', 'Udbud': 'I gang', 'Ingen svar fra kunden': 'Fravalgt',  # #234 (før: I gang)
+          'Cisco Case Vundet': 'I gang',
           'SFC/SEA': 'Booket', 'Booket': 'Booket', 'Booket til EOS': 'Booket',
           'Take Over': 'Fravalgt', 'Tech refresh': 'Fravalgt', 'Anden partner': 'Fravalgt', 'AP’er fravalgt': 'Fravalgt', 'Cisco Case Tabt': 'Fravalgt',
           'Kunden har fravalgt': 'Fravalgt', 'Linje annulleret': 'Fravalgt'}

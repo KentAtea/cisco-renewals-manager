@@ -313,7 +313,7 @@ with sqlite3.connect(DB) as c:
     c.execute("UPDATE renewal_rows SET owner='-' WHERE instance=?", (INST(1),))   # som bygget af den forrige version
     fp = c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone()[0]
     c.execute("UPDATE renewal_meta SET v=? WHERE k='fp'", ('v11|' + fp.split('|', 1)[1],))
-check(fp.startswith('v12|'), f'Kontrolnøglen har den nye regelversion ({fp[:4]})')
+check(int(fp.split('|')[0][1:]) >= 12, f'Kontrolnøglen har den nye regelversion ({fp[:4]})')   # #234: v13 er senere
 renewal.rebuild(DB)
 check(q("SELECT owner FROM renewal_rows WHERE instance=?", INST(1))[0][0] != '-', 'Et overblik fra den forrige version bygges om ved næste almindelige ombygning')
 
