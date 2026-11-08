@@ -78,6 +78,50 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.55.1 – "Ingen svar fra kunden" = Fravalgt, valuta i KAM-pakken, Kundematch med "Alle" og slutkunder i koncernen (#234, #265, #270 og #272, 08-11-2026)
+**Fire rettelser: "Ingen svar fra kunden" tæller som Fravalgt (#234), KAM-pakken viser den rigtige valuta (#265), Kundematch med
+"Alle" viser hver debitor præcis én gang (#270), og et CCW-R-tilbud kan tage alle slutkunder i koncernen med (#272).**
+Versionsplacering og udviklingsstart er godkendt af ejeren (04-11, 07-11 og 08-11-2026). #234 er lagt sammen med PR #279, #265
+med PR #280, #270 med PR #281 og #272 med PR #273.
+
+**"Ingen svar fra kunden" tæller som Fravalgt (#234):**
+- Statussen tæller nu som **Fravalgt** og som færdigbehandlet (før: I gang). Den bliver i grundlaget, så Booket % og
+  Færdigbehandlet % bliver retvisende. Formlen er uændret.
+- Det gælder straks for eksisterende linjer og tidligere perioder. Ingen skal registrere noget igen. Statusteksten, kommentarer og
+  historik er uændrede.
+- Fravalgt vinder over Booket (Cisco): en linje med statussen og en SIGNED-række for næste periode tæller som Fravalgt og får
+  konfliktmærket.
+- Statussen står nu også sidst blandt fravalgsårsagerne ("Annullér booking…" og sammenholdet med CCWR-eksporten). Et tilbud med en
+  tilvalgt linje med statussen kan ikke bookes, før statussen er rettet – som for de andre Fravalgt-statusser.
+
+**KAM-pakkens valuta (#265):**
+- De tre PMC-kolonner i KAM-pakkens Excel (Overblik → EA-typer i koncernen, Udløbskalender, Data og EA-typefanerne) viser valutaen
+  fra "Valuta for PMC-priser" (normalt USD) i stedet for "kr." – som Min uge efter v1.53.1. "Ikke bekræftet" giver beløbet uden
+  valuta.
+- Beløbene omregnes ikke og er stadig rigtige tal i Excel. Faner, kolonner, forbehold og e-mailteksten er uændrede.
+
+**Kundematch med "Alle" (#270):**
+- Med Linjer pr. side = Alle og flere end 1.000 debitorer begyndte listen midt i, når den blev hentet igen (faneskift til Data og
+  import, efter en afgørelse, efter en QS-import og ved "Prøv igen"). De første debitorer manglede, og andre stod to gange. Nu
+  starter listen altid fra første debitor.
+- Kun visningen er rettet. Matchregler, gemte afgørelser og kundekort er uændrede.
+
+**Slutkunder ved import af en CCW-R-tilbudsfil (#272):**
+- Har alle linjer i filen samme koncern (End Customer GU), og er der mindst to slutkunder, står **"Alle slutkunder i koncernen
+  <GU-navn> (N linjer)"** øverst i valglisten. Så kommer alle linjer med, og hver linje beholder sin egen slutkunde. Kundefeltet
+  foreslås med GU-navnet, og Price Protection bliver den tidligste dato i filen.
+- Hvert navn i valglisten viser antal linjer, fx "TESTKUNDE ALFA A/S (2 linjer)" – de linjer, der kommer med ved det valg.
+- Har filen flere koncerner, eller mangler koncernen på en linje, gælder reglen fra v1.11.7 uændret (ét navn ad gangen).
+- Beregning, gem, PDF/Excel/Navision, booking og kobling er uændrede. Tilbud fra gentegningskladde er uændrede.
+
+- **Ved opdateringen:** Fornyelsesoverblikket bygges om én gang, første gang det bruges (regelversion v13, #234). Det kan tage
+  lidt længere tid end normalt. Ingen tabeller eller kolonner tilføjes, og intet slettes.
+- **Uændret:** import af CCW-R, PMC-arket og QS, status- og kommentartekster, bookinger, periodehistorik, rettigheder og
+  eksporternes øvrige indhold.
+
+Tests: `tests/ingen_svar_234_test.py`, `tests/kam_valuta_265_test.py`, `tests/kundematch_alle_270_ui_test.py`,
+`tests/slutkunder_272_test.py` og `tests/slutkunder_272_ui_test.py` (nye).
+
 # v1.55.0 – QS: samlede Architecture-linjer, delrækker og kundekortets navn (#253, #254 og #259, 07-11-2026)
 **QS-filens opdelte rækker bliver til én samlet linje (#253 + #254), og kundekortet viser Look-Up Customer Name fra QS (#259).**
 Versionsplanen er godkendt af ejeren 07-11-2026 (#255). #253 + #254 er lagt sammen med PR #268 og PR #276, #259 med PR #277.
