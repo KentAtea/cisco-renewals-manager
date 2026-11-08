@@ -107,6 +107,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('serviceansvarlig_229_test', [], ()),   # #229 (v1.52.0): manuel serviceansvarlig pr. kunde/konto – forhåndsvisning = gem, andre kunder urørte, genimport, Brug automatisk, 409, log
     ('flere_ansvarlige_235_test', [], ()),   # #235: Flere serviceansvarlige – mindst to navngivne, uden ansvarlig særskilt, kun sikkert koblede kunder, tal = liste, intet skrives, #229 tager kunden ud
     ('smaa_256_test', [], ()),   # #256: valuta fra "Valuta for PMC-priser" (ingen omregning), antal rækker ved Subscriptions-import, seneste import, Flere serviceansvarlige uden kundekort, faste tekster
+    ('kam_valuta_265_test', [], ()),   # #265: KAM-pakkens Excel viser valutaen fra "Valuta for PMC-priser" (USD/DKK/EUR/Ikke bekræftet) i de tre PMC-kolonner – samme beløb, intet andet ændret
     ('slutkunder_272_test', [], ()),   # #272: slutkundevalget ved CCW-R-tilbudsimport – antal pr. slutkunde, "Alle slutkunder i koncernen" kun ved én fælles GU, serverens kontrol
     ('datoskift_203_test', [], ()),   # #203: kvartalsvalget og subs_window/period_status med fast dato på kvartalsskift og i skudår
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
