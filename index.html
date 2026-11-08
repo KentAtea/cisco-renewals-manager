@@ -7004,7 +7004,7 @@ function render(d,more){S.data=d;S.rows=d.rows;const b=box();if(!b)return;const 
    S.tab==='pending'?'<p class="crm-note status--booked km-empty" role="status">Ingen debitorer kræver afklaring. Kendte debitornumre kobles automatisk ved hver QS-import.</p>':'<p class="km-empty">Ingen afgørelser her endnu.</p>')}
  else{wrap.hidden=false;body.innerHTML=note;list.innerHTML=rows.map((r,i)=>row(r,i,can)).join('')}
  $('kmFoot').textContent=(d.total?'Viser '+N(rows.length)+' af '+N(d.total)+' · ':'')+'Én række pr. debitor. Intet bliver sammenlagt eller flyttet uden din afgørelse. Afvist forslag vises ikke igen.';
- S.offset=d.offset||0;if(S.pg)S.pg.done(d.total,S.offset);
+ if(!more)S.offset=d.offset||0;if(S.pg)S.pg.done(d.total,S.offset);   // #270: en senere bid i "Alle" flytter ikke listens start (som #235, review PR #249)
  $('kmPrev').disabled=S.offset===0;$('kmNext').disabled=S.offset+(S.pg?S.pg.limit():100)>=d.total;
  if(S.focusIdx!=null){const i=Math.min(S.focusIdx,rows.length-1);S.focusIdx=null;const h=i>=0?$('kmH'+i):null;if(h)h.focus();else{const t=$('kmTitle');if(t)t.focus()}}}
 async function load(more){build();const b=box();if(!b)return;more=more===true;const my=++S.seq,tk=S.pg?S.pg.begin(more):0;
