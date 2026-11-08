@@ -105,6 +105,7 @@ Fotogrenen `assets/ugens-postmand` (kollegers billeder) slettes først efter eje
 |---|---|---|
 | #34 | Fejl: adressen #homePanel åbner ikke Min side ved genindlæsning | Skal bekræftes |
 | #33 | Navision: accepterer Navision tom servicetype på fravalgte linjer? | Afklaring |
+| #151 | Cisco 360-programmet – senere emne (ejerens ønske 27-10-2026). Funktioner, datakilder og beregninger afklares, når emnet prioriteres. Ingen version eller udviklingsstart. | Afklaring |
 
 ## Før fælles pilot (stabilisering, foreslået rækkefølge)
 - **Rettigheder ved al relevant visning, søgning og eksport** (#27). v1.25.0 dækker handlinger, der ændrer data, og Min side.
