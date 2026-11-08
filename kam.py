@@ -203,7 +203,12 @@ def package(db, key, author=''):
     lab = F(bold=True, font_color=A.GREY_600, valign='top')
     wrap = F(text_wrap=True, valign='top')
     datef = F(num_format='dd-mm-yyyy', valign='top')
-    kr = F(num_format='#,##0 "kr."', valign='top')
+    # #265 (beslutning 7, som Min uge i #256): PMC-beløbene er ikke kroner. Talformatet viser valutaen fra "Valuta for
+    # PMC-priser" (renewal.currency) – ingen omregning, beløbet er stadig et tal. "Ikke bekræftet" ('') = uden valuta.
+    import renewal
+    with sqlite3.connect(db) as c:
+        cur = renewal.currency(c)
+    pmc_money = F(num_format=f'#,##0 "{cur}"' if cur else '#,##0', valign='top')
     num = F(num_format='#,##0', valign='top')
     good = F(bg_color=A.STATUS['booked'][0], font_color=A.STATUS['booked'][1], bold=True, valign='top')
     bad = F(bg_color=A.STATUS['lost'][0], font_color=A.STATUS['lost'][1], valign='top')
@@ -265,7 +270,7 @@ def package(db, key, author=''):
         has = _type_info(x, t)[1]
         vals = [t, sc, has, c_['lines'], c_['lic'], c_['dev'], len(c_['contracts']), c_['next'].strftime('%d-%m-%Y') if c_['next'] else '–', c_['value'] or None, t[:31]]
         for i_, v in enumerate(vals):
-            ws.write(r, i_, v, good if (i_ == 1 and sc >= 60) else kr if i_ == 8 else lab if i_ == 0 else None)
+            ws.write(r, i_, v, good if (i_ == 1 and sc >= 60) else pmc_money if i_ == 8 else lab if i_ == 0 else None)
         r += 1
     if OTHER_TYPE in counts:
         ws.write(r, 0, OTHER_TYPE, lab)
@@ -344,7 +349,7 @@ def package(db, key, author=''):
         cal.write(rr, 0, names.get(b, b), lab)
         for i in range(7):
             cal.write(rr, i + 1, v[i] or None, num)
-        cal.write(rr, 8, v[7] or None, kr)
+        cal.write(rr, 8, v[7] or None, pmc_money)
         rr += 1
     cal.set_column(0, 0, 12)
     cal.set_column(1, 7, 13)
@@ -394,7 +399,7 @@ def package(db, key, author=''):
             sheet.write_string(r_, 23, p.get('customer_status') or '')
             mv = _money(p.get('opportunity'))
             if mv is not None:
-                sheet.write(r_, 24, mv, kr)
+                sheet.write(r_, 24, mv, pmc_money)
             sheet.write_string(r_, 25, ln['nav'] or '', bad if ln['nav'] == navstate.FRAVALGT else None)
         for i, w in enumerate(widths):
             sheet.set_column(i, i, w)
