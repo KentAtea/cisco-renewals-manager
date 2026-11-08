@@ -649,6 +649,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | PMC-forrang, valutakurs, subscriptions (v1.22.0) | `python tests/override_test.py` · `python tests/subs_window_test.py` · med server: `python tests/fx_test.py` |
 | Én fornyelse ad gangen (v1.23.0/v1.23.1) | `python tests/period_test.py` · med server: `python tests/period_ui_test.py` |
 | Statuskategorier (v1.24.0) | `python tests/status_category_test.py` · med server: `python tests/status_category_ui_test.py` |
+| "Ingen svar fra kunden" = Fravalgt (#234): mapping (kun i `statuses.py`, andre statusser uændrede), åben/lukket, Fravalgt vinder over tilbudsnr., tilbudsbehandling og Booket (Cisco) (#204, med konfliktmærke), fælles optælling (`statuses.measure`, periodevindue, Min uge), eksisterende linjer uden ny registrering (gemt tekst uændret), kategorifilter, "Vis fravalgte", eksport, udløbet linje ikke åben, tidligere periode, regelversion v13, PMC-arket og EA Finder | `python tests/ingen_svar_234_test.py` · regression: `python tests/status_category_test.py` · `python tests/cisco_booked_204_test.py` · `python tests/period_status_test.py` |
 | Navision-udtræk (v1.24.1/v1.24.2) | `python tests/journal_optout_test.py` · med server: `python tests/journal_error_ui_test.py` |
 | Navision-journal: Fra-/Tildato som Excel-datoer, salgsbeløb = linjetotal ved antal > 1 (#137) | `python tests/journal_137_test.py` |
 | CCW-R Services: minor-linjer uden Service SKU indlæses ikke, gemte slettes ved Services-upload (også partiel) – forhåndsvisning med antal, intet før Bekræft, sikkerhedskopi før, én hændelse med antal, linjer med brugerdata beholdes og vises; Licenser, Subscriptions og Udækkede enheder urørte (#200) | `python tests/minor_sku_200_test.py` · med server (tom database): `python tests/minor_sku_200_ui_test.py` · regression: `python tests/minor_rules_test.py` |
@@ -760,7 +761,7 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   SQL-funktionen `BLANK`, tal), `qs.iso`/`qs._clean` (overlay, QS-oversigt, QS-listen, linjeoplysninger, `kam_map`; `qs._existing`
   regner opslagsnøglerne af de rensede felter, så en gemt linje med InstansId "-" genkendes – kun entydigt) og de gamle
   PMC-læsere (KAM-pakke, EA Finder, Min side i PMC-tilstanden, kundeoverblik, PMC-assistenten). Overblikkets kontrolnøgle har
-  regelversion `v12`, så et overblik fra før reglen bygges om én gang. En tommarkør er en tom celle, så den sletter aldrig en gemt værdi (PMC-
+  regelversion `v12` (fra #234: `v13`), så et overblik fra før reglen bygges om én gang. En tommarkør er en tom celle, så den sletter aldrig en gemt værdi (PMC-
   arkets regel, `field_overrides`, QS' tom-celle-regel). Ægte ugyldige datoer giver fortsat fejl; mangler [D Item End Date],
   bliver QS-linjen "slutdato mangler" (andre datoer bruges ikke). CCW-R er ikke omfattet. Nye læsere af PMC-/QS-felter skal
   bruge `blanks.clean`.
@@ -770,6 +771,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   statuslister i andre moduler eller i brugerfladen. Booket (status) ≠ bookingomsætning; Fravalgt ≠ tabt omsætning.
   **v1.27.0:** kategorien findes med `statuses.classify()`: Servicetilstand (E) = Fravalgt vinder altid (også over
   Booket); tom status + tilbudsnr. giver afledt "Tilbud sendt" (I gang) uden at overskrive kildestatus.
+  **#234 (ejerens beslutning 03-11-2026):** "Ingen svar fra kunden" er Fravalgt (før: I gang) – kun i `statuses.py`; den gemte
+  statustekst bevares.
 - **Teams og rettigheder (v1.25.0):** defineres kun i `users.py` (funktioner, se/rette, teamenes forvalg). Nye
   handlinger, der ændrer data, skal have en rettighedskontrol på serveren (`ADMIN_POST`/`FUNC_POST` eller `need()` i
   `app.py`). Fra v1.40.0 (#183) kommer profilen kun fra login-sessionen (se "Lokal login" nedenfor); profilskifteren er fjernet.
