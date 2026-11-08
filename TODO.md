@@ -32,6 +32,16 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Slutkundevalg ved CCW-R-tilbudsimport – #272 (ejerens beslutning 06-11-2026)
+
+- **Fejlen:** en CCW-R-tilbudsfil med linjer for flere selskaber i samme koncern (samme End Customer GU, flere End Customer
+  Name) gav kun linjerne for ét navn i tilbuddet. Det korteste navn stod øverst i listen og lignede hele kunden. Ikke en fejl i
+  Atea Premium.
+- **Beslutning (kl. 13:51):** valget "Alle slutkunder i koncernen <GU> (N linjer)", når alle linjer har samme GU, og antal linjer
+  ved hvert navn. Mangler GU, eller er der flere GU'er, gælder reglen fra v1.11.7 (én slutkunde pr. tilbud) uændret.
+- **Ikke med:** tilbud fra gentegningskladde (eget slutkundevalg), Navision-debitor pr. tilbud (#76).
+- **Version:** særskilt versions-PR; placeringen afgøres af ejeren.
+
 ## Subscriptions: kolonnevalg, Fornyelse-dato og udfoldede detaljer – #161 (ejerens beslutninger 28-10-2026)
 - **Besluttet:** de 11 standardkolonner som teamets ark; kolonnevalget gemmes pr. medarbejderprofil som #158 (visning `subs`,
   nøgle `cols.subs`). Dette udvider #158-reglen til Subscriptions og erstatter den tidligere browserlagring (`crm_cols_subs`)

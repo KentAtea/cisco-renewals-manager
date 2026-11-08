@@ -600,8 +600,10 @@ def preview_ea(rows,lines):
          'notes':['Cisco CX EA-fil (IB Assessment). Kunde aflæses fra End Customer GU Name – alle selskaber i koncernen kommer med.']}
 
 class QuoteLines(list):
- """Tilbudslinjer fra CCW-R-filen med oplysning om listeprisen (list_info) til importsvaret. Opfører sig som en liste."""
+ """Tilbudslinjer fra CCW-R-filen med oplysning om listeprisen (list_info) til importsvaret. Opfører sig som en liste.
+ #272: customer_info = antal linjer pr. slutkunde og en eventuel fælles koncern (_customer_info)."""
  list_info=None
+ customer_info=None
 
 def list_price(value):
  """#89: Prorated List Price i USD som tekst – tom, hvis feltet mangler eller ikke kan læses entydigt som et ikke-negativt tal.
@@ -640,6 +642,51 @@ def list_price_column(header):
   n=_norm_head(t)
   if n=='prorated list price' or re.fullmatch(r'prorated list price\s*[\(\[]\s*usd\s*[\)\]]',n):return k,str(t)
  return None,''
+
+def _customer_info(lines,header,rows):
+ """#272 (ejerens beslutning 06-11-2026): slutkunderne i en CCW-R-tilbudsfil.
+ counts = antal linjer pr. End Customer Name – præcis de linjer, der kommer med, når navnet vælges (samme filter som
+ /api/import). group = den fælles koncern, når ALLE linjer har samme End Customer GU, og der er mindst to slutkunder;
+ ellers None. GU findes på overskriften (End Customer GU ID, ellers End Customer GU Name) – ikke på placering. Mangler GU
+ på bare én linje, eller er der flere GU'er, er der ingen fælles koncern (reglen fra v1.11.7 gælder så uændret)."""
+ counts={}
+ for x in lines:
+  n=x.get('end_customer') or ''
+  if n:counts[n]=counts.get(n,0)+1
+ gid_col=next((k for k,t in header.items() if _norm_head(t)=='end customer gu id'),None)
+ gname_col=next((k for k,t in header.items() if _norm_head(t)=='end customer gu name'),None)
+ group=None
+ if len(counts)>1 and (gid_col or gname_col):
+  byrow=dict(rows);keys=set();names={}
+  for x in lines:
+   v=byrow.get(x['row'],{})
+   gid=str(v.get(gid_col,'') if gid_col else '').strip();gname=str(v.get(gname_col,'') if gname_col else '').strip()
+   key=('id:'+gid if gid else '') if gid_col else ('name:'+gname.casefold() if gname else '')
+   if not key:keys=None;break
+   keys.add(key)
+   if gname:names[gname]=names.get(gname,0)+1
+  if keys and len(keys)==1:
+   key=next(iter(keys))
+   name=max(names,key=lambda k:(names[k],k)) if names else 'GU '+key.split(':',1)[1]
+   group={'key':key,'name':name,'lines':len(lines),'customers':len(counts)}
+ return {'counts':counts,'group':group}
+
+def import_scope(lines,chosen='',group=''):
+ """#272: de linjer, der må komme med i tilbuddet ved importen. Uændret fra v1.11.7: én valgt slutkunde (End Customer Name),
+ og flere slutkunder kræver et valg. Nyt: group = den fælles koncern fra _customer_info – så kommer alle linjer med, og hver
+ linje beholder sin egen slutkunde. Serveren kontrollerer, at filen faktisk har netop den fælles koncern.
+ Returnerer (linjer, svar-felter)."""
+ found=sorted({x['end_customer'] for x in lines if x['end_customer']})
+ if group:
+  if chosen:raise ValueError('Vælg enten én slutkunde eller alle slutkunder i koncernen – ikke begge.')
+  g=(getattr(lines,'customer_info',None) or {}).get('group')
+  if not g or g['key']!=group:raise ValueError('Filen har ikke én fælles koncern (GU) for alle linjer. Vælg én slutkunde, eller vælg filen igen.')
+  return list(lines),{'end_customer':g['name'],'end_customer_scope':'group','end_customer_count':g['customers']}
+ if chosen:
+  if chosen not in found:raise ValueError('Den valgte slutkunde findes ikke i filen. Vælg filen igen.')
+  return [x for x in lines if x['end_customer']==chosen],{'end_customer':chosen}
+ if len(found)>1:raise ValueError('Filen indeholder flere slutkunder. Vælg slutkunde, før tilbuddet oprettes.')
+ return list(lines),{'end_customer':found[0] if found else ''}
 
 def _is_ea_file(rows):
  """AFL-136-2 (P1): en Cisco CX EA-fil (IB Assessment) kendes på sine egne oplysninger øverst i filen – de samme felter,
@@ -702,6 +749,7 @@ def parse_xlsx(data):
   result.list_info={'column':lp_col or '','header':lp_head[:80],'lines':len(result),'with_price':sum(1 for x in result if x['list_usd']),
                     'unreadable':sum(1 for row,v in rows if row>27 and lp_col and str(v.get(lp_col,'')).strip() and v.get('A') and v.get('Z')
                                      and not list_price(v.get(lp_col,'')))}
+  result.customer_info=_customer_info(result,header,rows)   # #272: antal pr. slutkunde og fælles koncern (GU)
   return result
 
 def compare_file(raw):
@@ -744,27 +792,35 @@ def preview_xlsx(data):
   initials=match.group(1).upper() if match else ''
   with zipfile.ZipFile(io.BytesIO(data)) as z:
    root=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
-   customers_found=set()
+   # AFL-273-2 (P2): slutkunderne læses fra de linjer, der kan importeres (samme linjer som /api/import og import_scope) –
+   # et navn, der kun står på rækker med antal 0, kan derfor hverken vælges eller udløse et unødvendigt valg.
+   customers_found={x['end_customer'] for x in lines if x.get('end_customer')}
    ids_found=set()
    for row in root.findall('.//x:sheetData/x:row',NS):
     if int(row.attrib.get('r','0'))<=27:continue
     for cell in row.findall('x:c',NS):
      ref=cell.attrib.get('r','');col=''.join(k for k in ref if k.isalpha())
-     if col not in ('AE','AD'):continue
+     if col!='AD':continue
      v=cell.find('x:v',NS);inline=cell.find('x:is',NS)
      value=v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
      if cell.attrib.get('t')=='s' and value:value=strings[int(value)]
-     if col=='AE' and value.strip():customers_found.add(value.strip())
-     if col=='AD' and value.strip():ids_found.add(value.strip())
+     if value.strip():ids_found.add(value.strip())
   raw_customer=next(iter(customers_found)) if len(customers_found)==1 else ''
   resolved=customers.resolve(DB,raw_customer) if raw_customer else {'customer':'','status':'missing','candidates':[]}
   if len(customers_found)>1:resolved={'customer':'','status':'multiple','candidates':sorted(customers_found)}
+  ci=getattr(lines,'customer_info',None) or {}   # #272: antal linjer pr. slutkunde og fælles koncern (GU)
+  top_pp=ccwr_date(fields.get('price protection',''))
+  line_pp=[x['price_protection'] for x in lines if x.get('price_protection')]
   return {'customer_raw':raw_customer,'customer_status':resolved['status'],'customer_candidates':resolved['candidates'],'customer_ids':sorted(ids_found),
+          'customer_counts':{c:(ci.get('counts') or {}).get(c,0) for c in customers_found},'customer_group':ci.get('group'),
           'lines_count':len(lines),'quote_number':fields.get('quote number',''),
           'quote_name':fields.get('quote name',''),'created_by':creator,
           'creator_initials':initials,'currency':fields.get('quote currency',''),
           'customer':resolved['customer'],'navision_draft':'',
-          'price_protection':ccwr_date(fields.get('price protection','')) or min([x['price_protection'] for x in lines if x.get('price_protection')] or ['']),
+          'price_protection':top_pp or min(line_pp or ['']),
+          # AFL-273-2 (P1): koncernvalget tager alle linjer med – derfor den tidligste dato af topfeltet og alle linjerne,
+          # så tilbuddets gyldighed aldrig bliver længere end beskyttelsen på en af linjerne. Enkeltkunde er uændret.
+          'price_protection_group':min([d for d in [top_pp]+line_pp if d] or ['']),
           'price_protection_by_customer':{c:min([x['price_protection'] for x in lines if x.get('end_customer')==c and x.get('price_protection')] or ['']) for c in customers_found},
           'notes':['Kundenavn aflæses fra End Customer Name (kolonne AE). Kontrollér kunden og udfyld Navision-kladdenummer manuelt.']}
 
@@ -2385,17 +2441,14 @@ class Handler(BaseHTTPRequestHandler):
     length=int(self.headers.get('Content-Length','0'))
     if length>15_000_000:raise ValueError('Filen er for stor (maks. 15 MB)')
     from urllib.parse import unquote
-    lines=lines_all=parse_xlsx(self.rfile.read(length))
+    lines_all=parse_xlsx(self.rfile.read(length))
     # v1.11.7: only the chosen legal end customer's lines may enter the quote.
-    chosen=unquote(self.headers.get('X-End-Customer','')).strip()
-    found=sorted({x['end_customer'] for x in lines if x['end_customer']})
-    if chosen:
-     if chosen not in found:raise ValueError('Den valgte slutkunde findes ikke i filen. Vælg filen igen.')
-     lines=[x for x in lines if x['end_customer']==chosen]
-    elif len(found)>1:raise ValueError('Filen indeholder flere slutkunder. Vælg slutkunde, før tilbuddet oprettes.')
+    # #272 (ejerens beslutning 06-11-2026): or all lines, when every line has the same End Customer GU (X-End-Customer-Group).
+    lines,scope=import_scope(lines_all,unquote(self.headers.get('X-End-Customer','')).strip(),
+                             unquote(self.headers.get('X-End-Customer-Group','')).strip())
     info=getattr(lines_all,'list_info',None) or {}
     if info:info=dict(info,lines=len(lines),with_price=sum(1 for x in lines if x.get('list_usd')))
-    self.respond(200,{'lines':lines,'end_customer':chosen or (found[0] if found else ''),'list_price':info,'version':VERSION});return
+    self.respond(200,dict(scope,lines=lines,list_price=info,version=VERSION));return
    if p=='/api/settings/proxy':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<2000:raise ValueError('Ugyldig proxyindstilling')

@@ -107,6 +107,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('serviceansvarlig_229_test', [], ()),   # #229 (v1.52.0): manuel serviceansvarlig pr. kunde/konto – forhåndsvisning = gem, andre kunder urørte, genimport, Brug automatisk, 409, log
     ('flere_ansvarlige_235_test', [], ()),   # #235: Flere serviceansvarlige – mindst to navngivne, uden ansvarlig særskilt, kun sikkert koblede kunder, tal = liste, intet skrives, #229 tager kunden ud
     ('smaa_256_test', [], ()),   # #256: valuta fra "Valuta for PMC-priser" (ingen omregning), antal rækker ved Subscriptions-import, seneste import, Flere serviceansvarlige uden kundekort, faste tekster
+    ('slutkunder_272_test', [], ()),   # #272: slutkundevalget ved CCW-R-tilbudsimport – antal pr. slutkunde, "Alle slutkunder i koncernen" kun ved én fælles GU, serverens kontrol
     ('datoskift_203_test', [], ()),   # #203: kvartalsvalget og subs_window/period_status med fast dato på kvartalsskift og i skudår
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
@@ -171,6 +172,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('serviceansvarlig_229_ui_test', [], (S, F, B)),   # #229: Ret serviceansvarlig – vinduet, forhåndsvisning, gem, usikker konto, ændret imens, Brug automatisk, rettigheder, Se som, 375 px – egen tom database
     ('flere_ansvarlige_235_ui_test', [], (S, F, B)),   # #235: kassen Flere serviceansvarlige – placering, rækker, søgning, #229's vindue, gem, Opdatér, Vis i Fornyelsesoverblik, rettigheder, Se som, 375 px – egen tom database
     ('smaa_256_ui_test', [], (S, F, B)),           # #256: Min uge og PMC-arket med valutaen fra indstillingen, Kritisk uden PMC, aktivitetsloggens antal rækker, seneste Subscriptions-import, Flere serviceansvarlige uden kundekort – egen tom database
+    ('slutkunder_272_ui_test', [], (S, F, B)),     # #272: /api/preview-import og /api/import med koncernvalget, valglisten med antal, Opret tilbud med alle linjer, flere GU'er uden koncernvalg – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     ('portal_219_ui_test', [], (S, F, B)),        # #219 (v1.47.0): "Log ind i kundeportal" – login-forhåndsvisning og Overblik, 375 px – egen tom database
