@@ -32,6 +32,17 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## QS-filen: Architecture-opdelinger med samme Architecture flere gange – #253 (ejerens beslutning 08-11-2026)
+
+- **Baggrund:** i en rigtig QS-fil blev ingen opdelinger lagt sammen. 198 grupper fordelte én enhed, men samme Architecture stod
+  to gange (og i nogle PYRR-grupper var OTRR Adjusted Renewed forskellig, afrundet pr. række). 19 grupper var rigtige dubletter.
+- **Beslutning (ændrer R2.2):** en gruppe er en Architecture-opdeling, også når samme Architecture står flere gange. OTRR
+  Adjusted Renewed må være forskellig; den lægges ikke sammen og står kun på delrækkerne. Alt andet er uændret: et andet felt
+  forskelligt = konflikt, tom Architecture/ulæseligt tal = konflikt, og R3 gælder (Quantity = 1 er ingen kontrol).
+- **Bygget i v1.55.2:** `qs.SPLIT_VARY`/`qs.SPLIT_KEEP`, delrækkernes OTRR i `qs_line_parts.otrr_adjusted` (kun tilføjelse),
+  beregningsmarkøren `qs-groups-5`. Genimport af samme fil tager de tidligere konfliktgrupper med (R5).
+- **Version:** v1.55.2, godkendt af ejeren 08-11-2026 (#255). Merge, ZIP og udgivelse kræver ejerens særskilte godkendelse.
+
 ## "Ingen svar fra kunden" tæller som Fravalgt – #234 (ejerens beslutning 03-11-2026)
 
 - **Beslutning:** "Ingen svar fra kunden" flyttes fra I gang til Fravalgt i den fælles statusdefinition (`statuses.py`). Erstatter

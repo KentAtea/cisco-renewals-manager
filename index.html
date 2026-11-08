@@ -6353,9 +6353,9 @@ window.crmDkPreviewHtml=res=>{if(!res)return '';const many=(res.k1||[]).length+(
   S.built=true}
  // #253 (designspec 8): delrækkerne foldes ud under rækken. Kun visning – hentes fra /api/qs/parts (skrivebeskyttet).
  const when=v=>D(String(v||'').slice(0,10))+(String(v||'').length>15?' kl. '+String(v).slice(11,16):'');
- const ptable=(ps,cap,sum,n)=>'<div class="qs-parts-scroll"><table><caption class="crm-sr">'+H(cap)+'</caption><thead><tr><th scope="col">Række i filen</th><th scope="col">Architecture</th><th scope="col">Quantity</th><th scope="col">[Adjusted Opportunity]</th></tr></thead><tbody>'+
-  ps.map(x=>'<tr><td>'+H(x.row)+'</td><td>'+H(x.architecture)+'</td><td>'+H(dec(x.quantity))+'</td><td>'+H(dec(x.adj_opportunity))+'</td></tr>').join('')+'</tbody>'+
-  (sum?'<tfoot><tr><th scope="row" colspan="2">Sum på QS-linjen</th><td aria-label="'+H(dec(sum.quantity)+', sum af '+n+' delrækker')+'">'+H(dec(sum.quantity))+'</td><td aria-label="'+H(dec(sum.adj_opportunity)+', sum af '+n+' delrækker')+'">'+H(dec(sum.adj_opportunity))+'</td></tr></tfoot>':'')+'</table></div>';
+ const ptable=(ps,cap,sum,n)=>'<div class="qs-parts-scroll"><table><caption class="crm-sr">'+H(cap)+'</caption><thead><tr><th scope="col">Række i filen</th><th scope="col">Architecture</th><th scope="col">Quantity</th><th scope="col">[Adjusted Opportunity]</th><th scope="col">OTRR Adjusted Renewed</th></tr></thead><tbody>'+
+  ps.map(x=>'<tr><td>'+H(x.row)+'</td><td>'+H(x.architecture)+'</td><td>'+H(dec(x.quantity))+'</td><td>'+H(dec(x.adj_opportunity))+'</td><td>'+H(x.otrr_adjusted?dec(x.otrr_adjusted):'')+'</td></tr>').join('')+'</tbody>'+
+  (sum?'<tfoot><tr><th scope="row" colspan="2">Sum på QS-linjen</th><td aria-label="'+H(dec(sum.quantity)+', sum af '+n+' delrækker')+'">'+H(dec(sum.quantity))+'</td><td aria-label="'+H(dec(sum.adj_opportunity)+', sum af '+n+' delrækker')+'">'+H(dec(sum.adj_opportunity))+'</td><td>Lægges ikke sammen</td></tr></tfoot>':'')+'</table></div>';
  async function parts(btn){const id=btn.dataset.qsParts,tr=btn.closest('tr'),open=btn.getAttribute('aria-expanded')==='true',nx=tr.nextElementSibling;
   if(open){if(nx&&nx.classList.contains('qs-parts-row'))nx.remove();btn.setAttribute('aria-expanded','false');btn.textContent='▸ Vis delrækker';btn.focus();return}
   const row=document.createElement('tr');row.className='qs-parts-row';row.innerHTML='<td colspan="'+tr.children.length+'"><div class="qs-parts" id="qsParts'+H(id)+'" role="region" aria-label="Delrækker fra QS-filen"><p role="status">Henter delrækker …</p></div></td>';
@@ -7444,7 +7444,7 @@ const N=v=>Number(v||0).toLocaleString('da-DK');
 const STEP=25,MAXROWS=20;
 const KINDS={
  same:{label:'Ens gentagelser',help:'Helt ens rækker. Tælles som én linje.',show:n=>'Vis eksempler ('+(n>STEP?STEP+' af '+N(n):N(n))+' grupper)',hide:'Skjul eksempler',noun:'grupper'},
- split:{label:'Architecture-opdelinger',help:'Kun Architecture, Quantity og [Adjusted Opportunity] er forskellige. Lægges sammen til én QS-linje pr. gruppe, hvor Quantity og [Adjusted Opportunity] er summen. Delrækkerne gemmes.',show:n=>'Vis eksempler ('+(n>STEP?STEP+' af '+N(n):N(n))+' grupper)',hide:'Skjul eksempler',noun:'grupper'},
+ split:{label:'Architecture-opdelinger',help:'Kun Architecture, Quantity, [Adjusted Opportunity] og OTRR Adjusted Renewed er forskellige (samme Architecture må stå flere gange). Lægges sammen til én QS-linje pr. gruppe, hvor Quantity og [Adjusted Opportunity] er summen. OTRR Adjusted Renewed lægges ikke sammen og står kun på delrækkerne. Delrækkerne gemmes.',show:n=>'Vis eksempler ('+(n>STEP?STEP+' af '+N(n):N(n))+' grupper)',hide:'Skjul eksempler',noun:'grupper'},
  conflict:{label:'Konflikter',help:'Andre felter er forskellige. Gruppen gemmes ikke og giver ingen serviceansvarlig eller KAM.',show:n=>'Vis konfliktgrupper ('+(n>STEP?STEP+' af '+N(n):N(n))+')',hide:'Skjul konfliktgrupper',noun:'konfliktgrupper'}};
 let S=null;   // {token, kinds:{same:{items,total,loading}, …}}
 function dec(x){let s=String(x);let sign='';if(s[0]==='-'||s[0]==='+'){sign=s[0]==='-'?'-':'';s=s.slice(1)}const p=s.split('.');return sign+p[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.')+(p[1]?','+p[1]:'')}
@@ -7467,7 +7467,7 @@ function card(c,kind,id){const t=title(c.rows),n=c.rows.length;
  if(c.why&&c.why.length)h+='<div class="qs253-why"><b>Hvorfor:</b>'+c.why.map(w=>'<div>'+esc(w)+'</div>').join('')+'</div>';
  h+='<div class="qs253-scroll"><table class="qs253-tbl"><caption class="crm-sr">'+esc(t.replace(/ i filen$/,''))+': '+(kind==='split'?'delrækker og summen':'felter, der er forskellige')+'</caption><thead><tr><th scope="col">Række</th>'+
   c.fields.map(f=>'<th scope="col">'+esc(f.label)+(f.reason?' <span class="crm-status status--pending qs253-why-tag">Årsag</span>':'')+'</th>').join('')+'</tr></thead><tbody data-qs253-body>'+body(c,false)+'</tbody>';
- if(kind==='split'&&c.sum)h+='<tfoot><tr><th scope="row" colspan="2">QS-linjen · sum af '+n+' rækker</th>'+c.fields.filter(f=>f.key!=='architecture').map(f=>f.num?'<td class="num" aria-label="'+esc((c.sum[f.key]?dec(c.sum[f.key]):'tom')+', sum af '+n+' delrækker')+'">'+(c.sum[f.key]?esc(dec(c.sum[f.key])):'<span class="qs253-empty">(tom)</span>')+'</td>':'<td></td>').join('')+'</tr></tfoot>';
+ if(kind==='split'&&c.sum)h+='<tfoot><tr><th scope="row" colspan="2">QS-linjen · sum af '+n+' rækker</th>'+c.fields.filter(f=>f.key!=='architecture').map(f=>f.num?'<td class="num" aria-label="'+esc((c.sum[f.key]?dec(c.sum[f.key]):'tom')+', sum af '+n+' delrækker')+'">'+(c.sum[f.key]?esc(dec(c.sum[f.key])):'<span class="qs253-empty">(tom)</span>')+'</td>':f.key==='otrr_adjusted'?'<td><span class="qs253-empty">lægges ikke sammen</span></td>':'<td></td>').join('')+'</tr></tfoot>';
  h+='</table></div>';
  if(c.cells.length>MAXROWS)h+='<button type="button" class="qs253-all" data-qs253-all="'+id+'">Vis alle '+c.cells.length+' rækker</button>';
  if(kind==='split')h+='<p class="hint" style="margin:6px 0 0">Alle andre felter er ens i de '+n+' rækker. Delrækkerne gemmes uændret og kan ses i QS-listen.</p>';

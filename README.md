@@ -78,6 +78,25 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.55.2 – QS-filen: Architecture-opdelinger med samme Architecture flere gange (#253, 08-11-2026)
+**Rækker i QS-filen, der fordeler én enhed på flere Architecture-rækker, bliver nu lagt sammen til én QS-linje – også når
+samme Architecture står flere gange, og når OTRR Adjusted Renewed er forskellig.**
+Reglen er ejerens beslutning 08-11-2026 (#253), og versionen er godkendt samme dag (#255).
+
+- En gruppe (samme enhed og samme [D Item End Date]) er en Architecture-opdeling, når kun Architecture, Quantity,
+  [Adjusted Opportunity] og OTRR Adjusted Renewed er forskellige. Samme Architecture må stå flere gange (fx 0,55 + 0,36 +
+  0,08 + 0,01 med én Architecture to gange, eller 0,65 + 0,35).
+- Quantity og [Adjusted Opportunity] er summen som før. **OTRR Adjusted Renewed lægges ikke sammen:** den samlede linje får
+  ingen værdi, og hver delrække beholder sin egen. Delrækkerne viser den i QS-forhåndsvisningen og under "Vis delrækker" i
+  QS-listen.
+- Er et andet felt forskelligt (fx Line Cancelled, Status, Debitor Nummer eller Servicetilstand), er gruppen stadig en konflikt
+  og gemmes ikke. Tom Architecture og tal, der ikke kan læses, giver også stadig en konflikt. At Quantity giver 1, bruges
+  fortsat ikke som kontrol. Årsagen "Architecture X står N gange" findes ikke længere.
+- **Genimport:** indlæs samme QS-fil igen efter opdateringen. De gemte linjer er uændrede, og de tidligere konfliktgrupper
+  kommer med som nye samlede linjer. En forhåndsvisning lavet før opdateringen kan ikke gemmes – indlæs filen igen.
+- Databasen får en ny kolonne til delrækkernes OTRR (kun tilføjelse – intet slettes eller ændres). Match mod Cisco og
+  PMC-arket er uændrede.
+
 # v1.55.1 – "Ingen svar fra kunden" = Fravalgt, valuta i KAM-pakken, Kundematch med "Alle" og slutkunder i koncernen (#234, #265, #270 og #272, 08-11-2026)
 **Fire rettelser: "Ingen svar fra kunden" tæller som Fravalgt (#234), KAM-pakken viser den rigtige valuta (#265), Kundematch med
 "Alle" viser hver debitor præcis én gang (#270), og et CCW-R-tilbud kan tage alle slutkunder i koncernen med (#272).**
