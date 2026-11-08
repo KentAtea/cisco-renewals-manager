@@ -119,6 +119,17 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - Ikke med: kryptering af databasen, "Se" på den enkelte funktion i lister og søgninger (#27), Entra ID (#31).
 - Merge, release og udlevering kræver ejerens særskilte godkendelse.
 
+## Udgivelse v1.55.1 – #234, #265, #270 og #272 (08-11-2026)
+
+- Indhold: #234 ("Ingen svar fra kunden" = Fravalgt), #265 (KAM-pakkens valuta), #270 (Kundematch med "Alle") og #272
+  (slutkundevalg ved CCW-R-tilbudsimport). Versionsplacering: #234, #265 og #270 godkendt 04-11-2026 og omnummereret
+  v1.54.0 → v1.55.1 07-11-2026 (#255). 08-11-2026: "Ja til #272 og #265 i v1.55.1, og ja til start af #234" (#272) og
+  udviklingsstart for #270.
+- Lagt sammen efter ejerens udtrykkelige godkendelse: #272 med PR #273 (merge-commit `e5e7c41`), #234 med PR #279 (`9c4df02`),
+  #265 med PR #280 (`e2661f4`) og #270 med PR #281 (`0ccca8e`, ejerens godkendelse 08-11-2026 kl. 16:52).
+- Ejerens besked 08-11-2026 kl. 16:55: "Opret 1.55.1 nu" – versions-PR'en er godkendt til klargøring.
+- Godkendelserne omfatter ikke merge af versions-PR'en, ZIP, udgivelse, udlevering til teamet eller installation.
+
 ## Udgivelse v1.55.0 – #253 + #254 QS-grupper og #259 Kundekortets navn (07-11-2026)
 
 - Ejerens beslutninger 05- og 06-11-2026: reglerne R1–R7 for QS-grupper, designspec (inkl. afsnit 8 og 9) og placering af
