@@ -5,7 +5,28 @@ deselected in Navision), PMC and saved quotes, and explains why a line may be hi
 Dashes and spaces are ignored, so Q2MW-GJUN-RXLB and Q2MWGJUNRXLB match each other. Read-only.
 """
 import sqlite3, json
-import navstate, eastate
+import navstate, eastate, recon
+
+# #258 (designspec AFL-I258-2 afsnit 5): forklaringen på linjer, der ikke tæller med i tallene
+WHY_DNR_EA = "Tæller ikke med i tallene – Cisco har markeret linjen 'Do Not Renew', fordi den er flyttet til en EA."
+WHY_EA = 'Tæller ikke med i tallene – under EA ({}).'
+WHY_SUB = 'Tæller ikke med i tallene – fornyes via subscription {}, som tælles i Subscriptions.'
+WHY_SUB_NONE = 'Tæller ikke med i tallene – fornyes via subscription (Sub-ID mangler i Ciscos tekst).'
+
+
+def dnr_info(ea_label, inelig, related_sub, service_level):
+    """#258: ('ea' | 'viasub' | '', Sub-ID'er, forklaring) med samme regel som overblikket (recon.classify): EA-data først,
+    så Ciscos "Do Not Renew"-tekst, så SBP/L0SPT med Related Subscription ID."""
+    if ea_label:
+        return 'ea', [], WHY_EA.format(ea_label)
+    if recon.inelig_kind(inelig) == 'ea':
+        return 'ea', [], WHY_DNR_EA
+    v = recon.via_sub({'inelig': inelig, 'related_sub': related_sub, 'service_level': service_level})
+    if v:
+        subs = [x for x in v.split(',') if x and x != '-']
+        return 'viasub', subs, WHY_SUB.format(' og '.join(subs)) if subs else WHY_SUB_NONE
+    return '', [], ''
+
 
 LABEL = {'service': 'Service', 'license': 'Licenser', 'subscription': 'Subscriptions', 'uncovered': 'Udækkede enheder'}
 
@@ -27,7 +48,8 @@ def find(db, q):
         try:
             rows = c.execute(
                 'SELECT category,product,description,serial,instance,parent_serial,parent_instance,contract_id,status,end_date,end_date_iso,'
-                'end_customer_name,end_customer_id,end_customer_gu_name,in_latest,last_seen,service_level FROM ccwr_lines WHERE '
+                'end_customer_name,end_customer_id,end_customer_gu_name,in_latest,last_seen,service_level,COALESCE(related_sub_id,\'\') AS related_sub,'
+                "COALESCE(json_extract(raw,'$.\"Reason for ineligibility\"'),'') AS inelig FROM ccwr_lines WHERE "
                 + ' OR '.join(f'instr({expr(k)},?)>0' for k in ('serial', 'instance', 'parent_serial', 'parent_instance'))
                 + ' ORDER BY in_latest DESC, end_date_iso DESC LIMIT 60', [qn] * 4).fetchall()
         except sqlite3.OperationalError:
@@ -45,21 +67,43 @@ def find(db, q):
             # #174: et fravalg i PMC skjuler ikke længere linjen i Cisco-visningerne – det vises kun som mærket "Fravalgt via PMC"
             if qn not in _n(r['serial']) and qn not in _n(r['instance']):
                 why.append('Fundet som overordnet enhed (Parent) på denne linje')
+            dnr, subs = '', []
+            if r['category'] in ('service', 'license'):   # #258: reglen gælder kun Service og Licenser (som overblikket)
+                dnr, subs, w = dnr_info(ev, r['inelig'], r['related_sub'], r['service_level'])
+                if w:
+                    why.insert(0, w)
             out['ccwr'].append({'category': r['category'], 'view': LABEL.get(r['category'], r['category']), 'product': r['product'], 'description': r['description'],
                                 'serial': r['serial'], 'instance': r['instance'], 'contract': r['contract_id'], 'status': r['status'], 'end': r['end_date'],
                                 'customer': r['end_customer_name'], 'customer_id': r['end_customer_id'], 'gu_name': r['end_customer_gu_name'],
-                                'in_latest': bool(r['in_latest']), 'nav': nv, 'ea': ev, 'why': why})
+                                'in_latest': bool(r['in_latest']), 'nav': nv, 'ea': ev, 'why': why,
+                                'dnr': dnr, 'subs': subs})
         try:
             latest = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
-            prow = c.execute('SELECT customer,product,serial,instance,expiry,owner,customer_status,selection,service FROM pmc_rows WHERE import_id=? AND ('
+            prow = c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,selection,service FROM pmc_rows WHERE import_id=? AND ('
                              + ' OR '.join(f'instr({expr(k)},?)>0' for k in ('serial', 'instance')) + ') LIMIT 40', (latest, qn, qn)).fetchall() if latest else []
         except sqlite3.OperationalError:
             prow = []
+        # #258: PMC-rækkens linje i overblikket (samme regel som der) – kun aflæsning af det senest byggede overblik
+        try:
+            ov = {x[0]: (x[1], x[2] or '') for x in c.execute(
+                "SELECT pmc_id,rule,via_sub FROM renewal_rows WHERE src='cisco' AND pmc_id IN (SELECT value FROM json_each(?))",
+                (json.dumps([x['id'] for x in prow]),))} if prow else {}
+        except sqlite3.OperationalError:
+            ov = {}
         for r in prow:
             ev = eastate.lookup(ea[0], ea[1], r['instance'], r['serial'], r['service'])
-            why = ["Under EA – skjult som standard i Fornyelsesoverblik; vælg 'Vis også linjer under EA'"] if ev else []
+            rule, vs = ov.get(r['id'], ('', ''))
+            dnr, subs, why = '', [], []
+            if ev:
+                dnr, why = 'ea', [WHY_EA.format(ev)]
+            elif rule == 'ea':
+                dnr, why = 'ea', [WHY_DNR_EA]
+            elif rule == 'viasub':
+                subs = [x for x in vs.split(',') if x and x != '-']
+                dnr, why = 'viasub', [WHY_SUB.format(' og '.join(subs)) if subs else WHY_SUB_NONE]
             out['pmc'].append({'customer': r['customer'], 'product': r['product'], 'serial': r['serial'], 'instance': r['instance'], 'expiry': r['expiry'],
-                               'owner': r['owner'], 'status': r['customer_status'], 'selection': navstate.label(r['selection']), 'ea': ev, 'why': why})
+                               'owner': r['owner'], 'status': r['customer_status'], 'selection': navstate.label(r['selection']), 'ea': ev, 'why': why,
+                               'dnr': dnr, 'subs': subs})
         try:
             quotes = c.execute('SELECT id,name,draft,version,status,lines FROM quotes WHERE COALESCE(deleted,0)=0 ORDER BY id DESC LIMIT 3000').fetchall()
         except sqlite3.OperationalError:

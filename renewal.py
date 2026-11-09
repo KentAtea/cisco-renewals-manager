@@ -57,7 +57,8 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'owner_base TEXT', 'owner_base_src TEXT',  # v1.28.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
         'qs_id INTEGER',  # #66: den sikkert matchede QS-linje (qs_lines.id), ellers tom
         'cisco_next TEXT',  # #204: se nedenfor
-        'card_key TEXT', 'owner_auto TEXT', 'owner_auto_src TEXT']  # #229: kundekortet (#228) og ansvarlig uden manuel regel
+        'card_key TEXT', 'owner_auto TEXT', 'owner_auto_src TEXT',  # #229: kundekortet (#228) og ansvarlig uden manuel regel
+        'via_sub TEXT']  # #258: Sub-ID'erne (kommasepareret, '-' = mangler), når linjen fornyes via en subscription
 # cisco_next (#204): Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom.
 # card_key (#229): kundekortets nøgle, når Cisco-kontoen er sikkert koblet (debitors.account_cards), ellers tom.
 # owner_auto/owner_auto_src (#229): den automatiske ansvarlige (uden manuel regel og uden tilbud) – til "Brug automatisk ansvarlig".
@@ -105,7 +106,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v13|' + '|'.join(parts)  # v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
+    return 'v14|' + '|'.join(parts)  # v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -315,7 +316,7 @@ def work_lines(db, today=None):
             if not lo <= h['date'].isoformat() <= hi:
                 continue
             m = h['meta']
-            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
+            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'viasub', 'cancelled'):
                 continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke
             hcat = statuses.category(h['status'], statuses.is_optout(m.get('nav')))   # v1.27.0 (#42): tidligere perioder følger samme regel
             hstate = 'booked' if hcat == statuses.BOOKED_CAT else 'lost' if hcat == statuses.DECLINED else 'open'
@@ -544,7 +545,8 @@ def _handover(c, handover, roll_pmc):
     return ok
 
 
-SEARCH_COLS = ('customer', 'gu_name', 'product', 'description', 'serial', 'instance', 'contract', 'comment', 'owner')
+SEARCH_COLS = ('customer', 'gu_name', 'product', 'description', 'serial', 'instance', 'contract', 'comment', 'owner',
+               'via_sub')   # #258: Sub-ID'et finder også linjen, der fornyes via subscriptionen
 
 
 def _stext(r):
@@ -555,8 +557,11 @@ def _stext(r):
 
 
 def _refresh_stext(c, where, params):
-    rows = c.execute(f'SELECT rid,{",".join(SEARCH_COLS)},serial_n,instance_n FROM renewal_rows WHERE {where}', params).fetchall()
-    keys = ('rid',) + SEARCH_COLS + ('serial_n', 'instance_n')
+    # #258: et overblik bygget af en ældre udgave har endnu ikke kolonnen via_sub (den kommer ved næste ombygning)
+    have = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}
+    cols = tuple(k for k in SEARCH_COLS if k in have)
+    rows = c.execute(f'SELECT rid,{",".join(cols)},serial_n,instance_n FROM renewal_rows WHERE {where}', params).fetchall()
+    keys = ('rid',) + cols + ('serial_n', 'instance_n')
     c.executemany('UPDATE renewal_rows SET stext=? WHERE rid=?', [(_stext(dict(zip(keys, x))), x[0]) for x in rows])
 
 
@@ -840,7 +845,8 @@ def _rebuild(db, force):
                 'SELECT line_key,category,end_customer_name,end_customer_id,end_customer_gu,end_customer_gu_name,product,description,serial,'
                 'instance,parent_instance,parent_serial,major_minor,contract_id,status,end_date_iso,last_date_of_support_iso,service_level,quantity,'
                 "COALESCE(start_date_iso,'') AS start_date_iso,"
-                "COALESCE(json_extract(raw,'$.\"Reason for ineligibility\"'),'') AS inelig "
+                "COALESCE(json_extract(raw,'$.\"Reason for ineligibility\"'),'') AS inelig,"
+                "COALESCE(related_sub_id,'') AS related_sub "   # #258: L0SPT med Related Subscription ID
                 "FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')"))
         except sqlite3.OperationalError:
             lines = []
@@ -886,7 +892,8 @@ def _rebuild(db, force):
                          'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p and not old_s else '',
                          'comment': (p['comment'] or '') if p and not old_c else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',
                          'value_est': 0, 'inelig': str(ln['inelig'] or '').strip(), 'dear_optout': 0, 'value_est_amt': None, 'est_note': '',
-                         'cisco_next': '', '_start': ln['start_date_iso'] or ''})
+                         'cisco_next': '', '_start': ln['start_date_iso'] or '',
+                         'via_sub': recon.via_sub(ln) if rule == 'viasub' else ''})   # #258
             r = rows[-1]
             if old_s or old_c:
                 r['_roll'] = (p, old_s, old_c)   # #204: registreres først, når Ciscos perioder er parret (_pair_periods)
@@ -924,7 +931,7 @@ def _rebuild(db, force):
                          'rule': 'pmc_only', 'counts': 0, 'ea': '', 'nav': navstate.label(p['selection']), 'in_pmc': 'pmc', 'pmc_id': p['id'],
                          'owner': canon(p['owner']), 'owner_src': 'PMC' if str(p['owner'] or '').strip() else '', 'value': _f(p['opportunity']),
                          'customer_status': p['customer_status'] or '', 'comment': p['comment'] or '', 'line_key': '', 'quantity': '',
-                         'value_est': 0, 'inelig': '', 'dear_optout': 0, 'value_est_amt': None, 'est_note': '', 'cisco_next': ''})
+                         'value_est': 0, 'inelig': '', 'dear_optout': 0, 'value_est_amt': None, 'est_note': '', 'cisco_next': '', 'via_sub': ''})
 
         # #66 (ejerens beslutning 22-10-2026): QS må bestemme den sikkert matchede linjes serviceansvarlige. Sættes efter
         # PMC-arket og før ansvarlig udledes fra konto/koncern/kundekartotek og tilbud. Tom QS-celle ændrer intet.
@@ -1082,7 +1089,7 @@ def _rebuild(db, force):
 VIEWS = {  # quick filters from the cards (beslutning: click a number -> the list below is filtered)
     'counts': 'counts=1', 'all': '1', 'missing': "src='cisco' AND in_pmc='' AND counts=1", 'in_pmc': "in_pmc<>'' AND src='cisco' AND counts=1",
     'pmc_only': "src='pmc'", 'unassigned': "owner='' AND counts=1", 'action': "signal<>''",
-    'expired': "rule='expired'", 'pyrr_booked': "rule='pyrr_booked'", 'pyrr_lost': "rule='pyrr_lost'", 'active': "rule='active'", 'ea': "rule='ea'", 'optout': "rule='optout'", 'cancelled': "rule='cancelled'",
+    'expired': "rule='expired'", 'pyrr_booked': "rule='pyrr_booked'", 'pyrr_lost': "rule='pyrr_lost'", 'active': "rule='active'", 'ea': "rule='ea'", 'viasub': "rule='viasub'", 'optout': "rule='optout'", 'cancelled': "rule='cancelled'",
     'ldos': "rule='ldos'", 'history': "rule='history'", 'nodate': "rule='nodate'", 'later': "rule='later'",
     'dear': 'dear_optout IN (2,3)', 'est': 'value_est=1 AND counts=1', 'noest': "est_note<>'' AND counts=1",
     # v1.21.0: datakvalitet – service-linjer der tæller, men hverken har kendt eller anslået listepris
@@ -1324,7 +1331,7 @@ def _cisco_minors(c, parent):
                      'cisco_status': r[9] or '', 'end_iso': r[10] or '', 'service_level': r[11] or '', 'minor': 1, 'n_minor': 0, 'rule': 'minor_part',
                      'start_iso': r[12] if _ISO_DATE.fullmatch(r[12] or '') else '',   # #158
                      'counts': 0, 'in_pmc': '', 'owner': '', 'owner_src': '', 'customer_status': '', 'comment': '', 'value': None,
-                     'value_est_amt': None, 'est_note': '', 'ea': '', 'nav': '', 'signal': '', 'inelig': '', 'dear_optout': 0})
+                     'value_est_amt': None, 'est_note': '', 'ea': '', 'nav': '', 'signal': '', 'inelig': '', 'dear_optout': 0, 'via_sub': ''})
     return rows
 
 

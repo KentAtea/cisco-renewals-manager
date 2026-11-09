@@ -12,6 +12,7 @@ Only counts are returned – no customer names – so the numbers can be shared.
 """
 import collections
 import datetime
+import re
 import sqlite3
 
 import eastate
@@ -19,8 +20,8 @@ import history
 import navstate
 
 CATS = ('service', 'license')
-ORDER = ['ea', 'optout', 'cancelled', 'ldos', 'history', 'expired', 'pyrr_booked', 'pyrr_lost', 'active', 'later', 'nodate']
-LABELS = {'ea': 'Under EA', 'optout': 'Fravalgt i Navision', 'cancelled': 'Opsagt (CANCELLED)',
+ORDER = ['ea', 'viasub', 'optout', 'cancelled', 'ldos', 'history', 'expired', 'pyrr_booked', 'pyrr_lost', 'active', 'later', 'nodate']
+LABELS = {'ea': 'Under EA', 'viasub': 'Fornyes via subscription', 'optout': 'Fravalgt i Navision', 'cancelled': 'Opsagt (CANCELLED)',
           'ldos': 'Last Date of Support passeret (tech refresh)', 'history': 'Historik – udløbet for mere end 12 mdr. siden',
           'expired': 'PYRR – udløbet de seneste 12 mdr., kan vindes tilbage',
           'pyrr_booked': 'PYRR – udløbet de seneste 12 mdr., allerede booket (ikke åben)',
@@ -30,6 +31,59 @@ LABELS = {'ea': 'Under EA', 'optout': 'Fravalgt i Navision', 'cancelled': 'Opsag
 COUNTS = {'expired', 'active'}
 
 
+# #258 (ejerens beslutning 4 på #255 og tillægget om L0SPT 08-11-2026): linjer, som Cisco selv har markeret "Do Not Renew",
+# fordi de fornyes på anden vis, er ikke en almindelig fornyelse. De genkendes KUN på Ciscos egen tekst i "Reason for
+# ineligibility" (ingen gæt) – og L0SPT-rækker på Ciscos felt "Related Subscription ID". Reglen gælder pr. linje: en anden
+# kontrakt på samme enhed (fx en separat hardwarekontrakt) tæller som før. Kendte tekster og varianter: tests/dnr_258_test.py.
+DNR_RX = re.compile(r'do\s*-?\s*not\s*-?\s*renew', re.I)
+DNR_SBP_RX = re.compile(r'\bSBP\b', re.I)
+DNR_EA_RX = re.compile(r'CXEA|enterprise\s*agreement|\bEA\b', re.I)
+SUB_ID_RX = re.compile(r'\b(sub[-_]?\d{3,})\b', re.I)
+VIA_SUB_LEVELS = ('L0SPT',)   # serviceniveauer, hvor Related Subscription ID betyder "fornyes via subscription"
+
+
+def inelig_kind(text):
+    """#258: 'ea' (Do Not Renew – flyttet til EA, fx CXEA-TOV), 'sbp' (Do Not Renew – SBP, brug Subscription ID Sub…) eller ''."""
+    t = str(text or '')
+    if not DNR_RX.search(t):
+        return ''
+    if DNR_SBP_RX.search(t):
+        return 'sbp'
+    if DNR_EA_RX.search(t):
+        return 'ea'
+    return ''
+
+
+def sub_ids(text):
+    """Sub-ID'erne i Ciscos tekst, i rækkefølge og uden gentagelser (som de står, fx 'Sub0012345')."""
+    out = []
+    for m in SUB_ID_RX.findall(str(text or '')):
+        if m.casefold() not in (x.casefold() for x in out):
+            out.append(m)
+    return out
+
+
+def via_sub(line):
+    """#258: Sub-ID'erne (kommasepareret) for en linje, der fornyes via en subscription – ellers ''. En SBP-tekst uden læseligt
+    Sub-ID giver '-' (genkendt, Sub-ID mangler). L0SPT kræver Related Subscription ID; uden det er linjen uændret."""
+    text = _get(line, 'inelig')
+    if inelig_kind(text) == 'sbp':
+        return ','.join(sub_ids(text)) or '-'
+    rel = str(_get(line, 'related_sub') or '').strip()
+    if rel in ('-', '--', '–') or rel.upper() == 'N/A':
+        rel = ''
+    if rel and str(_get(line, 'service_level') or '').strip().upper() in VIA_SUB_LEVELS:
+        return rel
+    return ''
+
+
+def _get(line, k):
+    try:
+        return line[k]
+    except (KeyError, IndexError):
+        return ''
+
+
 def _n(v):
     return history._norm(v)
 
@@ -37,6 +91,11 @@ def _n(v):
 def classify(line, ea, nav, today):
     if eastate.lookup(ea[0], ea[1], line['instance'], line['serial'], line['service_level']):
         return 'ea'
+    kind = inelig_kind(_get(line, 'inelig'))   # #258: Ciscos egen "Do Not Renew"-markering på netop denne linje
+    if kind == 'ea':
+        return 'ea'
+    if via_sub(line):
+        return 'viasub'
     if navstate.lookup(nav[0], nav[1], line['instance'], line['serial']) == navstate.FRAVALGT:
         return 'optout'
     if str(line['status'] or '').strip().upper() in ('CANCELLED', 'CANCELED'):

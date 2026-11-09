@@ -650,6 +650,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Én fornyelse ad gangen (v1.23.0/v1.23.1) | `python tests/period_test.py` · med server: `python tests/period_ui_test.py` |
 | Statuskategorier (v1.24.0) | `python tests/status_category_test.py` · med server: `python tests/status_category_ui_test.py` |
 | "Ingen svar fra kunden" = Fravalgt (#234): mapping (kun i `statuses.py`, andre statusser uændrede), åben/lukket, Fravalgt vinder over tilbudsnr., tilbudsbehandling og Booket (Cisco) (#204, med konfliktmærke), fælles optælling (`statuses.measure`, periodevindue, Min uge), eksisterende linjer uden ny registrering (gemt tekst uændret), kategorifilter, "Vis fravalgte", eksport, udløbet linje ikke åben, tidligere periode, regelversion v13, PMC-arket og EA Finder | `python tests/ingen_svar_234_test.py` · regression: `python tests/status_category_test.py` · `python tests/cisco_booked_204_test.py` · `python tests/period_status_test.py` |
+| Do Not Renew (#258, v1.55.3): EA-migrerede ("Do Not Renew" + CXEA/EA) = Under EA, SBP ("Do Not Renew – SBP … Sub…") og L0SPT med Related Subscription ID = Fornyes via subscription (regel `viasub`), kun Ciscos tekst (varianter og ikke-omfattede tekster), separat hardwarekontrakt på samme enhed tæller, L0SPT uden ID uændret, samme tal overalt (periodekort, Min uge, konkurrence, Uden serviceansvarlig, standardlisten), aftalen tælles i Subscriptions, søgning (også på Sub-ID), Kategori, status/kommentar bevares, Find enhed, regelversion v14; brugerfladen: mærkerne (tekst + farve, grund under mærket, +N med oplæsning, Sub-ID mangler, langt ID), "Tæller ikke med i tallene", beskeden ved søgning, "Vis aftalen" (tastatur, kun med Subscriptions-adgang), 375 px | `python tests/dnr_258_test.py` · med server (tom database): `python tests/dnr_258_ui_test.py` · regression: `python tests/ingen_svar_234_test.py` · `python tests/period_status_test.py` · `python tests/cisco_booked_204_test.py` · `python tests/noowner_244_test.py` |
 | Navision-udtræk (v1.24.1/v1.24.2) | `python tests/journal_optout_test.py` · med server: `python tests/journal_error_ui_test.py` |
 | Navision-journal: Fra-/Tildato som Excel-datoer, salgsbeløb = linjetotal ved antal > 1 (#137) | `python tests/journal_137_test.py` |
 | CCW-R Services: minor-linjer uden Service SKU indlæses ikke, gemte slettes ved Services-upload (også partiel) – forhåndsvisning med antal, intet før Bekræft, sikkerhedskopi før, én hændelse med antal, linjer med brugerdata beholdes og vises; Licenser, Subscriptions og Udækkede enheder urørte (#200) | `python tests/minor_sku_200_test.py` · med server (tom database): `python tests/minor_sku_200_ui_test.py` · regression: `python tests/minor_rules_test.py` |
@@ -1283,6 +1284,14 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   Teamets tal; kilder uden Se-adgang sendes ikke. "Mangler ansvarlig" (Skal rettes) er samme regel i 12-månedersvinduet. Kun visning:
   ingen automatisk tildeling; teamet retter med #229 og Subscriptions' rettefunktion. Brugerfladen: `noOwner` og `goSubsNo` i Min uges
   script, landingen genbruger #222 del 4 (`n222go`, `n222Bar`) med `S.n222.noowner`.
+- **Do Not Renew (#258, ejerens beslutning 4 på #255 og tillægget 08-11-2026):** en Service-/Licenslinje, som Cisco har markeret
+  "Do Not Renew" i "Reason for ineligibility", tæller ikke i grundlaget. Genkendes kun på Ciscos tekst (`recon.inelig_kind`):
+  "Do Not Renew" + CXEA/Enterprise Agreement/EA → reglen `ea` (Under EA); "Do Not Renew" + SBP → reglen `viasub` (Fornyes via
+  subscription, Sub-ID'erne fra teksten). En L0SPT-række med Related Subscription ID → `viasub` (`recon.via_sub`). Reglen gælder
+  pr. linje i `recon.classify` – en anden kontrakt på samme enhed tæller som før. `viasub` står hverken i `recon.COUNTS` eller
+  `period_status.LINE_RULES`, så alle tal følger. Sub-ID'erne står i `renewal_rows.via_sub` ('-' = ikke læseligt) og i søgeteksten.
+  Status, kommentar, historik og bookinger røres ikke. Brugerfladen er scriptet `#dnr-258-js` sidst i `index.html` (`window.crmDnr`);
+  "Vis aftalen" kræver Se på Subscriptions. Datakontrol (Ciscos rene data, #174/#208) er uændret.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.
