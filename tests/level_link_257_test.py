@@ -45,7 +45,7 @@ HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_c
 D = lambda n: T + datetime.timedelta(days=n)
 FMT = lambda d: d.strftime('%d-%b-%Y')
 CUST = 'TESTKUNDE NIVEAU A/S'
-X, Y, Z, W, V, G, U, J = '2570001', '2570002', '2570003', '2570004', '2570005', '2570006', '2570007', '2570008'
+X, Y, Z, W, V, G, U, J, L = '2570001', '2570002', '2570003', '2570004', '2570005', '2570006', '2570007', '2570008', '2570009'
 
 
 def svc(inst, level, contract, end, start=None, status='ACTIVE'):
@@ -64,6 +64,8 @@ CISCO = [
     svc(G, 'SNT', '88000010', D(80)), svc(G, 'SSSNP', '88000011', D(80)),                      # G: tommarkør
     svc(U, 'SNT', '88000012', D(20)), svc(U, 'SNT', '88000012', D(385), start=D(21), status='SIGNED'),   # H: #204
     svc(J, 'SNT', '88000013', D(90)),                                                          # J: to ens PMC-rækker
+    svc(L, 'SNTP', '88000014', D(10), status='EXPIRED'), svc(L, 'SNTP', '88000014', D(375), start=D(11)),   # L: gammel + ny periode
+    svc(L, 'SSSNP', '88000015', D(100)),                                                       #    og en anden kontrakt
 ]
 
 
@@ -94,6 +96,8 @@ PMC = [
     prow(8, U, 'SNT', D(385), 'Afventer kunden', 'Kommentar U', '30'),
     prow(9, J, 'SNT', D(90), 'Afventer kunden', 'Første række', '20'),
     prow(10, J, 'SNT', D(90), 'Tilbud sendt', 'Anden række', '10'),
+    prow(11, L, 'SNTP', D(10), 'Afventer kunden', 'Kommentar L SNTP', '15'),
+    prow(12, L, 'SSSNP', D(100), 'Tilbud sendt', 'Kommentar L SSSNP', '25'),
 ]
 
 for s in ('', '-wal', '-shm', '-journal'):
@@ -175,15 +179,29 @@ only = [r for r in rows if r['src'] == 'pmc' and r['instance'] == J]
 check(len(jj) == 1 and jj[0]['pmc_id'] == pid(9) and jj[0]['comment'] == 'Første række', f'Den første række kobles ({jj[0]["comment"]!r})')
 check(len(only) == 1 and only[0]['pmc_id'] == pid(10) and only[0]['rule'] == 'pmc_only', 'Den anden står som "Kun i PMC" (som før)')
 
+print('L  Gammel og ny periode på samme kontrakt (samme fornyelse) + en anden kontrakt på samme enhed:')
+ll = by(rows, L, 'SNTP')
+l2 = by(rows, L, 'SSSNP')[0]
+check(len(ll) == 2 and all(r['pmc_id'] == pid(11) for r in ll), f'Begge perioder på kontrakten har SNTP-rækken som i dag ({[(r["end_iso"], r["pmc_id"]) for r in ll]})')
+check(l2['pmc_id'] == pid(12) and l2['customer_status'] == 'Tilbud sendt', f'Den anden kontrakt har SSSNP-rækken ({l2["pmc_id"]}, {l2["customer_status"]!r})')
+lh = q("SELECT period,status,comment FROM period_history WHERE key=?", 'I:' + L)
+check(lh == [(D(10).isoformat(), 'Afventer kunden', 'Kommentar L SNTP')],
+      f'Den gamle periodes status står i historikken som ved ethvert periodeskift – ikke SSSNP-rækkens ({lh})')
+
 print('Datakontrol 3 (én PMC-række koblet til flere Cisco-linjer):')
 k3 = datakontrol._data(DB, refresh=True)['pmc']['k3']
-check(sorted(k3) == sorted([pid(4), pid(5), pid(7)]), f'Kun de usikre (C, D, G) – ikke de to kontrakter på X, Y eller U ({sorted(k3)})')
+check(sorted(k3) == sorted([pid(4), pid(5), pid(7), pid(11)]),
+      f'Kun de usikre (C, D, G) og L\'s to perioder på samme kontrakt (som i dag) – ikke de to kontrakter på X, Y eller U ({sorted(k3)})')
 
 print('K  En ombygning mere ændrer intet:')
 again = lines()
-strip = lambda rs: [(r['instance'], r['service_level'], r['end_iso'], r['pmc_id'], r['customer_status'], r['comment'], r['nav']) for r in rs]
+# L: den almindelige periodelogik har flyttet den gamle periodes PMC-status til historikken i første ombygning (uændret regel,
+# #257 PR B) – derfor sammenlignes L kun på koblingen.
+strip = lambda rs: [(r['instance'], r['service_level'], r['end_iso'], r['pmc_id']) + (() if r['instance'] == L else (r['customer_status'], r['comment'], r['nav']))
+                    for r in rs]
 check(strip(again) == strip(rows), 'Samme kobling, status, kommentar og Servicetilstand')
-check(q("SELECT COUNT(*) FROM period_history")[0][0] == 0, 'Intet flyttet til periodehistorikken')
+check(q("SELECT COUNT(*) FROM period_history WHERE key<>?", 'I:' + L)[0][0] == 0 and len(q("SELECT 1 FROM period_history WHERE key=?", 'I:' + L)) == 1,
+      'Intet nyt i periodehistorikken (kun L\'s periodeskift fra første ombygning)')
 with sqlite3.connect(DB) as c:
     fp = renewal._fingerprint(c)
 check(int(fp.split('|')[0][1:]) >= 15, f'Regelversion v15 eller nyere, så overblikket bygges om én gang ({fp[:4]})')

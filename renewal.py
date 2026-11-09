@@ -821,7 +821,8 @@ def _pmc_binding(c, prow):
     """#257 del 1 (ejerens beslutning 08-11-2026): PMC-rækker med serviceniveau kobles til den ene Cisco-linje med samme
     instansnummer og serviceniveau – er der flere, den med rækkens slutdato ([D Item End Date], ellers udløbsdatoen).
     Kandidaterne er Ciscos linjer i seneste eksport (Service/Licenser) med instansnummeret – undtagen en SIGNED-række, der
-    lægges på en anden linje som næste periode (#204 – den er ingen linje og kan ikke få PMC-rækken).
+    lægges på en anden linje som næste periode (#204 – den er ingen linje og kan ikke få PMC-rækken). Rækker på samme kontrakt +
+    instans, hvor den nyere fortsætter den ældre, er én fornyelse og vælges samlet (de får samme PMC-række som i dag).
     Returnerer (bound, free, nav_extra):
     * bound: line_key -> PMC-række (første række, hvis flere rækker peger på samme linje – som i dag),
     * free: instansnummer -> første række, der IKKE blev koblet sådan (uden serviceniveau, ingen eller flere mulige linjer):
@@ -848,21 +849,41 @@ def _pmc_binding(c, prow):
                                             f"AND category IN ('service','license') AND instance IN ({','.join('?' * len(part))})", part)]
         except sqlite3.OperationalError:
             cand = []
-        drop, _ = _next_pairs(cand)
-        seen = set()
+        # En SIGNED-række for næste periode er ingen linje (#204). Rækker på samme kontrakt + instans, hvor den nyere fortsætter
+        # den ældre 1–30 dage efter (_next_pairs' "superseded"), er samme fornyelse: de vælges som én enhed og får samme
+        # PMC-række – som i dag. Den gamle periodes status/kommentar håndteres af den almindelige periodelogik (_roll).
+        drop, superseded = _next_pairs(cand)
+        root = {}
+        def find(x):
+            while root.get(id(x), x) is not x:
+                x = root[id(x)]
+            return x
+        for old, new in superseded:
+            a, b = find(old), find(new)
+            if a is not b:
+                root[id(a)] = b
+        units, seen = {}, set()
         for x in cand:
-            if id(x) not in drop and x['line_key'] not in seen:
-                seen.add(x['line_key'])
-                by_inst[history._norm(x['instance'])].append(x)
+            if id(x) in drop or x['line_key'] in seen:
+                continue
+            seen.add(x['line_key'])
+            u = units.setdefault(id(find(x)), {'inst': history._norm(x['instance']), 'keys': [], 'levels': set(), 'ends': set()})
+            u['keys'].append(x['line_key'])
+            u['levels'].add(level_link.norm(x['level']))
+            u['ends'].add(str(x['end_iso'] or '')[:10])
+        for u in units.values():
+            by_inst[u['inst']].append(u)
     bound, picked, free = {}, set(), {}
     for r in prow:
         i = history._norm(r['instance'])
         if not i:
             continue
-        x = level_link.pick(by_inst.get(i, []), r['service'], pmc._per(r.get('d_item_end')) or pmc._per(r['expiry']),
-                            lambda x: x['level'], lambda x: x['end_iso']) if level_link.norm(r['service']) else None
-        if x:
-            bound.setdefault(x['line_key'], r)
+        lv, end = level_link.norm(r['service']), pmc._per(r.get('d_item_end')) or pmc._per(r['expiry'])
+        u = level_link.pick(by_inst.get(i, []), lv, end, lambda u: lv if lv in u['levels'] else '',
+                            lambda u: end if end in u['ends'] else '') if lv else None
+        if u:
+            for lk in u['keys']:
+                bound.setdefault(lk, r)
             picked.add(r['id'])
         else:
             free.setdefault(i, r)
