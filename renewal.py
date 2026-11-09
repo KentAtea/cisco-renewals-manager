@@ -942,19 +942,16 @@ def _renewed_pairs(rows, drop, superseded, signed):
             new['_link_from'] = old['instance'].strip()
 
 
-def _cisco_links(c):
-    """#257 del 2: Ciscos fornyelser til en ny instans, som overblikket allerede har dokumenteret – {ny instans (normaliseret):
-    gammel instans}. Kilder: den forrige udgave af overblikket (cisco_next med fjerde felt, og den nye linjes cisco_from efter
-    skiftet) og periodehistorikken (den gamle periode gemt med meta renewed_to – uanset kilde: Booket (Cisco), egen status eller
-    PMC-status; review AFL-293-2 fund 2). Peger flere gamle på samme nye, bruges ingen (intet gættes)."""
+def _cisco_links(c, shifted=None):
+    """#257 del 2: Ciscos fornyelser til en ny instans, hvor periodeskiftet er gennemført – {ny instans (normaliseret): gammel
+    instans}. Kilder: shifted (skiftet i denne ombygning, _link_shift), den forrige udgaves cisco_from på den nye linje (skiftet i en
+    tidligere ombygning) og periodehistorikken (den gamle periode gemt med meta renewed_to – uanset kilde: Booket (Cisco), egen status
+    eller PMC-status; review AFL-293-2 fund 2). Review AFL-293-4: forrige udgaves cisco_next ALENE er ikke nok – opfylder skiftet ikke
+    periodereglen (fx en ændret slutdato), er den gamle periode ikke gemt, og så bliver den gamle linje stående. Peger flere gamle på
+    samme nye, bruges ingen (intet gættes)."""
     found = collections.defaultdict(set)
-    try:
-        for inst, nx in c.execute("SELECT instance,cisco_next FROM renewal_rows WHERE minor=0 AND src='cisco' AND cisco_next LIKE '%|%|%|%'"):
-            new = cisco_next_instance({'cisco_next': nx})
-            if new and history._norm(inst):
-                found[history._norm(new)].add(str(inst).strip())
-    except sqlite3.OperationalError:
-        pass
+    for new, old in (shifted or {}).items():
+        found[new].add(old)
     try:   # efter skiftet: den nye linje bar koblingen i den forrige udgave (også når intet blev gemt i historikken)
         for inst, frm in c.execute("SELECT instance,cisco_from FROM renewal_rows WHERE minor=0 AND src='cisco' AND COALESCE(cisco_from,'')<>''"):
             if history._norm(inst):
@@ -998,10 +995,10 @@ def _link_shift(c, rows, drop, superseded):
             if new:
                 prev.setdefault(history._norm(new), []).append(r)
     except sqlite3.OperationalError:
-        return {}, {}
+        return {}, {}, {}
     if not prev:
-        return {}, {}
-    booked, edits = {}, {}
+        return {}, {}, {}
+    booked, edits, shifted = {}, {}, {}
     live = collections.defaultdict(list)
     for x in rows:
         if x['src'] == 'cisco' and not x['minor'] and id(x) not in drop:
@@ -1017,6 +1014,7 @@ def _link_shift(c, rows, drop, superseded):
         if any(not any(a is x and b is r for a, b in superseded) for x in live.get(o['ident'], ())):
             continue   # den gamle instans står stadig som en linje, der ikke er parret med den nye
         old = dict(o, renewed_to=cisco_next_instance(o), end_iso=r['end_iso'])
+        shifted[history._norm(r['instance'])] = str(o.get('instance') or '').strip()   # skiftet er gennemført (review AFL-293-4)
         if cisco_booked(o):
             booked[o['ident']] = (o['end_iso'] or '', old)
         if o.get('pmc_id') is None:
@@ -1027,7 +1025,7 @@ def _link_shift(c, rows, drop, superseded):
                 if (e.get('customer_status') or e.get('comment')) and (not per or periods.same(per, o['end_iso'])):
                     e['period'] = per or o['end_iso']
                     edits[o['ident']] = (e, old)
-    return booked, edits
+    return booked, edits, shifted
 
 
 def _pair_periods(c, rows, links=True):
@@ -1056,7 +1054,7 @@ def _pair_periods(c, rows, links=True):
     except sqlite3.OperationalError:
         pass
     # links=False: Datakontrol (#208) – Ciscos rene data, uændret af del 2
-    booked, link_edits = _link_shift(c, rows, drop, superseded) if links else ({}, {})   # #257 del 2: periodeskift til en ny instans (gemmes under den gamle)
+    booked, link_edits, shifted = _link_shift(c, rows, drop, superseded) if links else ({}, {}, {})   # #257 del 2: periodeskift til en ny instans (gemmes under den gamle)
     for r in rows:
         pv = prev.get(r['ident'])
         # Periodeskiftet registreres, uanset om den nye periode selv har en SIGNED-række (cisco_next) for endnu en periode
@@ -1075,15 +1073,16 @@ def _pair_periods(c, rows, links=True):
             pers = saved.get(old['ident'], []) + ([booked[old['ident']][0]] if old['ident'] in booked else [])
             if any(periods.same(old['end_iso'], p) for p in pers):
                 drop.add(id(old))
-        # #257 del 2 (review AFL-293-2 fund 3): Cisco har fornyet til en ny instans, den gamle række står stadig (fx EXPIRED), og
-        # koblingen er dokumenteret (forrige udgave, cisco_from eller historikken) – så er den gamle periode afsluttet og gemt under
-        # den gamle instans (Booket (Cisco), egen status eller PMC-status). Den gamle række vises ikke igen som en åben linje.
-        documented = _cisco_links(c) if links and any(n.get('_link_from') for _, n in superseded) else {}
+        # #257 del 2 (review AFL-293-2 fund 3 og AFL-293-4): Cisco har fornyet til en ny instans, den gamle række står stadig (fx
+        # EXPIRED), og periodeskiftet er gennemført (i denne ombygning, eller tidligere: forrige udgaves cisco_from eller historikken)
+        # – så er den gamle periode afsluttet og gemt (Booket (Cisco), egen status eller PMC-status via den nye linje). Den gamle
+        # række vises ikke igen. Er skiftet IKKE gennemført (fx ændret slutdato), bliver den gamle linje stående med sine værdier.
+        documented = _cisco_links(c, shifted) if links and any(n.get('_link_from') for _, n in superseded) else {}
         for old, new in superseded:
             if new.get('_link_from') and (old['ident'] in booked or old['ident'] in link_edits or
                                           history._norm(documented.get(history._norm(new['instance']), '')) == history._norm(old['instance'])):
                 drop.add(id(old))
-    return [r for r in rows if id(r) not in drop], booked, link_edits
+    return [r for r in rows if id(r) not in drop], booked, link_edits, shifted
 
 
 def rebuild(db, force=False):
@@ -1444,7 +1443,7 @@ def _rebuild(db, force):
         # #204: Ciscos SIGNED-række for næste periode lægges på linjens nuværende periode (cisco_next) og er ikke en linje for
         # sig selv. Efter periodeskiftet gemmes den gamle periode som Booket (Cisco) i periodehistorikken (_roll).
         all_rows = rows
-        rows, cisco_roll, link_edits = _pair_periods(c, rows)
+        rows, cisco_roll, link_edits, shifted = _pair_periods(c, rows)
         roll_edit.update(link_edits)   # #257 del 2: den gamle instans' egne værdier for den gamle periode -> historikken
         kept = {id(r) for r in rows}   # #204 + #207: en SIGNED-række er ingen linje og overtager ingen PMC-række
         handover = {k: v for k, v in handover.items() if id(v[0]) in kept}
@@ -1452,7 +1451,7 @@ def _rebuild(db, force):
         # koblingen er dokumenteret (parret nu, i forrige udgave af overblikket eller i periodehistorikken), og den gamle instans
         # ikke selv er en linje i overblikket. PMC-rækken for den gamle instans følger linjen via Ciscos kobling – den går forud
         # for serienummeret (#207). Dens status/kommentar hører til den gamle periode (_roll); Servicetilstand følger #207 uændret.
-        links = _cisco_links(c)
+        links = _cisco_links(c, shifted)
         live = {history._norm(r['instance']) for r in rows if r['src'] == 'cisco' and not r['minor'] and r['instance']}
         holders = collections.Counter(r['pmc_id'] for r in rows if r.get('pmc_id') is not None)
         dropped_p = {history._norm(r['instance']): r['_p'] for r in all_rows

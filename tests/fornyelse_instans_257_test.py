@@ -383,6 +383,39 @@ for old, label in ((180, 'dubletinstans peger også på den gamle'), (184, 'konk
                    (188, 'en anden række siger "Renewed To" = den nye')):
     check(not L[I(old)].get('cisco_signed') and I(old + 1) in L, f'{label}: intet Booket (Cisco), den nye er sin egen linje')
 
+print('R6 Review AFL-293-4: ændret slutdato ved skiftet – den gamle periode er ikke gemt, så den gamle linje bliver stående:')
+LATER = NEW_END + datetime.timedelta(days=60)
+win = lambda *ns: [x for x in window(END1 - datetime.timedelta(days=5), END1 + datetime.timedelta(days=5)) if x['key'] in {'I:' + I(n) for n in ns}]
+fresh([lic(200), new(201, 200)])
+L = lines(); setv(L[0], 'customer_status', 'Kunden har fravalgt'); setv(L[0], 'comment', 'Gammel note')
+SH6 = [lic(200, status='EXPIRED'), new(201, 200, status='ACTIVE', end=LATER)]
+imp(SH6, 'r6.xlsx')
+for i in range(3):
+    L = {r['instance']: r for r in lines()}
+    it = win(200, 201)
+    check(sorted(L) == [I(200), I(201)] and L[I(200)]['customer_status'] == 'Kunden har fravalgt' and L[I(200)]['comment'] == 'Gammel note'
+          and not L[I(201)].get('cisco_from') and hist() == [] and len(it) == 1 and it[0]['key'] == 'I:' + I(200) and it[0]['cat'] == 'declined',
+          f'Egen status, ombygning {i + 1}: den gamle linje med status/kommentar, intet gemt, kvartalet = Fravalgt én gang '
+          f'({sorted(L)}, {L.get(I(200), {}).get("customer_status")!r}, {hist()}, {[(x["key"], x["cat"]) for x in it]})')
+imp(SH6, 'r6b.xlsx'); L = {r['instance']: r for r in lines()}
+check(sorted(L) == [I(200), I(201)] and L[I(200)]['comment'] == 'Gammel note' and hist() == [], 'Gentagen import: samme resultat')
+fresh([lic(202), new(203, 202)])
+L = lines(); setv(L[0], 'comment', 'Booket af Cisco')
+check(L[0]['cisco_booked'], 'Afledt Booket (Cisco) før skiftet')
+imp([lic(202, status='EXPIRED'), new(203, 202, status='ACTIVE', end=LATER)], 'r6c.xlsx')
+for i in range(2):
+    L = {r['instance']: r for r in lines()}
+    check(sorted(L) == [I(202), I(203)] and L[I(202)]['comment'] == 'Booket af Cisco' and hist() == [] and not L[I(203)].get('cisco_from'),
+          f'Afledt Booket (Cisco), ombygning {i + 1}: ingen arkivering efter #204-reglen (slutdatoen passer ikke), den gamle linje bevarer kommentaren ({sorted(L)}, {hist()})')
+fresh([lic(204), new(205, 204)], [prow(1, 204, END1, 'Afventer kunden', 'PMC 204')])
+lines()
+imp([lic(204, status='EXPIRED'), new(205, 204, status='ACTIVE', end=LATER)], 'r6d.xlsx')
+for i in range(2):
+    L = {r['instance']: r for r in lines()}
+    check(sorted(L) == [I(204), I(205)] and L[I(204)]['in_pmc'] == 'instance' and L[I(204)]['customer_status'] == 'Afventer kunden'
+          and L[I(205)]['in_pmc'] == '' and not q("SELECT 1 FROM renewal_rows WHERE src='pmc'") and hist() == [],
+          f'PMC-række, ombygning {i + 1}: PMC-rækken bliver på den gamle linje med sin status, intet gemt ({[(k, v["in_pmc"]) for k, v in L.items()]}, {hist()})')
+
 print()
 print('ALLE TESTS OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

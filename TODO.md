@@ -51,6 +51,8 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - **Review AFL-293-2 (rettet):** opgradering (regelversion v16 + skemakontrol), dokumenteret kobling bevares uanset hvordan den
   gamle periode endte, den gamle EXPIRED-række vises ikke igen, Servicetilstand følger PMC-rækken via Ciscos kobling, og
   konkurrerende henvisninger forhindrer koblingen.
+- **Review AFL-293-4 (rettet):** den gamle linje fjernes kun, når periodeskiftet er gennemført efter periodereglen. Ved ændret
+  slutdato gemmes intet, og den gamle linje bliver stående med status, kommentar og PMC-række (ingen ny perioderegel).
 - **Ikke bygget:** forslag med bekræftelse, afvisning og fortryd (del 3), forsvundne linjer (#260) og delt ident (se nedenfor).
 
 ## Booket (Cisco) på ny kontrakt, sikkert periodeskift og genskabelse – #257 del 1 PR B (ejerens beslutning 2 på #255)

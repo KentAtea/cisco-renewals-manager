@@ -794,6 +794,9 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   dokumenteret af forrige udgaves `cisco_next`/`cisco_from` eller historik med meta `renewed_to` (alle kilder); en parret gammel
   række (fx EXPIRED) vises ikke igen, når koblingen er dokumenteret; Servicetilstand og reglen regnes af den PMC-række, linjen får
   via Ciscos kobling. Overblikkets regelversion er `v16`, og en tabel uden `cisco_from`/`next_n` genbruges aldrig.
+  Review AFL-293-4: kun et GENNEMFØRT periodeskift tæller som dokumentation (`_link_shift`'s `shifted`, forrige udgaves
+  `cisco_from` eller historik med `renewed_to`) – forrige udgaves `cisco_next` alene er ikke nok. Opfylder skiftet ikke
+  periodereglen (fx ændret slutdato), gemmes intet, og den gamle linje bliver stående med sine værdier.
 - **Tommarkører (#252, ejerens beslutninger 05- og 06-11-2026):** "-", "--", "–" og "N/A" (uanset store/små bogstaver, efter
   trimning) betyder et tomt felt i ALLE felter i PMC-arket og QS-filen (datoer, Debitor Nummer, KAM, Tilbuds nr., Status,
   Kommentar, Line Cancelled …). Reglen står kun i `blanks.py` (`blanks.clean`/`clean_dict`); andre markører kræver ejerens
