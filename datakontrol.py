@@ -57,6 +57,7 @@ def _overview_rows(c, rows, category):
         return rows
     probe = [{'src': 'cisco', 'minor': 0, 'contract': r['contract'] or '', 'instance': r['instance'] or '', 'end_iso': r['end'] or '',
               'category': category, 'cisco_status': r['status'] or '', '_start': r['start'] or '', 'line_key': r['line_key'] or '',
+              'service_level': r.get('service_level') or '',   # #257: parring på ny kontrakt bruger serviceniveauet
               'ident': history.ident(r['instance'], r['serial'], r['product']), '_row': r} for r in rows]
     kept, _ = renewal._pair_periods(c, probe)   # kun aflæsning – den fælles regel fra #204
     return [p['_row'] for p in kept]
@@ -80,19 +81,20 @@ def _dup_serials(c, rows, category):
     return [r for g in hit for r in g], len(hit)
 
 
-_COLS = ('rid', 'line_key', 'instance', 'serial', 'product', 'contract', 'status', 'end', 'start', 'customer', 'k', 'ik')
+_COLS = ('rid', 'line_key', 'instance', 'serial', 'product', 'contract', 'status', 'end', 'start', 'customer', 'service_level', 'k', 'ik')
 
 
 def _select(src, key, group_sql, where_extra=''):
     """SQL for kandidaterne til kontrol 1/2 fra en kilde (tabel eller underforespørgsel med kolonnerne fra _COLS-navnene)."""
-    return (f"SELECT rid,line_key,instance,serial,product,contract,status,end,start,customer,{key} AS k,{INST} AS ik FROM {src} "
+    return (f"SELECT rid,line_key,instance,serial,product,contract,status,end,start,customer,service_level,{key} AS k,{INST} AS ik FROM {src} "
             f"WHERE {where_extra}{key} IN ({group_sql})")
 
 
 def _lines_src(category):
     """Cisco-visningens linjer i seneste eksport (kun hovedlinjer med instansnummer). Læser det smalle indeks (#175)."""
     return ("(SELECT rowid AS rid,line_key,instance,serial,product,contract_id AS contract,status,end_date_iso AS end,"
-            "start_date_iso AS start,end_customer_name AS customer FROM ccwr_lines WHERE category IS NOT NULL AND category=? "
+            "start_date_iso AS start,end_customer_name AS customer,COALESCE(service_level,'') AS service_level FROM ccwr_lines "
+            "WHERE category IS NOT NULL AND category=? "
             f"AND in_latest=1 AND {NOT_MINOR} AND {INST}<>'')"), [category]
 
 
@@ -113,7 +115,7 @@ def _check12(c, src, sp, category, check):
         extra = []
         if check == 2:   # kontrol 1 grupperer på instansnummeret, så alle rækker med samme instans er allerede kandidater
             have = {r['rid'] for r in rows}
-            sql = (f"SELECT rid,line_key,instance,serial,product,contract,status,end,start,customer,'' AS k,{INST} AS ik FROM {src} "
+            sql = (f"SELECT rid,line_key,instance,serial,product,contract,status,end,start,customer,service_level,'' AS k,{INST} AS ik FROM {src} "
                    f"WHERE {INST} IN (SELECT value FROM json_each(?))")
             extra = [x for x in (dict(zip(_COLS, r)) for r in c.execute(sql, sp + [json.dumps(sorted({r['ik'] for r in rows}))]))
                      if x['rid'] not in have]
@@ -362,7 +364,8 @@ def _preview_cat(c, token, cat, incl):
                       'AND line_key NOT IN (SELECT value FROM json_each(?))', (cat, json.dumps(gone_keys))).fetchone()[0]
     partial = bool(known and n_cust < 0.5 * known)   # samme grænse som ccwr_lines._partial
     staged = (f"SELECT -rowid AS rid,'{cat}|'||line_key AS line_key,instance,serial,product,contract_id AS contract,status,"
-              f"CCWR_ISO(end_date) AS end,CCWR_ISO(start_date) AS start,end_customer_name AS customer FROM ccwr_stage "
+              f"CCWR_ISO(end_date) AS end,CCWR_ISO(start_date) AS start,end_customer_name AS customer,"
+              f"COALESCE(service_level,'') AS service_level FROM ccwr_stage "
               f"WHERE {staged_where} AND {INST}<>''")
     sp = [token, *incl]
     if partial:   # de gemte linjer, som filen ikke opdaterer, bliver stående i visningen

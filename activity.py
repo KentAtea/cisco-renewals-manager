@@ -85,6 +85,7 @@ CATALOG = {
     'ea_status': 'EA-vurdering ændret',
     'setting_changed': 'Indstilling ændret',
     'period_closed': 'Periode lukket – Cisco viser en ny periode',
+    'period_restored': 'Status/kommentar ført tilbage til linjens nuværende periode',   # #257 del 1 (krav 3)
     # v1.31.0 (#59): fornyelseskurve
     'basket_created': 'Gentegningskladde oprettet',
     'basket_updated': 'Gentegningskladde rettet',

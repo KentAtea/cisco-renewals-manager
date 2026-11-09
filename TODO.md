@@ -32,6 +32,21 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Booket (Cisco) på ny kontrakt, sikkert periodeskift og genskabelse – #257 del 1 PR B (ejerens beslutning 2 på #255)
+
+- **Beslutninger:** beslutning 2 på #255 (05–06-11-2026); kun entydig parring (#257 issuecomment-6735021221); ny værdi bliver
+  stående ved genskabelse (issuecomment-6735042112); testkrav AFL-I257-5 (genimport af identisk fil, co-term < 12 mdr.).
+- **Bygget:** `renewal._new_contract_pairs` (kaldt af `_next_pairs`): én aktuel linje, ellers samme serviceniveau, ellers intet;
+  flere rækker mod samme linje = intet. `cisco_next` = 'start|slut|kontrakt' ved ny kontrakt (`renewal.cisco_next_contract`).
+  `renewal._old_period_present` (krav 2) i både PMC- og egen-rettelse-sporet. `renewal._restore_plan`/`_restore_write` (krav 3)
+  med hændelsen `period_restored`; kun når fejlens årsag findes (en anden, ikke-parret række med senere periode, eller en nu
+  parret SIGNED-række på ny kontrakt). Datakontrol bruger samme parring (med serviceniveau).
+- **Delt ident (undersøgt efter AFL-I257-4):** `history.ident` = instansnummeret, så to samtidige kontrakter på samme instans deler
+  `renewal_edits` og `period_history`. Parringen bruger ikke ident (kontrakt, instans, serviceniveau). Periodeskiftet tjekker nu
+  den anden rækkes periode (krav 2), og genskabelsen kræver netop én linje med periodens dato. Tilbage står: uden PMC-række deler
+  to samtidige kontrakter én egen rettelse (status/kommentar) – en rettelse på den ene vises også på den anden, når periodernes
+  datoer ligger inden for 30 dage. Det er uændret fra før #257 og kræver en ny regel (nøgle pr. linje) – ikke bygget.
+
 ## Kobling af PMC-/QS-rækker på instans + serviceniveau (+ slutdato) – #257 del 1 (ejerens beslutning 08-11-2026)
 
 - **Beslutning 08-11-2026 (issuecomment-6726693411):** en PMC-/QS-række kobles til den Cisco-linje med samme instansnummer og
