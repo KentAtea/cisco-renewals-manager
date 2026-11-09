@@ -46,6 +46,7 @@ D = lambda n: T + datetime.timedelta(days=n)
 FMT = lambda d: d.strftime('%d-%b-%Y')
 CUST = 'TESTKUNDE NIVEAU A/S'
 X, Y, Z, W, V, G, U, J, L = '2570001', '2570002', '2570003', '2570004', '2570005', '2570006', '2570007', '2570008', '2570009'
+M1, M2, M3, M4 = '2570011', '2570012', '2570013', '2570014'   # review AFL-289-2: Servicetilstand fra flere PMC-rækker
 
 
 def svc(inst, level, contract, end, start=None, status='ACTIVE'):
@@ -66,6 +67,8 @@ CISCO = [
     svc(J, 'SNT', '88000013', D(90)),                                                          # J: to ens PMC-rækker
     svc(L, 'SNTP', '88000014', D(10), status='EXPIRED'), svc(L, 'SNTP', '88000014', D(375), start=D(11)),   # L: gammel + ny periode
     svc(L, 'SSSNP', '88000015', D(100)),                                                       #    og en anden kontrakt
+    svc(M1, 'SNTP', '88000016', D(110)), svc(M2, 'SNTP', '88000017', D(110)), svc(M3, 'SNTP', '88000018', D(110)),   # M: to PMC-rækker
+    svc(M4, 'SNTP', '88000019', D(120)), svc(M4, 'SSSNP', '88000020', D(120)),                   #    på samme linje
 ]
 
 
@@ -98,6 +101,15 @@ PMC = [
     prow(10, J, 'SNT', D(90), 'Tilbud sendt', 'Anden række', '10'),
     prow(11, L, 'SNTP', D(10), 'Afventer kunden', 'Kommentar L SNTP', '15'),
     prow(12, L, 'SSSNP', D(100), 'Tilbud sendt', 'Kommentar L SSSNP', '25'),
+    prow(13, M1, 'SNTP', D(110), 'Afventer kunden', 'M1 første', '5', selection=''),          # tom + Fravalgt
+    prow(14, M1, 'SNTP', D(110), '', 'M1 anden', '5', selection='Fravalgt'),
+    prow(15, M2, 'SNTP', D(110), 'Afventer kunden', 'M2 første', '5', selection='Fravalgt'),  # Fravalgt + Tilvalgt
+    prow(16, M2, 'SNTP', D(110), '', 'M2 anden', '5', selection='Tilvalgt'),
+    prow(17, M3, 'SNTP', D(110), 'Afventer kunden', 'M3 første', '5', selection='Tilvalgt'),  # omvendt rækkefølge
+    prow(18, M3, 'SNTP', D(110), '', 'M3 anden', '5', selection='Fravalgt'),
+    prow(19, M4, 'SNTP', D(120), 'Afventer kunden', 'M4 SNTP første', '5', selection=''),     # to serviceniveauer:
+    prow(20, M4, 'SNTP', D(120), '', 'M4 SNTP anden', '5', selection='Fravalgt'),             #   tom + Fravalgt på SNTP,
+    prow(21, M4, 'SSSNP', D(120), 'Tilbud sendt', 'M4 SSSNP', '5', selection='Tilvalgt'),     #   Tilvalgt på SSSNP
 ]
 
 for s in ('', '-wal', '-shm', '-journal'):
@@ -187,6 +199,25 @@ check(l2['pmc_id'] == pid(12) and l2['customer_status'] == 'Tilbud sendt', f'Den
 lh = q("SELECT period,status,comment FROM period_history WHERE key=?", 'I:' + L)
 check(lh == [(D(10).isoformat(), 'Afventer kunden', 'Kommentar L SNTP')],
       f'Den gamle periodes status står i historikken som ved ethvert periodeskift – ikke SSSNP-rækkens ({lh})')
+
+print('M  Servicetilstand fra flere PMC-rækker på samme linje (review AFL-289-2):')
+m1, m2, m3 = by(rows, M1)[0], by(rows, M2)[0], by(rows, M3)[0]
+check(m1['nav'] == navstate.FRAVALGT and m1['rule'] == 'optout' and m1['counts'] == 0,
+      f'Tom + Fravalgt -> Fravalgt, tæller ikke ({m1["nav"]!r}, {m1["rule"]!r}, {m1["counts"]})')
+check(m2['nav'] == navstate.MIXED and m2['rule'] != 'optout' and m2['counts'] == 1,
+      f'Fravalgt + Tilvalgt -> Blandet, tæller ({m2["nav"]!r}, {m2["rule"]!r}, {m2["counts"]})')
+check(m3['nav'] == navstate.MIXED and m3['rule'] != 'optout' and m3['counts'] == 1,
+      f'Omvendt rækkefølge giver samme resultat ({m3["nav"]!r}, {m3["rule"]!r}, {m3["counts"]})')
+check(m1['pmc_id'] == pid(13) and m1['comment'] == 'M1 første' and m2['pmc_id'] == pid(15) and m3['pmc_id'] == pid(17),
+      'Status, kommentar og værdi kommer fortsat fra den første række (som før)')
+m4a, m4b = by(rows, M4, 'SNTP')[0], by(rows, M4, 'SSSNP')[0]
+check(m4a['nav'] == navstate.FRAVALGT and m4a['rule'] == 'optout' and m4a['counts'] == 0
+      and m4b['nav'] == navstate.TILVALGT and m4b['rule'] != 'optout' and m4b['counts'] == 1,
+      f'To serviceniveauer holdes adskilt: SNTP Fravalgt, SSSNP Tilvalgt ({m4a["nav"]!r}/{m4a["rule"]!r}, {m4b["nav"]!r}/{m4b["rule"]!r})')
+with sqlite3.connect(DB) as c:
+    ni, ns = navstate.load(c)
+check(all(navstate.lookup(ni, ns, i, 'FOC' + i) == want for i, want in ((M1, navstate.FRAVALGT), (M2, navstate.MIXED), (M3, navstate.MIXED))),
+      'Samme resultat som navstate.load pr. instans, når instansen kun har én linje')
 
 print('Datakontrol 3 (én PMC-række koblet til flere Cisco-linjer):')
 k3 = datakontrol._data(DB, refresh=True)['pmc']['k3']

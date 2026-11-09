@@ -817,6 +817,16 @@ def card_owner(counts, starts):
     return win[0] if len(win) == 1 else None
 
 
+def _merge_states(selections):
+    """Servicetilstand for flere PMC-rækker – samme regel som navstate.load: tomme ignoreres, forskellige giver "Blandet"."""
+    st = ''
+    for sel in selections:
+        v = navstate.label(sel)
+        if v:
+            st = v if st in ('', v) else navstate.MIXED
+    return st
+
+
 def _pmc_binding(c, prow):
     """#257 del 1 (ejerens beslutning 08-11-2026): PMC-rækker med serviceniveau kobles til den ene Cisco-linje med samme
     instansnummer og serviceniveau – er der flere, den med rækkens slutdato ([D Item End Date], ellers udløbsdatoen).
@@ -873,7 +883,7 @@ def _pmc_binding(c, prow):
             u['ends'].add(str(x['end_iso'] or '')[:10])
         for u in units.values():
             by_inst[u['inst']].append(u)
-    bound, picked, free = {}, set(), {}
+    bound, picked, free, nav_line = {}, set(), {}, {}
     for r in prow:
         i = history._norm(r['instance'])
         if not i:
@@ -883,19 +893,21 @@ def _pmc_binding(c, prow):
                             lambda u: end if end in u['ends'] else '') if lv else None
         if u:
             for lk in u['keys']:
-                bound.setdefault(lk, r)
+                bound.setdefault(lk, r)   # status/kommentar/værdi: første række som hidtil
+                # Servicetilstand: ALLE rækker, der vælger samme fornyelse (review AFL-289-2, P1)
+                nav_line.setdefault(lk, []).append(r['selection'])
             picked.add(r['id'])
         else:
             free.setdefault(i, r)
-    # Servicetilstand: en koblet linje får sin egen PMC-rækkes; de øvrige linjer på en instans med koblede rækker får kun de
-    # ikke-koblede rækkers (samme sammenfletning som navstate.load). Andre instanser følger navstate.load uændret.
-    nav_line = {lk: navstate.label(r['selection']) for lk, r in bound.items()}
+    # Servicetilstand: en koblet linje får tilstanden fra de PMC-rækker, der er koblet til netop den – samme sammenfletning som
+    # navstate.load (tomme værdier ignoreres, forskellige giver "Blandet"). De øvrige linjer på en instans med koblede rækker får
+    # kun de ikke-koblede rækkers. Andre instanser følger navstate.load uændret.
+    nav_line = {lk: _merge_states(sels) for lk, sels in nav_line.items()}
     nav_inst = {history._norm(r['instance']): '' for r in bound.values()}
     for r in prow:
         i = history._norm(r['instance'])
-        v = navstate.label(r['selection']) if i in nav_inst and r['id'] not in picked else ''
-        if v:
-            nav_inst[i] = v if nav_inst[i] in ('', v) else navstate.MIXED
+        if i in nav_inst and r['id'] not in picked:
+            nav_inst[i] = _merge_states([nav_inst[i], r['selection']])
     return bound, free, {'line': nav_line, 'inst': nav_inst}
 
 
