@@ -132,7 +132,7 @@ with sync_playwright() as p:
     print('6) Sådan regnes tallene:')
     pg.click('#rnTabs [data-tab=dash]'); pg.wait_for_timeout(1500)
     dash = pg.inner_text('#rnDash')
-    check('Har Ciscos eksport en ny periode (SIGNED) på samme kontrakt og instans, tæller linjen som Booket (Cisco), uden at Status på kunden ændres. '
+    check('Har Ciscos eksport en ny periode (SIGNED) for samme instans, der starter højst 30 dage efter slutdatoen – på samme eller en ny kontrakt – tæller linjen som Booket (Cisco), uden at Status på kunden ændres. '
           'Er linjen Fravalgt, forbliver den Fravalgt. Booket (Cisco) er ikke bookingomsætning.' in dash, 'Forklaringen har den aftalte sætning')
     check(not pg.errs, f'Ingen JavaScript-fejl ({pg.errs[:2]})')
     ctx.close()

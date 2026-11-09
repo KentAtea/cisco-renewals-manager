@@ -110,6 +110,23 @@ ejerens beslutning 08-11-2026 og ligger i del 1 efter beslutningen 09-11-2026.
   anden kontrakt. Datakontrol 3 bliver mindre. En QS-linje kobles kun til netop sin Cisco-linje.
 - Overblikket bygges om én gang efter opdateringen (intet slettes). En QS-forhåndsvisning fra før opdateringen skal laves igen.
 
+**Booket (Cisco) på ny kontrakt og sikkert periodeskift (#257 del 1):** en fornyelse, som Cisco har lagt på en ny kontrakt, bliver
+nu genkendt, og status og kommentar flytter ikke længere til "↺ Tidligere", før den gamle periode faktisk er slut. Reglerne er
+ejerens beslutning 2 (#255) med præciseringerne 09-11-2026.
+
+- **Ny kontrakt:** har Cisco en SIGNED-række for samme enhed på en ny kontrakt, der starter 1–30 dage efter slutdatoen, tæller
+  linjen som **Booket (Cisco)** – præcis som på samme kontrakt. Hjælpeteksten siger "Ny kontrakt · fornyet til …", og Ciscos række
+  under linjen viser den nye kontrakts nummer. Intet skrives som status, og der kommer ingen bookinglås.
+- **Kun når det er entydigt:** har enheden flere samtidige kontrakter, parres kun den med samme serviceniveau. Er det stadig ikke
+  entydigt (eller peger flere rækker på samme linje), parres intet, og linjerne vises som i dag (Datakontrol 1).
+- **Sikkert periodeskift:** status og kommentar flyttes kun til periodehistorikken, når den gamle række er væk fra Ciscos eksport
+  eller parret med den nye. En anden række for samme enhed med en senere slutdato er ikke nok – heller ikke ved genimport af
+  samme fil.
+- **Genskabelse:** linjer, hvor status eller kommentar for tidligt blev flyttet til "↺ Tidligere", får dem tilbage – kun i tomme
+  felter (status og kommentar hver for sig). En ny værdi bliver stående. Intet slettes; historikken bevares, og hver genskabelse
+  står i aktivitetsloggen. "↺ Tidligere" viser ikke en post for samme periode som linjens nuværende.
+- Status i kvartalet tæller hver fornyelse én gang.
+
 # v1.55.2 – QS-filen: Architecture-opdelinger med samme Architecture flere gange (#253, 08-11-2026)
 **Rækker i QS-filen, der fordeler én enhed på flere Architecture-rækker, bliver nu lagt sammen til én QS-linje – også når
 samme Architecture står flere gange, og når OTRR Adjusted Renewed er forskellig.**
