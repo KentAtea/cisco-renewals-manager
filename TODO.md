@@ -32,6 +32,21 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Do Not Renew: EA-migrerede, SBP og L0SPT tæller ikke som fornyelser – #258 (ejerens beslutning 4 på #255 og 08-11-2026)
+
+- **Beslutning 4 (05–06-11-2026):** linjer, som Cisco har markeret "Do Not Renew" i "Reason for ineligibility", fordi de er flyttet
+  til en EA (fx CXEA-TOV) eller fornyes via en subscription (SBP, "brug Subscription ID Sub…"), tæller ikke længere i grundlaget,
+  men kan stadig findes ved søgning. **Tillæg 08-11-2026:** L0SPT-rækker med Related Subscription ID behandles som SBP; den
+  klassiske kontrakt på samme enhed tæller som før; L0SPT uden Related Subscription ID er uændret.
+- **Design:** AFL-I258-2 godkendt 08-11-2026 inkl. "Vis aftalen" (kun med adgang til Subscriptions).
+- **Bygget i v1.55.3:** reglen pr. linje i `recon.classify` (`recon.inelig_kind`, `recon.via_sub`; nye regel `viasub` uden for
+  `period_status.LINE_RULES` og `recon.COUNTS`), Sub-ID'erne i `renewal_rows.via_sub`, regelversion `v14`. Kun Ciscos tekst – "Do
+  Not Renew" alene, "SBP" uden "Do Not Renew" og "Migrated to EA" uden "Do Not Renew" genkendes ikke.
+- **Ikke afklaret (forelagt i PR'en):** en SBP-/L0SPT-linje tæller ikke, også når den nævnte aftale ikke findes i de importerede
+  Subscriptions-data. Mærkerne står i kolonnerne Mærker og Statuskategori, som ikke er standardkolonner (#158).
+- **Version:** v1.55.3, udviklingsstart godkendt af ejeren 09-11-2026 (AFL-I258-3). Merge, ZIP og udgivelse kræver ejerens
+  særskilte godkendelse.
+
 ## QS-filen: Architecture-opdelinger med samme Architecture flere gange – #253 (ejerens beslutning 08-11-2026)
 
 - **Baggrund:** i en rigtig QS-fil blev ingen opdelinger lagt sammen. 198 grupper fordelte én enhed, men samme Architecture stod

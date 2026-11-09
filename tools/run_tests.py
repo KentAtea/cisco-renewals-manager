@@ -92,6 +92,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('qs_185_test', [], ()),   # #185 (v1.44.0): QS-feltet Debitor Nummer gemmes som særskilt kildefelt (ikke match)   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
     ('qs_214_test', [], ()),   # #214 (v1.46.0): QS-listen – matchtilstand, Debitor Nummer som tekst, filtre, sortering, intet skrives
     ('qs_214_speed_test', [], ()),   # #214: QS-listens hastighed (50.000 opdigtede QS-linjer, egen database)
+    ('dnr_258_test', [], ()),   # #258 (v1.55.3): Do Not Renew – EA-migrerede, SBP og L0SPT med Related Subscription ID tæller ikke; samme tal overalt
     ('cisco_booked_204_test', [], ()),   # #204 (v1.45.0): Booket (Cisco) – SIGNED-række for næste periode, Fravalgt vinder, periodeskift
     ('firmaklik_213_test', [], ()),   # #213 (v1.46.0): firmaklik – tidligere perioder følger kolonnefilteret Kunde, målingerne gør ikke; sidens opbygning
     ('kundeklik_241_test', [], ()),
@@ -163,6 +164,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('home_227_ui_test', [], (S, F, B)),           # #227: Snart fredag – hver ugedag, midnat (åben side og tilbagevenden), sommer-/vintertid, begge sider, Se som, 375 px – egen tom database
     ('quote_187_ui_test', [], (S, F, B)),          # #187: tilbudslisten – sortering, kolonnefiltre, Kolonner …, massehandlinger kun på viste linjer, 375 px – egen tom database
     ('minor_sku_200_ui_test', [], (S, F, B)),      # #200: minor-linjer uden Service SKU i CCW-R-forhåndsvisningen, sikkerhedskopi før sletning, 375 px – egen tom database
+    ('dnr_258_ui_test', [], (S, F, B)),            # #258: mærkerne Under EA / Fornyes via subscription, søgebesked, Kategori, Vis aftalen (med/uden adgang), Find enhed, 375 px – egen tom database
     ('cisco_booked_204_ui_test', [], (S, F, B)),   # #204: Booket (Cisco) – mærke, SIGNED-række under hovedlinjen, Fravalgt vinder, 375 px – egen tom database
     ('firmaklik_213_ui_test', [], (S, F, B)),      # #213: klik på firmanavn – præcist firma, side 1, markering nulstilles, øvrige filtre bevares, ✕, tom tilstand, sammen med Datakontrol, tastatur, 375 px – egen tom database
     ('kundeklik_241_ui_test', [], (S, F, B)),

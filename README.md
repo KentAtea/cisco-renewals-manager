@@ -78,6 +78,26 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.55.3 – Do Not Renew: linjer, der fornyes via EA eller en subscription, tæller ikke (#258, 09-11-2026)
+**Linjer, som Cisco selv har markeret "Do Not Renew", fordi de fornyes på anden vis, tæller ikke længere som åbne fornyelser.**
+Reglerne er ejerens beslutning 4 (#255) og tillægget om L0SPT (08-11-2026). Designet er godkendt 08-11-2026 og
+udviklingsstarten 09-11-2026.
+
+- **Flyttet til en EA:** står der "Do Not Renew" og EA i Ciscos "Reason for ineligibility" (fx CXEA-TOV), er linjen **Under EA**
+  – samme kategori som de øvrige EA-linjer, og den er med i "Vis linjer under EA".
+- **Fornyes via subscription:** står der "Do Not Renew – SBP … Sub…", eller er det en L0SPT-række med Related Subscription ID, får
+  linjen mærket **"Fornyes via subscription Sub…"**. Aftalen tælles i Subscriptions som før.
+- **Separat hardwarekontrakt på samme enhed tæller som før.** L0SPT uden Related Subscription ID er uændret. Kun Ciscos egen tekst
+  bruges – "Do Not Renew" alene giver ingen ændring.
+- Tallene følger overalt: Status i kvartalet, Fornyelsesoverblikkets kort og faner, Min uge (også Kunder at tage fat i og Uden
+  serviceansvarlig), konkurrencen og Kundekartoteket.
+- **Søgning finder linjerne stadig** – også på Sub-ID'et. Rækken er grå, har mærket og grunden ("Cisco: …" / "EA-data: …") og
+  teksten "Tæller ikke med i tallene". En besked over listen forklarer det, når søgningen viser sådanne linjer. Mærkerne står i
+  kolonnerne **Mærker** og **Statuskategori** (vælg dem under Kolonner …). Mere → Kategori har "Fornyes via subscription".
+- **"Vis aftalen"** ved mærket åbner Subscriptions med søgning på Sub-ID'et (kun for dem, der må se Subscriptions). Find enhed
+  viser de samme mærker og forklaringer.
+- Status, kommentarer, historik og bookinger er uændrede. Overblikket bygges om én gang efter opdateringen (intet slettes).
+
 # v1.55.2 – QS-filen: Architecture-opdelinger med samme Architecture flere gange (#253, 08-11-2026)
 **Rækker i QS-filen, der fordeler én enhed på flere Architecture-rækker, bliver nu lagt sammen til én QS-linje – også når
 samme Architecture står flere gange, og når OTRR Adjusted Renewed er forskellig.**

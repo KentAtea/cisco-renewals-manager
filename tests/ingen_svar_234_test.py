@@ -126,7 +126,7 @@ with sqlite3.connect(db) as c:
 print('8) Overblikket bygges om én gang (regelversion):')
 with sqlite3.connect(db) as c:
     fp = renewal._fingerprint(c)
-check(fp.startswith('v13|'), f'Kontrolnøglen har regelversion v13, så et overblik fra før #234 bygges om ({fp[:4]})')
+check(int(fp.split('|')[0][1:]) >= 13, f'Kontrolnøglen har regelversion v13 eller nyere (#258: v14), så et overblik fra før #234 bygges om ({fp[:4]})')
 
 print('9) PMC-arket og EA Finder følger den fælles kategori:')
 with sqlite3.connect(db) as c:
