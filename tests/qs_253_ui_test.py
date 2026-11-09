@@ -57,11 +57,11 @@ st2, _ = call('POST', '/api/ccwr/confirm', {'token': pv.get('token'), 'filename'
 check(st == 200 and st2 == 200, f'CCW-R-eksport indlæst ({st}/{st2})')
 
 ROWS = [q(1), q(1),                                                                       # ens gentagelse (rækker 2–3)
-        q(2, Architecture='SYNTH-0', Quantity=0.55, **{'[Adjusted Opportunity]': 55}), q(2, Architecture='SYNTH-1', Quantity=0.36, **{'[Adjusted Opportunity]': 36}),
-        q(2, Architecture='SYNTH-2', Quantity=0.08, **{'[Adjusted Opportunity]': 8}), q(2, Architecture='SYNTH-3', Quantity=0.01, **{'[Adjusted Opportunity]': 1234.5}),
+        q(2, Architecture='SYNTH-0', Quantity=0.55, **{'[Adjusted Opportunity]': 55, 'OTRR Adjusted Renewed': 56}), q(2, Architecture='SYNTH-1', Quantity=0.36, **{'[Adjusted Opportunity]': 36}),
+        q(2, Architecture='SYNTH-0', Quantity=0.08, **{'[Adjusted Opportunity]': 8}), q(2, Architecture='SYNTH-3', Quantity=0.01, **{'[Adjusted Opportunity]': 1234.5}),   # v1.55.2: SYNTH-0 to gange + OTRR
         q(3, **{'Service Ansvarlig': '<b>Anna</b>'}), q(3, **{'Service Ansvarlig': ''}),     # konflikt: HTML og (tom)  (rækker 8–9)
         q(4, Architecture='SYNTH-0', Quantity='abc'), q(4, Architecture='SYNTH-1', Quantity='1e400')]   # konflikt: ikke et tal + for stort tal (rækker 10–11, P2-1)
-ROWS += [q(5, Architecture='SYNTH-0', Quantity=k) for k in range(1, 23)]                    # konflikt med 22 rækker (Vis alle 22 rækker)
+ROWS += [q(5, Architecture='SYNTH-0', Quantity=k, **{'Line Cancelled': 'Yes' if k == 1 else 'No'}) for k in range(1, 23)]   # konflikt med 22 rækker (Vis alle 22 rækker)
 ROWS += [r for n in range(6, 33) for r in (q(n, **{'Service Ansvarlig': 'Anna'}), q(n, **{'Service Ansvarlig': 'Bo'}))]   # 27 konflikter mere
 ROWS += [q(40)]
 BLOB = xlsx('Sheet1', QS_H, ROWS)
@@ -144,7 +144,8 @@ with sync_playwright() as p:
     c5 = reg.locator('[data-qs253-card]').filter(has_text='(22 rækker)').first
     check(c5.count() == 0, 'Sammenhængende rækker skrives som interval (ikke "… (22 rækker)")')
     c5 = reg.locator('[data-qs253-card]').filter(has_text='Rækkerne 12–33 i filen').first
-    check(c5.locator('tbody tr').count() == 20 and 'står 22 gange' in c5.inner_text(), 'Over 20 rækker: de første 20 vises; "står 22 gange"')
+    check(c5.locator('tbody tr').count() == 20 and 'Line Cancelled er forskellig.' in c5.inner_text() and 'gange' not in c5.inner_text(),
+          'Over 20 rækker: de første 20 vises; årsagen Line Cancelled (ingen "står N gange", v1.55.2)')
     c5.locator('[data-qs253-all]').click(); pg.wait_for_timeout(100)
     check(c5.locator('tbody tr').count() == 22 and c5.locator('[data-qs253-all]').count() == 0, '"Vis alle 22 rækker" viser alle rækker')
     more = reg.locator('[data-qs253-more]')
@@ -161,6 +162,8 @@ with sync_playwright() as p:
     foot = sc.locator('tfoot').inner_text()
     check('QS-linjen · sum af 4 rækker' in foot and '1,00' in foot and '1.333,5' in foot, f'Sumrækken: 1,00 og 1.333,5 ({foot!r})')
     check('0,55' in tx and 'SYNTH-3' in tx and 'Delrækkerne gemmes uændret' in tx, 'Delrækkerne med dansk komma og teksten om, at de gemmes')
+    check('OTRR Adjusted Renewed' in tx and '56' in tx and 'lægges ikke sammen' in foot and 'gange' not in tx and 'Hvorfor' not in tx,
+          'v1.55.2: samme Architecture to gange er en opdeling; OTRR vises pr. række og "lægges ikke sammen" i sumrækken')
     pg.locator('#qs253 [data-qs253-toggle="same"]').click(); pg.wait_for_timeout(100)
     check('2 og 3' in pg.inner_text('#qs253-same') and '1 QS-linje' in pg.inner_text('#qs253-same'), 'Ens gentagelser: enkel tabel med "1 QS-linje"')
     pg.screenshot(path='shots/qs_253_preview.png', full_page=True)
@@ -206,7 +209,7 @@ with sync_playwright() as p:
     pg.click('#qsCancel')
 
     print('7) QS-listen (PR 2, designspec afsnit 8): samlet linje, delrækker, sum, tidligere importer, kolonnen Delrækker, 375 px:')
-    SPL = lambda q0: [q(2, Architecture='SYNTH-0', Quantity=q0, **{'[Adjusted Opportunity]': 55}), q(2, Architecture='SYNTH-1', Quantity=0.36, **{'[Adjusted Opportunity]': 36}),
+    SPL = lambda q0: [q(2, Architecture='SYNTH-0', Quantity=q0, **{'[Adjusted Opportunity]': 55, 'OTRR Adjusted Renewed': 651}), q(2, Architecture='SYNTH-1', Quantity=0.36, **{'[Adjusted Opportunity]': 36}),
                       q(2, Architecture='SYNTH-2', Quantity=0.08, **{'[Adjusted Opportunity]': 8}), q(2, Architecture='SYNTH-3', Quantity=0.01, **{'[Adjusted Opportunity]': 1234.5}), q(40)]
     for q0, name in ((0.47, 'QS_A.xlsx'), (0.55, 'QS_B.xlsx')):   # to importer: den anden er den seneste (summen 1,00)
         st, pv2 = call('POST', '/api/pmc/import', headers={'X-Filename': name}, body=xlsx('Sheet1', QS_H, SPL(q0)), profile=ADMIN)
@@ -236,6 +239,7 @@ with sync_playwright() as p:
     check(panel.locator('table').first.locator('tbody tr').count() == 4 and '0,55' in pt and '1.234,5' in pt and 'SYNTH-3' in pt, 'Delrækkerne med dansk komma og tusindtalspunktum')
     foot = panel.locator('tfoot').first.inner_text()
     check('Sum på QS-linjen' in foot and '1,00' in foot and '1.333,5' in foot, f'Sumrækken "Sum på QS-linjen" ({foot!r})')
+    check('OTRR Adjusted Renewed' in pt and '651' in pt and 'Lægges ikke sammen' in foot, 'v1.55.2: delrækkernes OTRR vises; sumrækken siger "Lægges ikke sammen"')
     check('Tidligere QS-importer: 1' in pt and panel.locator('[data-qs-earlier-box]').is_hidden(), 'Tidligere importer: 1 (skjult indtil Vis)')
     eb = panel.locator('[data-qs-earlier]'); eb.click(); pg.wait_for_timeout(100)
     ebox = panel.locator('[data-qs-earlier-box]')

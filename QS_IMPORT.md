@@ -99,16 +99,17 @@ og bedste række.
   med samme enhed (instansnummer, ellers serienummer + produkt) og samme [D Item End Date]. Datoer sammenlignes som
   datoer (2027-01-31 = 31-01-2027). Gruppenøglen og den gemte linjes nøgle er uændrede. Tre slags (`qs.groups`):
   - **Ens gentagelse:** alle felter ens → tælles som én QS-linje.
-  - **Architecture-opdeling:** kun Architecture, Quantity og [Adjusted Opportunity] er forskellige (listen står ét sted:
-    `qs.SPLIT_VARY`), hver række har sin egen udfyldte Architecture, og Quantity/[Adjusted Opportunity] kan læses som
-    tal → én samlet QS-linje. Quantity og [Adjusted Opportunity] er summen af delrækkerne (eksakte decimaltal; antal
+  - **Architecture-opdeling:** kun Architecture, Quantity, [Adjusted Opportunity] og OTRR Adjusted Renewed er forskellige
+    (listen står ét sted: `qs.SPLIT_VARY`), hver række har en udfyldt Architecture – samme Architecture må stå flere gange
+    (v1.55.2, ejerens beslutning 08-11-2026) – og Quantity/[Adjusted Opportunity] kan læses som tal → én samlet QS-linje. Quantity og [Adjusted Opportunity] er summen af delrækkerne (eksakte decimaltal; antal
     decimaler = den delrække med flest; regnet med egen præcision, så intet afrundes). Architecture sættes ikke på den
-    samlede linje (ingen række vælges). Delrækkerne gemmes uændret i `qs_line_parts`.
+    samlede linje (ingen række vælges). OTRR Adjusted Renewed lægges ikke sammen: den samlede linje får en tom værdi (som
+    overskriver intet gemt), og hver delrække beholder sin egen (`qs.SPLIT_KEEP`). Delrækkerne gemmes uændret i `qs_line_parts`.
     Teknisk grænse (`qs.NUM_DIGITS`, review AFL-268-2): et tal med flere end 30 cifre før eller efter kommaet (fx 1e400)
     lægges ikke sammen – gruppen bliver en konflikt med årsagen "… er for stort eller har for mange decimaler …", og resten
     af filen behandles som normalt.
   - **Konflikt:** alt andet (fx forskellig TableName, ansvarlig, KAM, Servicetilstand, tilbudsnr., startdato,
-    [N Item End Date], fornyelsesstatus eller debitornummer, samme Architecture flere gange, tom Architecture, eller et
+    [N Item End Date], fornyelsesstatus, Line Cancelled, Status eller debitornummer, tom Architecture, eller et
     antal/beløb, der ikke kan læses som tal eller er uden for grænsen). Gruppen gemmes ikke og giver ingen ansvarlig eller KAM. Forhåndsvisningen
     viser rækkenumrene, nøglen, årsagen og kun de felter, der er forskellige.
   - At Quantity summerer til 1, beviser intet og bruges ikke som kontrol (R3). PYRR og FYRR med hver sin slutdato er to
@@ -167,7 +168,7 @@ Indtil da er PMC-arket det eneste, der kan gøre en linje Fravalgt.
   - `qs_field_log`: feltændringer mellem importer
   - `qs_stage`: midlertidig forhåndsvisning, slettes efter 2 timer
   - `qs_line_parts` (#253): delrækkerne i en Architecture-opdeling pr. import (filens rækkenummer, Architecture,
-    Quantity, [Adjusted Opportunity], TableName), koblet til den samlede linje. Summen regnes altid kun af delrækkerne
+    Quantity, [Adjusted Opportunity], OTRR Adjusted Renewed (fra v1.55.2, kolonnen tilføjes i `qs._setup`), TableName), koblet til den samlede linje. Summen regnes altid kun af delrækkerne
     i den nyeste fil – aldrig oven i en tidligere import (R5). En ændret sum logges som en almindelig feltændring.
 - **Kan ikke slettes:** `qs_lines`, `qs_imports`, `qs_field_log` og `qs_line_parts` beskyttes af databasetriggere.
   `qs_field_log` og `qs_line_parts` kan heller ikke ændres.

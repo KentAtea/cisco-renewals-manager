@@ -100,8 +100,8 @@ ISO, DMY = END.isoformat(), END.strftime('%d-%m-%Y')
 ROWS = [
     q(1), q(1),                                                                          # 1 helt ens -> ens gentagelse
     q(2, arch='SYNTH-0'), q(2, arch='SYNTH-1'),                                            # 2 kun Architecture -> opdeling
-    q(3, qty=1), q(3, qty=2),                                                              # 3 kun Quantity -> konflikt (Architecture 2 gange)
-    q(4, adj=100), q(4, adj=150),                                                          # 4 kun beløb -> konflikt
+    q(3, qty=1), q(3, qty=2),                                                              # 3 kun Quantity (samme Architecture 2 gange) -> opdeling (v1.55.2)
+    q(4, adj=100), q(4, adj=150),                                                          # 4 kun beløb (samme Architecture 2 gange) -> opdeling (v1.55.2)
     q(5, arch='SYNTH-0', qty=0.55, adj=55), q(5, arch='SYNTH-1', qty=0.36, adj=36),        # 5 fire delrækker -> summen 1,00 / 100
     q(5, arch='SYNTH-2', qty=0.08, adj=8), q(5, arch='SYNTH-3', qty=0.01, adj=1),
     q(6, begin=xd(END - datetime.timedelta(days=365))), q(6, begin=xd(END - datetime.timedelta(days=300))),   # 6 kun startdato
@@ -129,7 +129,7 @@ gs = qs.groups(recs)
 kind_of = {}
 for g in gs:
     kind_of.setdefault(g['recs'][0]['instance'], []).append(g['kind'])
-exp = {1: ['same'], 2: ['split'], 3: ['conflict'], 4: ['conflict'], 5: ['split'], 6: ['conflict'], 7: ['conflict'], 8: ['conflict'],
+exp = {1: ['same'], 2: ['split'], 3: ['split'], 4: ['split'], 5: ['split'], 6: ['conflict'], 7: ['conflict'], 8: ['conflict'],
        9: ['conflict'], 10: ['single', 'single'], 11: ['single', 'single'], 12: ['same'], 13: ['conflict'], 14: ['split', 'split'],
        15: ['conflict'], 16: ['conflict'], 17: ['split'], 18: ['conflict'], 19: ['single'], 20: ['single']}
 for n, k in exp.items():
@@ -140,16 +140,16 @@ p = preview(BLOB)
 C = p['counts']
 check(C['rows'] == len(ROWS), f"Rækker i filen = {len(ROWS)} ({C['rows']})")
 check((C['same_rows'], C['same_groups']) == (4, 2), f"Ens gentagelser: 4 rækker i 2 grupper ({C['same_rows']}, {C['same_groups']})")
-check((C['split_rows'], C['split_groups']) == (12, 5), f"Opdelinger: 12 rækker i 5 grupper ({C['split_rows']}, {C['split_groups']})")
-check((C['conflict_rows'], C['conflict_groups']) == (20, 10), f"Konflikter: 20 rækker i 10 grupper ({C['conflict_rows']}, {C['conflict_groups']})")
+check((C['split_rows'], C['split_groups']) == (16, 7), f"Opdelinger: 16 rækker i 7 grupper ({C['split_rows']}, {C['split_groups']})")
+check((C['conflict_rows'], C['conflict_groups']) == (16, 8), f"Konflikter: 16 rækker i 8 grupper ({C['conflict_rows']}, {C['conflict_groups']})")
 check(C['single_rows'] == 6, f"Enkeltstående rækker: 6 ({C['single_rows']})")
 check(C['rows'] == C['single_rows'] + C['same_rows'] + C['split_rows'] + C['conflict_rows'], 'Rækker = enkeltstående + rækkerne i de tre slags grupper')
 lines = C['single_rows'] + C['same_groups'] + C['split_groups']
-check(lines == C['new'] + C['changed'] + C['unchanged'] == 13, f"QS-linjer = enkeltstående + ens + opdelinger = nye + ændrede + uændrede = 13 ({lines})")
+check(lines == C['new'] + C['changed'] + C['unchanged'] == 15, f"QS-linjer = enkeltstående + ens + opdelinger = nye + ændrede + uændrede = 15 ({lines})")
 check(C['duplicate_rows'] == C['conflict_rows'] and C['duplicate_same'] == C['same_rows'] - C['same_groups'],
       'De ældre tal (duplicate_rows/duplicate_same) beregnes som før (konfliktrækker / ekstra ens rækker)')
 check('duplicates' not in p and set(p['groups']) == {'same', 'split', 'conflict'}, 'Forhåndsvisningen sender gruppekort af de tre slags')
-check(p['groups']['conflict']['total'] == 10 and len(p['groups']['conflict']['items']) == 10, 'Første side har alle 10 konfliktgrupper')
+check(p['groups']['conflict']['total'] == 8 and len(p['groups']['conflict']['items']) == 8, 'Første side har alle 8 konfliktgrupper')
 
 print('3) Konfliktgrupper (#254): rækkenumre, nøgle, kun de forskellige felter og årsager:')
 conf = all_cards(p, 'conflict')
@@ -159,13 +159,13 @@ check(c9 and [f['key'] for f in c9['fields']] == ['owner'], f"Ansvarlig: kun fel
 check(c9 and c9['why'] == ['Service Ansvarlig er forskellig.'] and c9['fields'][0]['reason'], 'Ansvarlig: årsagen og mærket Årsag')
 check(c9 and c9['key'] == {'instance': INST(9), 'serial': SER(9), 'product': PROD, 'end': ISO, 'table': 'FYRR'}, f"Nøglelinjen ({c9 and c9['key']})")
 check(c9 and c9['customer'] == 'TESTKUNDE ALFA A/S', 'Kunde i QS (kun til genkendelse)')
-c3 = card_for(conf, INST(3))
-check(c3 and c3['why'] == ['Architecture SYNTH-0 står 2 gange med forskellige værdier.'] and [f['key'] for f in c3['fields']] == ['architecture', 'quantity'],
-      f"Kun Quantity: 'Architecture SYNTH-0 står 2 gange …' ({c3 and c3['why']}, {c3 and [f['key'] for f in c3['fields']]})")
-check(c3 and all(x.get('twice') == 2 for x in c3['cells']), '"står 2 gange" ved hver række')
-check(c3 and c3['cells'][0]['n']['quantity'] == '1' and c3['cells'][1]['n']['quantity'] == '2', 'Tal sendes som decimaltal (vises med dansk komma)')
-c4 = card_for(conf, INST(4))
-check(c4 and [f['key'] for f in c4['fields']] == ['architecture', 'adj_opportunity'], 'Kun beløb: Architecture og [Adjusted Opportunity] vises')
+check(card_for(conf, INST(3)) is None and card_for(conf, INST(4)) is None, 'v1.55.2: samme Architecture 2 gange (kun Quantity/beløb) er ikke en konflikt')
+c4x = card_for(all_cards(p, 'split'), INST(3))
+check(c4x and 'why' not in c4x and c4x['sum'] == {'quantity': '3', 'adj_opportunity': '200'} and not any('twice' in x for x in c4x['cells']),
+      f"Kun Quantity med samme Architecture: opdeling med summen 3 og 200, ingen 'står 2 gange' ({c4x and c4x.get('sum')})")
+check(c4x and c4x['cells'][0]['n']['quantity'] == '1' and c4x['cells'][1]['n']['quantity'] == '2', 'Tal sendes som decimaltal (vises med dansk komma)')
+c4 = card_for(all_cards(p, 'split'), INST(4))
+check(c4 and c4['sum'] == {'quantity': '2', 'adj_opportunity': '250'}, f"Kun beløb med samme Architecture: opdeling 2 og 250 ({c4 and c4.get('sum')})")
 for n, fld in ((6, 'begin_date'), (7, 'renewal_status'), (8, 'n_item_end')):
     cc = card_for(conf, INST(n))
     check(cc and [f['key'] for f in cc['fields']] == [fld] and cc['why'] == [qs.HEADERS[fld] + ' er forskellig.'], f'Enhed {n}: {qs.HEADERS[fld]} er forskellig')
@@ -234,12 +234,12 @@ except ValueError: check(True, 'Ukendt slags afvises')
 print('7) Gem: tal = forhåndsvisningen, samlede linjer og delrækker (R4):')
 res = qs.confirm(db, p['token'], 'Anna')
 check({k: res['counts'][k] for k in qs.COUNT_KEYS} == {k: C.get(k, 0) for k in qs.COUNT_KEYS}, 'Tallene efter Gem = forhåndsvisningen')
-check(ncount('SELECT COUNT(*) FROM qs_lines') == 13, f"13 QS-linjer gemt ({ncount('SELECT COUNT(*) FROM qs_lines')})")
+check(ncount('SELECT COUNT(*) FROM qs_lines') == 15, f"15 QS-linjer gemt ({ncount('SELECT COUNT(*) FROM qs_lines')})")
 with sqlite3.connect(db) as c:
     l5 = c.execute('SELECT id,quantity,adj_opportunity,architecture,row_number,last_import FROM qs_lines WHERE instance=?', (INST(5),)).fetchall()
     parts5 = c.execute('SELECT import_id,row_number,architecture,quantity,adj_opportunity,source_table FROM qs_line_parts WHERE line_id=? ORDER BY row_number', (l5[0][0],)).fetchall()
     l14 = c.execute('SELECT end_iso,quantity,adj_opportunity,source_table,match_state FROM qs_lines WHERE instance=? ORDER BY end_iso', (INST(14),)).fetchall()
-    conf_saved = c.execute('SELECT COUNT(*) FROM qs_lines WHERE instance IN (?,?,?,?)', (INST(3), INST(9), INST(13), INST(16))).fetchone()[0]
+    conf_saved = c.execute('SELECT COUNT(*) FROM qs_lines WHERE instance IN (?,?,?,?)', (INST(6), INST(9), INST(13), INST(16))).fetchone()[0]
 check(len(l5) == 1 and l5[0][1:5] == ('1.00', '100', '', 10), f"Én samlet linje: Quantity 1.00, beløb 100, ingen Architecture valgt ({l5})")
 check(parts5 == [(l5[0][5], 10, 'SYNTH-0', '0.55', '55', 'FYRR'), (l5[0][5], 11, 'SYNTH-1', '0.36', '36', 'FYRR'),
                  (l5[0][5], 12, 'SYNTH-2', '0.08', '8', 'FYRR'), (l5[0][5], 13, 'SYNTH-3', '0.01', '1', 'FYRR')],
@@ -247,7 +247,7 @@ check(parts5 == [(l5[0][5], 10, 'SYNTH-0', '0.55', '55', 'FYRR'), (l5[0][5], 11,
 check([x[1:4] for x in l14] == [('1.0', '100', 'PYRR'), ('1.00', '100', 'FYRR')] and [x[4] for x in l14] == ['period_other', 'matched'],
       f'PYRR og FYRR: to linjer med hver sin sum; FYRR sikkert matchet, PYRR anden fornyelsesperiode ({l14})')
 check(conf_saved == 0, 'Konfliktgrupper gemmes ikke')
-check(ncount('SELECT COUNT(*) FROM qs_line_parts') == 12, 'Kun opdelingernes 12 delrækker er gemt')
+check(ncount('SELECT COUNT(*) FROM qs_line_parts') == 16, 'Kun opdelingernes 16 delrækker er gemt')
 try:
     with sqlite3.connect(db) as c: c.execute('DELETE FROM qs_line_parts')
     check(False, 'Delrækker kan ikke slettes')

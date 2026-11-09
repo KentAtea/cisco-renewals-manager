@@ -108,9 +108,15 @@ COUNT_KEYS = ('rows', 'new', 'changed', 'unchanged', 'matched', 'unmatched', 'am
 # #253 (R2.2, designspec 6.4): de ENESTE felter, der må være forskellige i en Architecture-opdeling. Listen står kun her.
 # Besvarer ejeren senere spørgsmålet om flere felter (fx Look-Up Customer Name), tilføjes de her – så flytter grupper
 # mellem "Architecture-opdeling" og "Konflikt", og intet andet ændres.
-SPLIT_VARY = ('architecture', 'quantity', 'adj_opportunity')
+# v1.55.2 (ejerens beslutning 08-11-2026, #253 issuecomment-6726429722): samme Architecture må stå flere gange, og
+# OTRR Adjusted Renewed må være forskellig. OTRR lægges IKKE sammen – den står kun på delrækkerne (SPLIT_KEEP).
+SPLIT_VARY = ('architecture', 'quantity', 'adj_opportunity', 'otrr_adjusted')
 # … og de felter, der lægges sammen på den samlede linje (R2.2/R3). Andre beløbsfelter summeres ikke.
 SPLIT_SUM = ('quantity', 'adj_opportunity')
+# … og de felter, der kun står på delrækkerne: den samlede linje får en tom værdi (en tom værdi overskriver intet gemt).
+SPLIT_KEEP = ('architecture', 'otrr_adjusted')
+# Felterne pr. delrække (gemmes i qs_line_parts og vises i QS-listen).
+PART_FIELDS = ('row_number', 'architecture', 'quantity', 'adj_opportunity', 'otrr_adjusted', 'source_table')
 GROUP_KINDS = ('same', 'split', 'conflict')
 GROUP_ROWS = 20   # rækker pr. gruppekort i svaret, før "Vis alle N rækker" (designspec 5.9) – svaret har altid alle rækker
 
@@ -127,7 +133,7 @@ STALE_MSG = ('Data er ændret, siden forhåndsvisningen blev lavet (fx en ny CCW
 # forhåndsvisning, der er regnet med PRÆCIS de samme regler (grupper, sum, Excel-rest kun for talceller via `_xnum`).
 # En forhåndsvisning uden markøren eller med en anden markør (lavet af en ældre udgave af programmet) afvises – intet gemmes.
 # Tæl CALC op, hver gang en regel ændres, der kan give andre tal i forhåndsvisningen end ved Gem.
-CALC = 'qs-groups-4'   # #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
+CALC = 'qs-groups-5'   # v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
 OLD_CALC_MSG = ('Forhåndsvisningen er lavet med en ældre udgave af programmet og kan derfor give andre tal end dem, der blev vist. '
                 'Intet er gemt. Indlæs QS-filen igen for at få en ny forhåndsvisning.')
 
@@ -173,6 +179,9 @@ def _setup(c):
     # Kun tilføjelse – summen på linjen regnes altid af delrækkerne i den NYESTE fil (R5), aldrig oven i en tidligere import.
     c.execute('CREATE TABLE IF NOT EXISTS qs_line_parts (id INTEGER PRIMARY KEY, line_id INTEGER, import_id INTEGER, row_number INTEGER, '
               'architecture TEXT, quantity TEXT, adj_opportunity TEXT, source_table TEXT)')
+    # v1.55.2: delrækkens OTRR Adjusted Renewed (lægges ikke sammen). Kun tilføjelse – ældre delrækker får en tom værdi.
+    if 'otrr_adjusted' not in {r[1] for r in c.execute('PRAGMA table_info(qs_line_parts)')}:
+        c.execute('ALTER TABLE qs_line_parts ADD COLUMN otrr_adjusted TEXT')
     c.execute('CREATE INDEX IF NOT EXISTS qs_line_parts_line ON qs_line_parts(line_id, import_id)')
     c.execute("CREATE TRIGGER IF NOT EXISTS qs_line_parts_no_delete BEFORE DELETE ON qs_line_parts BEGIN SELECT RAISE(ABORT,'QS-delrækker kan ikke slettes'); END")
     c.execute("CREATE TRIGGER IF NOT EXISTS qs_line_parts_no_update BEFORE UPDATE ON qs_line_parts BEGIN SELECT RAISE(ABORT,'QS-delrækker kan ikke ændres'); END")
@@ -547,8 +556,9 @@ def _pmc_info(c):
 # En gruppe = rækker med samme enhed (instansnummer, ellers serienummer + produkt) og samme [D Item End Date] – samme
 # nøgle som uid_of (R1, uændret). Grupper med flere rækker er én af tre slags (R2):
 #   same     – ens gentagelse: alle felter ens (datoer sammenlignet som datoer) -> én QS-linje (som før),
-#   split    – Architecture-opdeling: kun felterne i SPLIT_VARY er forskellige, hver Architecture står præcis én gang,
-#              og Quantity/[Adjusted Opportunity] kan læses som tal -> én samlet QS-linje med summen (delrækkerne gemmes),
+#   split    – Architecture-opdeling: kun felterne i SPLIT_VARY er forskellige (samme Architecture må stå flere gange, v1.55.2),
+#              ingen Architecture er tom, og Quantity/[Adjusted Opportunity] kan læses som tal -> én samlet QS-linje med
+#              summen (delrækkerne gemmes; OTRR Adjusted Renewed lægges ikke sammen og står kun på delrækkerne),
 #   conflict – alt andet -> gemmes ikke (som før) og vises med de felter, der er forskellige (#254).
 # Grupperingen afhænger kun af filen – ikke af databasen – så forhåndsvisning, "Vis 25 grupper mere" og Gem giver det samme.
 
@@ -644,15 +654,11 @@ def _judge(recs):
         if 'source_table' in other and {str(r['source_table']).strip().upper() for r in recs} == {'PYRR', 'FYRR'}:
             why.append(('PYRR og FYRR har samme slutdato.', ['source_table']))
         return 'conflict', diff, why, marked
-    # Kun SPLIT_VARY er forskellige: en opdeling kræver, at hver række har sin egen Architecture …
+    # Kun SPLIT_VARY er forskellige: en opdeling kræver, at hver række har en Architecture (samme Architecture må stå
+    # flere gange – v1.55.2) …
     empty = [r['row_number'] for r in recs if not str(r['architecture']).strip()]
     if empty:
         why.append((f'Architecture er tom i {_rows_txt(empty)}.', ['architecture']))
-    seen = collections.Counter(str(r['architecture']).strip() for r in recs if str(r['architecture']).strip())
-    for a, n in seen.items():
-        if n > 1:
-            same = len({json.dumps([_cmp_val(f, r[f]) for f in FIELDS]) for r in recs if str(r['architecture']).strip() == a}) == 1
-            why.append((f'Architecture {a} står {n} gange' + ('.' if same else ' med forskellige værdier.'), ['architecture']))
     # … og at antal og beløb kan lægges sammen (R3). Er feltet tomt i alle rækker, er der intet at lægge sammen.
     for f in SPLIT_SUM:
         vals = [r[f] for r in recs]
@@ -690,7 +696,8 @@ def groups(records):
         elif kind == 'split':
             rec = dict(recs[0])
             rec.pop('_xnum', None)   # markøren hører til delrækkerne, ikke den samlede linje
-            rec['architecture'] = ''   # ingen række vælges: Architecture står på delrækkerne (en tom værdi overskriver intet)
+            for f in SPLIT_KEEP:   # ingen række vælges: Architecture og OTRR står på delrækkerne (en tom værdi overskriver intet)
+                rec[f] = ''
             try:
                 for f in SPLIT_SUM:
                     rec[f] = _sum([r[f] for r in recs], [f in (r.get('_xnum') or ()) for r in recs]) if any(str(r[f]).strip() for r in recs) else ''
@@ -701,8 +708,7 @@ def groups(records):
                 out.append(g)
                 continue
             g['rec'] = rec
-            g['parts'] = [{'row_number': r['row_number'], 'architecture': r['architecture'], 'quantity': r['quantity'],
-                           'adj_opportunity': r['adj_opportunity'], 'source_table': r['source_table']} for r in recs]
+            g['parts'] = [{f: r.get(f, '') for f in PART_FIELDS} for r in recs]
         out.append(g)
     return out
 
@@ -741,7 +747,9 @@ def _card(g, colpos):
     if g['kind'] == 'same':
         return out
     other = sorted([f for f in g['diff'] if f not in SPLIT_VARY], key=lambda f: colpos.get(f, 9999))
-    shown = list(SPLIT_VARY) if g['kind'] == 'split' else other + [f for f in SPLIT_VARY if f in g['diff'] or f in g['marked']]
+    # v1.55.2: OTRR Adjusted Renewed vises i en opdeling kun, når den er udfyldt i en af rækkerne (den lægges ikke sammen)
+    split_shown = [f for f in SPLIT_VARY if f not in SPLIT_KEEP or f == 'architecture' or any(str(r[f] or '').strip() for r in recs)]
+    shown = split_shown if g['kind'] == 'split' else other + [f for f in SPLIT_VARY if f in g['diff'] or f in g['marked']]
     twice = collections.Counter(str(r['architecture']).strip() for r in recs)
     out['fields'] = [{'key': f, 'label': HEADERS[f], 'reason': f in g['marked'], 'num': f in SPLIT_SUM} for f in shown]
     out['cells'] = []
@@ -1002,9 +1010,8 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
                 c.executemany('INSERT INTO qs_field_log(line_id,import_id,field,old,new,changed) VALUES(?,?,?,?,?,?)',
                               [(p['old_id'], iid, f, o, nv, now) for f, o, nv in p['changes']])
             if p['parts']:   # #253 (R4): delrækkerne fra denne fil, uændret, koblet til den samlede linje
-                c.executemany('INSERT INTO qs_line_parts(line_id,import_id,row_number,architecture,quantity,adj_opportunity,source_table) '
-                              'VALUES(?,?,?,?,?,?,?)', [(lid, iid, x['row_number'], x['architecture'], x['quantity'], x['adj_opportunity'],
-                                                          x['source_table']) for x in p['parts']])
+                c.executemany(f'INSERT INTO qs_line_parts(line_id,import_id,{",".join(PART_FIELDS)}) VALUES(?,?,{",".join("?" * len(PART_FIELDS))})',
+                              [(lid, iid) + tuple(x.get(f, '') for f in PART_FIELDS) for x in p['parts']])
             n += 1
             if _fail_after is not None and n >= _fail_after:
                 raise RuntimeError('Testfejl midt i QS-importen')
@@ -1384,18 +1391,23 @@ def line_parts(db, qs_id):
         line = c.execute('SELECT id,last_import,quantity,adj_opportunity FROM qs_lines WHERE id=?', (qs_id,)).fetchone()
         if not line:
             raise ValueError('Ukendt QS-linje')
-        try:
-            parts = c.execute('SELECT p.import_id,i.filename,i.imported,p.row_number,p.architecture,p.quantity,p.adj_opportunity,'
-                              'p.source_table FROM qs_line_parts p LEFT JOIN qs_imports i ON i.id=p.import_id WHERE p.line_id=? '
-                              'ORDER BY p.import_id DESC, p.row_number', (qs_id,)).fetchall()
-        except sqlite3.OperationalError:
-            parts = []
+        parts = []
+        # v1.55.2: en database fra før kolonnen otrr_adjusted (skrivebeskyttet – `_setup` har ikke kørt) læses uden den
+        for otrr in ('p.otrr_adjusted', "''"):
+            try:
+                parts = c.execute('SELECT p.import_id,i.filename,i.imported,p.row_number,p.architecture,p.quantity,p.adj_opportunity,'
+                                  f'p.source_table,{otrr} FROM qs_line_parts p LEFT JOIN qs_imports i ON i.id=p.import_id WHERE p.line_id=? '
+                                  'ORDER BY p.import_id DESC, p.row_number', (qs_id,)).fetchall()
+                break
+            except sqlite3.OperationalError:
+                continue
     finally:
         c.close()
     by = collections.OrderedDict()
-    for iid, fn, when, rn, arch, qty, adj, tbl in parts:
+    for iid, fn, when, rn, arch, qty, adj, tbl, otrr in parts:
         g = by.setdefault(iid, {'import': {'id': iid, 'filename': fn or '', 'imported': when or ''}, 'parts': []})
-        g['parts'].append({'row': rn, 'architecture': arch or '', 'quantity': qty or '', 'adj_opportunity': adj or '', 'source_table': tbl or ''})
+        g['parts'].append({'row': rn, 'architecture': arch or '', 'quantity': qty or '', 'adj_opportunity': adj or '',
+                           'otrr_adjusted': otrr or '', 'source_table': tbl or ''})
     cur = by.pop(line[1], None)
     return {'id': line[0], 'current': cur, 'sum': {'quantity': blanks.clean(line[2] or ''), 'adj_opportunity': blanks.clean(line[3] or '')},
             'earlier': list(by.values())}
