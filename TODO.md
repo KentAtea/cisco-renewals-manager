@@ -32,6 +32,20 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Kobling af PMC-/QS-rækker på instans + serviceniveau (+ slutdato) – #257 del 1 (ejerens beslutning 08-11-2026)
+
+- **Beslutning 08-11-2026 (issuecomment-6726693411):** en PMC-/QS-række kobles til den Cisco-linje med samme instansnummer og
+  serviceniveau; er der flere, bruges slutdatoen; stadig flere eller ingen = usikker (som i dag) – intet gættes. Uden serviceniveau
+  gælder den hidtidige regel. #207 og #252 uændret. **09-11-2026:** reglen ligger i #257 del 1 (v1.55.3, PR A).
+- **Bygget (PR A):** reglen står kun i `level_link.pick` og bruges af `renewal._pmc_binding` (PMC-koblingen og Servicetilstand pr.
+  linje via `navstate.lookup_line`) og `qs.classify` (QS-matchet peger på Cisco-linjens `line_key`). En SIGNED-række, der lægges på
+  en anden linje (#204, `renewal._next_pairs`), kan ikke få PMC-rækken. Regelversion `v15`, `qs.CALC` = `qs-groups-6`.
+- **Tolkning af "usikker (som i dag)":** giver reglen intet entydigt valg, bruges præcis den hidtidige regel – PMC-rækken følger
+  instansnummeret til de linjer, der ikke har fået en koblet række (Datakontrol 3 viser det), og QS er matchet ved én Cisco-linje og
+  "Kræver afklaring" ved flere. Dermed mister ingen linje en kobling, den har i dag.
+- **Ikke ændret (instansniveau som før):** `navstate.lookup` i Find enhed, KAM-pakken, EA Finder og QS' sammenligning af
+  Servicetilstand; `qs.line_info`/`qs.kam_map` slår stadig op på ident.
+
 ## Do Not Renew: EA-migrerede, SBP og L0SPT tæller ikke som fornyelser – #258 (ejerens beslutning 4 på #255 og 08-11-2026)
 
 - **Beslutning 4 (05–06-11-2026):** linjer, som Cisco har markeret "Do Not Renew" i "Reason for ineligibility", fordi de er flyttet

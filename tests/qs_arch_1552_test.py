@@ -116,7 +116,7 @@ exp = {1: 'split', 2: 'split', 3: 'split', 4: 'conflict', 5: 'conflict', 6: 'con
 for n, k in exp.items():
     check(kind_of.get(INST(n)) == [k], f'Enhed {n}: {k} (fik {kind_of.get(INST(n))})')
 check('otrr_adjusted' in qs.SPLIT_VARY and 'otrr_adjusted' not in qs.SPLIT_SUM, 'OTRR Adjusted Renewed må være forskellig, men lægges ikke sammen')
-check(qs.CALC == 'qs-groups-5', f'Beregningsmarkøren er talt op ({qs.CALC})')
+check(int(qs.CALC.rsplit('-', 1)[1]) >= 5, f'Beregningsmarkøren er talt op (qs-groups-5 eller nyere; #257: -6) ({qs.CALC})')
 by = {g['recs'][0]['instance']: g for g in gs}
 g1, g2, g3, g10, g11 = (by[INST(n)] for n in (1, 2, 3, 10, 11))
 check((g1['rec']['quantity'], g1['rec']['adj_opportunity'], g1['rec']['architecture']) == ('1.00', '100', ''),

@@ -3261,7 +3261,7 @@ function cat(name,b){if(!b.lines)return `<div class="recon-card"><h4>Cisco ${nam
  return `<div class="recon-card"><h4>Cisco ${name} <span class="hint">· ${N(b.lines)} hovedlinjer${b.minor_lines?' + '+N(b.minor_lines)+' minor-linjer (tæller ikke selv)':''}${b.imported?' · eksport '+H(b.imported.replace('T',' ')):''}</span></h4><table>${b.rules.map(x=>row(H(x.label),N(x.n),x.counts?'counts':'')).join('')}</table>
  <p class="recon-note">● = tæller med i det nye overblik (${N(b.counting)} linjer)</p>
  <div style="margin-top:10px"><span class="recon-big">${b.pct===null?'–':String(b.pct).replace('.',',')+' %'}</span> <span class="hint">fundet i PMC-arket</span></div>
- <table>${row('Fundet på instansnummer',N(b.by_instance))}${row('Fundet på serienummer',N(b.by_serial))}${row('Mangler i PMC – hovedenheder',N(b.missing_major))}${row('Mangler i PMC – minor-linjer',N(b.missing_minor))}</table></div>`}
+ <table>${row('Fundet på instansnummer',N(b.by_instance))}${row('Fundet på serienummer',N(b.by_serial))}${row('Mangler i PMC – hovedenheder',N(b.missing_major))}${row('Mangler i PMC – minor-linjer',N(b.missing_minor))}</table><p class="recon-note">Har PMC-rækken et serviceniveau, skal det også passe. Er der stadig flere, bruges slutdatoen.</p></div>`}
 async function run(){const st=E('reconStatus'),out=E('reconOut'),btn=E('reconRun');btn.disabled=true;st.textContent='Regner… det kan tage lidt tid ved mange linjer.';
  try{const r=await fetch('/api/recon'),d=await r.json();if(!r.ok)throw Error(d.error||'Afstemningen fejlede');lastText=d.text||'';E('reconCopy').disabled=!lastText;
   const p=d.pmc,m=d.missing,o=m.owner,h=d.history;
@@ -6141,14 +6141,14 @@ const day=v=>when(v).split(' kl.')[0];
 const announce=m=>{if(window.CRM_UI)window.CRM_UI.announce(m)};
 const T={
  1:{t:'Samme instans flere gange',unit:c=>pl(c.count,'linje','linjer')+' · '+pl(c.groups,'instans','instanser'),
-  what:'Ciscos seneste eksport har den samme instans på flere rækker – fx efter en ombytning (RMA) med gammelt og nyt serienummer, eller en ren dublet. Programmet viser og tæller rækkerne hver for sig.',
+  what:'Ciscos seneste eksport har den samme instans på flere rækker – fx efter en ombytning (RMA) med gammelt og nyt serienummer, eller en ren dublet. To kontrakter med hvert sit serviceniveau på samme enhed kan være rigtige. Programmet viser og tæller rækkerne hver for sig.',
   todo:'Sammenlign serienumrene. Tjek i CCW-R, hvilken række der er den rigtige, og sæt kun status på den. Siden retter intet selv.'},
  2:{t:'Gammelt og nyt instansnummer på samme serienummer',unit:c=>pl(c.count,'linje','linjer')+' · '+pl(c.groups,'serienummer','serienumre'),
   what:'Samme serienummer eller PAK har både et gammelt og et nyt instansnummer i Ciscos seneste eksport. Det sker typisk midt i en fornyelse af en licens (ACTIVE og SIGNED).',
   todo:'Sæt status på den linje, du arbejder med. Tjek kommentaren, når Cisco har fjernet det gamle instansnummer.'},
  3:{t:'Én PMC-række koblet til flere Cisco-linjer',unit:c=>pl(c.count,'PMC-række','PMC-rækker')+' · '+pl(c.groups,'Cisco-linje','Cisco-linjer'),
-  what:'En række i PMC-arket passer til flere linjer hos Cisco på instans- eller serienummer. Status og kommentar fra PMC-rækken gælder så for dem alle.',
-  todo:'Tjek, om PMC-rækken har det rigtige instansnummer. Ret det i PMC-arket, hvis det er forkert.'},
+  what:'En række i PMC-arket passer til flere linjer hos Cisco med samme instansnummer og serviceniveau (eller serienummer). Status og kommentar fra PMC-rækken gælder så for dem alle.',
+  todo:'Tjek, om PMC-rækken har det rigtige instansnummer og serviceniveau. Ret det i PMC-arket, hvis det er forkert.'},
  4:{t:'Linjer, der mangler hos Cisco eller i PMC',unit:c=>Number(c.count)===1?'linje':'linjer',
   what:'Nogle linjer var ikke med i Ciscos seneste komplette eksport ("Ikke i seneste eksport"). Andre findes kun i PMC-arket og ikke hos Cisco ("Kun i PMC"). Intet er slettet.',
   todo:'Tjek, om linjen er opsagt, fornyet under et nyt nummer eller mangler i eksporten. Spørg den, der importerer, hvis en hel kunde mangler.'},

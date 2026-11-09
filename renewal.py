@@ -32,6 +32,7 @@ import colfilter
 import debitors
 import eastate
 import history
+import level_link   # #257: kobling på instans + serviceniveau (+ slutdato)
 import period_status
 import periods
 import statuses
@@ -106,7 +107,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v14|' + '|'.join(parts)  # v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
+    return 'v15|' + '|'.join(parts)  # v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -704,18 +705,10 @@ def cisco_booked(r):
     return bool(cisco_next(r)) and st not in BOOKED and st not in LOST and not statuses.is_optout(r.get('nav'))
 
 
-def _pair_periods(c, rows):
-    """#204: Ciscos rækker for samme kontrakt + instans (og type), hvor den næste række starter 1–30 dage efter den forriges
-    slutdato (krav 1). Returnerer (rows, cisco_booked):
-    * Næste række er SIGNED: dens periode lægges på den nuværende række som cisco_next ('start|slut'), og SIGNED-rækken er
-      ikke en linje i overblikket (krav 5 – den tæller aldrig selv og vises kun under hovedlinjen).
-    * Periodeskift (krav 6): sidste udgave af overblikket viste linjen som Booket (Cisco), og Cisco viser nu den nye periode
-      som nuværende (slutdatoen = den tidligere SIGNED-rækkes). Så er den gamle periode Booket (Cisco): cisco_booked
-      {ident: (gammel periode, gammel række)} gemmes i periodehistorikken i samme transaktion som den nye liste (_roll).
-      Står den gamle periode stadig i Ciscos eksport (ikke SIGNED), vises den ikke som egen linje, når den er gemt sådan –
-      så tælles den kun én gang (via historikken).
-    Forsvinder SIGNED-rækken før periodeskiftet, er der intet cisco_next, og intet er skrevet (krav 7). Minor-linjer og
-    annullerede rækker parres ikke."""
+def _next_pairs(rows):
+    """#204: (drop, superseded) for Ciscos rækker for samme kontrakt + instans (og type), hvor den næste række starter 1–30
+    dage efter den forriges slutdato. En næste SIGNED-række lægges på den nuværende som cisco_next og kommer i drop. Bruges af
+    _pair_periods og (#257) af PMC-koblingen, så en SIGNED-række, der ikke er en linje, ikke kan få PMC-rækken."""
     groups = collections.defaultdict(list)
     for r in rows:
         if r['src'] == 'cisco' and not r['minor'] and r['contract'].strip() and history._norm(r['instance']) and r['end_iso'] and not _cancelled(r):
@@ -737,6 +730,22 @@ def _pair_periods(c, rows):
                 drop.add(id(nxt))
             else:
                 superseded.append((cur, nxt))
+    return drop, superseded
+
+
+def _pair_periods(c, rows):
+    """#204: Ciscos rækker for samme kontrakt + instans (og type), hvor den næste række starter 1–30 dage efter den forriges
+    slutdato (krav 1). Returnerer (rows, cisco_booked):
+    * Næste række er SIGNED: dens periode lægges på den nuværende række som cisco_next ('start|slut'), og SIGNED-rækken er
+      ikke en linje i overblikket (krav 5 – den tæller aldrig selv og vises kun under hovedlinjen).
+    * Periodeskift (krav 6): sidste udgave af overblikket viste linjen som Booket (Cisco), og Cisco viser nu den nye periode
+      som nuværende (slutdatoen = den tidligere SIGNED-rækkes). Så er den gamle periode Booket (Cisco): cisco_booked
+      {ident: (gammel periode, gammel række)} gemmes i periodehistorikken i samme transaktion som den nye liste (_roll).
+      Står den gamle periode stadig i Ciscos eksport (ikke SIGNED), vises den ikke som egen linje, når den er gemt sådan –
+      så tælles den kun én gang (via historikken).
+    Forsvinder SIGNED-rækken før periodeskiftet, er der intet cisco_next, og intet er skrevet (krav 7). Minor-linjer og
+    annullerede rækker parres ikke."""
+    drop, superseded = _next_pairs(rows)
     # Periodeskift: den forrige udgave af overblikket (tabellen findes stadig, indtil den nye er bygget)
     prev = {}
     try:
@@ -808,6 +817,67 @@ def card_owner(counts, starts):
     return win[0] if len(win) == 1 else None
 
 
+def _pmc_binding(c, prow):
+    """#257 del 1 (ejerens beslutning 08-11-2026): PMC-rækker med serviceniveau kobles til den ene Cisco-linje med samme
+    instansnummer og serviceniveau – er der flere, den med rækkens slutdato ([D Item End Date], ellers udløbsdatoen).
+    Kandidaterne er Ciscos linjer i seneste eksport (Service/Licenser) med instansnummeret – undtagen en SIGNED-række, der
+    lægges på en anden linje som næste periode (#204 – den er ingen linje og kan ikke få PMC-rækken).
+    Returnerer (bound, free, nav_extra):
+    * bound: line_key -> PMC-række (første række, hvis flere rækker peger på samme linje – som i dag),
+    * free: instansnummer -> første række, der IKKE blev koblet sådan (uden serviceniveau, ingen eller flere mulige linjer):
+      den følger instansnummeret som før til de linjer, der ikke har fået en koblet række,
+    * nav_extra: Servicetilstand (E) for netop de linjer og instanser, reglen har ændret (navstate.lookup_line).
+    Intet gættes, og intet gemmes."""
+    lvl_rows = [r for r in prow if history._norm(r['instance']) and level_link.norm(r['service'])]
+    by_inst = collections.defaultdict(list)
+    if lvl_rows:
+        want = {}
+        for r in lvl_rows:
+            n = history._norm(r['instance'])
+            for k in {n, n + '.0', str(r['instance']).strip(), str(r['instance']).strip().upper()}:
+                want[k] = n
+        keys, cand = list(want), []
+        try:
+            for i in range(0, len(keys), 500):
+                part = keys[i:i + 500]
+                cand += [{'src': 'cisco', 'line_key': x[0], 'category': x[1], 'instance': x[2] or '', 'level': x[3] or '',
+                          'end_iso': x[4] or '', 'cisco_status': x[5] or '', 'contract': x[6] or '', '_start': x[7] or '',
+                          'minor': 1 if str(x[8] or '').strip().casefold().startswith('minor') else 0}
+                         for x in c.execute('SELECT line_key,category,instance,service_level,end_date_iso,status,contract_id,'
+                                            "COALESCE(start_date_iso,''),major_minor FROM ccwr_lines WHERE in_latest=1 "
+                                            f"AND category IN ('service','license') AND instance IN ({','.join('?' * len(part))})", part)]
+        except sqlite3.OperationalError:
+            cand = []
+        drop, _ = _next_pairs(cand)
+        seen = set()
+        for x in cand:
+            if id(x) not in drop and x['line_key'] not in seen:
+                seen.add(x['line_key'])
+                by_inst[history._norm(x['instance'])].append(x)
+    bound, picked, free = {}, set(), {}
+    for r in prow:
+        i = history._norm(r['instance'])
+        if not i:
+            continue
+        x = level_link.pick(by_inst.get(i, []), r['service'], pmc._per(r.get('d_item_end')) or pmc._per(r['expiry']),
+                            lambda x: x['level'], lambda x: x['end_iso']) if level_link.norm(r['service']) else None
+        if x:
+            bound.setdefault(x['line_key'], r)
+            picked.add(r['id'])
+        else:
+            free.setdefault(i, r)
+    # Servicetilstand: en koblet linje får sin egen PMC-rækkes; de øvrige linjer på en instans med koblede rækker får kun de
+    # ikke-koblede rækkers (samme sammenfletning som navstate.load). Andre instanser følger navstate.load uændret.
+    nav_line = {lk: navstate.label(r['selection']) for lk, r in bound.items()}
+    nav_inst = {history._norm(r['instance']): '' for r in bound.values()}
+    for r in prow:
+        i = history._norm(r['instance'])
+        v = navstate.label(r['selection']) if i in nav_inst and r['id'] not in picked else ''
+        if v:
+            nav_inst[i] = v if nav_inst[i] in ('', v) else navstate.MIXED
+    return bound, free, {'line': nav_line, 'inst': nav_inst}
+
+
 def _rebuild(db, force):
     with sqlite3.connect(db, timeout=30) as c:
         c.row_factory = sqlite3.Row
@@ -828,7 +898,12 @@ def _rebuild(db, force):
             imp = None
         # #252: et gemt PMC-ark fra før reglen kan have "-"/"N/A" – de læses som tomme felter (intet omskrives)
         prow = [blanks.clean_dict(dict(r), skip=('id',)) for r in c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,comment,selection,'
-                                            "opportunity,service,description,quantity,COALESCE(st_period,'') AS st_period,COALESCE(cm_period,'') AS cm_period FROM pmc_rows WHERE import_id=?", (imp,))] if imp else []
+                                            "opportunity,service,description,quantity,COALESCE(st_period,'') AS st_period,COALESCE(cm_period,'') AS cm_period,"
+                                            "COALESCE(d_item_end,'') AS d_item_end FROM pmc_rows WHERE import_id=?", (imp,))] if imp else []
+        # #257 del 1: en PMC-række med serviceniveau kobles til den ene Cisco-linje med samme instans + serviceniveau (ellers
+        # slutdato). Ellers gælder den hidtidige regel (instansnummeret, ellers serienummeret) uændret – se level_link.
+        bound, p_free, nav_x = _pmc_binding(c, prow)
+        nav = (nav[0], nav[1], nav_x)
         p_inst, p_ser = {}, {}
         # #207 (ejerens regel 01-11-2026): opslaget på serienummer bevares (en fornyet licens får nyt instansnummer, men
         # beholder serienummer/PAK), men kun for PMC-rækker uden instansnummer, eller hvis rækkens eget instansnummer ikke
@@ -836,7 +911,7 @@ def _rebuild(db, force):
         cisco_inst = navstate.cisco_instances(c, [r['instance'] for r in prow if str(r['instance'] or '').strip()])
         for r in prow:
             if history._norm(r['instance']):
-                p_inst.setdefault(history._norm(r['instance']), r)
+                p_inst.setdefault(history._norm(r['instance']), r)   # instansnummeret findes i PMC-arket (så bruges serien ikke)
             if history._norm(r['serial']) and navstate.serial_fallback_ok(r['instance'], cisco_inst):
                 p_ser.setdefault(history._norm(r['serial']), r)
         try:
@@ -864,7 +939,13 @@ def _rebuild(db, force):
         for ln in lines:
             ident = history.ident(ln['instance'], ln['serial'], ln['product'])
             i, s = history._norm(ln['instance']), history._norm(ln['serial'])
-            p, how = (p_inst[i], 'instance') if i and i in p_inst else ((p_ser[s], 'serial') if s and s in p_ser else (None, ''))
+            if ln['line_key'] in bound:   # #257: rækken med samme instans + serviceniveau (+ slutdato)
+                p, how = bound[ln['line_key']], 'instance'
+            elif i and i in p_inst:       # hidtidig regel – men kun rækker, der ikke er koblet til en anden linje (#257)
+                p = p_free.get(i)
+                how = 'instance' if p else ''
+            else:
+                p, how = (p_ser[s], 'serial') if s and s in p_ser else (None, '')
             if p:
                 used_pmc.add(p['id'])
             # v1.23.0: PMC-linjens status/kommentar hører til en tidligere periode, hvis Ciscos slutdato ligger mere end
@@ -887,7 +968,7 @@ def _rebuild(db, force):
                          'ldos_iso': ln['last_date_of_support_iso'] or '', 'service_level': ln['service_level'] or '', 'rule': rule,
                          'counts': rule_counts,
                          'ea': eastate.lookup(ea[0], ea[1], ln['instance'], ln['serial'], ln['service_level']) or '',
-                         'nav': navstate.lookup(nav[0], nav[1], ln['instance'], ln['serial']) or '', 'in_pmc': how,
+                         'nav': navstate.lookup_line(nav, ln['line_key'], ln['instance'], ln['serial']) or '', 'in_pmc': how,
                          'pmc_id': p['id'] if p else None, 'owner': canon(p['owner']) if p else '', 'owner_src': 'PMC' if p and str(p['owner'] or '').strip() else '',
                          'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p and not old_s else '',
                          'comment': (p['comment'] or '') if p and not old_c else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',

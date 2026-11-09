@@ -101,6 +101,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('tommarkoer_252_test', [], ()),   # #252: "-", "--", "–", "N/A" = tomt felt i PMC-arket og QS-filen (også gemte værdier)
     ('qs_253_test', [], ()),   # #253 + #254: QS-grupper – ens gentagelser, Architecture-opdelinger (sum, delrækker), konflikter med feltforskelle
     ('qs_arch_1552_test', [], ()),   # v1.55.2 (#253): samme Architecture flere gange og forskellig OTRR = opdeling (OTRR ikke summeret, på delrækkerne), rigtige dubletter = konflikt, qs-groups-5, genimport, migration
+    ('level_link_257_test', [], ()),   # #257 del 1: PMC-/QS-kobling på instans + serviceniveau (+ slutdato); hidtidig regel, når det ikke er entydigt
     ('pmc_link_207_test', [], ()),   # #207: PMC-række lånes ikke via serienummer af en anden instans; egen rettelse bevares
     ('datakontrol_208_test', [], ()),   # #208 (v1.46.0): Datakontrol – kontrol 1, 2, 3, 4, 6 og CCW-R-forhåndsvisningens advarsler (tal = listen)
     ('kundematch_230_test', [], ()),   # #230 (v1.50.0): Kundematch – debitornummer/-navn fra QS, kundekort, aliaser, køen, afgørelser, tal = forhåndsvisning
