@@ -7561,9 +7561,16 @@ function rowTags(r){
  return ''}
 function note(el,on){if(!el)return;if(on){if(el.hidden||!el.textContent){el.textContent='ℹ '+NOTE}el.hidden=false}else{el.hidden=true;el.textContent=''}}
 // "Vis aftalen": Subscriptions med søgning på Sub-ID'et (søgningen finder aftalen på tværs af tidsvinduer, #82) – samme vej som Find enhed
+// Review AFL-285-2 (P2): tidligere valg i Subscriptions (ansvarlig, kilde, periode/datoer, kort, kolonnefiltre, Min uge-afgrænsning)
+// kunne skjule aftalen. Genvejen nulstiller derfor først alle afgrænsninger – samme nulstilling som knappen Nulstil (subResetAll) –
+// og søger så på Sub-ID'et med opsagte og fravalgte aftaler med, så en aftale, der findes i dataene, altid vises.
 function showSub(id){if(!canSubs()||typeof setAppView!=='function')return;
  setAppView('subscriptions','#subPanel');history.replaceState(null,'','#subPanel');
- subEl('subSearch').value=id;subEl('subShowInactive').checked=true;subGo=null;subCard='';subTab='team';subTabUser=true;subOffset=0;subLoad();window.scrollTo(0,0)}
+ subGo=null;window.subN222=null;subCard='';subWindow='counts';subQuarters=[];subInactiveBeforeSearch=null;
+ for(const k of ['subSearch','subAgent','subStatus','subSource','subFrom','subTo']){const el=subEl(k);if(el)el.value=''}
+ if(window.subCF)subCF.reset();
+ subEl('subSearch').value=id;subEl('subShowInactive').checked=true;subEl('subShowDeclined').checked=true;
+ subTab='team';subTabUser=true;subOffset=0;try{subSel.clear()}catch(e){}subLoad();window.scrollTo(0,0)}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-dnr-sub]');if(!b)return;e.preventDefault();showSub(b.dataset.dnrSub)});
 window.crmDnr={rowTags,subBadge,note,showSub,ids};
 })();

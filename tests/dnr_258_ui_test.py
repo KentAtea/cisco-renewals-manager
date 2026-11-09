@@ -147,6 +147,25 @@ with sync_playwright() as p:
     pg.wait_for_function("location.hash==='#subPanel'&&document.getElementById('subSearch').value==='Sub0012345'", timeout=15000)
     pg.wait_for_timeout(2500)
     check('Sub0012345' in pg.inner_text('#subPanel'), 'Tastatur: Subscriptions åbnes med søgning på Sub-ID\'et, og aftalen vises')
+    # Review AFL-285-2 (P2): modstridende valg i Subscriptions må ikke skjule aftalen, når genvejen bruges
+    SUBROW = "[...document.querySelectorAll('#subRows tr')].filter(t=>t.innerText.includes('Sub0012345')).length"
+    def poison():
+        crm_login.nav(pg, '#subPanel'); pg.wait_for_timeout(1500)
+        pg.evaluate("""()=>{const a=document.getElementById('subAgent');if(![...a.options].some(o=>o.value==='Carl')){const o=document.createElement('option');o.value='Carl';o.textContent='Carl';a.append(o)}
+          a.value='Carl';document.getElementById('subSource').value='sheet';subWindow='range';document.getElementById('subFrom').value='2030-01-01';document.getElementById('subTo').value='2030-12-31';
+          subCard='expired';subCF.f.customer={contains:'ANDEN KUNDE'};subCF.refresh();subEl('subSearch').value='Sub0012345';subEl('subShowDeclined').checked=false;subChanged()}""")
+        pg.wait_for_timeout(2500)
+        return pg.evaluate(SUBROW)
+    def reset_ok():
+        return pg.evaluate("""()=>!document.getElementById('subAgent').value&&!document.getElementById('subSource').value&&!document.getElementById('subFrom').value
+          &&!document.getElementById('subTo').value&&subWindow==='counts'&&!subCard&&!Object.keys(subCF.f).length&&subEl('subSearch').value==='Sub0012345'""")
+    check(poison() == 0, 'Forudsætning: ansvarlig, kilde, periode, kort og kolonnefilter i Subscriptions skjuler aftalen')
+    crm_login.nav(pg, '#renewalPanel'); pg.wait_for_timeout(800)
+    pg.fill('#rnQ', NAME); pg.wait_for_timeout(1800)
+    pg.locator(tr(INST(3), 'viasub') + ' [data-dnr-sub]').click()
+    pg.wait_for_function("location.hash==='#subPanel'", timeout=15000); pg.wait_for_timeout(2500)
+    check(pg.evaluate(SUBROW) == 1 and reset_ok(), 'Fra Fornyelsesoverblikket: de tidligere valg nulstilles, og aftalen vises')
+    check(poison() == 0, 'Forudsætning igen: valgene skjuler aftalen')
     print('6) Find enhed:')
     crm_login.nav(pg, '#renewalPanel'); pg.wait_for_timeout(800)
     pg.evaluate(f"window.findDevice('{INST(7)}')"); pg.wait_for_selector('#findDialog .find-row', timeout=15000)
@@ -155,6 +174,12 @@ with sync_playwright() as p:
           'Find enhed: mærke og forklaring på L0SPT-rækken')
     check(pg.locator('#findBody [data-dnr-sub]').count() >= 1, 'Find enhed: "Vis aftalen" for profil med adgang')
     pg.evaluate("document.getElementById('findDialog').close()")
+    pg.evaluate(f"window.findDevice('{INST(3)}')"); pg.wait_for_selector('#findBody [data-dnr-sub]', timeout=15000)
+    pg.locator('#findBody [data-dnr-sub]').first.click()
+    pg.wait_for_function("location.hash==='#subPanel'", timeout=15000); pg.wait_for_timeout(2500)
+    check(not pg.evaluate("document.getElementById('findDialog').open") and pg.evaluate(SUBROW) == 1 and reset_ok(),
+          'Fra Find enhed: dialogen lukkes, de tidligere valg nulstilles, og aftalen vises')
+    crm_login.nav(pg, '#renewalPanel'); pg.wait_for_timeout(800)
     pg.evaluate(f"window.findDevice('{INST(2)}')"); pg.wait_for_timeout(1500)
     fb2 = pg.inner_text('#findBody')
     check('Under EA' in fb2 and "Cisco har markeret linjen 'Do Not Renew'" in fb2, 'Find enhed: "Under EA" og Ciscos forklaring')
