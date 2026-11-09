@@ -110,7 +110,7 @@ with sync_playwright() as p:
     res = pg.evaluate("""()=>{const l=[{period:'2026-12-01',status:'Afventer kunden',comment:'',source:'program'}];
       const far=[{period:'2025-12-01',status:'Booket',comment:'',source:'program'}];
       const el=document.createElement('div');el.innerHTML=prevTag(far,'2026-12-05');document.body.appendChild(el);
-      const cs=getComputedStyle(el.querySelector('.prev-tag'));
+      const cs0=getComputedStyle(el.querySelector('.prev-tag')),cs={fontSize:cs0.fontSize,color:cs0.color};
       const tok=getComputedStyle(document.documentElement).getPropertyValue('--color-grey-600').trim();
       const probe=document.createElement('span');probe.style.color=tok;document.body.appendChild(probe);
       const want=getComputedStyle(probe).color;el.remove();probe.remove();
