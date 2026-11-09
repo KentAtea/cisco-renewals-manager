@@ -285,6 +285,104 @@ import datakontrol
 dk = datakontrol._data(DB, refresh=True)['cisco']['license']
 check(dk['k1'] == [] and dk['k1_groups'] == 0, f'Ingen "samme instans flere gange" ({dk["k1"]})')
 
+print('R1 Review AFL-293-2 fund 1: opgradering – en tabel uden de nye kolonner genbruges ikke:')
+fresh([lic(140), new(141, 140)])
+lines()
+for label, fp_v15 in (('samme kontrolnøgle', False), ('kontrolnøgle fra før (v15)', True)):
+    with sqlite3.connect(DB) as c:
+        for (ix,) in c.execute("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'renewal_nextn_idx%'").fetchall():
+            c.execute(f'DROP INDEX {ix}')   # basens skema havde hverken kolonnerne eller indekset
+        c.execute('ALTER TABLE renewal_rows DROP COLUMN next_n'); c.execute('ALTER TABLE renewal_rows DROP COLUMN cisco_from')
+        if fp_v15:
+            c.execute("UPDATE renewal_meta SET v='v15|'||substr(v,5) WHERE k='fp'")
+    built = renewal.rebuild(DB)   # uden force – som ved opstart efter opdateringen
+    cols = {x[1] for x in q('PRAGMA table_info(renewal_rows)')}
+    ok = True
+    try:
+        m = renewal.search(DB, {'q': I(141) + '\n' + I(140), 'limit': '50'})
+        info = renewal.cisco_link_info(DB, 'I:' + I(140))
+    except sqlite3.OperationalError as e:
+        ok, m, info = False, {'rows': [], 'multi': {}}, str(e)
+    check(built and {'next_n', 'cisco_from'} <= cols and ok and [r['instance'] for r in m['rows']] == [I(140)]
+          and m['multi'].get('found') == 2 and (info.get('before') or {}).get('new') == I(141),
+          f'{label}: overblikket bygges om; massesøgning og linjeoplysninger virker ({built}, {ok}, {info})')
+
+print('R2 Review AFL-293-2 fund 2: koblingen bevares efter egen Fravalgt-status og PMC-status Booket – gentagne ombygninger:')
+fresh([lic(150), new(151, 150)])
+L = lines(); setv(L[0], 'customer_status', 'Kunden har fravalgt')
+imp([new(151, 150, status='ACTIVE')], 'r2.xlsx')
+for i in range(3):
+    L = lines()
+    check(len(L) == 1 and L[0].get('cisco_from') == I(150) and any(x.get('instance') == I(150) for x in L[0].get('prev') or []),
+          f'Egen Fravalgt – ombygning {i + 1}: cisco_from og den gamle periode under ↺ Tidligere ({L[0].get("cisco_from")!r})')
+fresh([lic(152), new(153, 152)], [prow(1, 152, END1, 'Booket', 'PMC booket')])
+lines()
+imp([new(153, 152, status='ACTIVE')], 'r2b.xlsx')
+for i in range(3):
+    L = lines()
+    check(len(L) == 1 and L[0].get('cisco_from') == I(152) and L[0]['in_pmc'] == 'renewed' and not q("SELECT 1 FROM renewal_rows WHERE src='pmc'"),
+          f'PMC-status Booket – ombygning {i + 1}: PMC-rækken bliver på den nye linje, ingen "Kun i PMC" ({L[0]["in_pmc"]}, {L[0].get("cisco_from")!r})')
+imp([new(153, 152, status='ACTIVE')], 'r2c.xlsx'); L = lines()
+check(L[0].get('cisco_from') == I(152) and L[0]['in_pmc'] == 'renewed', 'Gentagen import efter skiftet: koblingen bevares')
+it = [x for x in window(END1 - datetime.timedelta(days=5), END1 + datetime.timedelta(days=5)) if x['key'] in ('I:' + I(152), 'I:' + I(153))]
+check(len(it) == 1 and it[0]['cat'] == 'booked', f'Den gamle periode tæller én gang som Booket ({[(x["key"], x["cat"]) for x in it]})')
+
+print('R3 Review AFL-293-2 fund 3: den gamle EXPIRED-række vises ikke igen og mister ikke sin status:')
+fresh([lic(160), new(161, 160)])
+L = lines(); setv(L[0], 'customer_status', 'Kunden har fravalgt')
+SH3 = [lic(160, status='EXPIRED'), new(161, 160, status='ACTIVE')]
+imp(SH3, 'r3.xlsx')
+for i in range(3):
+    L = lines()
+    it = [x for x in window(END1 - datetime.timedelta(days=5), END1 + datetime.timedelta(days=5)) if x['key'] in ('I:' + I(160), 'I:' + I(161))]
+    check([r['instance'] for r in L] == [I(161)] and len(it) == 1 and it[0]['cat'] == 'declined',
+          f'Ombygning {i + 1}: kun den nye linje; den gamle periode tæller én gang som Fravalgt ({[r["instance"] for r in L]}, {[(x["key"], x["cat"]) for x in it]})')
+check(hist(160) == [('I:' + I(160), END1.isoformat(), 'Kunden har fravalgt', '', 'program')], f'Historikken én gang ({hist(160)})')
+imp(SH3, 'r3b.xlsx'); L = lines()
+check([r['instance'] for r in L] == [I(161)] and len(hist(160)) == 1, 'Gentagen import: samme resultat')
+fresh([lic(162), new(163, 162)], [prow(1, 162, END1, 'Afventer kunden', 'PMC-note 162')])
+lines()
+imp([lic(162, status='EXPIRED'), new(163, 162, status='ACTIVE')], 'r3c.xlsx')
+for i in range(2):
+    L = lines()
+    check([r['instance'] for r in L] == [I(163)] and L[0]['in_pmc'] == 'renewed' and L[0]['customer_status'] == ''
+          and not q("SELECT 1 FROM renewal_rows WHERE src='pmc'"),
+          f'Med PMC-række, ombygning {i + 1}: kun den nye linje, PMC-rækken via Ciscos kobling, tom status ({[(r["instance"], r["in_pmc"]) for r in L]})')
+
+print('R4 Review AFL-293-2 fund 4: Servicetilstand følger PMC-rækken via Ciscos kobling:')
+fresh([lic(170), new(171, 170, **{'PAK/Serial Number': 'PAKNY171'})], [prow(1, 170, END1, selection='Fravalgt')])
+lines()
+imp([new(171, 170, status='ACTIVE', **{'PAK/Serial Number': 'PAKNY171'})], 'r4.xlsx')
+L = lines()
+check(L[0]['in_pmc'] == 'renewed' and L[0]['nav'] == 'Fravalgt' and L[0]['status_cat_key'] == 'declined' and L[0]['rule'] == 'optout',
+      f'Ændret serienummer: Fravalgt følger med ({L[0]["nav"]!r}, {L[0]["status_cat_key"]}, {L[0]["rule"]})')
+fresh([lic(172), new(173, 172, **{'PAK/Serial Number': 'PAKNY173'})],
+      [prow(1, 172, END1, selection='Fravalgt'), prow(2, 979, END1, selection='Tilvalgt', serial='PAKNY173')])
+lines()
+imp([new(173, 172, status='ACTIVE', **{'PAK/Serial Number': 'PAKNY173'})], 'r4b.xlsx')
+L = lines(173)
+pid = q('SELECT id FROM pmc_rows WHERE instance=?', I(172))[0][0]
+check(L[0]['in_pmc'] == 'renewed' and L[0]['pmc_id'] == pid and L[0]['nav'] == 'Fravalgt' and L[0]['status_cat_key'] == 'declined',
+      f'Ciscos kobling går forud for en anden PMC-række på serienummeret – også for Servicetilstand ({L[0]["pmc_id"]}, {L[0]["nav"]!r})')
+check(q("SELECT instance FROM renewal_rows WHERE src='pmc'") == [(I(979),)], 'Serienummerets række står som "Kun i PMC"')
+fresh([lic(174), new(175, 174)], [prow(1, 174, END1, selection='Fravalgt'), prow(2, 174, END1, selection='Tilvalgt')])
+lines()
+imp([new(175, 174, status='ACTIVE')], 'r4c.xlsx')
+L = lines(175)
+import navstate
+check(L[0]['in_pmc'] == 'renewed' and L[0]['nav'] == navstate.MIXED and L[0]['rule'] != 'optout',
+      f'Modstridende PMC-rækker: "{navstate.MIXED}" som i navstate.load ({L[0]["nav"]!r}, {L[0]["rule"]})')
+
+print('R5 Review AFL-293-2 fund 5: konkurrerende henvisninger forhindrer koblingen:')
+fresh([lic(180), new(181, 180),
+       lic(182, contract='209000201', **{'Renewed From Instance': I(180)}), lic(182, contract='209000202', **{'Renewed From Instance': I(180)}),
+       lic(184), new(185, 184), lic(186, **{'Renewed From Instance': I(184) + ' / ' + I(199)}),
+       lic(188), new(189, 188), lic(190, **{'Renewed To Instance': I(189)})])
+L = {r['instance']: r for r in lines()}
+for old, label in ((180, 'dubletinstans peger også på den gamle'), (184, 'konkurrerende række med flere numre'),
+                   (188, 'en anden række siger "Renewed To" = den nye')):
+    check(not L[I(old)].get('cisco_signed') and I(old + 1) in L, f'{label}: intet Booket (Cisco), den nye er sin egen linje')
+
 print()
 print('ALLE TESTS OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

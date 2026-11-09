@@ -790,6 +790,10 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   eller parret. Den nye linje får `cisco_from` ved dokumenteret kobling (`renewal._cisco_links`), og PMC-rækken for den gamle
   instans følger via Ciscos kobling (`in_pmc='renewed'`) forud for serienummeret (#207); Servicetilstand følger #207 uændret.
   Intet overføres til den nye periode. Datakontrol kalder `_pair_periods(..., links=False)` og er uændret.
+  Review AFL-293-2: alle henvisninger (også fra rækker, der ikke selv kan kobles) tælles før entydighedskontrollen; koblingen er
+  dokumenteret af forrige udgaves `cisco_next`/`cisco_from` eller historik med meta `renewed_to` (alle kilder); en parret gammel
+  række (fx EXPIRED) vises ikke igen, når koblingen er dokumenteret; Servicetilstand og reglen regnes af den PMC-række, linjen får
+  via Ciscos kobling. Overblikkets regelversion er `v16`, og en tabel uden `cisco_from`/`next_n` genbruges aldrig.
 - **Tommarkører (#252, ejerens beslutninger 05- og 06-11-2026):** "-", "--", "–" og "N/A" (uanset store/små bogstaver, efter
   trimning) betyder et tomt felt i ALLE felter i PMC-arket og QS-filen (datoer, Debitor Nummer, KAM, Tilbuds nr., Status,
   Kommentar, Line Cancelled …). Reglen står kun i `blanks.py` (`blanks.clean`/`clean_dict`); andre markører kræver ejerens

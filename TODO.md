@@ -48,6 +48,9 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - **Maskeret kunde-ID:** der findes endnu ingen regel for at genkende et maskeret ID (#261). Del 2 kræver derfor samme End Customer
   ID **og** navn, udfyldt kontrakt og SIGNED, og afviser rækker med "Potential Takeover" = Yes. Takeover-rækker (uden kontrakt og
   status) kan dermed ikke kobles.
+- **Review AFL-293-2 (rettet):** opgradering (regelversion v16 + skemakontrol), dokumenteret kobling bevares uanset hvordan den
+  gamle periode endte, den gamle EXPIRED-række vises ikke igen, Servicetilstand følger PMC-rækken via Ciscos kobling, og
+  konkurrerende henvisninger forhindrer koblingen.
 - **Ikke bygget:** forslag med bekræftelse, afvisning og fortryd (del 3), forsvundne linjer (#260) og delt ident (se nedenfor).
 
 ## Booket (Cisco) på ny kontrakt, sikkert periodeskift og genskabelse – #257 del 1 PR B (ejerens beslutning 2 på #255)
