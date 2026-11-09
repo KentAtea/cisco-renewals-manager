@@ -17,6 +17,8 @@ og testkravene i AFL-I257-5 (issuecomment-6735555103):
      gentagen ombygning genskaber ikke igen (heller ikke efter at brugeren har tømt feltet); ingen dobbelttælling i
      "Status i kvartalet"; en historikpost uden årsag (kun én række) røres ikke.
   I  Review AFL-290-2: ændret serviceniveau ved fornyelsen – parringen bevares gennem periodeskiftet og gentagne ombygninger.
+  K  Review AFL-290-4: to kontrakter med samme udløb fornyes begge – hver parret på serviceniveau, før og efter skiftet og ved
+     gentagne ombygninger (relationen fra cisco_next og fra periodehistorikken).
   J  Review AFL-290-2: status og kommentar fra hver sin historikpost (forskellige perioder) genskabes begge i én ombygning.
   H  Periodeskift efter parringen: Cisco viser den nye kontrakt som nuværende -> den gamle periode gemmes som Booket (Cisco),
      én linje, den gamle række (EXPIRED) tæller ikke igen.
@@ -289,6 +291,26 @@ check(dk['k1'] == [] and dk['k1_groups'] == 0, f'Datakontrol 1: instansen står 
 with sqlite3.connect(DB) as c:
     probe = c.execute("SELECT COUNT(*) FROM renewal_rows WHERE instance=? AND src='cisco'", (I(24),)).fetchone()[0]
 check(probe == 1, f'Overblikket har én række for instansen ({probe})')
+
+print('K  Review AFL-290-4 (P1): to kontrakter med samme udløb fornyes begge (SNTP -> SNTP, SSSNP -> SSSNP):')
+NE = END1 + datetime.timedelta(days=365)
+S1 = END1 + datetime.timedelta(days=1)
+fresh([svc(28, 'SNTP', '91002801', END1), svc(28, 'SSSNP', '91002802', END1),
+       svc(28, 'SNTP', '91002803', NE, start=S1, status='SIGNED'), svc(28, 'SSSNP', '91002804', NE, start=S1, status='SIGNED')])
+L = {r['service_level']: r for r in lines(28)}
+check(len(L) == 2 and (L['SNTP'].get('cisco_signed') or {}).get('contract') == '91002803'
+      and (L['SSSNP'].get('cisco_signed') or {}).get('contract') == '91002804',
+      f'Før skiftet: to linjer, hver parret med sin nye kontrakt på serviceniveau ({ {k: (v.get("cisco_signed") or {}).get("contract") for k, v in L.items()} })')
+imp([svc(28, 'SNTP', '91002801', END1, status='EXPIRED'), svc(28, 'SSSNP', '91002802', END1, status='EXPIRED'),
+     svc(28, 'SNTP', '91002803', NE, start=S1), svc(28, 'SSSNP', '91002804', NE, start=S1)], 'skift28.xlsx')
+for i in range(3):   # første skift (relationen fra cisco_next) og gentagne ombygninger (relationen fra periodehistorikken)
+    L = lines(28)
+    check(sorted((r['contract'], r['end_iso']) for r in L) == [('91002803', NE.isoformat()), ('91002804', NE.isoformat())],
+          f'Ombygning {i + 1}: kun de to nye kontrakter – de gamle EXPIRED-rækker vises ikke igen ({[(r["contract"], r["end_iso"]) for r in L]})')
+check(len(hist(28)) == 1 and hist(28)[0][4] == 'cisco', f'Den gamle periode er gemt som Booket (Cisco) ({hist(28)})')
+dk = datakontrol._data(DB, refresh=True)['cisco']['service']
+k1c = sorted(x[0] for x in q(f"SELECT contract_id FROM ccwr_lines WHERE rowid IN ({','.join('?' * len(dk['k1']))})", *dk['k1'])) if dk['k1'] else []
+check(k1c == ['91002803', '91002804'], f'Datakontrol 1: kun de to samtidige nye kontrakter – ikke de gamle rækker ({k1c})')
 
 print('J  Review AFL-290-2 (P1): status og kommentar fra hver sin historikpost (forskellige perioder inden for 30 dage):')
 fresh([svc(25, 'SNT', '91002501', END1), SIG(25, 'SNT', '91002502'),

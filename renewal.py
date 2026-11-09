@@ -715,18 +715,18 @@ def _documented_links(c):
     """#257 (review AFL-290-2, P1): de parringer på ny kontrakt, som den forrige udgave af overblikket viste (cisco_next med
     kontraktnummer): {ident: [(gammel slutdato, ny kontrakt, ny slutdato)]}. Ved periodeskiftet (den gamle række EXPIRED, den
     nye ACTIVE) genbruges netop den dokumenterede relation – også når serviceniveauet er ændret ved fornyelsen."""
-    out = collections.defaultdict(list)
+    out = collections.defaultdict(list)   # ident -> [(gammel slutdato, ny kontrakt, ny slutdato, gammel kontrakt)]
     try:
-        for ident, end, nx in c.execute("SELECT ident,end_iso,cisco_next FROM renewal_rows WHERE minor=0 AND src='cisco' "
-                                        "AND cisco_next LIKE '%|%|%'"):
+        for ident, end, nx, k in c.execute("SELECT ident,end_iso,cisco_next,COALESCE(contract,'') FROM renewal_rows WHERE minor=0 "
+                                           "AND src='cisco' AND cisco_next LIKE '%|%|%'"):
             v = str(nx or '').split('|')
             if len(v) > 2 and v[2].strip():
-                out[ident].append((end or '', v[2].strip().upper(), v[1][:10]))
+                out[ident].append((end or '', v[2].strip().upper(), v[1][:10], str(k).strip().upper() or None))
     except sqlite3.OperationalError:
         pass
     try:   # efter skiftet: den gamle periode er gemt som Booket (Cisco) – relationen er dokumenteret (kontrakt/slutdato ukendt)
         for key, per in c.execute("SELECT key,period FROM period_history WHERE kind='line' AND source=?", (CISCO_SOURCE,)):
-            out[key].append((per or '', None, None))
+            out[key].append((per or '', None, None, None))
     except sqlite3.OperationalError:
         pass
     return out
@@ -798,7 +798,13 @@ def _new_contract_pairs(rows, drop, superseded, signed, documented):
             doc = [d for d in documented.get(ident, ()) if (d[1] is None or d[1] == k)
                    and (d[2] is None or periods.same(d[2], nxt['end_iso']))] if not signed(nxt) else []
             if doc:   # den dokumenterede relation fra forrige udgave (også ved ændret serviceniveau)
-                cand = [r for r in cand if any(periods.same(r['end_iso'], d[0]) for d in doc)]
+                # Den gamle linje: samme slutdato og – når relationen kom fra cisco_next – præcis den gamle kontrakt. Er der
+                # stadig flere (fx to kontrakter med samme udløb, og relationen kendes kun fra periodehistorikken), afgør
+                # serviceniveauet som ellers (review AFL-290-4, P1). Intet gættes: ellers parres intet.
+                cand = [r for r in cand if any(periods.same(r['end_iso'], d[0]) and (d[3] is None or r['contract'].strip().upper() == d[3])
+                                               for d in doc)]
+                if len(cand) > 1:
+                    cand = [r for r in cand if lv(r) == lv(nxt)]
             elif len(cand) > 1 or not signed(nxt):
                 cand = [r for r in cand if lv(r) == lv(nxt)]
             if len(cand) != 1:
