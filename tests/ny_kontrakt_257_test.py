@@ -16,6 +16,8 @@ og testkravene i AFL-I257-5 (issuecomment-6735555103):
      tomt felt, ny status, ny kommentar, begge nye; PMC-række (pmc-ark og program/forrang); historikposten bevares; logges;
      gentagen ombygning genskaber ikke igen (heller ikke efter at brugeren har tømt feltet); ingen dobbelttælling i
      "Status i kvartalet"; en historikpost uden årsag (kun én række) røres ikke.
+  I  Review AFL-290-2: ændret serviceniveau ved fornyelsen – parringen bevares gennem periodeskiftet og gentagne ombygninger.
+  J  Review AFL-290-2: status og kommentar fra hver sin historikpost (forskellige perioder) genskabes begge i én ombygning.
   H  Periodeskift efter parringen: Cisco viser den nye kontrakt som nuværende -> den gamle periode gemmes som Booket (Cisco),
      én linje, den gamle række (EXPIRED) tæller ikke igen.
 Uden server. Kun opdigtede data (TESTKUNDE …, Anna/Bo/Carl). Fast dato. Kør fra repo-roden: python tests/ny_kontrakt_257_test.py"""
@@ -262,6 +264,63 @@ check(len(L) == 1 and L[0]['end_iso'] == NEW_END.isoformat() and L[0]['status_ca
       f'Én linje – den nye periode er åben; den gamle række tæller ikke igen ({[(r["end_iso"], r["status_cat_key"]) for r in L]})')
 lines()
 check(len(hist(23)) == 1, 'Ny ombygning: ingen ekstra historik')
+
+print('I  Review AFL-290-2 (P1): ændret serviceniveau ved fornyelsen – parringen bevares gennem periodeskiftet:')
+NE = END1 + datetime.timedelta(days=365)
+fresh([svc(24, 'SNTP', '91002401', END1), svc(24, 'SSSNP', '91002402', NE, start=END1 + datetime.timedelta(days=1), status='SIGNED')])
+L = lines(24)
+setv(L[0], 'comment', 'Gammel periode 24')
+check(len(L) == 1 and (L[0].get('cisco_signed') or {}).get('contract') == '91002402' and L[0]['cisco_booked'],
+      'Før skiftet: én aktuel linje -> parret, Booket (Cisco) trods andet serviceniveau')
+SHIFT = [svc(24, 'SNTP', '91002401', END1, status='EXPIRED'), svc(24, 'SSSNP', '91002402', NE, start=END1 + datetime.timedelta(days=1))]
+imp(SHIFT, 'skift24.xlsx')
+for i in range(3):   # gentagen ombygning (også efter at den forrige udgave ikke længere har cisco_next)
+    L = lines(24)
+    check(len(L) == 1 and L[0]['end_iso'] == NE.isoformat() and L[0]['service_level'] == 'SSSNP',
+          f'Ombygning {i + 1}: én linje – den nye periode; den gamle EXPIRED-række vises ikke igen ({[(r["end_iso"], r["service_level"]) for r in L]})')
+check(hist(24) == [('I:' + I(24), END1.isoformat(), 'Booket', 'Gammel periode 24', 'cisco')],
+      f'Den gamle periode er gemt som Booket (Cisco) med kommentaren – én gang ({hist(24)})')
+qs24 = period_status.ranges({'efrom': (END1 - datetime.timedelta(days=5)).isoformat(), 'eto': (END1 + datetime.timedelta(days=5)).isoformat()})
+it24 = [x for x in period_status.line_items(DB, qs24) if x['key'] == 'I:' + I(24)]
+check(len(it24) == 1 and it24[0]['cat'] == 'booked', f'Den tidligere periode tæller som Booket – én gang ({it24})')
+import datakontrol
+dk = datakontrol._data(DB, refresh=True)['cisco']['service']
+check(dk['k1'] == [] and dk['k1_groups'] == 0, f'Datakontrol 1: instansen står ikke som "samme instans flere gange" ({dk["k1"]}, {dk["k1_groups"]})')
+with sqlite3.connect(DB) as c:
+    probe = c.execute("SELECT COUNT(*) FROM renewal_rows WHERE instance=? AND src='cisco'", (I(24),)).fetchone()[0]
+check(probe == 1, f'Overblikket har én række for instansen ({probe})')
+
+print('J  Review AFL-290-2 (P1): status og kommentar fra hver sin historikpost (forskellige perioder inden for 30 dage):')
+fresh([svc(25, 'SNT', '91002501', END1), SIG(25, 'SNT', '91002502'),
+       svc(26, 'SNT', '91002601', END1), SIG(26, 'SNT', '91002602')], [prow(1, 26, 'SNT', END1)])
+st_per = (END1 - datetime.timedelta(days=5)).isoformat()
+with sqlite3.connect(DB) as c:
+    for n, src in ((25, 'program'), (26, 'program')):
+        periods.archive(c, 'line', 'I:' + I(n), st_per, 'Booket', '', src, 'Bo', None, 'service', CUST, {})
+        periods.archive(c, 'line', 'I:' + I(n), END1.isoformat(), '', 'Bevaret note', src, 'Bo', None, 'service', CUST, {})
+    c.execute("UPDATE pmc_rows SET st_period=?,cm_period=?", (nxt, nxt))
+nh = len(hist())
+r25, r26 = lines(25)[0], lines(26)[0]   # ÉN ombygning
+check((r25['customer_status'], r25['comment']) == ('Booket', 'Bevaret note'),
+      f'Egen rettelse: begge felter tilbage efter én ombygning ({r25["customer_status"]!r}, {r25["comment"]!r})')
+check((r26['customer_status'], r26['comment']) == ('Booket', 'Bevaret note')
+      and q('SELECT customer_status,st_period,comment,cm_period FROM pmc_rows')[0] == ('Booket', st_per, 'Bevaret note', END1.isoformat()),
+      'PMC-række: begge felter tilbage, hver med sin egen periode')
+check(sorted(f for f, v in q("SELECT field,value FROM field_overrides")) == ['comment', 'customer_status'], 'Forrangen som før (kilde: programmet)')
+lg = q("SELECT entity_key,field,period FROM activity_log WHERE action='period_restored' ORDER BY entity_key,field")
+check(lg == [('I:' + I(25), 'comment', END1.isoformat()), ('I:' + I(25), 'customer_status', st_per),
+             ('I:' + I(26), 'comment', END1.isoformat()), ('I:' + I(26), 'customer_status', st_per)], f'Logget pr. felt med sin periode ({lg})')
+check(len(hist()) == nh, 'Historikken er bevaret')
+lines(); lines()
+check(len(q("SELECT 1 FROM activity_log WHERE action='period_restored'")) == 4, 'Gentagen ombygning genskaber ikke igen')
+fresh([svc(27, 'SNT', '91002701', END1), SIG(27, 'SNT', '91002702')])
+with sqlite3.connect(DB) as c:
+    periods.archive(c, 'line', 'I:' + I(27), st_per, 'Booket', '', 'program', 'Bo', None, 'service', CUST, {})
+    periods.archive(c, 'line', 'I:' + I(27), END1.isoformat(), '', 'Bevaret note', 'program', 'Bo', None, 'service', CUST, {})
+    c.execute('INSERT INTO renewal_edits(ident,customer_status,comment,changed,period) VALUES(?,?,?,?,?)',
+              ('I:' + I(27), 'Afventer salg', None, '2026-11-10T10:00:00', nxt))
+r27 = lines(27)[0]
+check((r27['customer_status'], r27['comment']) == ('Afventer salg', 'Bevaret note'), f'En ny status bliver stående; kun kommentaren genskabes ({r27["customer_status"]!r}, {r27["comment"]!r})')
 
 print()
 if fails:

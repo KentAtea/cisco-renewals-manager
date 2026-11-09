@@ -711,7 +711,28 @@ def cisco_booked(r):
     return bool(cisco_next(r)) and st not in BOOKED and st not in LOST and not statuses.is_optout(r.get('nav'))
 
 
-def _next_pairs(rows):
+def _documented_links(c):
+    """#257 (review AFL-290-2, P1): de parringer på ny kontrakt, som den forrige udgave af overblikket viste (cisco_next med
+    kontraktnummer): {ident: [(gammel slutdato, ny kontrakt, ny slutdato)]}. Ved periodeskiftet (den gamle række EXPIRED, den
+    nye ACTIVE) genbruges netop den dokumenterede relation – også når serviceniveauet er ændret ved fornyelsen."""
+    out = collections.defaultdict(list)
+    try:
+        for ident, end, nx in c.execute("SELECT ident,end_iso,cisco_next FROM renewal_rows WHERE minor=0 AND src='cisco' "
+                                        "AND cisco_next LIKE '%|%|%'"):
+            v = str(nx or '').split('|')
+            if len(v) > 2 and v[2].strip():
+                out[ident].append((end or '', v[2].strip().upper(), v[1][:10]))
+    except sqlite3.OperationalError:
+        pass
+    try:   # efter skiftet: den gamle periode er gemt som Booket (Cisco) – relationen er dokumenteret (kontrakt/slutdato ukendt)
+        for key, per in c.execute("SELECT key,period FROM period_history WHERE kind='line' AND source=?", (CISCO_SOURCE,)):
+            out[key].append((per or '', None, None))
+    except sqlite3.OperationalError:
+        pass
+    return out
+
+
+def _next_pairs(rows, documented=None):
     """#204: (drop, superseded) for Ciscos rækker for samme kontrakt + instans (og type), hvor den næste række starter 1–30
     dage efter den forriges slutdato. En næste SIGNED-række lægges på den nuværende som cisco_next og kommer i drop. Bruges af
     _pair_periods og (#257) af PMC-koblingen, så en SIGNED-række, der ikke er en linje, ikke kan få PMC-rækken."""
@@ -736,11 +757,11 @@ def _next_pairs(rows):
                 drop.add(id(nxt))
             else:
                 superseded.append((cur, nxt))
-    _new_contract_pairs(rows, drop, superseded, signed)
+    _new_contract_pairs(rows, drop, superseded, signed, documented or {})
     return drop, superseded
 
 
-def _new_contract_pairs(rows, drop, superseded, signed):
+def _new_contract_pairs(rows, drop, superseded, signed, documented):
     """#257 del 1 (ejerens beslutning 2 på #255 og præciseringen 09-11-2026): en række med samme instans (og type) på en NY
     kontrakt, der starter 1–30 dage efter en aktuel linjes slutdato, er linjens næste periode – kun når det er entydigt:
     1. Har instansen kun én aktuel linje (ikke SIGNED, ikke minor, ikke annulleret, ikke en ældre periode på samme kontrakt),
@@ -750,7 +771,10 @@ def _new_contract_pairs(rows, drop, superseded, signed):
        (#204) – parres intet. Linjerne vises som i dag (Datakontrol 1).
     En SIGNED-række lægges på linjen som cisco_next 'start|slut|kontrakt' og er ikke selv en linje. En ikke-SIGNED række (Cisco
     har skiftet periode) bliver et "superseded"-par som på samme kontrakt (#204: den gamle periode vises ikke igen, når den er
-    gemt som Booket (Cisco))."""
+    gemt som Booket (Cisco)).
+    documented (_documented_links): en ikke-SIGNED række, som forrige udgave af overblikket allerede havde parret som næste
+    periode på ny kontrakt (samme ident, samme nye kontrakt og slutdato, den gamle linje med samme slutdato), parres igen uden
+    krav om samme serviceniveau (review AFL-290-2) – kun når netop én aktuel linje har den gamle slutdato."""
     old = {id(o) for o, _ in superseded}
     groups = collections.defaultdict(list)
     for r in rows:
@@ -770,7 +794,12 @@ def _new_contract_pairs(rows, drop, superseded, signed):
             lv = lambda r: level_link.norm(r.get('service_level') or r.get('level'))
             # Ikke-SIGNED (efter periodeskiftet): kræver altid samme serviceniveau, så en samtidig kontrakt aldrig ses som
             # næste periode. SIGNED: serviceniveauet afgør kun, når instansen har flere aktuelle linjer (punkt 2).
-            if len(cand) > 1 or not signed(nxt):
+            ident = nxt.get('ident') or ('I:' + history._norm(nxt['instance']))
+            doc = [d for d in documented.get(ident, ()) if (d[1] is None or d[1] == k)
+                   and (d[2] is None or periods.same(d[2], nxt['end_iso']))] if not signed(nxt) else []
+            if doc:   # den dokumenterede relation fra forrige udgave (også ved ændret serviceniveau)
+                cand = [r for r in cand if any(periods.same(r['end_iso'], d[0]) for d in doc)]
+            elif len(cand) > 1 or not signed(nxt):
                 cand = [r for r in cand if lv(r) == lv(nxt)]
             if len(cand) != 1:
                 continue
@@ -803,7 +832,7 @@ def _pair_periods(c, rows):
       så tælles den kun én gang (via historikken).
     Forsvinder SIGNED-rækken før periodeskiftet, er der intet cisco_next, og intet er skrevet (krav 7). Minor-linjer og
     annullerede rækker parres ikke."""
-    drop, superseded = _next_pairs(rows)
+    drop, superseded = _next_pairs(rows, _documented_links(c))
     for old, new in superseded:   # #257 krav 2: parrede perioder (samme eller ny kontrakt) – til _old_period_present
         old.setdefault('_linked', set()).add(id(new))
         new.setdefault('_linked', set()).add(id(old))
@@ -933,7 +962,7 @@ def _restore_plan(c, by_ident, cisco_roll, roll_edit, roll_pmc):
             if (ident, h['period']) in done or (cb and periods.same(cb[0], h['period'])):
                 continue
             hits = [o for o in rs if periods.same(o['end_iso'], h['period'])]
-            if len(hits) != 1 or id(hits[0]) in used:
+            if len(hits) != 1:
                 continue
             o = hits[0]
             if any(id(x) in (o.get('_linked') or ()) and x['end_iso'] > o['end_iso'] for x in rs):
@@ -946,9 +975,12 @@ def _restore_plan(c, by_ident, cisco_roll, roll_edit, roll_pmc):
                 x is not o and id(x) not in (o.get('_linked') or ()) and periods.is_new(h['period'], x['end_iso']) for x in rs)
             if not cause:
                 continue
-            fields = [(f, h[f]) for f in ('customer_status', 'comment') if h[f].strip() and not str(o.get(f) or '').strip()]
+            # Pr. felt (review AFL-290-2, P1): status og kommentar kan ligge i hver sin historikpost (v1.23.1: hver sin periode).
+            # Nyeste post først; et felt genskabes højst én gang pr. linje.
+            fields = [(f, h[f]) for f in ('customer_status', 'comment')
+                      if h[f].strip() and not str(o.get(f) or '').strip() and (id(o), f) not in used]
             if fields:
-                used.add(id(o))
+                used.update((id(o), f) for f, _ in fields)
                 plan.append((o, h, fields))
     return plan
 
@@ -1021,7 +1053,7 @@ def _pmc_binding(c, prow):
         # En SIGNED-række for næste periode er ingen linje (#204). Rækker på samme kontrakt + instans, hvor den nyere fortsætter
         # den ældre 1–30 dage efter (_next_pairs' "superseded"), er samme fornyelse: de vælges som én enhed og får samme
         # PMC-række – som i dag. Den gamle periodes status/kommentar håndteres af den almindelige periodelogik (_roll).
-        drop, superseded = _next_pairs(cand)
+        drop, superseded = _next_pairs(cand, _documented_links(c))
         root = {}
         def find(x):
             while root.get(id(x), x) is not x:
