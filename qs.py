@@ -33,6 +33,7 @@ import activity
 import colfilter
 import debitors
 import history
+import level_link   # #257: kobling på instans + serviceniveau (+ slutdato)
 import navstate
 import blanks   # #252: tommarkører ("-", "--", "–", "N/A") = tomt felt
 import periods
@@ -133,7 +134,7 @@ STALE_MSG = ('Data er ændret, siden forhåndsvisningen blev lavet (fx en ny CCW
 # forhåndsvisning, der er regnet med PRÆCIS de samme regler (grupper, sum, Excel-rest kun for talceller via `_xnum`).
 # En forhåndsvisning uden markøren eller med en anden markør (lavet af en ældre udgave af programmet) afvises – intet gemmes.
 # Tæl CALC op, hver gang en regel ændres, der kan give andre tal i forhåndsvisningen end ved Gem.
-CALC = 'qs-groups-5'   # v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
+CALC = 'qs-groups-6'   # #257: QS-match på instans + serviceniveau (+ slutdato) kan give andre tal; v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
 OLD_CALC_MSG = ('Forhåndsvisningen er lavet med en ældre udgave af programmet og kan derfor give andre tal end dem, der blev vist. '
                 'Intet er gemt. Indlæs QS-filen igen for at få en ny forhåndsvisning.')
 
@@ -364,7 +365,10 @@ class Index:
         self.inst, self.sp, self.ser = collections.defaultdict(list), collections.defaultdict(list), collections.defaultdict(list)
         for r in rows:
             x = {'ident': r['ident'], 'i': _norm(r.get('instance')), 's': _norm(r.get('serial')),
-                 'p': _norm(r.get('product')), 'end': str(r.get('end_iso') or '')[:10]}
+                 'p': _norm(r.get('product')), 'end': str(r.get('end_iso') or '')[:10],
+                 'lvl': r.get('service_level') or '',   # #257: serviceniveau til koblingen på instans + serviceniveau
+                 # #257: matchets nøgle er den konkrete Cisco-linje (line_key) – flere linjer kan have samme ident (instans)
+                 'key': r.get('line_key') or r['ident']}
             if x['i']:
                 self.inst[x['i']].append(x)
             if x['s']:
@@ -373,7 +377,8 @@ class Index:
 
 
 def classify(rec, idx):
-    """(tilstand, Cisco-ident, forklaring) for én QS-linje. Gætter aldrig: alt usikkert er 'Kræver afklaring'."""
+    """(tilstand, Cisco-linjens nøgle, forklaring) for én QS-linje. Gætter aldrig: alt usikkert er 'Kræver afklaring'.
+    Nøglen er Cisco-linjens line_key (#257 – flere linjer kan have samme ident), ellers dens ident."""
     if rec.get('errors'):
         return 'invalid', '', '; '.join(rec['errors'])
     i, s, p = _norm(rec.get('instance')), _norm(rec.get('serial')), _norm(rec.get('product'))
@@ -385,6 +390,18 @@ def classify(rec, idx):
                 return 'ids_conflict', '', ('Serienummeret findes i Ciscos data med et andet instansnummer. '
                                             'Forbindelsen er ikke dokumenteret – ingen automatisk kobling.')
             return 'unmatched', '', 'Instansnummeret findes ikke i Ciscos seneste data'
+        # #257 del 1 (ejerens beslutning 08-11-2026): har QS-linjen et serviceniveau, er Cisco-linjen den ene med samme
+        # instans + serviceniveau (ellers slutdato). Giver det ingen eller flere, gælder den hidtidige regel (level_link).
+        if len(cand) > 1:
+            one = level_link.pick(cand, rec.get('service'), rec.get('end_iso'), lambda x: x['lvl'], lambda x: x['end'])
+            if one:
+                cand = [one]
+            elif level_link.norm(rec.get('service')):
+                n = sum(1 for x in cand if level_link.norm(x['lvl']) == level_link.norm(rec.get('service')))
+                return 'ambiguous', '', (f'{len(cand)} Cisco-linjer har samme nummer · {n} med samme serviceniveau' if n else
+                                         f'{len(cand)} Cisco-linjer har samme nummer · ingen med QS-linjens serviceniveau')
+            else:
+                return 'ambiguous', '', f'{len(cand)} Cisco-linjer har samme nummer · QS-linjen har intet serviceniveau'
     elif s:
         cand = idx.sp.get((s, p), [])
         if not cand:
@@ -405,11 +422,11 @@ def classify(rec, idx):
                                         'Ingen automatisk kobling.')
     qe, ce = rec.get('end_iso') or '', x['end']
     if not qe or not ce:
-        return 'period_unknown', x['ident'], ('QS-filen har ingen slutdato' if not qe else 'Cisco har ingen slutdato') + \
+        return 'period_unknown', x['key'], ('QS-filen har ingen slutdato' if not qe else 'Cisco har ingen slutdato') + \
             ' – fornyelsesperioden kan ikke kontrolleres'
     if abs((periods._d(qe) - periods._d(ce)).days) > periods.NEW_PERIOD_DAYS:
-        return 'period_other', x['ident'], f'QS-slutdato {qe} hører ikke til Ciscos nuværende fornyelse ({ce})'
-    return 'matched', x['ident'], ''
+        return 'period_other', x['key'], f'QS-slutdato {qe} hører ikke til Ciscos nuværende fornyelse ({ce})'
+    return 'matched', x['key'], ''
 
 
 def _settle(items):
@@ -425,8 +442,8 @@ def _settle(items):
 
 def _cisco_rows(c):
     try:
-        return [dict(zip(('ident', 'instance', 'serial', 'product', 'end_iso', 'owner', 'owner_src', 'qs_id'), r)) for r in c.execute(
-            "SELECT ident,instance,serial,product,end_iso,owner,owner_src,qs_id FROM renewal_rows WHERE src='cisco'")]
+        return [dict(zip(('ident', 'instance', 'serial', 'product', 'end_iso', 'owner', 'owner_src', 'qs_id', 'service_level', 'line_key'), r)) for r in c.execute(
+            "SELECT ident,instance,serial,product,end_iso,owner,owner_src,qs_id,service_level,line_key FROM renewal_rows WHERE src='cisco'")]
     except sqlite3.OperationalError:
         try:
             return [dict(zip(('ident', 'instance', 'serial', 'product', 'end_iso', 'owner', 'owner_src'), r), qs_id=None) for r in
@@ -442,8 +459,8 @@ def overlay(c, rows, canon):
     Matchningen regnes ud på ny mod de aktuelle Cisco-linjer (samme regler som forhåndsvisningen)."""
     try:
         lines = [dict(zip(('id', 'instance', 'serial', 'product', 'end_iso', 'owner', 'last_import', 'd_item_end', 'n_item_end',
-                           'eos_date', 'begin_date', 'contract_expiry'), r)) for r in c.execute(
-            'SELECT id,instance,serial,product,end_iso,owner,last_import,d_item_end,n_item_end,eos_date,begin_date,contract_expiry FROM qs_lines')]
+                           'eos_date', 'begin_date', 'contract_expiry', 'service'), r)) for r in c.execute(
+            'SELECT id,instance,serial,product,end_iso,owner,last_import,d_item_end,n_item_end,eos_date,begin_date,contract_expiry,service FROM qs_lines')]
     except sqlite3.OperationalError:
         return 0
     if not lines:
@@ -466,7 +483,7 @@ def overlay(c, rows, canon):
             pick[ident] = newest[0]
     n = 0
     for r in cisco:
-        q = pick.get(r['ident'])
+        q = pick.get(r.get('line_key') or r['ident'])   # #257: den konkrete linje, ikke alle linjer med samme instans
         if not q:
             continue
         r['qs_id'] = q['id']
@@ -829,7 +846,7 @@ def _plan(c, records, canon):
     by_uid, by_ident = _existing(c)
     cisco = _cisco_rows(c)
     idx = Index(cisco)
-    by_cid = {r['ident']: r for r in cisco}
+    by_cid = {r.get('line_key') or r['ident']: r for r in cisco}   # #257: nøglen fra classify
     nav, kam_i, kam_s, pmc_when = _pmc_info(c)
     # #253/#254 (R1–R3): grupper i filen. Ens gentagelser bliver én linje, Architecture-opdelinger én samlet linje med
     # summen (delrækkerne gemmes), konflikter gemmes ikke. Samme funktion i forhåndsvisning, "Vis flere" og Gem.
@@ -855,7 +872,8 @@ def _plan(c, records, canon):
         kind = 'new' if old is None else ('changed' if changes else 'unchanged')
         counts[kind] += 1
         counts[st] += 1
-        p = {'rec': rec, 'state': st, 'cid': cid if st == 'matched' else '', 'note': note, 'old_id': old['id'] if old else None,
+        # match_ident gemmes som før med Cisco-linjens ident (#257: classify giver linjens nøgle)
+        p = {'rec': rec, 'state': st, 'cid': (by_cid.get(cid) or {}).get('ident', cid) if st == 'matched' else '', 'note': note, 'old_id': old['id'] if old else None,
              'changes': changes, 'kind': kind, 'parts': parts.get(id(rec))}
         plan.append(p)
         base = {'row': rec['row_number'], 'instance': rec['instance'], 'serial': rec['serial'], 'product': rec['product'],
@@ -1148,7 +1166,11 @@ def _plain(state, note, sel_conf, d, pmc_sel, pmc_when, qs_when):
         txt = ('Instansnummeret findes ikke i Ciscos seneste data.' if 'Instansnummeret' in note
                else 'Serienummer + produkt findes ikke i Ciscos seneste data.')
     elif state == 'ambiguous':
-        txt = 'To QS-linjer peger på samme Cisco-linje.' if 'QS-linjer' in note else 'Flere mulige Cisco-linjer.'
+        # #257 designspec afsnit 5: notens tekst efter, om QS-linjen har et serviceniveau (kun instans-sporet)
+        txt = ('To QS-linjer peger på samme Cisco-linje.' if 'QS-linjer' in note
+               else 'Flere mulige Cisco-linjer. QS-linjen har intet serviceniveau.' if 'intet serviceniveau' in note
+               else 'Flere mulige Cisco-linjer med samme instansnummer og serviceniveau.' if 'serviceniveau' in note
+               else 'Flere mulige Cisco-linjer.')
     elif state == 'ids_conflict':
         txt = 'Instans- og serienummer passer ikke sammen.'
     elif state == 'period_other':
@@ -1184,7 +1206,8 @@ def _list_build(c, db):
     mem.execute('BEGIN')   # ét sammenhængende øjebliksbillede af QS-lageret
     imp = mem.execute('SELECT id,filename,imported,row_count FROM src.qs_imports ORDER BY id DESC LIMIT 1').fetchone()
     when = {i: w for i, w in mem.execute('SELECT id,imported FROM src.qs_imports')}
-    cols = ['id', 'end_iso', 'last_import', 'first_import', 'instance', 'serial', 'product', 'selection', 'source_table'] + list(DATE_FIELDS)
+    cols = ['id', 'end_iso', 'last_import', 'first_import', 'instance', 'serial', 'product', 'selection', 'source_table',
+            'service'] + list(DATE_FIELDS)   # #257: serviceniveauet indgår i matchet
     # #253 (R4/R5): antal delrækker fra linjens SENESTE import (den, summen kommer fra). Ingen delrækker = 1 (almindelig linje).
     try:
         nparts = dict(mem.execute('SELECT p.line_id, COUNT(*) FROM src.qs_line_parts p JOIN src.qs_lines q ON q.id=p.line_id '

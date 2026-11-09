@@ -84,6 +84,26 @@ def serial_fallback_ok(instance, cisco_inst):
     return not (i and i in cisco_inst)
 
 
+def lookup_line(nav, line_key, instance, serial):
+    """#257 del 1: Servicetilstand for netop én Cisco-linje. nav = (by_instance, by_serial[, extra]); extra kommer fra
+    renewal._pmc_binding: {'line': {line_key: tilstand}, 'inst': {instansnummer: tilstand}} for de linjer og instanser, hvor
+    PMC-rækken er koblet på instans + serviceniveau. Uden extra (eller for andre linjer) gælder lookup uændret. En tom tilstand
+    falder tilbage til serienummeret som i lookup (instansnummeret har så ingen tilstand)."""
+    extra = nav[2] if len(nav) > 2 else None
+    if extra:
+        if line_key in extra['line']:
+            st = extra['line'][line_key]
+        elif _norm(instance) in extra['inst']:
+            st = extra['inst'][_norm(instance)]
+        else:
+            return lookup(nav[0], nav[1], instance, serial)
+        if st:
+            return st
+        s = str(serial or '').strip().upper()
+        return nav[1].get(s, '') if s else ''
+    return lookup(nav[0], nav[1], instance, serial)
+
+
 def lookup(by_inst, by_ser, instance, serial):
     """State for a Cisco line: the instance number wins, the serial number is the fallback."""
     i = str(instance or '').strip().upper()

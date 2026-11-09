@@ -280,7 +280,7 @@ with sqlite3.connect(old) as c:
     debitors.setup(c)
     check('lookup_name' in {r[1] for r in c.execute('PRAGMA table_info(cust_debitors)')} and
           c.execute('SELECT qs_name FROM cust_debitors').fetchone()[0] == 'TESTKUNDE GAMMEL ApS', 'Opstart tilføjer kolonnen uden at ændre data')
-check(qs.CALC == 'qs-groups-5', f'Beregningsmarkøren er talt op til qs-groups-5 (v1.55.2, #253) ({qs.CALC})')
+check(int(qs.CALC.rsplit('-', 1)[1]) >= 5, f'Beregningsmarkøren er qs-groups-5 eller nyere (v1.55.2, #253; #257: -6) ({qs.CALC})')
 # En forhåndsvisning fra før #259 (qs-groups-2) og fra før rettelsen af konfliktgrupperne (qs-groups-3, f45a37f) må ikke gemmes:
 # tallet "nyt visningsnavn" kan være regnet med en anden regel. Afvises uden at skrive noget.
 for old in ('qs-groups-2', 'qs-groups-3', 'qs-groups-4'):

@@ -78,7 +78,7 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.55.3 – Do Not Renew: linjer, der fornyes via EA eller en subscription, tæller ikke (#258, 09-11-2026)
+# v1.55.3 – Do Not Renew: linjer, der fornyes via EA eller en subscription, tæller ikke (#258) · kobling på instans + serviceniveau (#257 del 1) (09-11-2026)
 **Linjer, som Cisco selv har markeret "Do Not Renew", fordi de fornyes på anden vis, tæller ikke længere som åbne fornyelser.**
 Reglerne er ejerens beslutning 4 (#255) og tillægget om L0SPT (08-11-2026). Designet er godkendt 08-11-2026 og
 udviklingsstarten 09-11-2026.
@@ -97,6 +97,18 @@ udviklingsstarten 09-11-2026.
 - **"Vis aftalen"** ved mærket åbner Subscriptions med søgning på Sub-ID'et (kun for dem, der må se Subscriptions). Find enhed
   viser de samme mærker og forklaringer.
 - Status, kommentarer, historik og bookinger er uændrede. Overblikket bygges om én gang efter opdateringen (intet slettes).
+
+**Kobling på instans + serviceniveau (#257 del 1):** en række i PMC-arket eller QS-filen hører nu til den rigtige Cisco-linje,
+også når samme enhed har to kontrakter med hvert sit serviceniveau (fx SNTP + SSSNP eller L0SPT + hardwareservice). Reglen er
+ejerens beslutning 08-11-2026 og ligger i del 1 efter beslutningen 09-11-2026.
+
+- Rækken kobles til den Cisco-linje med samme instansnummer **og** samme serviceniveau. Er der flere, bruges slutdatoen.
+- Er der stadig flere eller ingen, gælder den hidtidige regel uændret – programmet gætter ikke. PMC-arket følger så
+  instansnummeret som før, og Datakontrol 3 viser det. I QS-listen er linjen "Kræver afklaring" med en forklaring.
+- Uden serviceniveau i rækken gælder den hidtidige regel (instans, ellers serie). #207 og tommarkørerne (#252) er uændrede.
+- Status, kommentar, ansvarlig, værdi og Servicetilstand fra PMC-rækken står dermed kun på sin egen linje – ikke også på den
+  anden kontrakt. Datakontrol 3 bliver mindre. En QS-linje kobles kun til netop sin Cisco-linje.
+- Overblikket bygges om én gang efter opdateringen (intet slettes). En QS-forhåndsvisning fra før opdateringen skal laves igen.
 
 # v1.55.2 – QS-filen: Architecture-opdelinger med samme Architecture flere gange (#253, 08-11-2026)
 **Rækker i QS-filen, der fordeler én enhed på flere Architecture-rækker, bliver nu lagt sammen til én QS-linje – også når

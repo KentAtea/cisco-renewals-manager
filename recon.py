@@ -96,7 +96,7 @@ def classify(line, ea, nav, today):
         return 'ea'
     if via_sub(line):
         return 'viasub'
-    if navstate.lookup(nav[0], nav[1], line['instance'], line['serial']) == navstate.FRAVALGT:
+    if navstate.lookup_line(nav, _get(line, 'line_key'), line['instance'], line['serial']) == navstate.FRAVALGT:   # #257: pr. linje
         return 'optout'
     if str(line['status'] or '').strip().upper() in ('CANCELLED', 'CANCELED'):
         return 'cancelled'
