@@ -419,8 +419,11 @@ def _preview_cat(c, token, cat, incl):
             f"AND COALESCE(end_customer_id,'') NOT IN (SELECT COALESCE(end_customer_id,'') FROM ccwr_stage WHERE {keep}) "
             f"AND CCWR_IDENT(instance,serial,product) NOT IN (SELECT CCWR_IDENT(instance,serial,product) FROM ccwr_stage WHERE {keep}) "
             f"AND CCWR_IDENT(instance,serial,product) NOT IN (SELECT CCWR_IDENT(instance,serial,product) FROM ccwr_lines WHERE "
+            f"category IS NOT NULL AND category=? AND in_latest=1 AND NOT ({in_scope}) AND {not_written}) "
+            # review AFL-299-2 (R6): en kunde med linjer fra en anden fil (beskyttet) er stadig i seneste eksport (som _k6_sql)
+            f"AND COALESCE(end_customer_id,'') NOT IN (SELECT COALESCE(end_customer_id,'') FROM ccwr_lines WHERE "
             f"category IS NOT NULL AND category=? AND in_latest=1 AND NOT ({in_scope}) AND {not_written})")
-    mp = [cat, pj, token, *incl, token, *incl, cat, pj, *nw_params]
+    mp = [cat, pj, token, *incl, token, *incl, cat, pj, *nw_params, cat, pj, *nw_params]
     lines = c.execute(f'SELECT COUNT(*) {miss}', mp).fetchone()[0]
     custs = c.execute(f"SELECT COALESCE(end_customer_name,''),COUNT(*) {miss} GROUP BY COALESCE(end_customer_id,'') "
                       "ORDER BY 1 COLLATE NOCASE", mp).fetchall()

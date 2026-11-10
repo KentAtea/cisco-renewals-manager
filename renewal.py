@@ -955,7 +955,8 @@ def _renewed_pairs(rows, drop, superseded, signed):
 # tilbage (PYRR) – også med slutdato i fremtiden (FYRR). Den tæller med den fælles regel, til teamet sætter Booket eller Fravalgt.
 # Samme definition som Datakontrol kontrol 6 (#208): enheden (history.ident) findes ikke i Ciscos seneste eksport. Ikke forsvundet:
 # minor-linjer (også #200's nul-linjer), linjer med en efterfølger (samme enhed i seneste eksport – samme eller ny kontrakt, #204/#257
-# del 1 – eller Ciscos kobling til en ny instans, #257 del 2) og takeover-linjer (#261). Pr. enhed bruges kun den seneste periode.
+# del 1 – eller Ciscos kobling til en ny instans, #257 del 2, KUN når den fælles regel godkender koblingen eller den er dokumenteret –
+# review AFL-299-2 fund 1) og takeover-linjer (#261). Pr. enhed bruges kun den seneste periode.
 GONE_MONTHS = 12
 
 
@@ -989,26 +990,15 @@ def gone_lines(c, today=None):
         return []
     if not cand:
         return []
-    live, live_inst, renewed_from = set(), set(), set()
-    # Feltet "Renewed From Instance" læses kun i rækker, hvor det står (hurtigere end at læse alle originalrækker)
-    for inst, ser, prod, rfrom in c.execute("SELECT instance,serial,product,CASE WHEN instr(raw,'Renewed From Instance')>0 THEN "
-                                            "COALESCE(json_extract(raw,'$.\"Renewed From Instance\"'),'') ELSE '' END "
-                                            "FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')"):
-        live.add(history.ident(inst, ser, prod))
-        if history._norm(inst):
-            live_inst.add(history._norm(inst))
-        for x in _all_inst(rfrom) if str(rfrom or '').strip() else ():
-            renewed_from.add(x)
+    live = {history.ident(inst, ser, prod) for inst, ser, prod in
+            c.execute("SELECT instance,serial,product FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')")}
     best = {}
     for r in cand:
         ident = history.ident(r['instance'], r['serial'], r['product'])
         if not ident or ident in live or _takeover_text(r['takeover']):
             continue
-        i = history._norm(r['instance'])
-        if i and i in renewed_from:
-            continue   # Cisco har fornyet linjen til en ny instans (#257 del 2)
-        if any(x in live_inst for x in (_all_inst(r['rto']) if str(r['rto'] or '').strip() else ())):
-            continue
+        # Ciscos kobling til en ny instans (#257 del 2) vurderes IKKE her på felterne alene (review AFL-299-2 fund 1): det sker i
+        # _rebuild med den fælles regel (_renewed_pairs via _gone_renewed) og den dokumenterede kobling (_cisco_links).
         cur = best.get(ident)
         if cur is None or (r['end_date_iso'] or '', r['last_seen'] or '') > (cur['end_date_iso'] or '', cur['last_seen'] or ''):
             best[ident] = r
@@ -1030,6 +1020,33 @@ def gone_lines(c, today=None):
         out.append(r)
     out.sort(key=lambda r: r['line_key'])
     return out
+
+
+def _gone_renewed(gone_rows, live_rows):
+    """#260 (review AFL-299-2 fund 1): de forsvundne linjer, som Cisco har fornyet til en ny instans efter den FÆLLES regel
+    (_renewed_pairs, #257 del 2: entydige henvisninger uden modsigelser, samme kontrakt og kunde, ingen takeover, start dagen efter).
+    En henvisning i Ciscos felter alene er ikke nok. Reglen køres på kopier af de relevante rækker – intet på linjerne ændres.
+    Returnerer id'er på de forsvundne rækker (gone_rows), der er den gamle del af en godkendt kobling."""
+    gi = {history._norm(r['instance']) for r in gone_rows if history._norm(r['instance'])}
+    if not gi:
+        return set()
+    refs = lambda r: _all_inst(r.get('_rfrom')) | _all_inst(r.get('_rto'))
+    rel = set(gi)
+    for r in gone_rows:
+        rel |= _all_inst(r.get('_rto'))
+    live = [r for r in live_rows if r['src'] == 'cisco']
+    for r in live:
+        if refs(r) & gi:
+            rel.add(history._norm(r['instance']))
+    # alle rækker for de relevante instanser og alle rækker, der henviser til dem (til entydighedskontrollen)
+    cand = [r for r in live if history._norm(r['instance']) in rel or refs(r) & rel]
+    orig = list(gone_rows) + cand
+    copies = [dict(r) for r in orig]
+    drop, sup = set(), []
+    _renewed_pairs(copies, drop, sup, lambda r: str(r.get('cisco_status') or '').strip().upper() == CISCO_SIGNED)
+    olds = {id(o) for o, _ in sup}
+    return {id(o) for o, cp in zip(orig, copies)
+            if o.get('gone') and (id(cp) in olds or (cp.get('cisco_next') and not o.get('cisco_next')))}
 
 
 def gone_info(c, gone):
@@ -1546,9 +1563,12 @@ def _rebuild(db, force):
         links = _cisco_links(c, shifted)
         live = {history._norm(r['instance']) for r in rows if r['src'] == 'cisco' and not r['minor'] and r['instance'] and not r.get('gone')}
         # #260: en forsvundet linje, Cisco har fornyet til en ny instans (dokumenteret kobling), er ikke forsvundet
+        # (review AFL-299-2 fund 1: kun en dokumenteret kobling eller en kobling, den fælles regel godkender – aldrig Ciscos felter alene)
         renewed_old = {history._norm(v) for v in links.values()}
-        if any(r.get('gone') and history._norm(r['instance']) in renewed_old for r in gone_rows):
-            rows = [r for r in rows if not (r.get('gone') and history._norm(r['instance']) in renewed_old)]
+        renewed_ids = _gone_renewed(gone_rows, [r for r in rows if not r.get('gone')])
+        out = {id(r) for r in gone_rows if history._norm(r['instance']) in renewed_old or id(r) in renewed_ids}
+        if out:
+            rows = [r for r in rows if id(r) not in out]
             kept = {id(r) for r in rows}
             handover = {k: v for k, v in handover.items() if id(v[0]) in kept}
         holders = collections.Counter(r['pmc_id'] for r in rows if r.get('pmc_id') is not None)

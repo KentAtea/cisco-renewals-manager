@@ -85,13 +85,14 @@ Den bliver i Fornyelsesoverblikket som "Forsvundet hos Cisco – afklar", til te
 
 - **Service som to filer (Active + Signed_Overdue):** før kunne den sidst importerede fil markere den førstes linjer som
   forsvundet, og en SIGNED-række kunne overskrive ACTIVE-rækken med samme kontrakt og instans. Nu husker hver import filens
-  statusser. Linjer fra en fil med helt andre statusser røres ikke, uanset rækkefølgen. Én samlet fil virker som før.
+  statusser. Linjer fra en fil med helt andre statusser røres ikke, uanset rækkefølgen (SIGNED og OVERDUE regnes som samme
+  eksport, også når en udgave kun har den ene). Én samlet fil virker som før.
 - **Mærket:** orange "Forsvundet hos Cisco – afklar" i "Status på kunden" med "Sidst med i Ciscos eksport <dato>. Sæt Booket eller
   Fravalgt." Når linjen er Booket eller Fravalgt, står kun en grå linje "Forsvundet hos Cisco · sidst med <dato>". Kommer linjen
   igen i en eksport, forsvinder mærket af sig selv – status og kommentar er urørte. Kolonnen Cisco-status viser "sidst set <dato>".
 - **Hvilke linjer:** Service og Licenser med slutdato højst 12 måneder tilbage (PYRR) og med slutdato i fremtiden (FYRR). Linjen
   tæller med den fælles regel (åben, indtil den er Booket eller Fravalgt). Ikke forsvundet: linjer, Cisco selv har fornyet (samme
-  enhed i eksporten, ny kontrakt eller ny instans), takeover-linjer, minor-linjer (også dem uden Service SKU) og linjer fra en
+  enhed i eksporten, ny kontrakt, eller ny instans efter de samme regler som Booket (Cisco) · ny instans), takeover-linjer, minor-linjer (også dem uden Service SKU) og linjer fra en
   delvis fil. Efter 12 måneder fra slutdatoen forlader linjen tallene som alle andre udløbne linjer.
 - **Find dem:** Filtre → Mere → Kategori → "Forsvundet hos Cisco" (antal = listen). Historikken (🕘) har boksen "Forsvundet hos
   Cisco" med eksporten, der registrerede det. "Sådan regnes tallene" har en ny sætning.

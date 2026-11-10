@@ -15,7 +15,9 @@ Import 1 (Service, komplet, kunder ALFA 2701 … ZETA 2706):
 Import 2 (Service, komplet – 5 af 6 kunder): kun K, E på NY kontrakt 92752 (samme instans, #257 del 1) og G (ZETA, ny instans 270699
   med Renewed From 270601, #257 del 2) og BETA's anden linje B2 (så BETA er kendt).
   Facit: Forsvundet hos Cisco = A (PYRR), B (FYRR), C2 (grænsen). Ikke: C (> 12 mdr.), D (takeover), E (efterfølger på ny kontrakt),
-  F (Ciscos kobling til ny instans), M (#200). Kategori "Forsvundet hos Cisco" (view=gone) = 3 – alle tæller (counts=1).
+  F (Ciscos gyldige kobling til ny instans – samme kontrakt og kunde, start dagen efter), M (#200).
+Review AFL-299-2 fund 1: en henvisning i Ciscos felter alene fjerner ikke en forsvundet linje – flere numre (From/To), anden kunde,
+  anden kontrakt, forkert datoafstand, to nye mod samme gamle og modstridende henvisninger står som "Forsvundet hos Cisco". Kategori "Forsvundet hos Cisco" (view=gone) = 3 – alle tæller (counts=1).
   A: rule expired, B: rule active. Status i kvartalet (period_status.line_items) har A og B som åbne.
   gone = "sidst med|import" – sidst med = import 1's dato, import = import 2 (cisco_link_info -> filnavn).
 Teamet sætter Booket på A -> view=gone = 2, A har stadig gone (grå linje), A tæller som Booket.
@@ -76,7 +78,7 @@ C = svc('270301', '2025-11-15'); C2 = svc('270302', '2025-11-16')
 Dt = svc('270401', '2026-10-17', **{'Potential Takeover': 'Yes'})
 E = svc('270501', '2026-10-27', contract='92751'); E_NEW = svc('270501', '2027-10-27', contract='92752', **{'Start Date': F(iso('2026-10-28'))})
 Fz = svc('270601', '2026-12-16', **{'Renewed To Instance': '270699'})
-G = svc('270699', '2027-12-16', **{'Renewed From Instance': '270601', 'Start Date': F(iso('2026-12-17'))})
+G = svc('270699', '2027-12-16', contract='927601', **{'Renewed From Instance': '270601', 'Start Date': F(iso('2026-12-17'))})   # samme kontrakt, start dagen efter = gyldig kobling (#257 del 2)
 K = svc('270102', '2026-12-01')
 M = svc('270191', '2026-12-01', **{'Major/Minor': 'Minor', 'Item Type': 'CARD', 'Service SKU': '', 'Parent Instance Number': '270102',
                                      'Product /Offer Name': 'C9K-NM'})
@@ -201,6 +203,39 @@ p = ccwr_lines.preview(DB, xlsx(sub_rows), 'CCWR_Subs.xlsx')
 s = next(x for x in p['coverage']['subscription'] if x['cat'] == 'subscription')
 check(s['min'] == '2027-05-01' and not s['short'], f'Subscriptions: datointerval, ingen advarsel ({s})')
 ccwr_lines.cancel(DB, p['token'])
+
+print('== Review AFL-299-2 fund 1: kun en kobling, den fælles regel (#257 del 2) godkender, fjerner en forsvundet linje')
+neg = os.path.abspath('tdb/forsvundet_260_kobling.db')
+for ext in ('', '-wal', '-shm'):
+    if os.path.exists(neg + ext):
+        os.remove(neg + ext)
+app.DB = Path(neg); app.init()
+DB = neg
+OLD = {k: svc(k, '2026-12-16') for k in ('270601', '270602', '270603', '270604', '270605', '270606', '270607', '270608')}
+NEW = [
+    svc('270691', '2027-12-16', contract='927601', **{'Renewed From Instance': '270601', 'Start Date': F(iso('2026-12-17'))}),           # gyldig
+    svc('270692', '2027-12-16', contract='927602', **{'Renewed From Instance': '270602,270999', 'Start Date': F(iso('2026-12-17'))}),    # flere numre
+    svc('270693', '2027-12-16', contract='927603', **{'Renewed From Instance': '270603', 'Start Date': F(iso('2026-12-17')),
+                                                       'End Customer ID': '2705', 'End Customer Name': CUST['2705']}),                     # anden kunde
+    svc('270694', '2027-12-16', contract='9279999', **{'Renewed From Instance': '270604', 'Start Date': F(iso('2026-12-17'))}),           # anden kontrakt
+    svc('270695', '2027-12-16', contract='927605', **{'Renewed From Instance': '270605', 'Start Date': F(iso('2026-12-20'))}),           # 4 dage imellem
+    svc('270696', '2027-12-16', contract='927606', **{'Renewed From Instance': '270606', 'Start Date': F(iso('2026-12-17'))}),           # to nye peger på
+    svc('270697', '2027-12-16', contract='927606', **{'Renewed From Instance': '270606', 'Start Date': F(iso('2026-12-17'))}),           #   samme gamle
+    svc('270698', '2027-12-16', contract='927607', **{'Renewed From Instance': '270607', 'Start Date': F(iso('2026-12-17'))}),           # modstridende
+    svc('270688', '2027-12-16', contract='927608', **{'Start Date': F(iso('2026-12-17'))}),                                               # (mål for To)
+]
+OLD['270607'] = svc('270607', '2026-12-16', **{'Renewed To Instance': '270688'})   # peger på en anden ny instans end den, der peger tilbage
+OLD['270608'] = svc('270608', '2026-12-16', **{'Renewed To Instance': '270688,270999'})   # flere numre i "Renewed To"
+KEEP = [svc(k + '50', '2027-06-01') for k in CUST]   # alle kunder er med i begge filer (komplet fil)
+imp(list(OLD.values()) + KEEP, 'CCWR_Service_foer.xlsx')
+imp(NEW + KEEP, 'CCWR_Service_efter.xlsx')
+R = rows()
+gone = {k for k, v in R.items() if v['gone']}
+check('270601' not in gone and '270601' not in R, f'gyldig kobling (samme kontrakt og kunde, start dagen efter): ikke forsvundet ({sorted(gone)})')
+for inst, why in (('270602', 'flere numre i "Renewed From"'), ('270603', 'anden kunde'), ('270604', 'anden kontrakt'),
+                  ('270605', 'forkert datoafstand'), ('270606', 'to nye peger på samme gamle'), ('270607', 'modstridende henvisninger'),
+                  ('270608', 'flere numre i "Renewed To"')):
+    check(inst in gone, f'{why}: linjen står som "Forsvundet hos Cisco" ({inst} in {sorted(gone)})')
 
 print('== Datakilder (krav 5)')
 two = os.path.abspath('tdb/forsvundet_260_kilder.db')

@@ -19,6 +19,8 @@ Derefter:
                                                            -> ALFAs SIGNED-linje opdateres til ACTIVE (samme nøgle, ingen dublet),
                                                               den gamle periode bliver "ikke i seneste eksport"; 5 linjer i alt
   R5 én samlet fil med alle statusser (som før #260)       -> en manglende linje markeres som før
+  R6 (review AFL-299-2 fund 2) samme Signed_Overdue-eksport i to udgaver uden fælles status (SIGNED-only -> OVERDUE-only og
+     omvendt) -> den gamle række markeres (samme statusgruppe), Active urørt, ingen falsk Booket (Cisco)
 Kør fra repo-roden: python tests/to_filer_260_test.py
 """
 import os, sys, io, sqlite3, datetime
@@ -152,6 +154,24 @@ for order, files in (('active_foerst', (('Active', ACTIVE), ('Signed_Overdue', S
     check(len(alfa) == 2 and len(live) == 1 and live[0][0] == 'ACTIVE' and live[0][1] == (END + D(1)).isoformat(),
           f'ALFA: SIGNED-linjen er nu ACTIVE (samme nøgle), gammel periode ikke i seneste eksport ({alfa})')
     check(latest == 5, f"ingen dublet: 5 linjer i seneste eksport (ALFA ny periode + BETA, GAMMA og DELTA ACTIVE + BETA SIGNED) ({latest})")
+
+# gone_n: SIGNED-rækkens enhed (260101) findes stadig i Active-filen og er derfor ikke forsvundet; OVERDUE-rækkens enhed (2603099)
+# findes ingen andre steder og registreres som forsvundet. booked: kun en SIGNED-række i den nyeste udgave giver Booket (Cisco).
+for first, second, label, gone_n, booked in (
+        (SIGNED[:1], [svc('2603', '2603099', Status='OVERDUE')], 'SIGNED-only -> OVERDUE-only', 0, set()),
+        ([svc('2603', '2603099', Status='OVERDUE')], SIGNED[:1], 'OVERDUE-only -> SIGNED-only', 1, {'260101'})):
+    print(f'\n== R6 (review AFL-299-2 fund 2): samme Signed_Overdue-eksport, {label}')
+    db = fresh('r6_' + label.split()[0].replace('-', '_').lower())
+    imp(db, ACTIVE, 'CCWR_Service_Active.xlsx')
+    imp(db, first, 'CCWR_Service_Signed_Overdue.xlsx')
+    p, dk, res = imp(db, second, 'CCWR_Service_Signed_Overdue.xlsx')
+    latest, stale, gone, rows, nxt = state(db)
+    old = [v for k, v in rows.items() if v[0] == first[0]['Status']]
+    check(len(old) == 1 and old[0][2] == 0, f'den gamle udgaves {first[0]["Status"]}-række er ikke i seneste eksport ({old})')
+    check(sum(1 for v in rows.values() if v[0] == 'ACTIVE' and v[2]) == 5, 'Active-filens linjer er urørte')
+    check(gone == gone_n, f'historikken: {gone_n} enhed(er) forsvundet ({gone})')
+    check(k6(dk) == 0, f'forhåndsvisningens kontrol 6 = 0 – kunden har stadig linjer fra Active-filen ({k6(dk)})')
+    check({k for k, v in nxt.items() if v} == booked, f'Booket (Cisco) kun ved en SIGNED-række i nyeste udgave ({ {k: v for k, v in nxt.items() if v} })')
 
 print('\n== R5: én samlet fil med alle statusser (som før #260)')
 db = fresh('samlet')

@@ -494,7 +494,7 @@ def preview(db, blob, filename):
 
 # #260 (første skridt): Ciscos Service-data kan komme som flere filer, fx én med status ACTIVE og én med SIGNED/OVERDUE
 # ("Active" og "Signed_Overdue"). Hver import husker filens statusser pr. kategori (ccwr_imports.scope). En gemt linje, der
-# sidst kom fra en fil med helt andre statusser end den nye fil (ingen fælles status), hører til en anden fil ("beskyttet"):
+# sidst kom fra en fil med helt andre statusser end den nye fil (ingen fælles statusgruppe, STATUS_GROUPS), hører til en anden fil ("beskyttet"):
 # * komplet/delvis afgøres af de kendte kunder blandt de øvrige gemte linjer (_partial),
 # * en komplet fil markerer kun de øvrige gemte linjer "ikke i seneste eksport" (confirm),
 # * en række i filen overskriver aldrig en beskyttet linje, selv om nøglen er den samme (samme kontrakt + instans) – den får
@@ -532,13 +532,23 @@ def _import_scopes(c, cat, ids):
     return out
 
 
+# Review AFL-299-2 fund 2: statusser, der hører til samme eksport, sammenlignes som én gruppe. En Signed_Overdue-eksport kan i
+# én udgave kun have SIGNED og i den næste kun OVERDUE – det er stadig samme eksport, og dens gamle rækker må gerne markeres.
+# Active (ACTIVE) og Signed_Overdue (SIGNED/OVERDUE) har ingen fælles gruppe og beskytter hinanden. Øvrige statusser er hver sin gruppe.
+STATUS_GROUPS = {'SIGNED': 'SIGNED/OVERDUE', 'OVERDUE': 'SIGNED/OVERDUE'}
+
+
+def status_groups(statuses):
+    return {STATUS_GROUPS.get(norm_status(x), norm_status(x)) for x in statuses}
+
+
 def protected_imports(c, cat, file_scope):
     """Importer, hvis gemte linjer (kategorien, seneste eksport) en fil med disse statusser ikke rører: filens og importens
-    statusser har intet til fælles (#260). Kun aflæsning."""
-    mine = {norm_status(x) for x in file_scope}
+    statusgrupper (STATUS_GROUPS) har intet til fælles (#260). Kun aflæsning."""
+    mine = status_groups(file_scope)
     ids = [r[0] for r in c.execute('SELECT DISTINCT last_import_id FROM ccwr_lines WHERE category=? AND in_latest=1 '
                                    'AND last_import_id IS NOT NULL', (cat,))]
-    return sorted(i for i, sc in _import_scopes(c, cat, ids).items() if sc and not (sc & mine))
+    return sorted(i for i, sc in _import_scopes(c, cat, ids).items() if sc and not (status_groups(sc) & mine))
 
 
 PROT_SQL = 'last_import_id IN (SELECT value FROM json_each(?))'

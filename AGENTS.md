@@ -798,13 +798,15 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   periodereglen (fx ændret slutdato), gemmes intet, og den gamle linje bliver stående med sine værdier.
 - **Forsvundet hos Cisco (#260, ejerens beslutning 6 på #255 og svarene 10-11-2026, designspec issuecomment-6760626609):**
   (1) Flere filer: hver CCW-R-import gemmer filens statusser pr. kategori (`ccwr_imports.scope`). En gemt linje, der sidst kom fra
-  en import uden fælles status med den nye fil (`ccwr_lines.protected_imports`), røres ikke: den tæller ikke i komplet/delvis
+  en import uden fælles statusgruppe med den nye fil (`ccwr_lines.protected_imports`; SIGNED og OVERDUE er én gruppe,
+  `STATUS_GROUPS`, review AFL-299-2), røres ikke: den tæller ikke i komplet/delvis
   (`_partial`), markeres ikke `in_latest=0`, registreres ikke som 'gone' (`history.after`) og overskrives ikke – en række med samme
   nøgle får sin egen nøgle (`ccwr_lines.rekey_plan`; samme startdato = samme linje). Datakontrollens forhåndsvisning bruger samme
   regel. Importer fra før #260 får statusserne fra deres gemte linjer. (2) Overblikket: `renewal.gone_lines` tager hovedlinjer fra
   Service/Licenser med `in_latest=0`, hvis enhed (`history.ident`) ikke er i Ciscos seneste eksport (samme definition som Datakontrol
   kontrol 6), med slutdato fra `renewal.gone_cutoff` (12 måneder tilbage, `recon.add_months`) – også i fremtiden. Ikke: takeover,
-  Ciscos kobling til en ny instans (Renewed From/To eller dokumenteret kobling, `_cisco_links`), minor-linjer. Pr. enhed kun den
+  Ciscos kobling til en ny instans – kun når den fælles regel godkender den (`renewal._gone_renewed` = `_renewed_pairs` på kopier)
+  eller den er dokumenteret (`_cisco_links`); Ciscos felter alene er aldrig nok (review AFL-299-2) – og minor-linjer. Pr. enhed kun den
   seneste periode. De parres ikke (`_pair_periods`) og tæller med den fælles regel. `renewal_rows.gone` = 'sidst med|import-id';
   `VIEWS['gone']` (`GONE_OPEN_SQL`) = tæller og er ikke Booket/Fravalgt (samme regel som `statuses.classify`). Regelversion `v18`.
   (3) Forhåndsvisningen: `ccwr_lines.coverage` (slutdatoer pr. kategori og valg af Line Category; advarsel for Service/Licenser, når
