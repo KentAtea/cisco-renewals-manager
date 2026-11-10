@@ -106,9 +106,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('fornyelse_instans_257_test', [], ()),   # #257 del 2: Ciscos egen kobling til en ny instans (Renewed From/To) – entydighed, afviste koblinger, søgning, Kræver handling, Fravalgt vinder, periodeskift under den gamle instans, PMC via Ciscos kobling, gentagen import
     ('pmc_link_207_test', [], ()),   # #207: PMC-række lånes ikke via serienummer af en anden instans; egen rettelse bevares
     ('datakontrol_208_test', [], ()),   # #208 (v1.46.0): Datakontrol – kontrol 1, 2, 3, 4, 6 og CCW-R-forhåndsvisningens advarsler (tal = listen)
-    ('kundematch_230_test', [], ()),   # #230 (v1.50.0): Kundematch – debitornummer/-navn fra QS, kundekort, aliaser, køen, afgørelser, tal = forhåndsvisning
-    ('kundekort_259_test', [], ()),   # #259: Look-Up Customer Name som kundekortets visningsnavn – udfyldt/tomt/tommarkør, genimport, flere debitorer, #228 uændret, tal = forhåndsvisning
-    ('ansvarlig_228_test', [], ()),   # #228 (v1.51.0): ansvarlig på tværs af Cisco-konti for samme kunde – debitornummer/alias, flertal, uafgjort på startdato, tom ved stadig lige
+    ('kundekort_295_test', [], ()),   # #295 (v1.58.0, PR A1): kundekort på Navision-debitorer – import uden beslutninger, forslag, Læg under/sammen/Løsn/Del op/Flyt/Læg alle under, fortryd, ansvarlig (E5), #229 Kun debitor/Hele koncernen (E3), uden debitor (E7), Subscriptions (E4), opgradering og krav 22. Afløser kundematch_230_test, kundekort_259_test og ansvarlig_228_test
     ('serviceansvarlig_229_test', [], ()),   # #229 (v1.52.0): manuel serviceansvarlig pr. kunde/konto – forhåndsvisning = gem, andre kunder urørte, genimport, Brug automatisk, 409, log
     ('flere_ansvarlige_235_test', [], ()),   # #235: Flere serviceansvarlige – mindst to navngivne, uden ansvarlig særskilt, kun sikkert koblede kunder, tal = liste, intet skrives, #229 tager kunden ud
     ('smaa_256_test', [], ()),   # #256: valuta fra "Valuta for PMC-priser" (ingen omregning), antal rækker ved Subscriptions-import, seneste import, Flere serviceansvarlige uden kundekort, faste tekster
@@ -176,12 +174,9 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('kundeklik_241_ui_test', [], (S, F, B)),
     ('noowner_244_ui_test', [], (S, F, B)),        # #244: kortet Uden serviceansvarlig – felter, Medtag udløbne, landinger, Tilbage, ✕, tastatur, adgang, tom tilstand, 375 px – egen tom database      # #241: kundeklik fra Min uge – kundemærke, synlig periode, periode-/statusskift, ✕, Nulstil, 375 px – egen tom database
     ('datakontrol_208_ui_test', [], (S, F, B)),    # #208: Datakontrol – placering A, adgang pr. modul, Se som, klik/✕/Tilbage, advarsler i CCW-R, 375 px – egen tom database
-    ('kundematch_230_ui_test', [], (S, F, B)),     # #230: Kundematch – QS-forhåndsvisning, kassen, dialog, rettigheder, kundekortet, 375 px – egen tom database
-    ('kundekort_259_ui_test', [], (S, F, B)),      # #259: visningsnavn i QS-forhåndsvisningen, statuslinjen, Kundekartoteket og Kundematch, 375 px – egen tom database
-    ('ansvarlig_228_ui_test', [], (S, F, B)),      # #228: Kundematch-kontorække (Knyt til, Lad stå, Fortryd, rettigheder), note når overblikket ikke er opdateret, 375 px – egen tom database
+    ('kundekort_295_http_test', [], (S, F)),     # #295: kundekortets ruter – Se/Koncernstruktur, 409, aktivitetslog, Se som, Kundematch afløst (410) – egen tom database. Afløser kundematch_230_ui_test, kundekort_259_ui_test, ansvarlig_228_ui_test og kundematch_alle_270_ui_test (Kundematch-kassen afløses af Kundestruktur i PR A2)
     ('serviceansvarlig_229_ui_test', [], (S, F, B)),   # #229: Ret serviceansvarlig – vinduet, forhåndsvisning, gem, usikker konto, ændret imens, Brug automatisk, rettigheder, Se som, 375 px – egen tom database
     ('flere_ansvarlige_235_ui_test', [], (S, F, B)),   # #235: kassen Flere serviceansvarlige – placering, rækker, søgning, #229's vindue, gem, Opdatér, Vis i Fornyelsesoverblik, rettigheder, Se som, 375 px – egen tom database
-    ('kundematch_alle_270_ui_test', [], (S, F, B)),   # #270: Kundematch med "Alle" og over 1.000 debitorer – faneskift, afgørelse, QS-import, Prøv igen, søgning, 1.000/600, 100/500, rettigheder – egen tom database
     ('smaa_256_ui_test', [], (S, F, B)),           # #256: Min uge og PMC-arket med valutaen fra indstillingen, Kritisk uden PMC, aktivitetsloggens antal rækker, seneste Subscriptions-import, Flere serviceansvarlige uden kundekort – egen tom database
     ('hwcalc_291_ui_test', [], (S, F, B)),         # #291: /api/hwcalc/xlsx (rettighed, 400 ved forkert fil, Se som, log uden kundedata, intet gemt), menupunkt, Min menu, Hjælp, trækfelt, tilstande, 375 px – egen tom database
     ('slutkunder_272_ui_test', [], (S, F, B)),     # #272: /api/preview-import og /api/import med koncernvalget, valglisten med antal, Opret tilbud med alle linjer, flere GU'er uden koncernvalg – egen tom database

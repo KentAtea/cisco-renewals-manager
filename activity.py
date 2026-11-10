@@ -81,6 +81,21 @@ CATALOG = {
     # #229 (v1.52.0): serviceansvarlig sat manuelt for en kunde (eller én Cisco-konto ved usikkert kundematch)
     'owner_rule_set': 'Serviceansvarlig sat manuelt for kunden',
     'owner_rule_removed': 'Manuel serviceansvarlig fjernet (automatisk ansvarlig)',
+    # #295 (v1.58.0): kundekortet på Navision-debitorer – teamets handlinger (én hændelse pr. debitor/konto/aftale)
+    'kk_under': 'Debitor lagt under en koncern',
+    'kk_merge': 'Debitorer lagt sammen',
+    'kk_release': 'Debitor løsnet fra koncernen',
+    'kk_split': 'Sammenlagte debitorer delt op',
+    'kk_move': 'Debitor flyttet til en anden koncern',
+    'kk_suggestion_rejected': 'Forslag afvist (ikke samme koncern)',
+    'kk_suggestion_restored': 'Afvist forslag fortrudt',
+    'kk_undone': 'Handling på kundekortet fortrudt',
+    'kk_account_placed': 'Cisco-konto uden debitor placeret på en debitor',
+    'kk_account_released': 'Placering af Cisco-konto løsnet',
+    'kk_sub_linked': 'Aftale knyttet til en debitor',
+    'kk_sub_placed': 'Aftale placeret på en koncern',
+    'kk_sub_released': 'Aftalens debitor/placering løsnet',
+    'kk_upgraded': 'Kundekortene omsat til Navision-debitorer (opgradering)',
     'target_set': 'Kvartalsmål ændret',
     'ea_status': 'EA-vurdering ændret',
     'setting_changed': 'Indstilling ændret',
@@ -124,7 +139,7 @@ SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', '
 ENTITY_FUNC = {'line': 'renewal', 'pmc_line': 'renewal', 'subscription': 'subs', 'quote': None, 'basket': 'renewal',
                'portal_user': 'portal', 'portal_gu': 'portal'}   # #95/#219: kundebrugerens historik kræver se-ret til kundeportalen
 ENTITY_LABELS = {'line': 'Fornyelseslinje', 'pmc_line': 'PMC-linje', 'subscription': 'Subscription', 'quote': 'Tilbud',
-                 'import': 'Import', 'export': 'Eksport', 'user': 'Bruger', 'role': 'Rolle', 'team': 'Team', 'customer': 'Kunde', 'koncern': 'Koncern',
+                 'import': 'Import', 'export': 'Eksport', 'user': 'Bruger', 'role': 'Rolle', 'team': 'Team', 'customer': 'Kunde', 'koncern': 'Koncern', 'debitor': 'Debitor',
                  'target': 'Kvartalsmål', 'setting': 'Indstilling', 'ea': 'EA', 'basket': 'Gentegningskladde',
                  'portal_user': 'Kundebruger', 'portal_gu': 'Kundeportal (GU)'}
 

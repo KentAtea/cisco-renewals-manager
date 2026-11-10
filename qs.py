@@ -31,7 +31,7 @@ import zipfile
 
 import activity
 import colfilter
-import debitors
+import kundekort   # #295: debitorerne registreres ved import (ingen beslutninger)
 import history
 import level_link   # #257: kobling på instans + serviceniveau (+ slutdato)
 import navstate
@@ -68,6 +68,10 @@ HEADERS = collections.OrderedDict([
     # #185 (v1.44.0): nyere QS-filer har også debitornummeret. Gemmes kun som særskilt QS-kildefelt pr. linje – bruges
     # aldrig til match eller kundekobling, og det er ikke et krævet felt (gamle filer uden kolonnen læses som før).
     ('debitor_no', 'Debitor Nummer'),
+    # #295 (krav 2–4, 11, 24): Navisions koncernrelation og Spærret på QS-linjen. Ikke krævet – uden kolonnerne virker
+    # kundekortet blot uden Navision-forslag. Registreres pr. debitor i kundekort.kk_debitors (kun oplysning og forslag).
+    ('koncern_rel', 'KoncernRelation'),
+    ('blocked', 'Spærret'),
     ('owner', 'Service Ansvarlig'),
     ('kam', 'KAM'),
     ('offer', 'Tilbuds nr.'),
@@ -134,7 +138,7 @@ STALE_MSG = ('Data er ændret, siden forhåndsvisningen blev lavet (fx en ny CCW
 # forhåndsvisning, der er regnet med PRÆCIS de samme regler (grupper, sum, Excel-rest kun for talceller via `_xnum`).
 # En forhåndsvisning uden markøren eller med en anden markør (lavet af en ældre udgave af programmet) afvises – intet gemmes.
 # Tæl CALC op, hver gang en regel ændres, der kan give andre tal i forhåndsvisningen end ved Gem.
-CALC = 'qs-groups-6'   # #257: QS-match på instans + serviceniveau (+ slutdato) kan give andre tal; v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
+CALC = 'qs-groups-7'   # #295: forhåndsvisningens kundetal (debitorer, nye, forslag, linjer der skifter debitor) og de nye kolonner; #257: QS-match på instans + serviceniveau (+ slutdato) kan give andre tal; v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
 OLD_CALC_MSG = ('Forhåndsvisningen er lavet med en ældre udgave af programmet og kan derfor give andre tal end dem, der blev vist. '
                 'Intet er gemt. Indlæs QS-filen igen for at få en ny forhåndsvisning.')
 
@@ -946,7 +950,9 @@ def preview(db, blob, filename, actor='', sheet=None, canon=None):
         setup(c)
         canon = canon or renewal._employees(c)
         plan, counts, ex, gs = _plan(c, records, canon)
-        deb = debitors.preview_counts(c, db, plan, records)   # #230: kunder (debitornummer) – samme regler som ved gemning
+        # #295 (krav 6): importen træffer ingen beslutninger – tallene for kundekortene regnes som ved gemning
+        deb = {k: v for k, v in kundekort.import_plan(c, records, kundekort.present_fields(meta['missing_columns']), plan).items()
+               if not k.startswith('_')}
         token = uuid.uuid4().hex
         _drop_old_stage(c)
         c.execute('INSERT INTO qs_stage(token,created,actor,filename,sha256,sheet,fp,payload) VALUES(?,?,?,?,?,?,?,?)',
@@ -1034,9 +1040,9 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
             if _fail_after is not None and n >= _fail_after:
                 raise RuntimeError('Testfejl midt i QS-importen')
         summary = {k: counts.get(k, 0) for k in COUNT_KEYS}
-        # #230: kendte debitornumre kobles, helt nye får et kundekort, og et nyt Debitor Navn bliver hovednavn – i samme
-        # transaktion som QS-linjerne (fejler noget, gemmes intet). Usikre debitorer står i Kundematch (intet gættes).
-        deb = debitors.apply_import(c, db, iid, actor, records)   # #259: Look-Up kun fra filens egne celler (alle rækker)
+        # #295 (krav 6, afløser #230's automatiske handlinger): debitorerne registreres – hvert nyt debitornummer er sit eget
+        # kundekort; intet lægges sammen, flyttes eller kobles. Samme transaktion som QS-linjerne (fejler noget, gemmes intet).
+        deb = kundekort.register_import(c, records, iid, kundekort.present_fields(data['meta'].get('missing_columns')), plan)
         counts['debitors'] = deb
         c.execute('UPDATE qs_imports SET counts=? WHERE id=?', (json.dumps(counts, ensure_ascii=False), iid))
         activity.log(c, 'import_qs', 'import', filename, source='import', ref=filename,
@@ -1134,7 +1140,7 @@ MATCH_LABELS = {'conflict': 'Uenig med PMC', 'review': 'Kræver afklaring', 'unm
 # Kolonnenøglerne (= QS_COLS i index.html). Standard og rækkefølge står i brugerfladen; serveren kender kun de gyldige nøgler.
 # Et nyt felt i HEADERS tilføjes her og i QS_COLS (slået fra som standard).
 VIEW_COLS = ('customer', 'match', 'debitor_no', 'product', 'serial', 'instance', 'd_item_end', 'selection', 'owner', 'kam', 'offer',
-             'lookup_customer', 'site', 'site_global', 'service', 'description', 'quantity', 'architecture', 'begin_date',
+             'lookup_customer', 'koncern_rel', 'blocked', 'site', 'site_global', 'service', 'description', 'quantity', 'architecture', 'begin_date',
              'n_item_end', 'eos_date', 'contract_expiry', 'exp_month', 'adj_opportunity', 'include_calcs', 'renewal_status',
              'otrr_status', 'otrr_adjusted', 'cancelled', 'qs_status', 'source_table', 'last_import', 'first_import', 'parts')
 SPLIT_LABEL = 'Opdelt på flere'   # #253 (designspec 8): Architecture-værdien for en samlet linje i QS-listen og dens kolonnefilter

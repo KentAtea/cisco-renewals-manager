@@ -415,6 +415,35 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
   gælder også, når der endnu ingen regel er – så gemmes der ingen regel for en kunde, hvor alle linjer allerede har personen
   automatisk. Aktivitetsloggen har én hændelse pr. rettelse for kunden (ikke én pr. linje).
 
+## Kundekort på Navision-debitorer – #295 (ejerens beslutninger 10-11-2026, v1.58.0)
+
+- Krav 1–30 godkendt 10-11-2026 kl. 09:37 (issuecomment-6762885074). Beslutningerne E1–E9 (10-11-2026) og designet (spec + tillæg 1–3,
+  godkendt kl. 14:18). Version v1.58.0 = afsnit A i tre PR'er (A1 model/import/opgradering → A2 kundekortet → A3 Min uge, kolonner og
+  kladde), godkendt kl. 14:32. Afsnit B (hovedkontrakt) venter på kolonnerne fra Navision-holdet.
+- Afløser: #230 Kundematch (importen træffer ingen beslutninger; gemte afgørelser bevares), #259 (kortets navn = den øverste debitors),
+  #228 (samme kunde → samme debitor og samme Navision-koncern), #270 (Kundematch med "Alle"). #229 og #235 bygger nu på koncernen.
+- E1: ingen adresser fra Cisco; adresse, Party ID og Party Name bruges aldrig til match eller forslag.
+- E2: kontakter, noter og ansvarlig hører til debitoren. Gamle kort med debitornumre → hoveddebitoren; gamle kort uden debitornummer
+  vises ikke (slettes ikke).
+- E3: fast ansvarlig = "Hele koncernen" (standard) eller "Kun debitor"; rækkefølge Kun debitor → Hele koncernen → Cisco-konto. Kortregel
+  → Hele koncernen; øvrige gamle kortregler ophører uden sletning.
+- E4: en aftale placeres kun automatisk, når det er entydigt; ellers "Aftaler uden sikker kunde" med forslag. "Knyt til debitor" pr. aftale.
+- E5: rækkefølgen for ansvarlig – trin 5 Samme debitor, trin 6 Samme Navision-koncern; GU bruges ikke. Antallet af linjer med anden
+  ansvarlig vises i PR'en og kan aflæses efter opgraderingen (`kundekort.upgrade_owner_changes`).
+- E6 (kladde med flere debitorer), E8 (Læg alle under) og E9 (standardkolonner): server i A1 for E8; brugerfladen i A2/A3.
+- E7: placering af linjer uden debitor gælder hele Cisco-kontoen (også nye linjer); QS vinder for den enkelte linje.
+- Implementeringsvalg i PR A1 (forelægges i PR'en):
+  - "Samme Navision-koncern" (trin 6) bruger samme uafgjort-regel som trin 5 (flest linjer → seneste startdato → tom) i stedet for
+    "flest linjer" alene, så der aldrig gættes ved lige mange.
+  - En kontoregel (valg A) gælder fortsat for kontoens linjer, når hverken "Kun debitor" eller "Hele koncernen" gælder. Den bevares, når
+    koncernen får en regel, og vises/fjernes med "Brug automatisk ansvarlig" (AFL-247-2).
+  - "Linjer, der skifter debitor ved seneste QS-fil" = Cisco-linjer, hvis QS-linje får et andet Debitor Nummer med filen (samme tal i
+    forhåndsvisningen og efter gem).
+  - Mulig dublet: to ikke-spærrede debitorer med samme navn (uden forskel på store/små bogstaver og mellemrum) i samme koncern.
+  - Samme Look-Up Customer Name: forslaget lægger de øvrige koncerner under den koncern, der har flest debitorer (ved lige mange det
+    laveste nummer); brugeren vælger selv, hvem der er øverst (A2).
+  - Kundematchs afgørelsesruter svarer 410 i A1; kassen afløses af Kundestruktur i A2.
+
 ## Kundematch – #230 (ejerens beslutninger 03-11-2026, v1.50.0)
 
 - Beslutning 1–4 (issue #230): nyt debitornummer uden mulig kunde → nyt kundekort automatisk; flere debitornumre pr. kort,
