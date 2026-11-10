@@ -32,6 +32,29 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Ciscos egen kobling til en ny instans – #257 del 2 (ejerens beslutning 3 på #253 og svaret 09-11-2026)
+
+- **Beslutninger:** beslutning 3 (#253 issuecomment-6672009867), AFL-I253-6 afsnit 1–3, svaret på afsnit 7 (#257
+  issuecomment-6745480035: Booket (Cisco) · ny instans), designspec del 2 (issuecomment-6745997077) og godkendelsen inkl.
+  afsnit 8 (issuecomment-6746685022: Servicetilstand følger #207 uændret). Udviklingsstart 09-11-2026 (issuecomment-6748994629).
+- **Bygget:** `renewal._renewed_pairs` (kaldt af `_next_pairs` efter del 1): automatisk kun når alt passer – begge instanser har
+  netop én række, ingen anden række peger på samme gamle/nye, felterne modsiger ikke hinanden, samme kontrakt, samme End Customer
+  ID og navn, ingen takeover-række, og den nye starter dagen efter. SIGNED → `cisco_next` 'start|slut||instans'
+  (`renewal.cisco_next_instance`); ikke SIGNED → et "superseded"-par. Periodeskift under den gamle instans (`renewal._link_shift`:
+  Booket (Cisco) med meta `renewed_to`, eller linjens egen status/kommentar for den gamle periode). Den nye linje får `cisco_from`,
+  når koblingen er dokumenteret (`renewal._cisco_links`) og den gamle instans ikke selv er en linje; PMC-rækken følger via Ciscos
+  kobling (`in_pmc='renewed'`) forud for serienummeret. Søgning: `next_n` og søgeteksten. Linjeoplysninger:
+  `/api/renewal/cisco-link`. Datakontrol bruger parringen uden del 2 (`_pair_periods(..., links=False)`).
+- **Maskeret kunde-ID:** der findes endnu ingen regel for at genkende et maskeret ID (#261). Del 2 kræver derfor samme End Customer
+  ID **og** navn, udfyldt kontrakt og SIGNED, og afviser rækker med "Potential Takeover" = Yes. Takeover-rækker (uden kontrakt og
+  status) kan dermed ikke kobles.
+- **Review AFL-293-2 (rettet):** opgradering (regelversion v16 + skemakontrol), dokumenteret kobling bevares uanset hvordan den
+  gamle periode endte, den gamle EXPIRED-række vises ikke igen, Servicetilstand følger PMC-rækken via Ciscos kobling, og
+  konkurrerende henvisninger forhindrer koblingen.
+- **Review AFL-293-4 (rettet):** den gamle linje fjernes kun, når periodeskiftet er gennemført efter periodereglen. Ved ændret
+  slutdato gemmes intet, og den gamle linje bliver stående med status, kommentar og PMC-række (ingen ny perioderegel).
+- **Ikke bygget:** forslag med bekræftelse, afvisning og fortryd (del 3), forsvundne linjer (#260) og delt ident (se nedenfor).
+
 ## Booket (Cisco) på ny kontrakt, sikkert periodeskift og genskabelse – #257 del 1 PR B (ejerens beslutning 2 på #255)
 
 - **Beslutninger:** beslutning 2 på #255 (05–06-11-2026); kun entydig parring (#257 issuecomment-6735021221); ny værdi bliver

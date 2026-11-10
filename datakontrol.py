@@ -59,7 +59,7 @@ def _overview_rows(c, rows, category):
               'category': category, 'cisco_status': r['status'] or '', '_start': r['start'] or '', 'line_key': r['line_key'] or '',
               'service_level': r.get('service_level') or '',   # #257: parring på ny kontrakt bruger serviceniveauet
               'ident': history.ident(r['instance'], r['serial'], r['product']), '_row': r} for r in rows]
-    kept, _ = renewal._pair_periods(c, probe)   # kun aflæsning – den fælles regel fra #204
+    kept = renewal._pair_periods(c, probe, links=False)[0]   # kun aflæsning – den fælles regel fra #204 (#257 del 2: uændret)
     return [p['_row'] for p in kept]
 
 

@@ -16,6 +16,7 @@ udløber i vinduet – ikke datoen, bookingen blev udført:
 Ren aflæsning: intet skrives. Ingen foreløbig næste periode (#88 del 2) og ingen beløb/bookingomsætning."""
 import datetime
 import sqlite3
+import history
 
 import periods
 import statuses
@@ -180,7 +181,11 @@ def line_items(db, rs, owner_ok=None, types=None):
                 continue
             per = h['date'].isoformat()   # samme fornyelse som linjens nuværende periode er allerede udeladt (collapse)
             newer = sorted(e for e in cur.get(h['key'], ()) if periods.is_new(per, e))
-            items.append({'kind': 'line', 'key': h['key'], 'period': per,
+            # #257 del 2: perioden blev fornyet af Cisco til en ny instans – den nye dækning er den nye instans' slutdato
+            nxi = str(m.get('renewed_to') or '').strip() if h.get('source') == 'cisco' else ''
+            if nxi and not newer:
+                newer = sorted(e for e in cur.get('I:' + history._norm(nxi), ()) if periods.is_new(per, e))
+            items.append({'kind': 'line', 'key': h['key'], 'period': per, 'new_instance': nxi,
                           'cat': statuses.category(h['status'], statuses.is_optout(m.get('nav'))), 'status': h['status'],
                           'source': h.get('source', ''),   # #204: 'cisco' = perioden var Booket (Cisco)
                           'current': False, 'rid': None, 'new_end': newer[0] if newer else '',

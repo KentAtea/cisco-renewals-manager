@@ -36,7 +36,7 @@ import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import flere_ansvarlige   # #235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige, kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.55.3'
+VERSION='1.56.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -1373,6 +1373,13 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(200,qs.overview(DB,args.get('state',''),args.get('q',''),int(args.get('offset','0') or 0)));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p=='/api/renewal/cisco-link':   # #257 del 2: "Fornyelse hos Cisco" i linjens historik – se-ret til Fornyelsesoverblikket
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('renewal','view')
+    self.respond(200,renewal.cisco_link_info(DB,args.get('ident','')));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
   elif p=='/api/renewal/threshold':
    with sqlite3.connect(DB) as c:
     renewal.setup(DB);self.respond(200,{'threshold':renewal.threshold(c),'currency':renewal.currency(c),'switch_date':renewal.switch_date(c),'active':renewal.active(c)});return
