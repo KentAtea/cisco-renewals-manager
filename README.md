@@ -100,6 +100,28 @@ udviklingsstarten 10-11-2026.
 
 Tests: `tests/hwcalc_291_test.py` og `tests/hwcalc_291_ui_test.py` (nye); opdigtet testfil `testdata/ib_assessment_291.xlsx`.
 
+# v1.56.0 – Booket (Cisco), når Cisco selv har fornyet til en ny instans (#257 del 2) (09-11-2026)
+**Når Cisco selv har fornyet en licens til et nyt instansnummer, tæller den gamle linje nu som Booket (Cisco) – på samme måde som
+når Cisco har en ny periode på samme instans.** Reglen er ejerens beslutning 3 (#253) og svaret 09-11-2026 (#257). Designet og
+udviklingsstarten er godkendt af ejeren 09-11-2026.
+
+- **Hvornår:** Ciscos felt "Renewed From Instance" på den nye række (eller "Renewed To Instance" på den gamle) peger på den anden
+  instans, begge har samme kontrakt og samme kunde, og den nye er SIGNED og starter dagen efter den gamles slutdato.
+- **Visning:** det grønne mærke Booket (Cisco) med "Ny instans · fornyet til …". Ciscos nye række står under linjen med det nye
+  instansnummer og tæller ikke for sig selv. Intet skrives som status, ingen bookinglås og intet "Kræver handling".
+- **Kun når det er entydigt:** peger flere rækker på samme instans, har en instans flere rækker, er afstanden en anden end én dag,
+  er kontrakten eller kunden en anden, eller er rækken en takeover-række (maskeret kunde-ID), kobles intet – linjerne vises som i
+  dag. Ændret SKU, serie eller antal forhindrer ikke koblingen.
+- **Fravalgt vinder:** en fravalgt linje forbliver Fravalgt og viser det orange mærke "Cisco: fornyet til …" med "på en ny instans".
+- **Søgning:** søgning på det nye instansnummer finder den gamle linje (også blandt flere indsatte numre). Find enhed er uændret.
+- **Efter periodeskiftet** (den gamle instans er væk eller udløbet): den gamle periode gemmes under den gamle instans som Booket
+  (Cisco). Den nye linje starter med tom status og kommentar og viser "↺ Tidligere (dato · instans <gammel>)". PMC-rækken for den
+  gamle instans følger den nye linje via Ciscos kobling (kolonnen I PMC: "Ja · via <gammel>"); dens status og kommentar hører til
+  den gamle periode. Servicetilstand følger PMC-koblingen som i dag (#207).
+- **Historik (🕘):** boksen "Fornyelse hos Cisco" forklarer koblingen før og efter skiftet.
+- Status i kvartalet tæller hver fornyelse én gang. Datakontrol er uændret. Overblikket bygges om én gang efter opdateringen
+  (intet slettes). Forslag med bekræftelse (del 3) er ikke med i denne version.
+
 # v1.55.3 – Do Not Renew: linjer, der fornyes via EA eller en subscription, tæller ikke (#258) · kobling på instans + serviceniveau (#257 del 1) (09-11-2026)
 **Linjer, som Cisco selv har markeret "Do Not Renew", fordi de fornyes på anden vis, tæller ikke længere som åbne fornyelser.**
 Reglerne er ejerens beslutning 4 (#255) og tillægget om L0SPT (08-11-2026). Designet er godkendt 08-11-2026 og

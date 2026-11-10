@@ -103,6 +103,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('qs_arch_1552_test', [], ()),   # v1.55.2 (#253): samme Architecture flere gange og forskellig OTRR = opdeling (OTRR ikke summeret, på delrækkerne), rigtige dubletter = konflikt, qs-groups-5, genimport, migration
     ('level_link_257_test', [], ()),   # #257 del 1: PMC-/QS-kobling på instans + serviceniveau (+ slutdato); hidtidig regel, når det ikke er entydigt
     ('ny_kontrakt_257_test', [], ()),   # #257 del 1 PR B: Booket (Cisco) på ny kontrakt (kun entydigt), sikkert periodeskift, genskabelse, genimport af identisk fil, co-term
+    ('fornyelse_instans_257_test', [], ()),   # #257 del 2: Ciscos egen kobling til en ny instans (Renewed From/To) – entydighed, afviste koblinger, søgning, Kræver handling, Fravalgt vinder, periodeskift under den gamle instans, PMC via Ciscos kobling, gentagen import
     ('pmc_link_207_test', [], ()),   # #207: PMC-række lånes ikke via serienummer af en anden instans; egen rettelse bevares
     ('datakontrol_208_test', [], ()),   # #208 (v1.46.0): Datakontrol – kontrol 1, 2, 3, 4, 6 og CCW-R-forhåndsvisningens advarsler (tal = listen)
     ('kundematch_230_test', [], ()),   # #230 (v1.50.0): Kundematch – debitornummer/-navn fra QS, kundekort, aliaser, køen, afgørelser, tal = forhåndsvisning
@@ -170,6 +171,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('dnr_258_ui_test', [], (S, F, B)),            # #258: mærkerne Under EA / Fornyes via subscription, søgebesked, Kategori, Vis aftalen (med/uden adgang), Find enhed, 375 px – egen tom database
     ('cisco_booked_204_ui_test', [], (S, F, B)),   # #204: Booket (Cisco) – mærke, SIGNED-række under hovedlinjen, Fravalgt vinder, 375 px – egen tom database
     ('ny_kontrakt_257_ui_test', [], (S, F, B)),    # #257 del 1 PR B: Ny kontrakt i hjælpetekst og SIGNED-række (kontraktnr., aria-label), Fravalgt vinder, ↺ Tidligere for samme periode skjult, 375 px – egen tom database
+    ('fornyelse_instans_257_ui_test', [], (S, F, B)),    # #257 del 2: Ny instans i hjælpetekst og Ciscos række (instansnr., aria-label), Fravalgt vinder, søgning på ny instans, ↺ Tidligere med instans, I PMC via, historikboks, rettigheder, 375 px – egen tom database
     ('firmaklik_213_ui_test', [], (S, F, B)),      # #213: klik på firmanavn – præcist firma, side 1, markering nulstilles, øvrige filtre bevares, ✕, tom tilstand, sammen med Datakontrol, tastatur, 375 px – egen tom database
     ('kundeklik_241_ui_test', [], (S, F, B)),
     ('noowner_244_ui_test', [], (S, F, B)),        # #244: kortet Uden serviceansvarlig – felter, Medtag udløbne, landinger, Tilbage, ✕, tastatur, adgang, tom tilstand, 375 px – egen tom database      # #241: kundeklik fra Min uge – kundemærke, synlig periode, periode-/statusskift, ✕, Nulstil, 375 px – egen tom database

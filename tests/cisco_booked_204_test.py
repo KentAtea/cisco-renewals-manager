@@ -165,7 +165,7 @@ check(L[1]['derived_status'] == 'Booket (Cisco)' and L[1]['customer_status'] == 
       'Krav 2: L1 er afledt "Booket (Cisco)"; Status på kunden og kommentar er uændrede')
 check(L[5]['derived_status'] == 'Booket (Cisco)' and L[5]['cisco_booked'] and L[5]['status_cat_key'] == 'booked', 'Krav 2: L5 (uden status) er Booket (Cisco)')
 sg = L[1].get('cisco_signed') or {}
-check(sg == {'start': (END[1] + D(1)).isoformat(), 'end': NEXT_END[1].isoformat(), 'contract': ''}, f'Visning: SIGNED-perioden følger med hovedlinjen – samme kontrakt, intet kontraktnummer ({sg})')
+check(sg == {'start': (END[1] + D(1)).isoformat(), 'end': NEXT_END[1].isoformat(), 'contract': '', 'instance': ''}, f'Visning: SIGNED-perioden følger med hovedlinjen – samme kontrakt, intet kontrakt- eller instansnummer (#257 del 2) ({sg})')
 check(L[2]['status_cat_key'] == 'declined' and L[2]['cisco_conflict'] and not L[2]['cisco_booked'], 'Krav 3: L2 (brugerens Fravalgt) forbliver Fravalgt – "Cisco siger noget andet"')
 check(L[3]['status_cat_key'] == 'declined' and L[3]['cisco_conflict'] and not L[3]['cisco_booked'], 'Krav 3: L3 (Servicetilstand = Fravalgt) forbliver Fravalgt – "Cisco siger noget andet"')
 check(L[4]['status_cat_key'] == 'booked' and not L[4]['cisco_booked'] and not L[4]['cisco_conflict'] and L[4]['derived_status'] == ''
