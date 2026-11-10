@@ -9,7 +9,8 @@ Linjer (TESTKUNDE SIGNAL A/S, kunde-id 2041; alle udløber i samme Cisco-kvartal
   L4  manuel Booket (med årsag)                     + SIGNED              -> Booket, uændret; manuel bookinglås bevares (krav 4)
   L5  ingen PMC-række og ingen status               + SIGNED              -> Booket (Cisco)
   L6  SIGNED starter 40 dage efter slutdatoen                              -> intet match (krav 1); to linjer som før
-  L7  SIGNED på en anden kontrakt                                         -> intet match (krav 1); to linjer som før
+  L7  SIGNED på en anden kontrakt                                         -> #257 del 1: Booket (Cisco) · ny kontrakt (instansen
+      har kun én aktuel linje – ejerens beslutning 2 på #255 og 09-11-2026; før #257: intet match, to linjer)
   L8  Cisco-status "BOOKED", ingen SIGNED-række (#184 CCWR-01)            -> IKKE Booket (Cisco); Ikke behandlet
 Scenarier:
   A   kun ACTIVE-rækker (udgangspunkt)
@@ -153,16 +154,18 @@ imp(FILE_B, 'B.xlsx')
 rows = search()['rows']
 bi = by_inst(rows)
 check(all(len(bi[INST(n)]) == 1 for n in range(1, 6)), 'Krav 5: L1–L5 er én linje i overblikket (SIGNED-rækken er ikke en linje for sig selv)')
-check(len(bi[INST(6)]) == 2 and len(bi[INST(7)]) == 2, 'Krav 1: SIGNED 40 dage efter eller på en anden kontrakt parres ikke (to linjer som før)')
+check(len(bi[INST(6)]) == 2, 'Krav 1: SIGNED 40 dage efter parres ikke (to linjer som før)')
+check(len(bi[INST(7)]) == 1 and (bi[INST(7)][0].get('cisco_signed') or {}).get('contract') == '92049999',
+      f'#257: SIGNED på ny kontrakt (instansen har kun én aktuel linje) parres – kontraktnummeret følger med ({bi[INST(7)][0].get("cisco_signed")})')
 L = {n: bi[INST(n)][0] for n in range(1, 6)}
 cB = cats()
-check({n: cB[INST(n)] for n in range(1, 9)} == {1: 'booked', 2: 'declined', 3: 'declined', 4: 'booked', 5: 'booked', 6: 'none', 7: 'none', 8: 'none'},
+check({n: cB[INST(n)] for n in range(1, 9)} == {1: 'booked', 2: 'declined', 3: 'declined', 4: 'booked', 5: 'booked', 6: 'none', 7: 'booked', 8: 'none'},
       f'Krav 2–4: kategorier med SIGNED ({cB})')
 check(L[1]['derived_status'] == 'Booket (Cisco)' and L[1]['customer_status'] == 'Afventer kunden' and L[1]['comment'] == 'PMC-kommentar L1',
       'Krav 2: L1 er afledt "Booket (Cisco)"; Status på kunden og kommentar er uændrede')
 check(L[5]['derived_status'] == 'Booket (Cisco)' and L[5]['cisco_booked'] and L[5]['status_cat_key'] == 'booked', 'Krav 2: L5 (uden status) er Booket (Cisco)')
 sg = L[1].get('cisco_signed') or {}
-check(sg == {'start': (END[1] + D(1)).isoformat(), 'end': NEXT_END[1].isoformat()}, f'Visning: SIGNED-perioden følger med hovedlinjen ({sg})')
+check(sg == {'start': (END[1] + D(1)).isoformat(), 'end': NEXT_END[1].isoformat(), 'contract': '', 'instance': ''}, f'Visning: SIGNED-perioden følger med hovedlinjen – samme kontrakt, intet kontrakt- eller instansnummer (#257 del 2) ({sg})')
 check(L[2]['status_cat_key'] == 'declined' and L[2]['cisco_conflict'] and not L[2]['cisco_booked'], 'Krav 3: L2 (brugerens Fravalgt) forbliver Fravalgt – "Cisco siger noget andet"')
 check(L[3]['status_cat_key'] == 'declined' and L[3]['cisco_conflict'] and not L[3]['cisco_booked'], 'Krav 3: L3 (Servicetilstand = Fravalgt) forbliver Fravalgt – "Cisco siger noget andet"')
 check(L[4]['status_cat_key'] == 'booked' and not L[4]['cisco_booked'] and not L[4]['cisco_conflict'] and L[4]['derived_status'] == ''
@@ -177,13 +180,13 @@ b8 = bi[INST(8)][0]
 check(b8['status_cat_key'] == 'none' and not b8.get('cisco_signed'), '#184 CCWR-01: Cisco-status "BOOKED" uden SIGNED-række giver IKKE Booket (Cisco)')
 check(written() == wA, 'Krav 2: intet er skrevet – PMC-arket, programmets rettelser og periodehistorikken er uændrede')
 compB = competition()
-check(compB == {'booked': 3, 'lines': 6, 'missing_lines': 3}, f'Krav 2: konkurrencen tæller L1, L4 og L5 som Booket ({compB})')
+check(compB == {'booked': 4, 'lines': 6, 'missing_lines': 2}, f'Krav 2: konkurrencen tæller L1, L4, L5 og (#257) L7 som Booket ({compB})')
 pB = period()['stats']
-check((pB['basis'], pB['booked'], pB['declined'], pB['missing']) == (8, 3, 2, 3), f'Krav 2: periodekortene i kvartalet: grundlag 8, Booket 3, Fravalgt 2, mangler 3 ({pB})')
+check((pB['basis'], pB['booked'], pB['declined'], pB['missing']) == (8, 4, 2, 2), f'Krav 2: periodekortene i kvartalet: grundlag 8, Booket 4 (#257: med L7), Fravalgt 2, mangler 2 ({pB})')
 nq = home._quarter(NEXT_END[1])
 nb = home._quarter_bounds(nq)
 pN = period([(nb[0].isoformat(), nb[1].isoformat())])['stats']
-check(pN['basis'] == 2, f'Krav 5: SIGNED-rækkerne for L1–L5 tæller ikke i næste periodes kvartal (kun L6/L7 som før: grundlag {pN["basis"]})')
+check(pN['basis'] == 1, f'Krav 5: SIGNED-rækkerne for L1–L5 og (#257) L7 tæller ikke i næste periodes kvartal (kun L6: grundlag {pN["basis"]})')
 with sqlite3.connect(DB) as c:
     act = c.execute("SELECT COUNT(*) FROM renewal_rows WHERE signal<>'' AND instance IN (?,?)", (INST(1), INST(5))).fetchone()[0]
 check(act == 0, 'Opgavekortet "Kræver handling" tæller ikke L1/L5')
@@ -235,11 +238,11 @@ check(dI[INST(1)][0]['status_cat_key'] == 'none' and dI[INST(5)][0]['status_cat_
 pv = (dI[INST(1)][0].get('prev') or [{}])[0]
 check(pv.get('source') == 'cisco' and pv.get('status') == 'Booket', f'Historikken på linjen viser kilden Cisco ({pv})')
 pD = period()
-check((pD['stats']['basis'], pD['stats']['booked'], pD['stats']['declined']) == (8, 3, 2), f'Krav 6: kvartalet tæller fortsat L1 og L5 som Booket – én gang ({pD["stats"]})')
+check((pD['stats']['basis'], pD['stats']['booked'], pD['stats']['declined']) == (8, 4, 2), f'Krav 6: kvartalet tæller fortsat L1 og L5 som Booket – én gang (#257: + L7) ({pD["stats"]})')
 prevs = {x['instance']: x for x in pD['previous']}
 check(prevs.get(INST(1), {}).get('source') == 'cisco' and prevs.get(INST(5), {}).get('cat') == 'booked', 'Krav 6: kvartalets tidligere perioder viser Booket (Cisco)')
 compD = competition()
-check(compD['booked'] == 3, f'Krav 6: konkurrencen tæller L1, L4 og L5 som Booket – én gang ({compD})')
+check(compD['booked'] == 4, f'Krav 6: konkurrencen tæller L1, L4, L5 og (#257) L7 som Booket – én gang ({compD})')
 wl = [x for x in renewal.work_lines(DB) if x['instance'] == INST(1)]
 # den nye periode udløber mere end 12 måneder frem og er derfor ikke med i Min uge endnu
 check(sorted((x['date'].isoformat(), x['state']) for x in wl) == [(END[1].isoformat(), 'booked')],
@@ -257,7 +260,7 @@ assert QS <= END[9] <= QE
 imp(FILE_D + [svc(9), signed(9)], 'E1.xlsx')
 check(cats()[INST(9)] == 'booked', 'Før skiftet: L9 er Booket (Cisco)')
 pE1 = period()
-check((pE1['stats']['basis'], pE1['stats']['booked']) == (9, 4), f'Før skiftet: kvartalet tæller L9 som Booket ({pE1["stats"]})')
+check((pE1['stats']['basis'], pE1['stats']['booked']) == (9, 5), f'Før skiftet: kvartalet tæller L9 som Booket (#257: + L7) ({pE1["stats"]})')
 third = svc(9, Status='SIGNED', **{'Start Date': F(NEXT_END[9] + D(1)), 'End Date': F(NEXT_END[9] + D(365))})
 imp(FILE_D + [svc(9, **{'Start Date': F(END[9] + D(1)), 'End Date': F(NEXT_END[9])}), third], 'E2.xlsx')   # den gamle række er væk
 eI = by_inst(search()['rows'])[INST(9)]
@@ -267,7 +270,7 @@ check(h9 == [(END[9].isoformat(), 'Booket', 'cisco')], f'P1: L9\'s gamle periode
 check(len(eI) == 1 and eI[0]['end_iso'] == NEXT_END[9].isoformat() and eI[0]['cisco_booked'],
       'P1: L9 er én linje – den nye periode er hovedlinjen og er selv Booket (Cisco) via sin SIGNED-række')
 pE2 = period()
-check((pE2['stats']['basis'], pE2['stats']['booked']) == (9, 4), f'P1: det gamle kvartal tæller fortsat L9 som Booket – grundlag og antal falder ikke ({pE2["stats"]})')
+check((pE2['stats']['basis'], pE2['stats']['booked']) == (9, 5), f'P1: det gamle kvartal tæller fortsat L9 som Booket (#257: + L7) – grundlag og antal falder ikke ({pE2["stats"]})')
 renewal.rebuild(DB, force=True)
 with sqlite3.connect(DB) as c:
     n9 = c.execute("SELECT COUNT(*) FROM period_history WHERE key=?", (eI[0]['ident'],)).fetchone()[0]

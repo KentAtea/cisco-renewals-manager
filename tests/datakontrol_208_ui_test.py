@@ -188,6 +188,20 @@ with sync_playwright() as p:
     check('Viser 1 linje' in pg.inner_text('#renewalPanel .dk-scope') and pg.input_value('#rnView') == 'pmc_only', 'kontrol 4 → Fornyelsesoverblik, kategori Kun i PMC')
     pg.close()
 
+    print('5b) Første åbning af Cisco Service fra Datakontrol: en langsom, uafgrænset hentning overskriver ikke den afgrænsede (review AFL-249-2)')
+    pg = L.browser_page(br, '', viewport={'width': 1500, 'height': 1000})
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    # Gør Cisco Service-hentninger UDEN Datakontrol-afgrænsning 1,5 sek. langsommere – så lander de efter den afgrænsede
+    pg.add_init_script("(()=>{const f=window.fetch.bind(window);window.fetch=(u,o)=>{const s=typeof u==='string'?u:(u&&u.url)||'';"
+                       "if(s.startsWith('/api/ccwr?')&&s.includes('category=service')&&!s.includes('dk='))return new Promise(r=>setTimeout(r,1500)).then(()=>f(u,o));return f(u,o)}})()")
+    pg.goto(B); pg.wait_for_timeout(1200)
+    L.nav(pg, '#settingsPanel'); pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_selector('#dkBlock .dk-item[data-dk="1"] a[data-dk-go]', timeout=30000)
+    pg.locator('#dkBlock .dk-item[data-dk="1"] a[data-dk-go]').first.click()
+    pg.wait_for_selector('#ciscoServicePanel .dk-scope', timeout=20000); pg.wait_for_timeout(2500)   # også den langsomme hentning er færdig
+    chip = pg.inner_text('#ciscoServicePanel .dk-scope'); rows = pg.locator('#ccwr_service_rows tr').count()
+    check('Viser 4 linjer' in chip and rows == 4 and 'af 4' in pg.inner_text('#ccwr_service_count'), f'listen viser stadig de 4 linjer ({rows}, {chip!r})')
+    pg.close()
+
     print('6) Bo (ikke administrator): kun Datakontrol i Data og import')
     pg = page('Bo')
     L.nav(pg, '#settingsPanel')
@@ -195,7 +209,8 @@ with sync_playwright() as p:
     check('Under Data og import ser du Datakontrollen' in pg.inner_text('#settingsTabs'), 'teksten ved fanerne er tilpasset')
     pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_selector('#dkBlock .dk-item', timeout=30000)
     vis = pg.evaluate("[...document.querySelectorAll('#settingsPanel [data-stab=data]')].filter(x=>!x.hidden).map(x=>x.id||x.className)")
-    check(vis == ['dkBlock'] and not pg.is_visible('#ccwrDrop'), f'kun kassen Datakontrol – ingen importfelter ({vis})')
+    # #235: kassen Flere serviceansvarlige ses også med Se på Fornyelsesoverblik (designspec afsnit 9)
+    check(vis == ['dkBlock', 'msBlock'] and not pg.is_visible('#ccwrDrop'), f'kun Datakontrol og Flere serviceansvarlige – ingen importfelter ({vis})')
     check(pg.locator('#dkBlock .dk-item').count() == 5, 'Bo ser kontrol 1, 2, 3, 4, 6')
     pg.close()
 

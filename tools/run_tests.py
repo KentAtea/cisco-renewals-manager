@@ -48,7 +48,7 @@ S, F, B = 'server', 'fresh', 'browser'
 CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database i tdb/.
     ('history_test', [], ()), ('uncovered_test', [], ()), ('fx_parse_test', [], ()),
     ('users_test', [], ()), ('home_subs_access_test', [], ()), ('override_test', [], ()),
-    ('subs_window_test', [], ()), ('period_test', [], ()), ('status_category_test', [], ()),
+    ('subs_window_test', [], ()), ('period_test', [], ()), ('status_category_test', [], ()), ('ingen_svar_234_test', [], ()),
     ('journal_optout_test', [], ()), ('journal_137_test', [], ()), ('minor_sku_200_test', [], ()), ('renewal_v127_test', [], ()), ('jokes_postman_test', [], ()),
     ('ea_accounts_test', [], ()), ('ea_fy27_import_test', [], ()), ('quote_booking_test', [], ()),
     ('activity_test', [], ()), ('activity_quote_test', [], ()), ('basket_test', [], ()),
@@ -92,15 +92,27 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('qs_185_test', [], ()),   # #185 (v1.44.0): QS-feltet Debitor Nummer gemmes som særskilt kildefelt (ikke match)   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
     ('qs_214_test', [], ()),   # #214 (v1.46.0): QS-listen – matchtilstand, Debitor Nummer som tekst, filtre, sortering, intet skrives
     ('qs_214_speed_test', [], ()),   # #214: QS-listens hastighed (50.000 opdigtede QS-linjer, egen database)
+    ('dnr_258_test', [], ()),   # #258 (v1.55.3): Do Not Renew – EA-migrerede, SBP og L0SPT med Related Subscription ID tæller ikke; samme tal overalt
     ('cisco_booked_204_test', [], ()),   # #204 (v1.45.0): Booket (Cisco) – SIGNED-række for næste periode, Fravalgt vinder, periodeskift
     ('firmaklik_213_test', [], ()),   # #213 (v1.46.0): firmaklik – tidligere perioder følger kolonnefilteret Kunde, målingerne gør ikke; sidens opbygning
-    ('kundeklik_241_test', [], ()),   # #241: kundeklik fra Min uge – "Udløbet eller inden 90 dage", kundemærket = samme linjer som kassen, periode/status adskilt
+    ('kundeklik_241_test', [], ()),
+    ('noowner_244_test', [], ()),   # #244: Uden serviceansvarlig på Min uge – tal = klikliste (med/uden udløbne, uden dato), ingen egen ansvarlig-regel, adgang, layout   # #241: kundeklik fra Min uge – "Udløbet eller inden 90 dage", kundemærket = samme linjer som kassen, periode/status adskilt
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
+    ('tommarkoer_252_test', [], ()),   # #252: "-", "--", "–", "N/A" = tomt felt i PMC-arket og QS-filen (også gemte værdier)
+    ('qs_253_test', [], ()),   # #253 + #254: QS-grupper – ens gentagelser, Architecture-opdelinger (sum, delrækker), konflikter med feltforskelle
+    ('qs_arch_1552_test', [], ()),   # v1.55.2 (#253): samme Architecture flere gange og forskellig OTRR = opdeling (OTRR ikke summeret, på delrækkerne), rigtige dubletter = konflikt, qs-groups-5, genimport, migration
+    ('level_link_257_test', [], ()),   # #257 del 1: PMC-/QS-kobling på instans + serviceniveau (+ slutdato); hidtidig regel, når det ikke er entydigt
+    ('ny_kontrakt_257_test', [], ()),   # #257 del 1 PR B: Booket (Cisco) på ny kontrakt (kun entydigt), sikkert periodeskift, genskabelse, genimport af identisk fil, co-term
+    ('fornyelse_instans_257_test', [], ()),   # #257 del 2: Ciscos egen kobling til en ny instans (Renewed From/To) – entydighed, afviste koblinger, søgning, Kræver handling, Fravalgt vinder, periodeskift under den gamle instans, PMC via Ciscos kobling, gentagen import
     ('pmc_link_207_test', [], ()),   # #207: PMC-række lånes ikke via serienummer af en anden instans; egen rettelse bevares
     ('datakontrol_208_test', [], ()),   # #208 (v1.46.0): Datakontrol – kontrol 1, 2, 3, 4, 6 og CCW-R-forhåndsvisningens advarsler (tal = listen)
-    ('kundematch_230_test', [], ()),   # #230 (v1.50.0): Kundematch – debitornummer/-navn fra QS, kundekort, aliaser, køen, afgørelser, tal = forhåndsvisning
-    ('ansvarlig_228_test', [], ()),   # #228 (v1.51.0): ansvarlig på tværs af Cisco-konti for samme kunde – debitornummer/alias, flertal, uafgjort på startdato, tom ved stadig lige
+    ('kundekort_295_test', [], ()),   # #295 (v1.58.0, PR A1): kundekort på Navision-debitorer – import uden beslutninger, forslag, Læg under/sammen/Løsn/Del op/Flyt/Læg alle under, fortryd, ansvarlig (E5), #229 Kun debitor/Hele koncernen (E3), uden debitor (E7), Subscriptions (E4), opgradering og krav 22. Afløser kundematch_230_test, kundekort_259_test og ansvarlig_228_test
     ('serviceansvarlig_229_test', [], ()),   # #229 (v1.52.0): manuel serviceansvarlig pr. kunde/konto – forhåndsvisning = gem, andre kunder urørte, genimport, Brug automatisk, 409, log
+    ('flere_ansvarlige_235_test', [], ()),   # #235: Flere serviceansvarlige – mindst to navngivne, uden ansvarlig særskilt, kun sikkert koblede kunder, tal = liste, intet skrives, #229 tager kunden ud
+    ('smaa_256_test', [], ()),   # #256: valuta fra "Valuta for PMC-priser" (ingen omregning), antal rækker ved Subscriptions-import, seneste import, Flere serviceansvarlige uden kundekort, faste tekster
+    ('kam_valuta_265_test', [], ()),   # #265: KAM-pakkens Excel viser valutaen fra "Valuta for PMC-priser" (USD/DKK/EUR/Ikke bekræftet) i de tre PMC-kolonner – samme beløb, intet andet ændret
+    ('slutkunder_272_test', [], ()),   # #272: slutkundevalget ved CCW-R-tilbudsimport – antal pr. slutkunde, "Alle slutkunder i koncernen" kun ved én fælles GU, serverens kontrol
+    ('hwcalc_291_test', [], ()),   # #291 (v1.57.0): Beregning HW Support – faner, kolonner, formler, uplift 10 %/5 % (LibreOffice, hvis det findes), kontrolsum 3.220,00, afvisninger
     ('datoskift_203_test', [], ()),   # #203: kvartalsvalget og subs_window/period_status med fast dato på kvartalsskift og i skudår
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
@@ -119,6 +131,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('link_report_ui_test', [], (S, F, B)),
     ('qs_ui_test', [], (S, F, B)),
     ('qs_214_ui_test', [], (S, F, B)),           # #214 (v1.46.0): QS-listen i brugerfladen – egen tom database
+    ('qs_253_ui_test', [], (S, F, B)),           # #253 + #254: gruppen "Samme enhed og slutdato i flere rækker" i QS-forhåndsvisningen – egen tom database
     ('deadline_move_ui_test', [], (S, F, B)),
     ('subs_search_ui_test', ['cisco'], (S, F, B)),
     ('gk_terms_ui_test', [], (S, F, B)),          # #73 (v1.35.4)
@@ -153,13 +166,20 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('home_227_ui_test', [], (S, F, B)),           # #227: Snart fredag – hver ugedag, midnat (åben side og tilbagevenden), sommer-/vintertid, begge sider, Se som, 375 px – egen tom database
     ('quote_187_ui_test', [], (S, F, B)),          # #187: tilbudslisten – sortering, kolonnefiltre, Kolonner …, massehandlinger kun på viste linjer, 375 px – egen tom database
     ('minor_sku_200_ui_test', [], (S, F, B)),      # #200: minor-linjer uden Service SKU i CCW-R-forhåndsvisningen, sikkerhedskopi før sletning, 375 px – egen tom database
+    ('dnr_258_ui_test', [], (S, F, B)),            # #258: mærkerne Under EA / Fornyes via subscription, søgebesked, Kategori, Vis aftalen (med/uden adgang), Find enhed, 375 px – egen tom database
     ('cisco_booked_204_ui_test', [], (S, F, B)),   # #204: Booket (Cisco) – mærke, SIGNED-række under hovedlinjen, Fravalgt vinder, 375 px – egen tom database
+    ('ny_kontrakt_257_ui_test', [], (S, F, B)),    # #257 del 1 PR B: Ny kontrakt i hjælpetekst og SIGNED-række (kontraktnr., aria-label), Fravalgt vinder, ↺ Tidligere for samme periode skjult, 375 px – egen tom database
+    ('fornyelse_instans_257_ui_test', [], (S, F, B)),    # #257 del 2: Ny instans i hjælpetekst og Ciscos række (instansnr., aria-label), Fravalgt vinder, søgning på ny instans, ↺ Tidligere med instans, I PMC via, historikboks, rettigheder, 375 px – egen tom database
     ('firmaklik_213_ui_test', [], (S, F, B)),      # #213: klik på firmanavn – præcist firma, side 1, markering nulstilles, øvrige filtre bevares, ✕, tom tilstand, sammen med Datakontrol, tastatur, 375 px – egen tom database
-    ('kundeklik_241_ui_test', [], (S, F, B)),      # #241: kundeklik fra Min uge – kundemærke, synlig periode, periode-/statusskift, ✕, Nulstil, 375 px – egen tom database
+    ('kundeklik_241_ui_test', [], (S, F, B)),
+    ('noowner_244_ui_test', [], (S, F, B)),        # #244: kortet Uden serviceansvarlig – felter, Medtag udløbne, landinger, Tilbage, ✕, tastatur, adgang, tom tilstand, 375 px – egen tom database      # #241: kundeklik fra Min uge – kundemærke, synlig periode, periode-/statusskift, ✕, Nulstil, 375 px – egen tom database
     ('datakontrol_208_ui_test', [], (S, F, B)),    # #208: Datakontrol – placering A, adgang pr. modul, Se som, klik/✕/Tilbage, advarsler i CCW-R, 375 px – egen tom database
-    ('kundematch_230_ui_test', [], (S, F, B)),     # #230: Kundematch – QS-forhåndsvisning, kassen, dialog, rettigheder, kundekortet, 375 px – egen tom database
-    ('ansvarlig_228_ui_test', [], (S, F, B)),      # #228: Kundematch-kontorække (Knyt til, Lad stå, Fortryd, rettigheder), note når overblikket ikke er opdateret, 375 px – egen tom database
+    ('kundekort_295_http_test', [], (S, F)),     # #295: kundekortets ruter – Se/Koncernstruktur, 409, aktivitetslog, Se som, Kundematch afløst (410) – egen tom database. Afløser kundematch_230_ui_test, kundekort_259_ui_test, ansvarlig_228_ui_test og kundematch_alle_270_ui_test (Kundematch-kassen afløses af Kundestruktur i PR A2)
     ('serviceansvarlig_229_ui_test', [], (S, F, B)),   # #229: Ret serviceansvarlig – vinduet, forhåndsvisning, gem, usikker konto, ændret imens, Brug automatisk, rettigheder, Se som, 375 px – egen tom database
+    ('flere_ansvarlige_235_ui_test', [], (S, F, B)),   # #235: kassen Flere serviceansvarlige – placering, rækker, søgning, #229's vindue, gem, Opdatér, Vis i Fornyelsesoverblik, rettigheder, Se som, 375 px – egen tom database
+    ('smaa_256_ui_test', [], (S, F, B)),           # #256: Min uge og PMC-arket med valutaen fra indstillingen, Kritisk uden PMC, aktivitetsloggens antal rækker, seneste Subscriptions-import, Flere serviceansvarlige uden kundekort – egen tom database
+    ('hwcalc_291_ui_test', [], (S, F, B)),         # #291: /api/hwcalc/xlsx (rettighed, 400 ved forkert fil, Se som, log uden kundedata, intet gemt), menupunkt, Min menu, Hjælp, trækfelt, tilstande, 375 px – egen tom database
+    ('slutkunder_272_ui_test', [], (S, F, B)),     # #272: /api/preview-import og /api/import med koncernvalget, valglisten med antal, Opret tilbud med alle linjer, flere GU'er uden koncernvalg – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     ('portal_219_ui_test', [], (S, F, B)),        # #219 (v1.47.0): "Log ind i kundeportal" – login-forhåndsvisning og Overblik, 375 px – egen tom database

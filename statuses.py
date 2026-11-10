@@ -8,15 +8,19 @@ Vigtigt:
 * Kategorien Fravalgt er en STATUS. Den er ikke det samme som tabt omsætning.
 * Navisions "Fravalgt" (Servicetilstand) tæller i kategorien Fravalgt; kilden vises fortsat som Navision.
 """
+import blanks   # #252: tommarkører = tomt felt
 
 NONE, IN_PROGRESS, BOOKED_CAT, DECLINED = 'none', 'in_progress', 'booked', 'declined'
 LABELS = {NONE: 'Ikke behandlet', IN_PROGRESS: 'I gang', BOOKED_CAT: 'Booket', DECLINED: 'Fravalgt'}
 ORDER = (NONE, IN_PROGRESS, BOOKED_CAT, DECLINED)
 
+# #234 (ejerens beslutning 03-11-2026): "Ingen svar fra kunden" tæller som Fravalgt (før: I gang, #18). Statusteksten bevares;
+# kun kategorien er flyttet. Den står sidst i DECLINED_STATUSES, så rækkefølgen af de øvrige fravalgsårsager er uændret.
 IN_PROGRESS_STATUSES = ('Afventer kunden', 'Afventer salg', 'Cisco Case', 'Kvalificeret', 'Sendt Til Riga', 'Tilbud sendt', 'Udbud',
-                        'Ingen svar fra kunden', 'Cisco Case Vundet')
+                        'Cisco Case Vundet')
 BOOKED_STATUSES = ('SFC/SEA', 'Booket', 'Booket til EOS')
-DECLINED_STATUSES = ('Take Over', 'Tech refresh', 'Anden partner', 'AP’er fravalgt', 'Cisco Case Tabt', 'Kunden har fravalgt', 'Linje annulleret')
+DECLINED_STATUSES = ('Take Over', 'Tech refresh', 'Anden partner', 'AP’er fravalgt', 'Cisco Case Tabt', 'Kunden har fravalgt', 'Linje annulleret',
+                     'Ingen svar fra kunden')
 
 # Mængder til hurtige opslag. Navnene BOOKED og LOST bruges fortsat i koden ("lost" = kategorien Fravalgt).
 BOOKED = frozenset(BOOKED_STATUSES)
@@ -61,7 +65,10 @@ def classify(status, nav_optout=False, offer='', treatment='', cisco=False):
     Den afledte status vises kun; den overskriver aldrig kildens status (PMC-arket/programmet)."""
     if nav_optout:
         return DECLINED, ''
-    st = str(status or '').strip()
+    # #252: "-", "--", "–" og "N/A" i PMC-arket/QS-filen er et tomt felt – også i en allerede gemt kundestatus og et
+    # gemt tilbudsnr. ("-" gav før afledt "Tilbud sendt")
+    st = str(blanks.clean(status) or '').strip()
+    offer = blanks.clean(offer)
     if st:
         if st in BOOKED:
             return BOOKED_CAT, ''

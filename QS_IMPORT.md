@@ -16,6 +16,9 @@ overskrifter og ingen datarækker, så der er ikke læst kundedata.
   - Programmet læser Excel-datoer (tal) og tekstdatoer som `19-10-2026`, `19/10/2026` og `2026-10-19`, ligesom
     PMC-importen.
   - Ugyldige datoer markeres som fejl i linjen.
+- **Tommarkører (#252, ejerens beslutninger 05- og 06-11-2026):** `-`, `--`, `–` og `N/A` (uanset store/små bogstaver og
+  mellemrum) betyder en tom celle i alle felter – også datoer, Debitor Nummer, KAM og Tilbuds nr. En markør i et datofelt er
+  en manglende dato, ikke en ugyldig. En markør sletter aldrig en gemt værdi. Allerede gemte markører læses som tomme.
 - **Debitornummer:** findes ikke i filen fra 22-10-2026. Nyere QS-filer (ejerens tomme kopi 30-10-2026) har kolonnen
   `Debitor Nummer`. Fra v1.44.0 (#185) gemmes den som særskilt QS-felt, når den findes. Den kræves ikke, og der bygges
   ingen debitorkobling (afventer #58).
@@ -92,9 +95,26 @@ og bedste række.
 | Kræver afklaring: slutdato mangler | QS eller Cisco har ingen slutdato | Ingen |
 | Fejl i linjen | Ugyldig dato, eller hverken instans- eller serienummer | Ingen |
 
-- **Dubletter i filen** (samme enhed og slutdato):
-  - Ens rækker tælles som én.
-  - Rækker med forskellige værdier gemmes ikke og vises i forhåndsvisningen.
+- **Grupper i filen** (#253 + #254, regler R1–R7, ejerens beslutninger 05- og 06-11-2026): en gruppe er rækker
+  med samme enhed (instansnummer, ellers serienummer + produkt) og samme [D Item End Date]. Datoer sammenlignes som
+  datoer (2027-01-31 = 31-01-2027). Gruppenøglen og den gemte linjes nøgle er uændrede. Tre slags (`qs.groups`):
+  - **Ens gentagelse:** alle felter ens → tælles som én QS-linje.
+  - **Architecture-opdeling:** kun Architecture, Quantity, [Adjusted Opportunity] og OTRR Adjusted Renewed er forskellige
+    (listen står ét sted: `qs.SPLIT_VARY`), hver række har en udfyldt Architecture – samme Architecture må stå flere gange
+    (v1.55.2, ejerens beslutning 08-11-2026) – og Quantity/[Adjusted Opportunity] kan læses som tal → én samlet QS-linje. Quantity og [Adjusted Opportunity] er summen af delrækkerne (eksakte decimaltal; antal
+    decimaler = den delrække med flest; regnet med egen præcision, så intet afrundes). Architecture sættes ikke på den
+    samlede linje (ingen række vælges). OTRR Adjusted Renewed lægges ikke sammen: den samlede linje får en tom værdi (som
+    overskriver intet gemt), og hver delrække beholder sin egen (`qs.SPLIT_KEEP`). Delrækkerne gemmes uændret i `qs_line_parts`.
+    Teknisk grænse (`qs.NUM_DIGITS`, review AFL-268-2): et tal med flere end 30 cifre før eller efter kommaet (fx 1e400)
+    lægges ikke sammen – gruppen bliver en konflikt med årsagen "… er for stort eller har for mange decimaler …", og resten
+    af filen behandles som normalt.
+  - **Konflikt:** alt andet (fx forskellig TableName, ansvarlig, KAM, Servicetilstand, tilbudsnr., startdato,
+    [N Item End Date], fornyelsesstatus, Line Cancelled, Status eller debitornummer, tom Architecture, eller et
+    antal/beløb, der ikke kan læses som tal eller er uden for grænsen). Gruppen gemmes ikke og giver ingen ansvarlig eller KAM. Forhåndsvisningen
+    viser rækkenumrene, nøglen, årsagen og kun de felter, der er forskellige.
+  - At Quantity summerer til 1, beviser intet og bruges ikke som kontrol (R3). PYRR og FYRR med hver sin slutdato er to
+    grupper og to linjer – ingen sum på tværs (R6). Samme slutdato under PYRR og FYRR er en konflikt.
+  - Mangler kolonnen Architecture i filen, kan rækker med samme enhed og slutdato ikke lægges sammen og står som konflikter.
 - **Matchningen regnes ud på ny** mod Ciscos aktuelle data, hver gang overblikket bygges. En ny Cisco-fornyelse
   gør derfor den gamle QS-linje "anden periode".
 - **En QS-fil til den nye fornyelse** bliver en ny QS-linje. Den gamle bevares.
@@ -147,13 +167,23 @@ Indtil da er PMC-arket det eneste, der kan gøre en linje Fravalgt.
   - `qs_lines`: én linje pr. enhed og fornyelse, med seneste ikke-tomme værdier
   - `qs_field_log`: feltændringer mellem importer
   - `qs_stage`: midlertidig forhåndsvisning, slettes efter 2 timer
-- **Kan ikke slettes:** `qs_lines`, `qs_imports` og `qs_field_log` beskyttes af databasetriggere. `qs_field_log`
-  kan heller ikke ændres.
+  - `qs_line_parts` (#253): delrækkerne i en Architecture-opdeling pr. import (filens rækkenummer, Architecture,
+    Quantity, [Adjusted Opportunity], OTRR Adjusted Renewed (fra v1.55.2, kolonnen tilføjes i `qs._setup`), TableName), koblet til den samlede linje. Summen regnes altid kun af delrækkerne
+    i den nyeste fil – aldrig oven i en tidligere import (R5). En ændret sum logges som en almindelig feltændring.
+- **Kan ikke slettes:** `qs_lines`, `qs_imports`, `qs_field_log` og `qs_line_parts` beskyttes af databasetriggere.
+  `qs_field_log` og `qs_line_parts` kan heller ikke ændres.
 - **Kildeadskillelse:** QS-importen skriver aldrig i PMC-, Cisco-, status-, tilbuds- eller kurvtabellerne.
   `pmc.save_import` er uændret.
-- **Forhåndsvisning:** viser nye, ændrede, uændrede, matchede, Kun i QS, kræver afklaring, fejl, dubletter,
+- **Forhåndsvisning:** viser nye, ændrede, uændrede, matchede, Kun i QS, kræver afklaring, fejl,
   ændret ansvarlig, KAM og tilbudsnr., Servicetilstand-uenighed og gemte linjer, der ikke er i filen. Der vises
   eksempler med før og efter. Samme fil igen giver 0 nye og 0 ændrede.
+  - **Samme enhed og slutdato i flere rækker** (#253 + #254): rækker og grupper for ens gentagelser,
+    Architecture-opdelinger og konflikter, regnestykket (rækker i filen → QS-linjer) og gruppekort med 25 grupper ad
+    gangen. "Vis 25 grupper mere" (`/api/qs/groups`, kun administrator) læser den gemte forhåndsvisning og skriver intet.
+    Tallene i forhåndsvisningen = det, der gemmes (samme funktion). En forhåndsvisning lavet af en ældre udgave af
+    programmet (uden den rigtige beregningsmarkør `qs.CALC`) afvises ved Gem og "Vis flere" – indlæs filen igen.
+  - "Anden fornyelsesperiode end Ciscos nuværende" (ejerens ja 06-11-2026, kun tekst): eksemplerne forklarer
+    "Tidligere fornyelse (PYRR): QS <dato> · Cisco <dato>." / "Senere fornyelse (FYRR): …". Tilstand og tal er uændrede.
 - **Forældet forhåndsvisning:**
   - Bekræftelsen sammenligner en kontrolnøgle inde i skrivelåsen.
   - Nøglen dækker QS-lageret, PMC-import, CCW-R-import og overblikkets udgave.
@@ -180,6 +210,15 @@ Indtil da er PMC-arket det eneste, der kan gøre en linje Fravalgt.
     og links med antal (Uenig med PMC / Kræver afklaring / Kun i QS / Sikkert matchet), der åbner QS-listen
   - Fornyelsesoverblik → QS-liste (#214, v1.46.0): alle QS-linjer med matchtilstand og forklaring, søgning, filtre,
     sortering og kolonnevalg pr. profil. Kun visning – samme matchregler som importen
+    - Samlede linjer (#253, designspec afsnit 8): mærket "Samlet af N delrækker" og "Vis delrækker" i Matchtilstand.
+      Delrækkerne fra linjens seneste import foldes ud under rækken med "Sum på QS-linjen"; delrækker fra tidligere
+      importer kan vises til sporbarhed og tæller ikke med i summen (`qs.line_parts`, `GET /api/qs/parts`, se-ret til
+      Fornyelsesoverblikket, kun læsning). Quantity og Adjusted Opportunity viser summen med "sum af N"; Architecture viser
+      "Opdelt på N" og har filterværdien "Opdelt på flere" (`qs.SPLIT_LABEL`). Tilvalgskolonnen "Delrækker" (1 for en
+      almindelig linje). Importlinjen: "… · N linjer · heraf M samlet af flere delrækker" (QS-linjer i den seneste import).
+      Nøgletallene er uændrede.
+    - Forklaringen for anden fornyelsesperiode: "Tidligere fornyelse (PYRR): QS <dato> · Cisco <dato>. Tæller ikke med." /
+      "Senere fornyelse (…)" (ejerens ja 06-11-2026 – kun tekst).
   - Datakilder: PMC-arket og QS-filen vises hver for sig
   - Linjens historik i Fornyelsesoverblikket: QS-ansvarlig, KAM, QS-tilbudsnr. (kun reference), Servicetilstand
     i QS og tidligere QS-værdier

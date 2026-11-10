@@ -78,6 +78,289 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.57.0 – Beregning HW Support: fra Ciscos IB Assessment til EA-teamets beregningsark (#291, 10-11-2026)
+**Nyt menupunkt under Cisco EA Team: "Beregning HW Support".** EA-teamet trækker Ciscos rå IB Assessment-fil ind og får straks
+teamets beregningsark tilbage som Excel. Krav og regler er ejerens beslutninger 09-11-2026; designet er godkendt 09-11-2026 og
+udviklingsstarten 10-11-2026.
+
+- **Én side, ét trækfelt.** Træk filen ind, eller klik og vælg den (også med Enter/mellemrum). Ingen valg før filen. Filen
+  "Beregning HW Support <dd.mm.åååå>_<IB Assessment Number>.xlsx" hentes med det samme, og "Hent filen igen" henter den igen.
+- **Fanen Beregning** er teamets ark: Ciscos overskrifter i række 1 (fed, med filter) og alle linjer med uændrede værdier. Lige
+  efter Extended Net Price står tre gule kolonner: **Kost pris pr måned**, **Salgspris pr. måned** og **Salgspris for perioden** –
+  som rigtige Excel-formler med linjens egen rabat og periode.
+- **Fanen Parameter** har cellen "Uplift (dækningsgrad) %" (starter på 10 %, kun 0–99 %). Ændres den i Excel, regnes alle linjer
+  om. Fanen er mærket "Intern – indeholder kostpriser". **Ciscos originale fane** står uændret med samme navn: den nye fil bygges
+  oven på Ciscos egen fil, så formler, datoer (også 1904-datosystemet), kanter, skjulte rækker og billeder bevares. Står der en
+  formel i Ciscos fil, henviser Beregning til den celle i stedet for at gemme et fast tal.
+- Pris 0 giver 0. En linje med anden prisenhed end Annual (eller uden prisenhed) får "kan ikke beregnes", og siden siger hvor
+  mange. Kreditter trækkes ikke fra månedsprisen. Kun USD.
+- Forkert fil giver en besked om hvorfor – fx manglende kolonne (med navnet, også Extended Net Price), flere faner, intet IB Assessment Number eller ingen
+  linjer – og der laves ingen fil.
+- Til alle med adgang til EA-team-tilbud (også kun "se"). Med i Min menu og Hjælp (?). Intet gemmes i programmet; eksporten
+  skrives i aktivitetsloggen uden kundedata. EA-tilbuddets beregning og indlæsning af EA-tilbud er uændrede.
+- To fælles beskedtyper (advarsel og fejl) er tilføjet til stil B, så andre sider kan bruge dem.
+
+Tests: `tests/hwcalc_291_test.py` og `tests/hwcalc_291_ui_test.py` (nye); opdigtet testfil `testdata/ib_assessment_291.xlsx`.
+
+# v1.56.0 – Booket (Cisco), når Cisco selv har fornyet til en ny instans (#257 del 2) (09-11-2026)
+**Når Cisco selv har fornyet en licens til et nyt instansnummer, tæller den gamle linje nu som Booket (Cisco) – på samme måde som
+når Cisco har en ny periode på samme instans.** Reglen er ejerens beslutning 3 (#253) og svaret 09-11-2026 (#257). Designet og
+udviklingsstarten er godkendt af ejeren 09-11-2026.
+
+- **Hvornår:** Ciscos felt "Renewed From Instance" på den nye række (eller "Renewed To Instance" på den gamle) peger på den anden
+  instans, begge har samme kontrakt og samme kunde, og den nye er SIGNED og starter dagen efter den gamles slutdato.
+- **Visning:** det grønne mærke Booket (Cisco) med "Ny instans · fornyet til …". Ciscos nye række står under linjen med det nye
+  instansnummer og tæller ikke for sig selv. Intet skrives som status, ingen bookinglås og intet "Kræver handling".
+- **Kun når det er entydigt:** peger flere rækker på samme instans, har en instans flere rækker, er afstanden en anden end én dag,
+  er kontrakten eller kunden en anden, eller er rækken en takeover-række (maskeret kunde-ID), kobles intet – linjerne vises som i
+  dag. Ændret SKU, serie eller antal forhindrer ikke koblingen.
+- **Fravalgt vinder:** en fravalgt linje forbliver Fravalgt og viser det orange mærke "Cisco: fornyet til …" med "på en ny instans".
+- **Søgning:** søgning på det nye instansnummer finder den gamle linje (også blandt flere indsatte numre). Find enhed er uændret.
+- **Efter periodeskiftet** (den gamle instans er væk eller udløbet): den gamle periode gemmes under den gamle instans som Booket
+  (Cisco). Den nye linje starter med tom status og kommentar og viser "↺ Tidligere (dato · instans <gammel>)". PMC-rækken for den
+  gamle instans følger den nye linje via Ciscos kobling (kolonnen I PMC: "Ja · via <gammel>"); dens status og kommentar hører til
+  den gamle periode. Servicetilstand følger PMC-koblingen som i dag (#207).
+- **Historik (🕘):** boksen "Fornyelse hos Cisco" forklarer koblingen før og efter skiftet.
+- Status i kvartalet tæller hver fornyelse én gang. Datakontrol er uændret. Overblikket bygges om én gang efter opdateringen
+  (intet slettes). Forslag med bekræftelse (del 3) er ikke med i denne version.
+
+# v1.55.3 – Do Not Renew: linjer, der fornyes via EA eller en subscription, tæller ikke (#258) · kobling på instans + serviceniveau (#257 del 1) (09-11-2026)
+**Linjer, som Cisco selv har markeret "Do Not Renew", fordi de fornyes på anden vis, tæller ikke længere som åbne fornyelser.**
+Reglerne er ejerens beslutning 4 (#255) og tillægget om L0SPT (08-11-2026). Designet er godkendt 08-11-2026 og
+udviklingsstarten 09-11-2026.
+
+- **Flyttet til en EA:** står der "Do Not Renew" og EA i Ciscos "Reason for ineligibility" (fx CXEA-TOV), er linjen **Under EA**
+  – samme kategori som de øvrige EA-linjer, og den er med i "Vis linjer under EA".
+- **Fornyes via subscription:** står der "Do Not Renew – SBP … Sub…", eller er det en L0SPT-række med Related Subscription ID, får
+  linjen mærket **"Fornyes via subscription Sub…"**. Aftalen tælles i Subscriptions som før.
+- **Separat hardwarekontrakt på samme enhed tæller som før.** L0SPT uden Related Subscription ID er uændret. Kun Ciscos egen tekst
+  bruges – "Do Not Renew" alene giver ingen ændring.
+- Tallene følger overalt: Status i kvartalet, Fornyelsesoverblikkets kort og faner, Min uge (også Kunder at tage fat i og Uden
+  serviceansvarlig), konkurrencen og Kundekartoteket.
+- **Søgning finder linjerne stadig** – også på Sub-ID'et. Rækken er grå, har mærket og grunden ("Cisco: …" / "EA-data: …") og
+  teksten "Tæller ikke med i tallene". En besked over listen forklarer det, når søgningen viser sådanne linjer. Mærkerne står i
+  kolonnerne **Mærker** og **Statuskategori** (vælg dem under Kolonner …). Mere → Kategori har "Fornyes via subscription".
+- **"Vis aftalen"** ved mærket åbner Subscriptions med søgning på Sub-ID'et (kun for dem, der må se Subscriptions). Find enhed
+  viser de samme mærker og forklaringer.
+- Status, kommentarer, historik og bookinger er uændrede. Overblikket bygges om én gang efter opdateringen (intet slettes).
+
+**Kobling på instans + serviceniveau (#257 del 1):** en række i PMC-arket eller QS-filen hører nu til den rigtige Cisco-linje,
+også når samme enhed har to kontrakter med hvert sit serviceniveau (fx SNTP + SSSNP eller L0SPT + hardwareservice). Reglen er
+ejerens beslutning 08-11-2026 og ligger i del 1 efter beslutningen 09-11-2026.
+
+- Rækken kobles til den Cisco-linje med samme instansnummer **og** samme serviceniveau. Er der flere, bruges slutdatoen.
+- Er der stadig flere eller ingen, gælder den hidtidige regel uændret – programmet gætter ikke. PMC-arket følger så
+  instansnummeret som før, og Datakontrol 3 viser det. I QS-listen er linjen "Kræver afklaring" med en forklaring.
+- Uden serviceniveau i rækken gælder den hidtidige regel (instans, ellers serie). #207 og tommarkørerne (#252) er uændrede.
+- Status, kommentar, ansvarlig, værdi og Servicetilstand fra PMC-rækken står dermed kun på sin egen linje – ikke også på den
+  anden kontrakt. Datakontrol 3 bliver mindre. En QS-linje kobles kun til netop sin Cisco-linje.
+- Overblikket bygges om én gang efter opdateringen (intet slettes). En QS-forhåndsvisning fra før opdateringen skal laves igen.
+
+**Booket (Cisco) på ny kontrakt og sikkert periodeskift (#257 del 1):** en fornyelse, som Cisco har lagt på en ny kontrakt, bliver
+nu genkendt, og status og kommentar flytter ikke længere til "↺ Tidligere", før den gamle periode faktisk er slut. Reglerne er
+ejerens beslutning 2 (#255) med præciseringerne 09-11-2026.
+
+- **Ny kontrakt:** har Cisco en SIGNED-række for samme enhed på en ny kontrakt, der starter 1–30 dage efter slutdatoen, tæller
+  linjen som **Booket (Cisco)** – præcis som på samme kontrakt. Hjælpeteksten siger "Ny kontrakt · fornyet til …", og Ciscos række
+  under linjen viser den nye kontrakts nummer. Intet skrives som status, og der kommer ingen bookinglås.
+- **Kun når det er entydigt:** har enheden flere samtidige kontrakter, parres kun den med samme serviceniveau. Er det stadig ikke
+  entydigt (eller peger flere rækker på samme linje), parres intet, og linjerne vises som i dag (Datakontrol 1).
+- **Sikkert periodeskift:** status og kommentar flyttes kun til periodehistorikken, når den gamle række er væk fra Ciscos eksport
+  eller parret med den nye. En anden række for samme enhed med en senere slutdato er ikke nok – heller ikke ved genimport af
+  samme fil.
+- **Genskabelse:** linjer, hvor status eller kommentar for tidligt blev flyttet til "↺ Tidligere", får dem tilbage – kun i tomme
+  felter (status og kommentar hver for sig). En ny værdi bliver stående. Intet slettes; historikken bevares, og hver genskabelse
+  står i aktivitetsloggen. "↺ Tidligere" viser ikke en post for samme periode som linjens nuværende.
+- Status i kvartalet tæller hver fornyelse én gang.
+
+# v1.55.2 – QS-filen: Architecture-opdelinger med samme Architecture flere gange (#253, 08-11-2026)
+**Rækker i QS-filen, der fordeler én enhed på flere Architecture-rækker, bliver nu lagt sammen til én QS-linje – også når
+samme Architecture står flere gange, og når OTRR Adjusted Renewed er forskellig.**
+Reglen er ejerens beslutning 08-11-2026 (#253), og versionen er godkendt samme dag (#255).
+
+- En gruppe (samme enhed og samme [D Item End Date]) er en Architecture-opdeling, når kun Architecture, Quantity,
+  [Adjusted Opportunity] og OTRR Adjusted Renewed er forskellige. Samme Architecture må stå flere gange (fx 0,55 + 0,36 +
+  0,08 + 0,01 med én Architecture to gange, eller 0,65 + 0,35).
+- Quantity og [Adjusted Opportunity] er summen som før. **OTRR Adjusted Renewed lægges ikke sammen:** den samlede linje får
+  ingen værdi, og hver delrække beholder sin egen. Delrækkerne viser den i QS-forhåndsvisningen og under "Vis delrækker" i
+  QS-listen.
+- Er et andet felt forskelligt (fx Line Cancelled, Status, Debitor Nummer eller Servicetilstand), er gruppen stadig en konflikt
+  og gemmes ikke. Tom Architecture og tal, der ikke kan læses, giver også stadig en konflikt. At Quantity giver 1, bruges
+  fortsat ikke som kontrol. Årsagen "Architecture X står N gange" findes ikke længere.
+- **Genimport:** indlæs samme QS-fil igen efter opdateringen. De gemte linjer er uændrede, og de tidligere konfliktgrupper
+  kommer med som nye samlede linjer. En forhåndsvisning lavet før opdateringen kan ikke gemmes – indlæs filen igen.
+- Databasen får en ny kolonne til delrækkernes OTRR (kun tilføjelse – intet slettes eller ændres). Match mod Cisco og
+  PMC-arket er uændrede.
+
+# v1.55.1 – "Ingen svar fra kunden" = Fravalgt, valuta i KAM-pakken, Kundematch med "Alle" og slutkunder i koncernen (#234, #265, #270 og #272, 08-11-2026)
+**Fire rettelser: "Ingen svar fra kunden" tæller som Fravalgt (#234), KAM-pakken viser den rigtige valuta (#265), Kundematch med
+"Alle" viser hver debitor præcis én gang (#270), og et CCW-R-tilbud kan tage alle slutkunder i koncernen med (#272).**
+Versionsplacering og udviklingsstart er godkendt af ejeren (04-11, 07-11 og 08-11-2026). #234 er lagt sammen med PR #279, #265
+med PR #280, #270 med PR #281 og #272 med PR #273.
+
+**"Ingen svar fra kunden" tæller som Fravalgt (#234):**
+- Statussen tæller nu som **Fravalgt** og som færdigbehandlet (før: I gang). Den bliver i grundlaget, så Booket % og
+  Færdigbehandlet % bliver retvisende. Formlen er uændret.
+- Det gælder straks for eksisterende linjer og tidligere perioder. Ingen skal registrere noget igen. Statusteksten, kommentarer og
+  historik er uændrede.
+- Fravalgt vinder over Booket (Cisco): en linje med statussen og en SIGNED-række for næste periode tæller som Fravalgt og får
+  konfliktmærket.
+- Statussen står nu også sidst blandt fravalgsårsagerne ("Annullér booking…" og sammenholdet med CCWR-eksporten). Et tilbud med en
+  tilvalgt linje med statussen kan ikke bookes, før statussen er rettet – som for de andre Fravalgt-statusser.
+
+**KAM-pakkens valuta (#265):**
+- De tre PMC-kolonner i KAM-pakkens Excel (Overblik → EA-typer i koncernen, Udløbskalender, Data og EA-typefanerne) viser valutaen
+  fra "Valuta for PMC-priser" (normalt USD) i stedet for "kr." – som Min uge efter v1.53.1. "Ikke bekræftet" giver beløbet uden
+  valuta.
+- Beløbene omregnes ikke og er stadig rigtige tal i Excel. Faner, kolonner, forbehold og e-mailteksten er uændrede.
+
+**Kundematch med "Alle" (#270):**
+- Med Linjer pr. side = Alle og flere end 1.000 debitorer begyndte listen midt i, når den blev hentet igen (faneskift til Data og
+  import, efter en afgørelse, efter en QS-import og ved "Prøv igen"). De første debitorer manglede, og andre stod to gange. Nu
+  starter listen altid fra første debitor.
+- Kun visningen er rettet. Matchregler, gemte afgørelser og kundekort er uændrede.
+
+**Slutkunder ved import af en CCW-R-tilbudsfil (#272):**
+- Har alle linjer i filen samme koncern (End Customer GU), og er der mindst to slutkunder, står **"Alle slutkunder i koncernen
+  <GU-navn> (N linjer)"** øverst i valglisten. Så kommer alle linjer med, og hver linje beholder sin egen slutkunde. Kundefeltet
+  foreslås med GU-navnet, og Price Protection bliver den tidligste dato i filen.
+- Hvert navn i valglisten viser antal linjer, fx "TESTKUNDE ALFA A/S (2 linjer)" – de linjer, der kommer med ved det valg.
+- Har filen flere koncerner, eller mangler koncernen på en linje, gælder reglen fra v1.11.7 uændret (ét navn ad gangen).
+- Beregning, gem, PDF/Excel/Navision, booking og kobling er uændrede. Tilbud fra gentegningskladde er uændrede.
+
+- **Ved opdateringen:** Fornyelsesoverblikket bygges om én gang, første gang det bruges (regelversion v13, #234). Det kan tage
+  lidt længere tid end normalt. Ingen tabeller eller kolonner tilføjes, og intet slettes.
+- **Uændret:** import af CCW-R, PMC-arket og QS, status- og kommentartekster, bookinger, periodehistorik, rettigheder og
+  eksporternes øvrige indhold.
+
+Tests: `tests/ingen_svar_234_test.py`, `tests/kam_valuta_265_test.py`, `tests/kundematch_alle_270_ui_test.py`,
+`tests/slutkunder_272_test.py` og `tests/slutkunder_272_ui_test.py` (nye).
+
+# v1.55.0 – QS: samlede Architecture-linjer, delrækker og kundekortets navn (#253, #254 og #259, 07-11-2026)
+**QS-filens opdelte rækker bliver til én samlet linje (#253 + #254), og kundekortet viser Look-Up Customer Name fra QS (#259).**
+Versionsplanen er godkendt af ejeren 07-11-2026 (#255). #253 + #254 er lagt sammen med PR #268 og PR #276, #259 med PR #277.
+
+**Samme enhed og slutdato i flere rækker (#254 og #253 PR 1):**
+- Rækker med samme enhed og slutdato deles i tre slags: en **ens gentagelse** tælles som én linje (som før). En
+  **Architecture-opdeling** (kun Architecture, Quantity og [Adjusted Opportunity] er forskellige) bliver til **én samlet QS-linje**
+  med summen af Quantity og [Adjusted Opportunity] – regnet præcist, så 0,55 + 0,36 + 0,08 + 0,01 = 1,00. Alt andet er en
+  **konflikt**, som ikke gemmes (som før).
+- Forhåndsvisningen viser både rækker og grupper og et kort for hver gruppe med rækkenumrene i Excel, årsagen og kun de felter,
+  der er forskellige – 25 ad gangen med "Vis 25 grupper mere".
+- Et meget stort tal eller et tal med for mange decimaler gør kun sin egen gruppe til en konflikt. Resten af filen behandles.
+- De oprindelige delrækker gemmes uændret (kun tilføjelse).
+
+**QS-listen (#253 PR 2):**
+- En samlet linje har mærket "Samlet af N delrækker" og "Vis delrækker" med rækkerne fra den seneste import og "Sum på QS-linjen".
+- Quantity og Adjusted Opportunity viser "sum af N". Architecture viser "Opdelt på N" (i filteret "Opdelt på flere"). Ny
+  tilvalgskolonne Delrækker.
+- Teksten for en anden fornyelsesperiode hedder nu "Tidligere fornyelse (PYRR)" / "Senere fornyelse".
+
+**Kundekortets navn (#259):**
+- Kundekortet viser hoveddebitorens **Look-Up Customer Name** fra QS, når feltet er udfyldt. Ellers Debitor Navn som før.
+- Debitor Navn gemmes som alias "Debitor Navn (QS)". Look-Up Customer Name er kun et visningsnavn: det bruges ikke i Kundematchs
+  forslag, i reglen om ansvarlig på tværs af Cisco-konti (#228) eller i koncernens navnekobling.
+- Et nyt navn ved en senere QS-import ændrer kun visningsnavnet og logges i aktivitetsloggen. Kortets kontakter, noter, koblinger
+  og regler for serviceansvarlig (#229) røres ikke. Står der flere forskellige navne for samme debitor i filen, ændres intet.
+- QS-forhåndsvisningen viser "Kundekort, der får nyt visningsnavn".
+
+- **Anbefaling ved første rigtige QS-import efter opdateringen:** kontrollér forhåndsvisningen før Gem – især gruppen "Samme
+  enhed og slutdato i flere rækker" (konflikterne) og tallet "Kundekort, der får nyt visningsnavn". En forhåndsvisning lavet før
+  opdateringen kan ikke gemmes; lav den igen.
+- **Uændret:** matchningen mod Cisco, nøgletallene i QS-listen, status, kommentarer, bookinger, periodehistorik, rettigheder og
+  eksport. Ny tabel `qs_line_parts` og ny kolonne `cust_debitors.lookup_name` tilføjes ved opstart – intet slettes.
+
+Tests: `tests/qs_253_test.py`, `tests/qs_253_ui_test.py`, `tests/kundekort_259_test.py` og `tests/kundekort_259_ui_test.py`
+(nye). `tests/qs_214_test.py` og `tests/kundematch_230_test.py` er tilpasset.
+
+# v1.53.1 – Tomme felter i QS og PMC ("-" og "N/A") og små rettelser (#252 og #256, 06-11-2026)
+**"-", "--", "–" og "N/A" betyder nu et tomt felt i QS-filen og PMC-arket (#252), og Min uge viser den rigtige valuta i stedet
+for "kr." (#256).** Version og udviklingsstart er godkendt af ejeren 06-11-2026 (#255). #252 er lagt sammen med PR #263 og #256
+med PR #264.
+
+**Tomme felter i QS-filen og PMC-arket (#252):**
+- "-", "--", "–" og "N/A" (uanset store/små bogstaver og mellemrum) betyder et tomt felt i alle felter i QS-filen og PMC-arket –
+  også i værdier, der allerede er gemt. Intet i databasen slettes eller omskrives.
+- "-" i en dato giver ikke længere datofejl, så QS-linjerne kan matches sikkert.
+- "-" i Tilbuds nr. giver ikke længere "Tilbud sendt" (I gang). Linjerne står nu som det, de faktisk er.
+- "-" i Debitor Nummer bliver ikke længere til én fælles, falsk debitor. Linjerne vises i stedet efter navn i Kundematch til
+  afklaring, så der kan komme flere punkter dér. Intet kobles automatisk på navn.
+- Et tomt felt sletter aldrig en gemt værdi – det gælder også markørerne. Ægte ugyldige datoer giver stadig fejl. CCW-R-filerne er
+  ikke omfattet.
+- Første gang efter opdateringen bygges Fornyelsesoverblikket om én gang.
+- Bemærk: er der allerede gemt et kundekort med debitornummeret "-" fra en tidligere QS-import, fjernes det ikke automatisk.
+
+**Små rettelser (#256):**
+- Min uge (Kritisk, Haster, Kommende udløb, Kunder at tage fat i, prognose og kvartalsmål) og PMC-arkets dashboard viser valutaen
+  fra "Valuta for PMC-priser" (USD, DKK – eller ingen valuta ved "Ikke bekræftet") i stedet for "kr.". Beløbene er de samme.
+- Kritisk-kortet skriver "Åbne linjer …" i stedet for "Åbne PMC-linjer …".
+- Aktivitetsloggen skriver det rigtige antal rækker ved import af Subscriptions-filen.
+- Subscriptions-overblikket viser den seneste import (dato, antal, kilde og filnavn), og kvitteringen efter en import bliver stående.
+- Flere serviceansvarlige siger "Kontrollen kræver kundekort fra QS", når der endnu ingen kundekort er.
+
+- **Uændret:** status, kommentarer, bookinger, periodehistorik, rettigheder og eksport. Ingen nye tabeller. Ny programfil
+  `blanks.py` kommer med i opdateringen. KAM-pakkens Excel skriver stadig "kr." – det rettes i en senere version (#265).
+
+Tests: `tests/tommarkoer_252_test.py`, `tests/smaa_256_test.py` og `tests/smaa_256_ui_test.py` (nye).
+`tests/home_178_ui_test.py`, `tests/home_b1_ui_test.py` og `tests/fun_222_ui_test.py` forventer nu "USD" i stedet for "kr.".
+
+# v1.53.0 – Serviceansvarlig: kunder med flere ansvarlige og linjer uden ansvarlig (#235 og #244, 05-11-2026)
+**To nye steder at finde og rette serviceansvarlig: kassen "Flere serviceansvarlige" under Data og import (#235) og kortet
+"Uden serviceansvarlig" på Min uge (#244).** Krav, design, version og udviklingsstart er godkendt af ejeren 04-11-2026.
+#244 er lagt sammen med PR #250 og #235 med PR #249 (ejerens merge-godkendelse 05-11-2026). Begge retter med det samme
+vindue som i Fornyelsesoverblikket (#229).
+
+**Flere serviceansvarlige (#235)** – Indstillinger → Data og import, lige under Kundematch:
+- Viser de kunder, hvor Service- og Licenslinjerne har **mindst to forskellige navngivne** serviceansvarlige. Alle kundens
+  aktuelle linjer tæller med, også minor-linjer, licenser og udløb mere end 12 måneder fremme. Subscriptions og
+  periodehistorik er ikke med.
+- Linjer **uden ansvarlig** tæller ikke som en ekstra ansvarlig, men vises i en grå brik for sig.
+- Samme kunde = samme kundekort (debitornummer, godkendt alias eller sikker kobling af Cisco-kontoen). Konti, der ikke er
+  koblet sikkert, er ikke med. Navnelighed alene kobler aldrig.
+- **Ret serviceansvarlig …** åbner vinduet fra #229 for hele kunden. Efter gem forsvinder kunden fra listen, og tallet tælles
+  ned. **Vis i Fornyelsesoverblik** viser kundens linjer.
+- Ses af alle med Se på Fornyelsesoverblik; rettelse kræver Se og rette. Kun aflæsning – listen ændrer intet selv.
+
+**Uden serviceansvarlig (#244)** – nyt kort på Min uge, umiddelbart efter Kvartalets fremdrift:
+- Tæller Service og Licenser (pr. linje) og Subscriptions (pr. aftale), hvor der ikke er fundet nogen serviceansvarlig.
+- "Medtag udløbne" kan slås til og fra. Poster uden dato står altid med og vises for sig.
+- Hvert tal åbner listen med præcis de poster, tallet bygger på. Rettes ansvarlig, forsvinder posten.
+- Samme tal under Mine og Teamets tal. Kilder, man ikke har adgang til, vises ikke. Ingen automatisk tildeling.
+
+**Rettet undervejs:** Cisco-visningerne kunne ved første åbning fra Datakontrol vise alle linjer, selv om Datakontrol-mærket stod
+der. Nu vises altid kun kontrollens linjer.
+
+- **Uændret:** status, kommentarer, bookinger, periodehistorik, import, eksport og rettighedsregler. Ingen nye tabeller.
+
+Tests: `tests/flere_ansvarlige_235_test.py`, `tests/flere_ansvarlige_235_ui_test.py`, `tests/noowner_244_test.py` og
+`tests/noowner_244_ui_test.py` (nye). `tests/datakontrol_208_ui_test.py` har et nyt trin (5b) for første åbning fra Datakontrol.
+
+# v1.52.0 – Ret serviceansvarlig for hele kunden i Fornyelsesoverblikket (#229, 04-11-2026)
+**Serviceansvarlig kan nu rettes direkte i Fornyelsesoverblikket, og valget gælder hele kunden – også nye linjer ved senere
+import.** Krav (beslutning 7 og 8) og version er godkendt af ejeren 03-11-2026; designspec, valg A og udviklingsstart
+04-11-2026. Funktionen er lagt sammen med PR #247.
+
+- **Knappen Ret** står i Ansvarlig-cellen (**Vælg**, når der ingen ansvarlig er). Under navnet står kilden, fx "sat manuelt".
+- **Vinduet "Serviceansvarlig for kunden"** viser kunden med debitornummer og antal Cisco-konti, hvem der står på linjerne nu,
+  og præcis hvad der ændres pr. Cisco-konto, før man gemmer – også linjer, der ikke vises i listen lige nu.
+- **Valget er en regel for kunden:** det gælder alle kundens Service- og Licenslinjer på alle Cisco-konti (også minor-linjer)
+  og nye linjer ved senere import. Det går forud for PMC-arket, QS og de automatiske regler, og en import overskriver det aldrig.
+- **Usikkert kundematch:** kan programmet ikke se sikkert, hvilken kunde Cisco-kontoen hører til, ændres kun den ene konto
+  ("Gem for kontoen"). Konti med et lignende navn ændres aldrig. Kobles kontoen senere til et kundekort, kan kontoens valg ses
+  og fjernes fra kundens vindue.
+- **"Brug automatisk ansvarlig …"** fjerner kundens manuelle valg efter en bekræftelse med "Forventet bagefter".
+- **Står personen allerede på alle linjer,** er Gem grå, og der gemmes intet (godkendt af ejeren 04-11-2026).
+- **Har en anden rettet kunden imens,** gemmes intet, og vinduet viser den nye situation.
+- **Rettigheder:** alle med "Se og rette" på Fornyelsesoverblikket – ikke kun administrator. Under "Se som …" vises ingen knap.
+  Hver rettelse og fjernelse står i aktivitetsloggen med tidligere og ny ansvarlig og antal linjer.
+- **Afstemning** tæller linjer med "Sat manuelt for kunden" særskilt.
+- **Uændret:** status, kommentarer, bookinger, periodehistorik, PMC-arkets og QS' egne data og Subscriptions.
+- **Database:** ny tabel `owner_rules` (kun tilføjelse – ændrede og fjernede valg bevares som historik) og tre nye beregnede
+  kolonner i overblikket. Første gang efter opdateringen bygges Fornyelsesoverblikket om én gang.
+
+Tests: `tests/serviceansvarlig_229_test.py` og `tests/serviceansvarlig_229_ui_test.py` (nye). `tests/kundematch_230_test.py`
+ser bort fra den nye beregnede kolonne for kundekortet.
+
 # v1.51.1 – Kundeklik fra Min uge: synlig kunde og periode (#241, 04-11-2026)
 **Klikker man på en kunde i "Kunder at tage fat i · Fornyelser" på Min uge, står alt, der afgrænser listen, nu synligt i
 Fornyelsesoverblikket – og perioden kan ændres uden at miste kunden.** Krav, version, designspec og udviklingsstart er

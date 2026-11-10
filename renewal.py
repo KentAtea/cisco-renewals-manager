@@ -22,6 +22,7 @@ import datetime
 import json
 import re
 import sqlite3
+import blanks   # #252: tommarkører ("-", "--", "–", "N/A") = tomt felt i PMC/QS
 import sys
 import threading
 import time
@@ -31,10 +32,12 @@ import colfilter
 import debitors
 import eastate
 import history
+import level_link   # #257: kobling på instans + serviceniveau (+ slutdato)
 import period_status
 import periods
 import statuses
 import navstate
+import kundekort
 import owner_rules
 import pmc
 import qs
@@ -56,9 +59,17 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'owner_base TEXT', 'owner_base_src TEXT',  # v1.28.0 (#50): ansvarlig før tilbuddets ansvarlige (til genberegning)
         'qs_id INTEGER',  # #66: den sikkert matchede QS-linje (qs_lines.id), ellers tom
         'cisco_next TEXT',  # #204: se nedenfor
-        'card_key TEXT', 'owner_auto TEXT', 'owner_auto_src TEXT']  # #229: kundekortet (#228) og ansvarlig uden manuel regel
+        'card_key TEXT', 'owner_auto TEXT', 'owner_auto_src TEXT',  # #229: kundekortet (#228) og ansvarlig uden manuel regel
+        'via_sub TEXT',  # #258: Sub-ID'erne (kommasepareret, '-' = mangler), når linjen fornyes via en subscription
+        'cisco_from TEXT', 'next_n TEXT',  # #257 del 2: se nedenfor
+        'deb_no TEXT', 'deb_src TEXT', 'deb_row TEXT', 'owner_qp TEXT', 'owner_qp_src TEXT', 'start10 TEXT']  # #295: se nedenfor
 # cisco_next (#204): Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom.
-# card_key (#229): kundekortets nøgle, når Cisco-kontoen er sikkert koblet (debitors.account_cards), ellers tom.
+# cisco_next (#257 del 2): 'start|slut|kontrakt|instans' – fjerde felt = den nye instans, når Cisco selv har fornyet linjen til en
+# ny instans ("Renewed From/To Instance"). next_n = det nye instansnummer normaliseret (søgning på det nye nummer finder linjen).
+# cisco_from (#257 del 2): på den nye instans' linje efter periodeskiftet – den gamle instans, Ciscos kobling er dokumenteret fra.
+# card_key (#295, før #229/#228): koncernen = den øverste debitor (kundekort.State.top) for linjens debitor, ellers tom.
+# deb_no/deb_src (#295, E7): linjens debitor – 'qs' (QS-linjens Debitor Nummer) eller 'placed' (Cisco-kontoens placering); deb_row =
+# rækken (sammenlagte debitorer). owner_qp/owner_qp_src = ansvarlig efter QS/PMC-arket (før trin 4–7 og reglerne); start10 = startdato.
 # owner_auto/owner_auto_src (#229): den automatiske ansvarlige (uden manuel regel og uden tilbud) – til "Brug automatisk ansvarlig".
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
@@ -95,7 +106,8 @@ def _fingerprint(c):
     for sql in ('SELECT MAX(id) FROM ccwr_imports', 'SELECT MAX(id) FROM pmc_imports', 'SELECT MAX(id) FROM qs_imports',
                 "SELECT COUNT(*)||'-'||COALESCE(MAX(updated),'') FROM cust_groups WHERE owner<>''",
                 'SELECT COUNT(*) FROM employees',
-                "SELECT v FROM kundematch_meta WHERE k='rev'"):   # #228: debitornumre og aliaser afgør "samme kunde"
+                "SELECT v FROM kundematch_meta WHERE k='rev'",   # #228: debitornumre og aliaser afgør "samme kunde"
+                "SELECT v FROM kk_meta WHERE k='rev'"):   # #295: debitorer, teamets struktur og placeringer
         try:
             row = c.execute(sql).fetchone()   # #228: kundematch_meta kan være tom (ingen række endnu)
             parts.append(str(row[0]) if row else '')
@@ -104,7 +116,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v11|' + '|'.join(parts)  # v11 (#229): nye kolonner card_key/owner_auto -> bygges om én gang
+    return 'v17|' + '|'.join(parts)  # v17 (#295): ansvarlig på debitor/Navision-koncern og kolonnerne deb_no/owner_qp; v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -209,7 +221,7 @@ def _offers(c, pmc_ids):
     for k in range(0, len(ids), 900):
         part = ids[k:k + 900]
         try:
-            out.update({r[0]: (r[1] or '').strip() for r in c.execute(f'SELECT id,offer FROM pmc_rows WHERE id IN ({",".join("?" * len(part))})', part)})
+            out.update({r[0]: blanks.clean((r[1] or '').strip()) for r in c.execute(f'SELECT id,offer FROM pmc_rows WHERE id IN ({",".join("?" * len(part))})', part)})   # #252
         except sqlite3.OperationalError:
             break
     return out
@@ -314,7 +326,7 @@ def work_lines(db, today=None):
             if not lo <= h['date'].isoformat() <= hi:
                 continue
             m = h['meta']
-            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'cancelled'):
+            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'viasub', 'cancelled'):
                 continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke
             hcat = statuses.category(h['status'], statuses.is_optout(m.get('nav')))   # v1.27.0 (#42): tidligere perioder følger samme regel
             hstate = 'booked' if hcat == statuses.BOOKED_CAT else 'lost' if hcat == statuses.DECLINED else 'open'
@@ -401,14 +413,14 @@ def _reapply(c, start):
         if kind == 'pmc':
             p = c.execute('SELECT customer_status,comment FROM pmc_rows WHERE id=?', (int(key),)).fetchone()
             if p:
-                c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (p[0] or '', p[1] or '', int(key)))
+                c.execute('UPDATE renewal_rows SET customer_status=?,comment=? WHERE pmc_id=?', (blanks.clean(p[0] or ''), blanks.clean(p[1] or ''), int(key)))   # #252
                 _restate_rows(c, 'pmc_id=?', (int(key),))
                 _refresh_stext(c, 'pmc_id=?', (int(key),))
         else:
             # #207: linjen har i den nye liste fundet en anden instans' PMC-række via serienummeret – en rettelse gemt under
             # ombygningen flyttes til PMC-rækken (ellers ville den være usynlig, fordi rækken nu har pmc_id)
             for pid, end in c.execute("SELECT r.pmc_id,r.end_iso FROM renewal_rows r JOIN pmc_rows p ON p.id=r.pmc_id WHERE r.ident=? "
-                                      "AND r.in_pmc='serial' AND COALESCE(p.instance,'')<>''", (key,)).fetchall():
+                                      "AND r.in_pmc IN ('serial','renewed') AND COALESCE(p.instance,'')<>''", (key,)).fetchall():
                 _transfer(c, pid, key, end)
             e = c.execute('SELECT customer_status,comment,dismissed FROM renewal_edits WHERE ident=?', (key,)).fetchone()
             if e:
@@ -436,7 +448,10 @@ def _cached(c, db, name, fn):
 
 
 def _meta(r):
-    return {k: r.get(k) or '' for k in ('gu_name', 'gu', 'customer_id', 'instance', 'serial', 'product', 'description', 'service_level', 'nav', 'contract', 'rule')} | {'minor': r.get('minor') or 0}
+    m = {k: r.get(k) or '' for k in ('gu_name', 'gu', 'customer_id', 'instance', 'serial', 'product', 'description', 'service_level', 'nav', 'contract', 'rule')} | {'minor': r.get('minor') or 0}
+    if r.get('renewed_to'):   # #257 del 2: perioden blev fornyet af Cisco til en ny instans (dokumentationen af koblingen)
+        m['renewed_to'] = r['renewed_to']
+    return m
 
 
 def _roll(c, roll_edit, roll_pmc, fill_period, cisco_roll=None):
@@ -465,8 +480,8 @@ def _roll(c, roll_edit, roll_pmc, fill_period, cisco_roll=None):
     for pid, (p, r, old_s, old_c) in roll_pmc.items():
         cur = c.execute("SELECT customer_status,comment,COALESCE(st_period,''),customer,product,serial,instance,COALESCE(cm_period,'') "
                         'FROM pmc_rows WHERE id=?', (pid,)).fetchone()
-        if not cur or (cur[0] or '') != (p['customer_status'] or '') or (cur[1] or '') != (p['comment'] or ''):
-            continue  # ændret imens – rør den ikke
+        if not cur or blanks.clean(cur[0] or '') != (p['customer_status'] or '') or blanks.clean(cur[1] or '') != (p['comment'] or ''):
+            continue  # ændret imens – rør den ikke (#252: et gemt "-" er det samme som det tomme felt, ombygningen læste)
         key = '|'.join(str(v or '') for v in cur[3:7])
         exp = pmc._per(p['expiry'])
         # v1.23.1: status og kommentar hver for sig – kun det felt, der hører til en tidligere periode, flyttes til historikken.
@@ -536,26 +551,33 @@ def _handover(c, handover, roll_pmc):
         roll = roll_pmc.get(pid)   # felter, _roll har flyttet til historikken, er nu tomme på PMC-rækken
         exp_s = '' if roll and roll[2] else (p['customer_status'] or '')
         exp_c = '' if roll and roll[3] else (p['comment'] or '')
-        if (cur_p[0] or '') != exp_s or (cur_p[1] or '') != exp_c:
+        if blanks.clean(cur_p[0] or '') != exp_s or blanks.clean(cur_p[1] or '') != exp_c:   # #252
             ok = False
             continue
         _transfer(c, pid, r['ident'], r['end_iso'])
     return ok
 
 
-SEARCH_COLS = ('customer', 'gu_name', 'product', 'description', 'serial', 'instance', 'contract', 'comment', 'owner')
+SEARCH_COLS = ('customer', 'gu_name', 'product', 'description', 'serial', 'instance', 'contract', 'comment', 'owner',
+               'via_sub')   # #258: Sub-ID'et finder også linjen, der fornyes via subscriptionen
 
 
 def _stext(r):
     """Samlet søgetekst pr. linje (små bogstaver, også æ/ø/å) – én tekst at søge i i stedet for ni kolonner."""
     parts = [str(r.get(k) or '').lower() for k in SEARCH_COLS]
     parts += [str(r.get('serial_n') or num_key(r.get('serial'))).lower(), str(r.get('instance_n') or num_key(r.get('instance'))).lower()]
+    nx = cisco_next_instance(r)   # #257 del 2 (designspec afsnit 4): Ciscos nye instansnummer finder den gamle linje
+    if nx:
+        parts += [nx.lower(), num_key(nx).lower()]
     return '\x1f'.join(parts)
 
 
 def _refresh_stext(c, where, params):
-    rows = c.execute(f'SELECT rid,{",".join(SEARCH_COLS)},serial_n,instance_n FROM renewal_rows WHERE {where}', params).fetchall()
-    keys = ('rid',) + SEARCH_COLS + ('serial_n', 'instance_n')
+    # #258: et overblik bygget af en ældre udgave har endnu ikke kolonnen via_sub (den kommer ved næste ombygning)
+    have = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}
+    cols = tuple(k for k in SEARCH_COLS + ('cisco_next',) if k in have)   # #257 del 2: Ciscos nye instans i søgeteksten
+    rows = c.execute(f'SELECT rid,{",".join(cols)},serial_n,instance_n FROM renewal_rows WHERE {where}', params).fetchall()
+    keys = ('rid',) + cols + ('serial_n', 'instance_n')
     c.executemany('UPDATE renewal_rows SET stext=? WHERE rid=?', [(_stext(dict(zip(keys, x))), x[0]) for x in rows])
 
 
@@ -686,9 +708,21 @@ def _cancelled(r):
 
 
 def cisco_next(r):
-    """#204: (start, slut) for Ciscos SIGNED-række på linjen r – eller None."""
+    """#204: (start, slut) for Ciscos SIGNED-række på linjen r – eller None. #257: 'start|slut|kontrakt' ved ny kontrakt."""
     v = str(r.get('cisco_next') or '')
-    return tuple(v.split('|', 1)) if '|' in v else None
+    return tuple(v.split('|')[:2]) if '|' in v else None
+
+
+def cisco_next_contract(r):
+    """#257 del 1: den nye kontrakts nummer, når Ciscos næste periode (SIGNED) står på en ny kontrakt – ellers ''."""
+    v = str(r.get('cisco_next') or '').split('|')
+    return v[2] if len(v) > 2 else ''
+
+
+def cisco_next_instance(r):
+    """#257 del 2: den nye instans, når Cisco selv har fornyet linjen til en ny instans ("Renewed From/To Instance") – ellers ''."""
+    v = str(r.get('cisco_next') or '').split('|')
+    return v[3] if len(v) > 3 else ''
 
 
 def cisco_booked(r):
@@ -698,18 +732,31 @@ def cisco_booked(r):
     return bool(cisco_next(r)) and st not in BOOKED and st not in LOST and not statuses.is_optout(r.get('nav'))
 
 
-def _pair_periods(c, rows):
-    """#204: Ciscos rækker for samme kontrakt + instans (og type), hvor den næste række starter 1–30 dage efter den forriges
-    slutdato (krav 1). Returnerer (rows, cisco_booked):
-    * Næste række er SIGNED: dens periode lægges på den nuværende række som cisco_next ('start|slut'), og SIGNED-rækken er
-      ikke en linje i overblikket (krav 5 – den tæller aldrig selv og vises kun under hovedlinjen).
-    * Periodeskift (krav 6): sidste udgave af overblikket viste linjen som Booket (Cisco), og Cisco viser nu den nye periode
-      som nuværende (slutdatoen = den tidligere SIGNED-rækkes). Så er den gamle periode Booket (Cisco): cisco_booked
-      {ident: (gammel periode, gammel række)} gemmes i periodehistorikken i samme transaktion som den nye liste (_roll).
-      Står den gamle periode stadig i Ciscos eksport (ikke SIGNED), vises den ikke som egen linje, når den er gemt sådan –
-      så tælles den kun én gang (via historikken).
-    Forsvinder SIGNED-rækken før periodeskiftet, er der intet cisco_next, og intet er skrevet (krav 7). Minor-linjer og
-    annullerede rækker parres ikke."""
+def _documented_links(c):
+    """#257 (review AFL-290-2, P1): de parringer på ny kontrakt, som den forrige udgave af overblikket viste (cisco_next med
+    kontraktnummer): {ident: [(gammel slutdato, ny kontrakt, ny slutdato)]}. Ved periodeskiftet (den gamle række EXPIRED, den
+    nye ACTIVE) genbruges netop den dokumenterede relation – også når serviceniveauet er ændret ved fornyelsen."""
+    out = collections.defaultdict(list)   # ident -> [(gammel slutdato, ny kontrakt, ny slutdato, gammel kontrakt)]
+    try:
+        for ident, end, nx, k in c.execute("SELECT ident,end_iso,cisco_next,COALESCE(contract,'') FROM renewal_rows WHERE minor=0 "
+                                           "AND src='cisco' AND cisco_next LIKE '%|%|%'"):
+            v = str(nx or '').split('|')
+            if len(v) > 2 and v[2].strip():
+                out[ident].append((end or '', v[2].strip().upper(), v[1][:10], str(k).strip().upper() or None))
+    except sqlite3.OperationalError:
+        pass
+    try:   # efter skiftet: den gamle periode er gemt som Booket (Cisco) – relationen er dokumenteret (kontrakt/slutdato ukendt)
+        for key, per in c.execute("SELECT key,period FROM period_history WHERE kind='line' AND source=?", (CISCO_SOURCE,)):
+            out[key].append((per or '', None, None, None))
+    except sqlite3.OperationalError:
+        pass
+    return out
+
+
+def _next_pairs(rows, documented=None):
+    """#204: (drop, superseded) for Ciscos rækker for samme kontrakt + instans (og type), hvor den næste række starter 1–30
+    dage efter den forriges slutdato. En næste SIGNED-række lægges på den nuværende som cisco_next og kommer i drop. Bruges af
+    _pair_periods og (#257) af PMC-koblingen, så en SIGNED-række, der ikke er en linje, ikke kan få PMC-rækken."""
     groups = collections.defaultdict(list)
     for r in rows:
         if r['src'] == 'cisco' and not r['minor'] and r['contract'].strip() and history._norm(r['instance']) and r['end_iso'] and not _cancelled(r):
@@ -731,6 +778,277 @@ def _pair_periods(c, rows):
                 drop.add(id(nxt))
             else:
                 superseded.append((cur, nxt))
+    _new_contract_pairs(rows, drop, superseded, signed, documented or {})
+    _renewed_pairs(rows, drop, superseded, signed)
+    return drop, superseded
+
+
+def _new_contract_pairs(rows, drop, superseded, signed, documented):
+    """#257 del 1 (ejerens beslutning 2 på #255 og præciseringen 09-11-2026): en række med samme instans (og type) på en NY
+    kontrakt, der starter 1–30 dage efter en aktuel linjes slutdato, er linjens næste periode – kun når det er entydigt:
+    1. Har instansen kun én aktuel linje (ikke SIGNED, ikke minor, ikke annulleret, ikke en ældre periode på samme kontrakt),
+       er det den.
+    2. Har instansen flere aktuelle linjer (samtidige kontrakter), er det kun den med samme serviceniveau.
+    3. Ellers – eller hvis flere rækker peger på samme linje, eller linjen allerede har en næste periode på samme kontrakt
+       (#204) – parres intet. Linjerne vises som i dag (Datakontrol 1).
+    En SIGNED-række lægges på linjen som cisco_next 'start|slut|kontrakt' og er ikke selv en linje. En ikke-SIGNED række (Cisco
+    har skiftet periode) bliver et "superseded"-par som på samme kontrakt (#204: den gamle periode vises ikke igen, når den er
+    gemt som Booket (Cisco)).
+    documented (_documented_links): en ikke-SIGNED række, som forrige udgave af overblikket allerede havde parret som næste
+    periode på ny kontrakt (samme ident, samme nye kontrakt og slutdato, den gamle linje med samme slutdato), parres igen uden
+    krav om samme serviceniveau (review AFL-290-2) – kun når netop én aktuel linje har den gamle slutdato."""
+    old = {id(o) for o, _ in superseded}
+    groups = collections.defaultdict(list)
+    for r in rows:
+        if (r['src'] == 'cisco' and not r['minor'] and history._norm(r['instance']) and r['end_iso'] and not _cancelled(r)
+                and id(r) not in drop):
+            groups[(history._norm(r['instance']), r['category'])].append(r)
+    claims = collections.defaultdict(list)
+    for g in groups.values():
+        if len(g) < 2:
+            continue
+        current = [r for r in g if not signed(r) and id(r) not in old]
+        for nxt in g:
+            if id(nxt) in old:
+                continue
+            k = nxt['contract'].strip().upper()
+            cand = [r for r in current if r is not nxt]
+            lv = lambda r: level_link.norm(r.get('service_level') or r.get('level'))
+            # Ikke-SIGNED (efter periodeskiftet): kræver altid samme serviceniveau, så en samtidig kontrakt aldrig ses som
+            # næste periode. SIGNED: serviceniveauet afgør kun, når instansen har flere aktuelle linjer (punkt 2).
+            ident = nxt.get('ident') or ('I:' + history._norm(nxt['instance']))
+            doc = [d for d in documented.get(ident, ()) if (d[1] is None or d[1] == k)
+                   and (d[2] is None or periods.same(d[2], nxt['end_iso']))] if not signed(nxt) else []
+            if doc:   # den dokumenterede relation fra forrige udgave (også ved ændret serviceniveau)
+                # Den gamle linje: samme slutdato og – når relationen kom fra cisco_next – præcis den gamle kontrakt. Er der
+                # stadig flere (fx to kontrakter med samme udløb, og relationen kendes kun fra periodehistorikken), afgør
+                # serviceniveauet som ellers (review AFL-290-4, P1). Intet gættes: ellers parres intet.
+                cand = [r for r in cand if any(periods.same(r['end_iso'], d[0]) and (d[3] is None or r['contract'].strip().upper() == d[3])
+                                               for d in doc)]
+                if len(cand) > 1:
+                    cand = [r for r in cand if lv(r) == lv(nxt)]
+            elif len(cand) > 1 or not signed(nxt):
+                cand = [r for r in cand if lv(r) == lv(nxt)]
+            if len(cand) != 1:
+                continue
+            cur = cand[0]
+            gap = _gap(cur['end_iso'], nxt.get('_start'))
+            if (cur['contract'].strip().upper() == k or gap is None or not CISCO_GAP[0] <= gap <= CISCO_GAP[1]
+                    or (signed(nxt) and cur.get('cisco_next'))):
+                continue
+            claims[id(cur)].append((cur, nxt))
+    for lst in claims.values():
+        if len(lst) != 1:   # flere rækker peger på samme linje – intet gættes
+            continue
+        cur, nxt = lst[0]
+        if signed(nxt):
+            cur['cisco_next'] = f"{nxt['_start'][:10]}|{nxt['end_iso'][:10]}|{nxt['contract'].strip()}"
+            drop.add(id(nxt))
+        else:
+            superseded.append((cur, nxt))
+
+
+CISCO_LINK_GAP = 1   # #257 del 2: "sammenhængende datoer" læst strengt – den nye starter dagen efter den gamles slutdato
+_NO_INST = ('', '-', '--', '–', 'N/A')
+
+
+def _one_inst(v):
+    """#257 del 2: ét instansnummer fra Ciscos felt "Renewed From Instance"/"Renewed To Instance" (normaliseret). Tomt felt -> ''.
+    Flere numre i feltet -> None (flertydigt – intet gættes)."""
+    s = str(v or '').strip()
+    if s.upper() in _NO_INST:
+        return ''
+    return None if re.search(r'[\s,;/|]', s) else history._norm(s)
+
+
+def _all_inst(v):
+    """Review AFL-293-2 fund 5: alle instansnumre i Ciscos felt (også når der står flere) – til entydighedskontrollen."""
+    s = str(v or '').strip()
+    if s.upper() in _NO_INST:
+        return set()
+    return {history._norm(x) for x in re.split(r'[\s,;/|]+', s) if x.strip() and x.strip().upper() not in _NO_INST}
+
+
+def _takeover(r):
+    """#257 del 2 / #255 beslutning 5: en takeover-række har maskeret kunde-ID og afgør aldrig "samme kunde"."""
+    return str(r.get('_takeover') or '').strip().casefold() in ('yes', 'y', 'true', '1', 'ja')
+
+
+def _renewed_pairs(rows, drop, superseded, signed):
+    """#257 del 2 (beslutning 3 på #253 og ejerens svar 09-11-2026, issuecomment-6745480035): Cisco har selv fornyet en gammel
+    instans til en ny – den nye rækkes "Renewed From Instance" er den gamle instans, eller den gamles "Renewed To Instance" er den
+    nye. Automatisk kobling kun når ALT passer:
+    * begge instanser har netop én række i Ciscos eksport (samme type), og ingen anden række peger på samme gamle eller nye,
+    * Ciscos felter modsiger ikke hinanden (et udfyldt felt skal pege på den anden instans; flere numre i feltet = flertydigt),
+    * samme kontrakt (udfyldt) og samme kunde: samme End Customer ID og End Customer Name – og ingen af rækkerne er en
+      takeover-række (maskeret kunde-ID, #255 beslutning 5),
+    * den nye starter dagen efter den gamles slutdato (CISCO_LINK_GAP), og den gamle har ikke allerede en næste periode.
+    SIGNED: den nye periode lægges på den gamle linje som cisco_next 'start|slut||instans' (Booket (Cisco) · ny instans) og er
+    ikke selv en linje. Ikke SIGNED (Cisco har skiftet periode): et "superseded"-par som #204 – den gamle periode vises ikke igen,
+    når den er gemt som Booket (Cisco); den nye får _link_from (den gamle instans). Ændret SKU, serie eller antal forhindrer ikke
+    koblingen. Ellers kobles intet (linjerne som i dag; forslag med bekræftelse er del 3)."""
+    cisco = [r for r in rows if r['src'] == 'cisco' and history._norm(r['instance'])]
+    if not any(r.get('_rfrom') or r.get('_rto') for r in cisco):
+        return
+    count = collections.Counter((history._norm(r['instance']), r['category']) for r in cisco)
+    one = {(history._norm(r['instance']), r['category']): r for r in cisco
+           if not r['minor'] and r['end_iso'] and not _cancelled(r) and id(r) not in drop}
+    taken_old = {id(o) for o, _ in superseded}
+    taken_new = {id(n) for _, n in superseded}
+    # Review AFL-293-2 fund 5: ALLE henvisninger registreres først – også fra rækker, der ikke selv kan kobles (en instans med
+    # flere rækker, minor, annulleret, flere numre i feltet). En gammel instans, som en anden instans også peger på, kobles ikke.
+    to_old, to_new = collections.defaultdict(set), collections.defaultdict(set)   # (instans, type) -> instanser, der peger på den
+    for r in cisco:
+        me = history._norm(r['instance'])
+        for fld, bucket in (('_rfrom', to_old), ('_rto', to_new)):
+            for other in _all_inst(r.get(fld)):
+                bucket[(other, r['category'])].add(me)
+    pairs, amb = {}, set()
+    for r in cisco:
+        me = (history._norm(r['instance']), r['category'])
+        for fld, is_new in (('_rfrom', True), ('_rto', False)):
+            raw = r.get(fld)
+            if not str(raw or '').strip():
+                continue
+            other = _one_inst(raw)
+            if other is None:   # flere numre i feltet – rækken kobles ikke
+                amb.add(id(r))
+                continue
+            if not other:
+                continue
+            o = one.get((other, r['category']))
+            if o is None or o is r or count[(other, r['category'])] != 1 or count[me] != 1 or one.get(me) is not r:
+                continue
+            old, new = (o, r) if is_new else (r, o)
+            pairs[(id(old), id(new))] = (old, new)
+    for (io, inw), (old, new) in pairs.items():
+        oi, ni = history._norm(old['instance']), history._norm(new['instance'])
+        if (to_old[(oi, old['category'])] - {ni}) or (to_new[(ni, new['category'])] - {oi}) or io in amb or inw in amb:
+            continue   # en anden instans peger på samme gamle eller nye, eller et felt har flere numre – intet gættes
+        f, t = _one_inst(new.get('_rfrom')), _one_inst(old.get('_rto'))
+        if (f and f != oi) or (t and t != ni):
+            continue   # Ciscos felter modsiger hinanden
+        k = old['contract'].strip().upper()
+        if not k or k != new['contract'].strip().upper():
+            continue
+        cid, cname = str(old.get('customer_id') or '').strip(), str(old.get('customer') or '').strip().casefold()
+        if (not cid or cid != str(new.get('customer_id') or '').strip() or not cname
+                or cname != str(new.get('customer') or '').strip().casefold() or _takeover(old) or _takeover(new)):
+            continue
+        if signed(old) or old.get('cisco_next') or io in taken_old or inw in taken_new or id(new) in drop:
+            continue
+        if _gap(old['end_iso'], new.get('_start')) != CISCO_LINK_GAP:
+            continue
+        if signed(new):
+            old['cisco_next'] = f"{new['_start'][:10]}|{new['end_iso'][:10]}||{new['instance'].strip()}"
+            drop.add(id(new))
+        else:
+            superseded.append((old, new))
+            new['_link_from'] = old['instance'].strip()
+
+
+def _cisco_links(c, shifted=None):
+    """#257 del 2: Ciscos fornyelser til en ny instans, hvor periodeskiftet er gennemført – {ny instans (normaliseret): gammel
+    instans}. Kilder: shifted (skiftet i denne ombygning, _link_shift), den forrige udgaves cisco_from på den nye linje (skiftet i en
+    tidligere ombygning) og periodehistorikken (den gamle periode gemt med meta renewed_to – uanset kilde: Booket (Cisco), egen status
+    eller PMC-status; review AFL-293-2 fund 2). Review AFL-293-4: forrige udgaves cisco_next ALENE er ikke nok – opfylder skiftet ikke
+    periodereglen (fx en ændret slutdato), er den gamle periode ikke gemt, og så bliver den gamle linje stående. Peger flere gamle på
+    samme nye, bruges ingen (intet gættes)."""
+    found = collections.defaultdict(set)
+    for new, old in (shifted or {}).items():
+        found[new].add(old)
+    try:   # efter skiftet: den nye linje bar koblingen i den forrige udgave (også når intet blev gemt i historikken)
+        for inst, frm in c.execute("SELECT instance,cisco_from FROM renewal_rows WHERE minor=0 AND src='cisco' AND COALESCE(cisco_from,'')<>''"):
+            if history._norm(inst):
+                found[history._norm(inst)].add(str(frm).strip())
+    except sqlite3.OperationalError:
+        pass
+    try:
+        for key, meta in c.execute("SELECT key,meta FROM period_history WHERE kind='line' AND meta LIKE '%renewed_to%'"):
+            try:
+                m = json.loads(meta or '{}')
+            except ValueError:
+                continue
+            if m.get('renewed_to') and str(key).startswith('I:'):
+                found[history._norm(m['renewed_to'])].add(str(m.get('instance') or key[2:]).strip())
+    except sqlite3.OperationalError:
+        pass
+    out = {}
+    for new, olds in found.items():
+        norm = {history._norm(o) for o in olds}
+        if len(norm) == 1:
+            out[new] = sorted(olds)[0]
+    return out
+
+
+def _link_shift(c, rows, drop, superseded):
+    """#257 del 2: periodeskiftet efter Ciscos fornyelse til en ny instans. Den forrige udgave af overblikket viste den gamle linje
+    med Ciscos nye instans (cisco_next med fjerde felt), og Cisco viser nu den nye instans' periode som nuværende (ikke SIGNED,
+    slutdatoen = den tidligere SIGNED-periodes). Så gemmes den gamle periode under den gamle instans – som #204:
+    * booked {gammel ident: (gammel periode, række)}: perioden var Booket (Cisco) -> Booket med kilden 'cisco',
+    * edits {gammel ident: (egen rettelse, række)}: linjens egen status/kommentar for den gamle periode (uden PMC-række) flyttes til
+      historikken (_roll) – også når perioden ikke var Booket (Cisco), fx en Booket- eller Fravalgt-status.
+    Rækken er den gamle linje fra den forrige udgave (meta med renewed_to = den nye instans). Intet overføres til den nye periode.
+    Står den gamle instans stadig som en linje, der ikke er parret med den nye (superseded), skiftes intet (#257 krav 2)."""
+    prev = {}
+    try:
+        c2 = c.execute("SELECT * FROM renewal_rows WHERE minor=0 AND src='cisco' AND cisco_next LIKE '%|%|%|%'")
+        names = [d[0] for d in c2.description]
+        for x in c2:
+            r = dict(zip(names, x))
+            new = cisco_next_instance(r)
+            if new:
+                prev.setdefault(history._norm(new), []).append(r)
+    except sqlite3.OperationalError:
+        return {}, {}, {}
+    if not prev:
+        return {}, {}, {}
+    booked, edits, shifted = {}, {}, {}
+    live = collections.defaultdict(list)
+    for x in rows:
+        if x['src'] == 'cisco' and not x['minor'] and id(x) not in drop:
+            live[x['ident']].append(x)
+    for r in rows:
+        olds = prev.get(history._norm(r['instance'])) if r['src'] == 'cisco' and not r['minor'] and id(r) not in drop else None
+        if not olds or len(olds) != 1 or str(r.get('cisco_status') or '').strip().upper() == CISCO_SIGNED:
+            continue
+        o = olds[0]
+        nx = cisco_next(o)
+        if not nx or not periods.same(r['end_iso'], nx[1]) or o['ident'] == r.get('ident'):
+            continue
+        if any(not any(a is x and b is r for a, b in superseded) for x in live.get(o['ident'], ())):
+            continue   # den gamle instans står stadig som en linje, der ikke er parret med den nye
+        old = dict(o, renewed_to=cisco_next_instance(o), end_iso=r['end_iso'])
+        shifted[history._norm(r['instance'])] = str(o.get('instance') or '').strip()   # skiftet er gennemført (review AFL-293-4)
+        if cisco_booked(o):
+            booked[o['ident']] = (o['end_iso'] or '', old)
+        if o.get('pmc_id') is None:
+            e = c.execute('SELECT * FROM renewal_edits WHERE ident=?', (o['ident'],)).fetchone()
+            if e:
+                e = dict(zip([d[0] for d in c.execute('SELECT * FROM renewal_edits LIMIT 0').description], e))
+                per = str(e.get('period') or '')
+                if (e.get('customer_status') or e.get('comment')) and (not per or periods.same(per, o['end_iso'])):
+                    e['period'] = per or o['end_iso']
+                    edits[o['ident']] = (e, old)
+    return booked, edits, shifted
+
+
+def _pair_periods(c, rows, links=True):
+    """#204: Ciscos rækker for samme kontrakt + instans (og type), hvor den næste række starter 1–30 dage efter den forriges
+    slutdato (krav 1). Returnerer (rows, cisco_booked):
+    * Næste række er SIGNED: dens periode lægges på den nuværende række som cisco_next ('start|slut'), og SIGNED-rækken er
+      ikke en linje i overblikket (krav 5 – den tæller aldrig selv og vises kun under hovedlinjen).
+    * Periodeskift (krav 6): sidste udgave af overblikket viste linjen som Booket (Cisco), og Cisco viser nu den nye periode
+      som nuværende (slutdatoen = den tidligere SIGNED-rækkes). Så er den gamle periode Booket (Cisco): cisco_booked
+      {ident: (gammel periode, gammel række)} gemmes i periodehistorikken i samme transaktion som den nye liste (_roll).
+      Står den gamle periode stadig i Ciscos eksport (ikke SIGNED), vises den ikke som egen linje, når den er gemt sådan –
+      så tælles den kun én gang (via historikken).
+    Forsvinder SIGNED-rækken før periodeskiftet, er der intet cisco_next, og intet er skrevet (krav 7). Minor-linjer og
+    annullerede rækker parres ikke."""
+    drop, superseded = _next_pairs(rows, _documented_links(c))
+    for old, new in superseded:   # #257 krav 2: parrede perioder (samme eller ny kontrakt) – til _old_period_present
+        old.setdefault('_linked', set()).add(id(new))
+        new.setdefault('_linked', set()).add(id(old))
     # Periodeskift: den forrige udgave af overblikket (tabellen findes stadig, indtil den nye er bygget)
     prev = {}
     try:
@@ -740,7 +1058,8 @@ def _pair_periods(c, rows):
                 prev[ident] = (end or '', cisco_next({'cisco_next': nx})[1])
     except sqlite3.OperationalError:
         pass
-    booked = {}
+    # links=False: Datakontrol (#208) – Ciscos rene data, uændret af del 2
+    booked, link_edits, shifted = _link_shift(c, rows, drop, superseded) if links else ({}, {}, {})   # #257 del 2: periodeskift til en ny instans (gemmes under den gamle)
     for r in rows:
         pv = prev.get(r['ident'])
         # Periodeskiftet registreres, uanset om den nye periode selv har en SIGNED-række (cisco_next) for endnu en periode
@@ -759,7 +1078,16 @@ def _pair_periods(c, rows):
             pers = saved.get(old['ident'], []) + ([booked[old['ident']][0]] if old['ident'] in booked else [])
             if any(periods.same(old['end_iso'], p) for p in pers):
                 drop.add(id(old))
-    return [r for r in rows if id(r) not in drop], booked
+        # #257 del 2 (review AFL-293-2 fund 3 og AFL-293-4): Cisco har fornyet til en ny instans, den gamle række står stadig (fx
+        # EXPIRED), og periodeskiftet er gennemført (i denne ombygning, eller tidligere: forrige udgaves cisco_from eller historikken)
+        # – så er den gamle periode afsluttet og gemt (Booket (Cisco), egen status eller PMC-status via den nye linje). Den gamle
+        # række vises ikke igen. Er skiftet IKKE gennemført (fx ændret slutdato), bliver den gamle linje stående med sine værdier.
+        documented = _cisco_links(c, shifted) if links and any(n.get('_link_from') for _, n in superseded) else {}
+        for old, new in superseded:
+            if new.get('_link_from') and (old['ident'] in booked or old['ident'] in link_edits or
+                                          history._norm(documented.get(history._norm(new['instance']), '')) == history._norm(old['instance'])):
+                drop.add(id(old))
+    return [r for r in rows if id(r) not in drop], booked, link_edits, shifted
 
 
 def rebuild(db, force=False):
@@ -770,7 +1098,7 @@ def rebuild(db, force=False):
             with sqlite3.connect(db) as c:
                 # klar = listen findes og har de nye kolonner (ellers venter vi på første ombygning efter opdateringen)
                 have = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}
-                ready = 'stext' in have and 'cisco_next' in have and 'card_key' in have   # #204/#229: forespørgslerne læser dem
+                ready = 'stext' in have and 'cisco_next' in have and 'card_key' in have and 'next_n' in have and 'deb_no' in have   # #204/#229/#257: forespørgslerne læser dem
         except sqlite3.OperationalError:
             ready = None
         if ready and not force:
@@ -782,24 +1110,204 @@ def rebuild(db, force=False):
         _LOCK.release()
 
 
-SRC_SAME_CUSTOMER = 'Samme kunde (andre Cisco-konti)'   # #228: kildeteksten ved ansvarlig (forelægges ejeren i PR'en)
+SRC_SAME_DEBITOR = kundekort.SRC_SAME_DEBITOR   # #295 (E5): afløser "Samme kunde (andre Cisco-konti)" (#228)
+SRC_SAME_KONCERN = kundekort.SRC_SAME_KONCERN   # #295 (E5): afløser "Samme koncern" (Ciscos GU)
+card_owner = kundekort.card_owner              # #228's uafgjort-regel (flest linjer -> seneste startdato -> tom)
 
 
-def card_owner(counts, starts):
-    """#228 (beslutning 6): den person, der står på flest linjer for kunden. Lige mange -> den af dem, der står på linjen med
-    den seneste startdato. Stadig lige (samme dato) eller mangler en af dem startdato -> None (ansvarlig står tom)."""
-    if not counts:
-        return None
-    top = max(counts.values())
-    tied = sorted(o for o, n in counts.items() if n == top)
-    if len(tied) == 1:
-        return tied[0]
-    dates = [starts.get(o, '') for o in tied]
-    if not all(dates):
-        return None
-    best = max(dates)
-    win = [o for o, d in zip(tied, dates) if d == best]
-    return win[0] if len(win) == 1 else None
+def _merge_states(selections):
+    """Servicetilstand for flere PMC-rækker – samme regel som navstate.load: tomme ignoreres, forskellige giver "Blandet"."""
+    st = ''
+    for sel in selections:
+        v = navstate.label(sel)
+        if v:
+            st = v if st in ('', v) else navstate.MIXED
+    return st
+
+
+def _old_period_present(by_ident, cisco_roll, r, per):
+    """#257 del 1, krav 2 (ejerens beslutning 2 på #255): et periodeskift på linjen r for den gamle periode per må kun ske, når
+    den gamle række er væk fra Ciscos eksport eller parret med r. True = en anden linje med samme ident står stadig i eksporten
+    med netop den periode og er ikke parret med r (fx en samtidig kontrakt eller en SIGNED-række på ny kontrakt, der ikke kunne
+    parres entydigt). Så flyttes intet til periodehistorikken, og r viser ikke den gamle periodes værdi."""
+    cb = cisco_roll.get(r['ident'])
+    if cb and periods.same(cb[0], per):   # #204: perioden var Booket (Cisco), og Cisco har skiftet periode
+        return False
+    linked = r.get('_linked') or ()
+    return any(o is not r and id(o) not in linked and periods.same(o['end_iso'], per) for o in by_ident.get(r['ident'], ()))
+
+
+RESTORE_SOURCES = ('program', 'pmc-ark')   # #257 krav 3: kun værdier, et periodeskift har flyttet (ikke 'cisco')
+
+
+def _restore_plan(c, by_ident, cisco_roll, roll_edit, roll_pmc):
+    """#257 del 1, krav 3 (ejerens beslutning 2 på #255 og svaret 09-11-2026): status og kommentar, som et for tidligt
+    periodeskift har flyttet til periodehistorikken, mens den gamle periode stadig er linjens nuværende, føres tilbage – kun i
+    tomme felter, status og kommentar hver for sig. En ny værdi bliver stående. Intet slettes: historikposten bevares.
+    En post genskabes, når netop én linje med samme ident har periodens slutdato som sin nuværende, linjen ikke er fortsat af
+    en nyere, parret periode (så er historikken rigtig), og fejlens årsag findes: en anden, ikke-parret række med samme ident
+    og senere periode, eller Ciscos næste periode på en ny kontrakt (nu parret). Hver genskabelse logges (period_restored) og sker kun
+    én gang pr. ident og periode – også hvis brugeren senere tømmer feltet. Returnerer [(linje, historikpost, felter)]."""
+    rolling = set(roll_edit) | {r['ident'] for _, r, _, _ in roll_pmc.values()}
+    idents = [k for k in by_ident if k and k not in rolling]
+    hist = collections.defaultdict(list)
+    try:
+        for i in range(0, len(idents), 500):
+            part = idents[i:i + 500]
+            for hid, key, per, st, cm, src in c.execute(
+                    f"SELECT id,key,period,status,comment,source FROM period_history WHERE kind='line' AND key IN "
+                    f"({','.join('?' * len(part))}) AND source IN ({','.join('?' * len(RESTORE_SOURCES))}) ORDER BY period DESC,id",
+                    part + list(RESTORE_SOURCES)):
+                hist[key].append({'id': hid, 'period': per, 'customer_status': st or '', 'comment': cm or '', 'source': src})
+        done = {(k, p) for k, p in c.execute("SELECT entity_key,period FROM activity_log WHERE action='period_restored'")} if hist else set()
+    except sqlite3.OperationalError:
+        return []
+    plan, used = [], set()
+    for ident, entries in hist.items():
+        rs = [r for r in by_ident[ident] if r['src'] == 'cisco' and not r['minor']]
+        for h in entries:
+            cb = cisco_roll.get(ident)
+            if (ident, h['period']) in done or (cb and periods.same(cb[0], h['period'])):
+                continue
+            hits = [o for o in rs if periods.same(o['end_iso'], h['period'])]
+            if len(hits) != 1:
+                continue
+            o = hits[0]
+            if any(id(x) in (o.get('_linked') or ()) and x['end_iso'] > o['end_iso'] for x in rs):
+                continue   # perioden er fortsat af en nyere, parret periode – historikken er rigtig
+            # Kun når fejlens årsag findes: en anden række med samme ident og en senere periode, som ikke er parret med
+            # linjen (samtidig kontrakt), eller Ciscos næste periode på en ny kontrakt, som nu er parret (cisco_next). Ellers
+            # er historikposten ikke fra et for tidligt periodeskift og røres ikke.
+            later = cisco_next(o)
+            cause = (cisco_next_contract(o) and later and periods.is_new(h['period'], later[1])) or any(
+                x is not o and id(x) not in (o.get('_linked') or ()) and periods.is_new(h['period'], x['end_iso']) for x in rs)
+            if not cause:
+                continue
+            # Pr. felt (review AFL-290-2, P1): status og kommentar kan ligge i hver sin historikpost (v1.23.1: hver sin periode).
+            # Nyeste post først; et felt genskabes højst én gang pr. linje.
+            fields = [(f, h[f]) for f in ('customer_status', 'comment')
+                      if h[f].strip() and not str(o.get(f) or '').strip() and (id(o), f) not in used]
+            if fields:
+                used.update((id(o), f) for f, _ in fields)
+                plan.append((o, h, fields))
+    return plan
+
+
+def _restore_write(c, plan):
+    """#257 krav 3: skriv genskabelsen (i ombygningens skrivetransaktion). Kun felter, der stadig er tomme (en rettelse gemt
+    imens vinder). PMC-linjer: PMC-rækken med periodens dato (forrangen som før periodeskiftet, når værdien kom fra
+    programmet). Andre linjer: linjens egen rettelse (renewal_edits). Returnerer False, hvis noget ikke kunne skrives (så
+    gemmes intet fingeraftryk, og næste ombygning viser det rigtige)."""
+    ok = True
+    for o, h, fields in plan:
+        per = h['period']
+        for f, v in fields:
+            if o.get('pmc_id') is not None:
+                cur = c.execute(f'SELECT {f},customer,product,serial,instance FROM pmc_rows WHERE id=?', (o['pmc_id'],)).fetchone()
+                if not cur or str(blanks.clean(cur[0] or '')).strip():
+                    ok = False
+                    continue
+                col = 'st_period' if f == 'customer_status' else 'cm_period'
+                c.execute(f'UPDATE pmc_rows SET {f}=?,{col}=? WHERE id=?', (v, per, o['pmc_id']))
+                if h['source'] == 'program':   # forrangen gjaldt perioden, før den blev flyttet (_roll fjernede den)
+                    key = '|'.join(str(x or '') for x in cur[1:5])
+                    now = datetime.datetime.now().isoformat(timespec='seconds')
+                    c.execute('INSERT INTO field_overrides(line_key,field,value,changed,period) VALUES(?,?,?,?,?) '
+                              'ON CONFLICT(line_key,field) DO NOTHING', (key, f, v, now, per))
+            else:
+                cur = c.execute(f'SELECT {f} FROM renewal_edits WHERE ident=?', (o['ident'],)).fetchone()
+                if cur and str(cur[0] or '').strip():
+                    ok = False
+                    continue
+                c.execute(f'INSERT INTO renewal_edits(ident,{f},changed,period) VALUES(?,?,?,?) ON CONFLICT(ident) DO UPDATE SET '
+                          f'{f}=excluded.{f},period=excluded.period', (o['ident'], v, datetime.datetime.now().isoformat(timespec='seconds'), per))
+            activity.log(c, 'period_restored', 'line', o['ident'], field=f, new=v, period=per[:10], customer=o.get('customer') or '',
+                         source='automatisk', details={'history_id': h['id'], 'source': h['source']})
+    return ok
+
+
+def _pmc_binding(c, prow):
+    """#257 del 1 (ejerens beslutning 08-11-2026): PMC-rækker med serviceniveau kobles til den ene Cisco-linje med samme
+    instansnummer og serviceniveau – er der flere, den med rækkens slutdato ([D Item End Date], ellers udløbsdatoen).
+    Kandidaterne er Ciscos linjer i seneste eksport (Service/Licenser) med instansnummeret – undtagen en SIGNED-række, der
+    lægges på en anden linje som næste periode (#204 – den er ingen linje og kan ikke få PMC-rækken). Rækker på samme kontrakt +
+    instans, hvor den nyere fortsætter den ældre, er én fornyelse og vælges samlet (de får samme PMC-række som i dag).
+    Returnerer (bound, free, nav_extra):
+    * bound: line_key -> PMC-række (første række, hvis flere rækker peger på samme linje – som i dag),
+    * free: instansnummer -> første række, der IKKE blev koblet sådan (uden serviceniveau, ingen eller flere mulige linjer):
+      den følger instansnummeret som før til de linjer, der ikke har fået en koblet række,
+    * nav_extra: Servicetilstand (E) for netop de linjer og instanser, reglen har ændret (navstate.lookup_line).
+    Intet gættes, og intet gemmes."""
+    lvl_rows = [r for r in prow if history._norm(r['instance']) and level_link.norm(r['service'])]
+    by_inst = collections.defaultdict(list)
+    if lvl_rows:
+        want = {}
+        for r in lvl_rows:
+            n = history._norm(r['instance'])
+            for k in {n, n + '.0', str(r['instance']).strip(), str(r['instance']).strip().upper()}:
+                want[k] = n
+        keys, cand = list(want), []
+        try:
+            for i in range(0, len(keys), 500):
+                part = keys[i:i + 500]
+                cand += [{'src': 'cisco', 'line_key': x[0], 'category': x[1], 'instance': x[2] or '', 'level': x[3] or '',
+                          'end_iso': x[4] or '', 'cisco_status': x[5] or '', 'contract': x[6] or '', '_start': x[7] or '',
+                          'minor': 1 if str(x[8] or '').strip().casefold().startswith('minor') else 0}
+                         for x in c.execute('SELECT line_key,category,instance,service_level,end_date_iso,status,contract_id,'
+                                            "COALESCE(start_date_iso,''),major_minor FROM ccwr_lines WHERE in_latest=1 "
+                                            f"AND category IN ('service','license') AND instance IN ({','.join('?' * len(part))})", part)]
+        except sqlite3.OperationalError:
+            cand = []
+        # En SIGNED-række for næste periode er ingen linje (#204). Rækker på samme kontrakt + instans, hvor den nyere fortsætter
+        # den ældre 1–30 dage efter (_next_pairs' "superseded"), er samme fornyelse: de vælges som én enhed og får samme
+        # PMC-række – som i dag. Den gamle periodes status/kommentar håndteres af den almindelige periodelogik (_roll).
+        drop, superseded = _next_pairs(cand, _documented_links(c))
+        root = {}
+        def find(x):
+            while root.get(id(x), x) is not x:
+                x = root[id(x)]
+            return x
+        for old, new in superseded:
+            a, b = find(old), find(new)
+            if a is not b:
+                root[id(a)] = b
+        units, seen = {}, set()
+        for x in cand:
+            if id(x) in drop or x['line_key'] in seen:
+                continue
+            seen.add(x['line_key'])
+            u = units.setdefault(id(find(x)), {'inst': history._norm(x['instance']), 'keys': [], 'levels': set(), 'ends': set()})
+            u['keys'].append(x['line_key'])
+            u['levels'].add(level_link.norm(x['level']))
+            u['ends'].add(str(x['end_iso'] or '')[:10])
+        for u in units.values():
+            by_inst[u['inst']].append(u)
+    bound, picked, free, nav_line = {}, set(), {}, {}
+    for r in prow:
+        i = history._norm(r['instance'])
+        if not i:
+            continue
+        lv, end = level_link.norm(r['service']), pmc._per(r.get('d_item_end')) or pmc._per(r['expiry'])
+        u = level_link.pick(by_inst.get(i, []), lv, end, lambda u: lv if lv in u['levels'] else '',
+                            lambda u: end if end in u['ends'] else '') if lv else None
+        if u:
+            for lk in u['keys']:
+                bound.setdefault(lk, r)   # status/kommentar/værdi: første række som hidtil
+                # Servicetilstand: ALLE rækker, der vælger samme fornyelse (review AFL-289-2, P1)
+                nav_line.setdefault(lk, []).append(r['selection'])
+            picked.add(r['id'])
+        else:
+            free.setdefault(i, r)
+    # Servicetilstand: en koblet linje får tilstanden fra de PMC-rækker, der er koblet til netop den – samme sammenfletning som
+    # navstate.load (tomme værdier ignoreres, forskellige giver "Blandet"). De øvrige linjer på en instans med koblede rækker får
+    # kun de ikke-koblede rækkers. Andre instanser følger navstate.load uændret.
+    nav_line = {lk: _merge_states(sels) for lk, sels in nav_line.items()}
+    nav_inst = {history._norm(r['instance']): '' for r in bound.values()}
+    for r in prow:
+        i = history._norm(r['instance'])
+        if i in nav_inst and r['id'] not in picked:
+            nav_inst[i] = _merge_states([nav_inst[i], r['selection']])
+    return bound, free, {'line': nav_line, 'inst': nav_inst}
 
 
 def _rebuild(db, force):
@@ -809,7 +1317,9 @@ def _rebuild(db, force):
         fp = _fingerprint(c)
         have = c.execute("SELECT v FROM renewal_meta WHERE k='fp'").fetchone()
         exists = c.execute("SELECT name FROM sqlite_master WHERE name='renewal_rows'").fetchone()
-        if not force and exists and have and have[0] == fp:
+        # #257 del 2 (review AFL-293-2 fund 1): en tabel fra en ældre udgave uden de nye kolonner genbruges aldrig
+        cols = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')} if exists else set()
+        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n', 'deb_no', 'owner_qp'} <= cols:
             return False
         started = _dirty_start(c)  # før data læses
         today = datetime.date.today()
@@ -820,8 +1330,14 @@ def _rebuild(db, force):
             imp = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
         except sqlite3.OperationalError:
             imp = None
-        prow = [dict(r) for r in c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,comment,selection,'
-                                            "opportunity,service,description,quantity,COALESCE(st_period,'') AS st_period,COALESCE(cm_period,'') AS cm_period FROM pmc_rows WHERE import_id=?", (imp,))] if imp else []
+        # #252: et gemt PMC-ark fra før reglen kan have "-"/"N/A" – de læses som tomme felter (intet omskrives)
+        prow = [blanks.clean_dict(dict(r), skip=('id',)) for r in c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,comment,selection,'
+                                            "opportunity,service,description,quantity,COALESCE(st_period,'') AS st_period,COALESCE(cm_period,'') AS cm_period,"
+                                            "COALESCE(d_item_end,'') AS d_item_end FROM pmc_rows WHERE import_id=?", (imp,))] if imp else []
+        # #257 del 1: en PMC-række med serviceniveau kobles til den ene Cisco-linje med samme instans + serviceniveau (ellers
+        # slutdato). Ellers gælder den hidtidige regel (instansnummeret, ellers serienummeret) uændret – se level_link.
+        bound, p_free, nav_x = _pmc_binding(c, prow)
+        nav = (nav[0], nav[1], nav_x)
         p_inst, p_ser = {}, {}
         # #207 (ejerens regel 01-11-2026): opslaget på serienummer bevares (en fornyet licens får nyt instansnummer, men
         # beholder serienummer/PAK), men kun for PMC-rækker uden instansnummer, eller hvis rækkens eget instansnummer ikke
@@ -829,7 +1345,7 @@ def _rebuild(db, force):
         cisco_inst = navstate.cisco_instances(c, [r['instance'] for r in prow if str(r['instance'] or '').strip()])
         for r in prow:
             if history._norm(r['instance']):
-                p_inst.setdefault(history._norm(r['instance']), r)
+                p_inst.setdefault(history._norm(r['instance']), r)   # instansnummeret findes i PMC-arket (så bruges serien ikke)
             if history._norm(r['serial']) and navstate.serial_fallback_ok(r['instance'], cisco_inst):
                 p_ser.setdefault(history._norm(r['serial']), r)
         try:
@@ -838,7 +1354,12 @@ def _rebuild(db, force):
                 'SELECT line_key,category,end_customer_name,end_customer_id,end_customer_gu,end_customer_gu_name,product,description,serial,'
                 'instance,parent_instance,parent_serial,major_minor,contract_id,status,end_date_iso,last_date_of_support_iso,service_level,quantity,'
                 "COALESCE(start_date_iso,'') AS start_date_iso,"
-                "COALESCE(json_extract(raw,'$.\"Reason for ineligibility\"'),'') AS inelig "
+                "COALESCE(json_extract(raw,'$.\"Reason for ineligibility\"'),'') AS inelig,"
+                "COALESCE(related_sub_id,'') AS related_sub,"   # #258: L0SPT med Related Subscription ID
+                # #257 del 2: Ciscos egen kobling mellem gammel og ny instans og takeover-mærket (maskeret kunde-ID)
+                "COALESCE(json_extract(raw,'$.\"Renewed From Instance\"'),'') AS rfrom,"
+                "COALESCE(json_extract(raw,'$.\"Renewed To Instance\"'),'') AS rto,"
+                "COALESCE(json_extract(raw,'$.\"Potential Takeover\"'),'') AS takeover "
                 "FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')"))
         except sqlite3.OperationalError:
             lines = []
@@ -856,7 +1377,13 @@ def _rebuild(db, force):
         for ln in lines:
             ident = history.ident(ln['instance'], ln['serial'], ln['product'])
             i, s = history._norm(ln['instance']), history._norm(ln['serial'])
-            p, how = (p_inst[i], 'instance') if i and i in p_inst else ((p_ser[s], 'serial') if s and s in p_ser else (None, ''))
+            if ln['line_key'] in bound:   # #257: rækken med samme instans + serviceniveau (+ slutdato)
+                p, how = bound[ln['line_key']], 'instance'
+            elif i and i in p_inst:       # hidtidig regel – men kun rækker, der ikke er koblet til en anden linje (#257)
+                p = p_free.get(i)
+                how = 'instance' if p else ''
+            else:
+                p, how = (p_ser[s], 'serial') if s and s in p_ser else (None, '')
             if p:
                 used_pmc.add(p['id'])
             # v1.23.0: PMC-linjens status/kommentar hører til en tidligere periode, hvis Ciscos slutdato ligger mere end
@@ -879,12 +1406,15 @@ def _rebuild(db, force):
                          'ldos_iso': ln['last_date_of_support_iso'] or '', 'service_level': ln['service_level'] or '', 'rule': rule,
                          'counts': rule_counts,
                          'ea': eastate.lookup(ea[0], ea[1], ln['instance'], ln['serial'], ln['service_level']) or '',
-                         'nav': navstate.lookup(nav[0], nav[1], ln['instance'], ln['serial']) or '', 'in_pmc': how,
+                         'nav': navstate.lookup_line(nav, ln['line_key'], ln['instance'], ln['serial']) or '', 'in_pmc': how,
                          'pmc_id': p['id'] if p else None, 'owner': canon(p['owner']) if p else '', 'owner_src': 'PMC' if p and str(p['owner'] or '').strip() else '',
                          'value': _f(p['opportunity']) if p else None, 'customer_status': (p['customer_status'] or '') if p and not old_s else '',
                          'comment': (p['comment'] or '') if p and not old_c else '', 'line_key': ln['line_key'], 'quantity': ln['quantity'] or '',
                          'value_est': 0, 'inelig': str(ln['inelig'] or '').strip(), 'dear_optout': 0, 'value_est_amt': None, 'est_note': '',
-                         'cisco_next': '', '_start': ln['start_date_iso'] or ''})
+                         'cisco_next': '', '_start': ln['start_date_iso'] or '',
+                         'via_sub': recon.via_sub(ln) if rule == 'viasub' else '',   # #258
+                         'cisco_from': '', '_rfrom': ln['rfrom'], '_rto': ln['rto'], '_takeover': ln['takeover'],   # #257 del 2
+                         '_p': p, '_ln': ln})
             r = rows[-1]
             if old_s or old_c:
                 r['_roll'] = (p, old_s, old_c)   # #204: registreres først, når Ciscos perioder er parret (_pair_periods)
@@ -893,7 +1423,7 @@ def _rebuild(db, force):
             # væk), beholder den sin egen status/kommentar for sin nuværende periode. Rettelsen flyttes til PMC-rækken som
             # programmets forrang i _handover (samme sted, som en rettelse på en PMC-linje gemmes) – intet går tabt.
             # Kun når PMC-rækken har et (andet) instansnummer – det fornyede licens-tilfælde. NULL/tom tekst: se _own_fields.
-            e = edits.get(ident) if p and how == 'serial' and history._norm(p['instance']) else None
+            e = edits.get(ident) if p and how in ('serial', 'renewed') and history._norm(p['instance']) else None
             if _own_fields(e) and not (e.get('period') and periods.is_new(e['period'], ln['end_date_iso'])):
                 if handover.setdefault(p['id'], (r, e, p))[0] is r:
                     for f in _own_fields(e):
@@ -902,13 +1432,78 @@ def _rebuild(db, force):
                 r[k] = sys.intern(r[k])
         # #204: Ciscos SIGNED-række for næste periode lægges på linjens nuværende periode (cisco_next) og er ikke en linje for
         # sig selv. Efter periodeskiftet gemmes den gamle periode som Booket (Cisco) i periodehistorikken (_roll).
-        rows, cisco_roll = _pair_periods(c, rows)
+        all_rows = rows
+        rows, cisco_roll, link_edits, shifted = _pair_periods(c, rows)
+        roll_edit.update(link_edits)   # #257 del 2: den gamle instans' egne værdier for den gamle periode -> historikken
         kept = {id(r) for r in rows}   # #204 + #207: en SIGNED-række er ingen linje og overtager ingen PMC-række
         handover = {k: v for k, v in handover.items() if id(v[0]) in kept}
+        # #257 del 2: Ciscos egen kobling efter periodeskiftet. Den nye instans' linje får cisco_from (den gamle instans), når
+        # koblingen er dokumenteret (parret nu, i forrige udgave af overblikket eller i periodehistorikken), og den gamle instans
+        # ikke selv er en linje i overblikket. PMC-rækken for den gamle instans følger linjen via Ciscos kobling – den går forud
+        # for serienummeret (#207). Dens status/kommentar hører til den gamle periode (_roll); Servicetilstand følger #207 uændret.
+        links = _cisco_links(c, shifted)
+        live = {history._norm(r['instance']) for r in rows if r['src'] == 'cisco' and not r['minor'] and r['instance']}
+        holders = collections.Counter(r['pmc_id'] for r in rows if r.get('pmc_id') is not None)
+        dropped_p = {history._norm(r['instance']): r['_p'] for r in all_rows
+                     if id(r) not in kept and r['src'] == 'cisco' and not r['minor'] and r.get('_p')}   # gammel linje, der ikke vises
+        for r in rows:
+            if r['src'] != 'cisco' or r['minor']:
+                continue
+            frm = r.get('_link_from') or links.get(history._norm(r['instance']), '')
+            f = history._norm(frm)
+            mine = _one_inst(r.get('_rfrom'))
+            if not f or f in live or (mine and mine != f) or mine is None:
+                continue
+            r['cisco_from'] = frm
+            if r['pmc_id'] is not None and r['in_pmc'] != 'serial':
+                continue   # linjens egen PMC-række (samme instans) gælder
+            p = dropped_p.get(f) or (p_free.get(f) if f in p_inst else None)
+            if not p or (p['id'] != r['pmc_id'] and holders[p['id']]):
+                continue   # ingen PMC-række, eller en anden linje viser den allerede
+            if r['pmc_id'] is not None and r['pmc_id'] != p['id']:
+                holders[r['pmc_id']] -= 1
+                if not holders[r['pmc_id']]:
+                    used_pmc.discard(r['pmc_id'])   # serienummerets række bliver "Kun i PMC" (Ciscos kobling går forud)
+                handover.pop(r['pmc_id'], None)
+            exp_p = pmc._per(p['expiry'])
+            old_s = bool(p['customer_status'] and periods.is_new(p['st_period'] or exp_p, r['end_iso']))
+            old_c = bool(p['comment'] and periods.is_new(p['cm_period'] or p['st_period'] or exp_p, r['end_iso']))
+            r.update(in_pmc='renewed', pmc_id=p['id'], owner=canon(p['owner']), owner_src='PMC' if str(p['owner'] or '').strip() else '',
+                     value=_f(p['opportunity']), customer_status=(p['customer_status'] or '') if not old_s else '',
+                     comment=(p['comment'] or '') if not old_c else '')
+            r.pop('_roll', None)
+            if old_s or old_c:
+                r['_roll'] = (p, old_s, old_c)
+            holders[p['id']] += 1
+            used_pmc.add(p['id'])
+            # Review AFL-293-2 fund 4 (designspec afsnit 8): Servicetilstand følger den PMC-række, linjen nu har – samme sammenfletning
+            # som navstate.load for alle PMC-rækker med den gamle instans (tomme ignoreres, forskellige = "Blandet"). Reglen (fx
+            # Fravalgt i Navision) regnes igen med den tilstand.
+            st = _merge_states([x['selection'] for x in prow if history._norm(x['instance']) == f]) or navstate.label(p['selection'])
+            nav[2]['line'][r['line_key']] = st
+            r['nav'] = st
+            r['rule'] = recon.classify(r['_ln'], ea, nav, today)
+            r['counts'] = 1 if r['rule'] in recon.COUNTS else 0
+            e = edits.get(r['ident']) if history._norm(p['instance']) else None   # #207: egen rettelse -> PMC-rækken
+            if _own_fields(e) and not (e.get('period') and periods.is_new(e['period'], r['end_iso'])):
+                if handover.setdefault(p['id'], (r, e, p))[0] is r:
+                    for fld in _own_fields(e):
+                        r[fld] = e[fld]
+        by_ident = collections.defaultdict(list)   # #257 krav 2: Ciscos linjer pr. ident (efter parringen)
+        for r in rows:
+            by_ident[r['ident']].append(r)
         for r in rows:
             if r.get('_roll'):
                 p, old_s, old_c = r['_roll']
-                roll_pmc.setdefault(p['id'], (p, r, old_s, old_c))
+                exp_p = pmc._per(p['expiry'])
+                # #257 krav 2: står den gamle periode stadig som en anden, ikke-parret linje, flyttes intet (linjen viser
+                # fortsat ikke den gamle periodes værdi – den hører til den anden linje)
+                if old_s and _old_period_present(by_ident, cisco_roll, r, p['st_period'] or exp_p):
+                    old_s = False
+                if old_c and _old_period_present(by_ident, cisco_roll, r, p['cm_period'] or p['st_period'] or exp_p):
+                    old_c = False
+                if old_s or old_c:
+                    roll_pmc.setdefault(p['id'], (p, r, old_s, old_c))
         # PMC rows that are not in Cisco's latest Service/Licenser export.
         for p in prow:
             if p['id'] in used_pmc:
@@ -922,53 +1517,21 @@ def _rebuild(db, force):
                          'rule': 'pmc_only', 'counts': 0, 'ea': '', 'nav': navstate.label(p['selection']), 'in_pmc': 'pmc', 'pmc_id': p['id'],
                          'owner': canon(p['owner']), 'owner_src': 'PMC' if str(p['owner'] or '').strip() else '', 'value': _f(p['opportunity']),
                          'customer_status': p['customer_status'] or '', 'comment': p['comment'] or '', 'line_key': '', 'quantity': '',
-                         'value_est': 0, 'inelig': '', 'dear_optout': 0, 'value_est_amt': None, 'est_note': '', 'cisco_next': ''})
+                         'value_est': 0, 'inelig': '', 'dear_optout': 0, 'value_est_amt': None, 'est_note': '', 'cisco_next': '', 'via_sub': ''})
 
         # #66 (ejerens beslutning 22-10-2026): QS må bestemme den sikkert matchede linjes serviceansvarlige. Sættes efter
         # PMC-arket og før ansvarlig udledes fra konto/koncern/kundekartotek og tilbud. Tom QS-celle ændrer intet.
         qs.overlay(c, rows, canon)
-        # Responsible for lines not in PMC: most PMC lines on the same account -> koncern -> Kundekartotek (beslutning 1).
-        by_acc, by_gu = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
+        # #295 (E5, ejerens beslutning 10-11-2026): rækkefølgen for ansvarlig, når linjen ikke har en fast ansvarlig:
+        # fast regel (#229: Kun debitor -> Hele koncernen -> Cisco-konto) -> QS -> PMC-arket -> samme Cisco-konto -> samme debitor
+        # -> samme Navision-koncern -> Kundekartotek (den øverste debitors ansvarlige) -> tilbud (nedenfor). Ciscos GU bruges ikke
+        # længere (krav 8). Linjens debitor: QS-linjens Debitor Nummer, ellers Cisco-kontoens placering (E7). Hele beregningen
+        # står i kundekort.derive, som også bruges af forhåndsvisningen "n linjer får en anden ansvarlig".
+        kundekort.line_debitors(c, rows)
         for r in rows:
-            if r['src'] == 'cisco' and r['owner']:
-                if r['customer_id']:
-                    by_acc[r['customer_id']][r['owner']] += 1
-                if r['gu']:
-                    by_gu[r['gu']][r['owner']] += 1
-        # #228 (ejerens beslutninger 03-11-2026): samme kunde på tværs af Cisco-konti – efter "samme Cisco-konto", før
-        # "samme koncern". Kunden = samme kundekort via debitornummer (sikkert QS-match) eller kortets navne/aliaser
-        # (debitors.account_cards); aldrig navnelighed. Tæller de samme linjer som ovenfor (ansvarlig fra PMC-arket/QS).
-        acc_card = debitors.account_cards(c, rows)
-        by_card, card_start = collections.defaultdict(collections.Counter), collections.defaultdict(dict)
-        for r in rows:
-            k = acc_card.get(r['customer_id']) if r['src'] == 'cisco' and r['owner'] else None
-            if k:
-                by_card[k][r['owner']] += 1
-                st = str(r.get('_start') or '')[:10]
-                if st > card_start[k].get(r['owner'], ''):
-                    card_start[k][r['owner']] = st
-        for r in rows:
-            if r['owner']:
-                continue
-            k = acc_card.get(r['customer_id']) if r['src'] == 'cisco' else None
-            if r['customer_id'] and by_acc.get(r['customer_id']):
-                r['owner'], r['owner_src'] = by_acc[r['customer_id']].most_common(1)[0][0], 'Samme Cisco-konto'
-            elif k and by_card.get(k):
-                who = card_owner(by_card[k], card_start[k])
-                if who:
-                    r['owner'], r['owner_src'] = who, SRC_SAME_CUSTOMER
-                # Uafgjort efter startdato: ingen gæt – "samme koncern" springes over (samme kunde, samme uafgjorte valg).
-                # Kundekartotekets ansvarlige og tilbuddets ansvarlige (sidste udvej) er ikke gæt og gælder som før.
-                elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
-                    r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
-            elif r['gu'] and by_gu.get(r['gu']):
-                r['owner'], r['owner_src'] = by_gu[r['gu']].most_common(1)[0][0], 'Samme koncern'
-            elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
-                r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
-        # #229 (ejerens beslutning 7, 03-11-2026): en manuel ansvarlig for kunden (eller kontoen ved usikkert kundematch,
-        # valg A) ligger øverst – over PMC, QS, konto, kunde, koncern, Kundekartotek og tilbud. Den automatiske ansvarlige
-        # gemmes i owner_auto (til "Brug automatisk ansvarlig").
-        owner_rules.apply_rows(c, rows, acc_card, canon)
+            r['owner_qp'], r['owner_qp_src'] = r.get('owner') or '', r.get('owner_src') or ''
+            r['start10'] = str(r.get('_start') or '')[:10]
+        kundekort.derive(rows, kundekort.load(c), owner_rules.rules(c), kundekort.deb_owners(c), canon)
         # v1.28.0 (issue #50, ejerens beslutning 22-10-2026): Renewal-tilbuddets ansvarlige (tilbuddets egen – ikke den, der
         # gemte) bruges KUN som sidste udvej: når hverken PMC-arket, samme Cisco-konto, samme koncern eller kundekartoteket
         # giver en ansvarlig. Eksisterende ansvarlige ændres aldrig. owner_base er ansvarlig uden tilbud, så linjen bliver
@@ -1017,7 +1580,9 @@ def _rebuild(db, force):
             if e and r['pmc_id'] is None:
                 per = str(e.get('period') or '')
                 if per and (e['customer_status'] or e['comment']) and periods.is_new(per, r['end_iso']):
-                    roll_edit.setdefault(r['ident'], (e, r))  # v1.23.0: ny periode – den gamle værdi gemmes i historikken
+                    # #257 krav 2: kun når den gamle periodes linje er væk eller parret med r
+                    if r['src'] != 'cisco' or not _old_period_present(by_ident, cisco_roll, r, per):
+                        roll_edit.setdefault(r['ident'], (e, r))  # v1.23.0: ny periode – den gamle værdi gemmes i historikken
                 else:
                     r['customer_status'] = e['customer_status'] or ''
                     r['comment'] = e['comment'] or ''
@@ -1031,6 +1596,14 @@ def _rebuild(db, force):
             r['n_minor'] = minors.get(history._norm(r['instance']), 0) if not r['minor'] else 0
             r['rule_label'] = RULE_LABEL.get(r['rule'], r['rule'])
             _restate(r)
+        # #257 krav 3: genskab status/kommentar, som et for tidligt periodeskift har flyttet (kun tomme felter)
+        restore = _restore_plan(c, by_ident, cisco_roll, roll_edit, roll_pmc)
+        for o, h, fields in restore:
+            for f, v in fields:
+                o[f] = v
+            if o['customer_status'] in BOOKED or o['customer_status'] in LOST:
+                o['signal'], o['signal_key'] = ('', '')
+            _restate(o)
         # v1.20.2 (beslutning A): only the minor lines under a main line that counts (FYRR/PYRR) are kept in the
         # overview. Their own dates are not used (Cisco's minor dates can be older than the device's). Other minor
         # lines stay in Cisco's data (Cisco Service/Licenser, Find enhed) and are fetched directly when ＋ is pressed.
@@ -1040,6 +1613,7 @@ def _rebuild(db, force):
         names = [x.split()[0] for x in COLS]
         for r in rows:  # v1.21.3: normaliserede numre til hurtige opslag (også når mange numre indsættes på én gang)
             r['serial_n'], r['instance_n'] = num_key(r.get('serial')), num_key(r.get('instance'))
+            r['next_n'] = num_key(cisco_next_instance(r))   # #257 del 2: søgning på Ciscos nye instans finder den gamle linje
             r['stext'] = _stext(r)
         # v1.21.3: byg i en ny tabel og byt om til sidst. Søgninger ser hele tiden den gamle (komplette) liste, og
         # skrivelåsen holdes kun, mens rækkerne indsættes – ikke mens overblikket regnes ud.
@@ -1051,7 +1625,8 @@ def _rebuild(db, force):
         tag = str(time.time_ns())
         for idx, col in (('ident', 'ident'), ('end', 'end_iso'), ('owner', 'owner'), ('pmc', 'pmc_id'), ('rule', 'rule'), ('parent', 'parent_instance'),
                          ('sern', 'serial_n'), ('instn', 'instance_n'), ('counts', 'counts,minor'),
-                         ('card', 'card_key'), ('acct', 'customer_id')):   # #229: kundens linjer i "Ret serviceansvarlig"
+                         ('card', 'card_key'), ('acct', 'customer_id'), ('deb', 'deb_no'),
+                         ('nextn', 'next_n')):   # #257 del 2: søgning på Ciscos nye instans   # #229: kundens linjer i "Ret serviceansvarlig"
             c.execute(f'CREATE INDEX renewal_{idx}_idx_{tag} ON renewal_rows_new({col})')
         c.commit()
         c.isolation_level = None
@@ -1060,7 +1635,8 @@ def _rebuild(db, force):
             c.execute('DROP TABLE IF EXISTS renewal_rows')
             c.execute('ALTER TABLE renewal_rows_new RENAME TO renewal_rows')
             _roll(c, roll_edit, roll_pmc, fill_period, cisco_roll)  # før _reapply: ændringer gemt under ombygningen vinder
-            ajour = _handover(c, handover, roll_pmc)  # #207: efter _roll (PMC-rækkens gamle periode er flyttet til historikken)
+            restored = _restore_write(c, restore)   # #257 krav 3
+            ajour = _handover(c, handover, roll_pmc) and restored  # #207: efter _roll (PMC-rækkens gamle periode er flyttet til historikken)
             _reapply(c, started)  # ændringer gemt, mens overblikket blev regnet ud, går ikke tabt
             # #207: kunne en egen rettelse ikke flyttes nu, gemmes intet fingeraftryk – næste ombygning tager den med
             c.execute("INSERT INTO renewal_meta(k,v) VALUES('fp',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (fp if ajour else '',))
@@ -1080,13 +1656,13 @@ def _rebuild(db, force):
 VIEWS = {  # quick filters from the cards (beslutning: click a number -> the list below is filtered)
     'counts': 'counts=1', 'all': '1', 'missing': "src='cisco' AND in_pmc='' AND counts=1", 'in_pmc': "in_pmc<>'' AND src='cisco' AND counts=1",
     'pmc_only': "src='pmc'", 'unassigned': "owner='' AND counts=1", 'action': "signal<>''",
-    'expired': "rule='expired'", 'pyrr_booked': "rule='pyrr_booked'", 'pyrr_lost': "rule='pyrr_lost'", 'active': "rule='active'", 'ea': "rule='ea'", 'optout': "rule='optout'", 'cancelled': "rule='cancelled'",
+    'expired': "rule='expired'", 'pyrr_booked': "rule='pyrr_booked'", 'pyrr_lost': "rule='pyrr_lost'", 'active': "rule='active'", 'ea': "rule='ea'", 'viasub': "rule='viasub'", 'optout': "rule='optout'", 'cancelled': "rule='cancelled'",
     'ldos': "rule='ldos'", 'history': "rule='history'", 'nodate': "rule='nodate'", 'later': "rule='later'",
     'dear': 'dear_optout IN (2,3)', 'est': 'value_est=1 AND counts=1', 'noest': "est_note<>'' AND counts=1",
     # v1.21.0: datakvalitet – service-linjer der tæller, men hverken har kendt eller anslået listepris
     'dq_noprice': "counts=1 AND category='service' AND value IS NULL AND value_est_amt IS NULL",
     'svc': "category='service' AND counts=1", 'lic': "category='license' AND counts=1",
-    'owner_konto': "owner_src='Samme Cisco-konto' AND counts=1", 'owner_koncern': "owner_src='Samme koncern' AND counts=1",
+    'owner_konto': "owner_src='Samme Cisco-konto' AND counts=1", 'owner_koncern': "owner_src='Samme Navision-koncern' AND counts=1",
     'owner_kartotek': "owner_src='Kundekartotek' AND counts=1",
     # v1.39.3 (#146, B1): fanen "Skal rettes" = de tre datakvalitetstal samlet (samme regler som kortene før)
     'fix': "((counts=1 AND category='service' AND value IS NULL AND value_est_amt IS NULL) OR (owner='' AND counts=1) OR rule='nodate')",
@@ -1094,6 +1670,15 @@ VIEWS = {  # quick filters from the cards (beslutning: click a number -> the lis
     # valgt periodevindue. Samme afgrænsning som periodens målinger (period_status.LINE_SQL).
     'period': period_status.LINE_SQL,
 }
+# #244 (ejerens krav 04-11-2026, designspec issuecomment-6638214378): boksen "Uden serviceansvarlig" på Min uge og dens klikliste.
+# Alle aktuelle Service- og Licenslinjer uden ansvarlig – samme gyldige fornyelser som periodens grundlag (period_status.LINE_RULES:
+# også linjer uden for de 12 måneder) + linjer uden slutdato (de skal også fordeles og vises for sig selv). Ingen periodehistorik,
+# ikke EA, opsagte, LDoS passeret eller Kun i PMC. Ansvarlig = den udledte ansvarlig i renewal_rows.owner (efter #228/#229) – ingen
+# egen regel. "Mangler ansvarlig" (fanen Skal rettes, VIEWS['unassigned']) er den samme regel, kun i 12-månedersvinduet (counts=1).
+NOOWNER_RULES = period_status.LINE_RULES + ('nodate',)
+NOOWNER_SQL = ("src='cisco' AND minor=0 AND category IN ('service','license') AND owner='' "
+               f"AND rule IN ({','.join(repr(x) for x in NOOWNER_RULES)})")
+VIEWS['noowner'] = NOOWNER_SQL
 # v1.39.3 (#146, B1): opgavekortet "Udløber inden 90 dage" (Kents svar 26-10-2026: 90 dage) – linjer, der tæller, udløber
 # fra i dag til og med om 90 dage og ikke har en status (samme regel som "uden status" fra Min uge). Datoen er dagens, så
 # visningen står ikke i VIEWS.
@@ -1145,12 +1730,13 @@ def _where(args, skip=None, exact=False, dash=False):
     nums = numbers(raw)
     q = '' if nums else raw[:120]
     if nums:  # v1.21.3: mange numre indsat fra Excel – præcist opslag i indekset
-        where.append('(serial_n IN (SELECT value FROM json_each(?)) OR instance_n IN (SELECT value FROM json_each(?)))')
-        params.extend([json.dumps(nums[0])] * 2)
+        where.append('(serial_n IN (SELECT value FROM json_each(?)) OR instance_n IN (SELECT value FROM json_each(?)) '
+                     'OR next_n IN (SELECT value FROM json_each(?)))')   # #257 del 2: Ciscos nye instans
+        params.extend([json.dumps(nums[0])] * 3)
         where[0] = '1'
     elif q and exact:  # ét helt nummer: præcist opslag først (hurtigt); search() falder tilbage til delsøgning
-        where.append('(serial_n=? OR instance_n=?)')
-        params.extend([num_key(q)] * 2)
+        where.append('(serial_n=? OR instance_n=? OR next_n=?)')   # #257 del 2: Ciscos nye instans
+        params.extend([num_key(q)] * 3)
         where[0] = '1'
     elif q:  # v1.21.3: samme felter som før, men i én forudberegnet søgetekst (kunde, koncern, produkt, beskrivelse, numre, kontrakt, kommentar, ansvarlig)
         qn = ''.join(ch for ch in q.lower() if ch not in '- ')
@@ -1203,6 +1789,9 @@ def _where(args, skip=None, exact=False, dash=False):
             params.append(json.dumps(mine))
         else:
             where.append('0')
+    if str(args.get('nexp', '')) == '1':   # #244: "Medtag udløbne" slået fra – udløb i dag eller senere + linjer uden slutdato
+        where.append("(end_iso='' OR end_iso>=?)")
+        params.append(datetime.date.today().isoformat())
     udl = str(args.get('udl', ''))   # v1.39.3 (#146): filterpanelets "Udløb"
     if udl == '90':
         t = datetime.date.today()
@@ -1282,12 +1871,12 @@ def line_extras(c, rows):
     pids = [r['pmc_id'] for r in rows if r.get('pmc_id') is not None]
     try:
         if qids:
-            qkam = dict(c.execute(f"SELECT id,TRIM(COALESCE(kam,'')) FROM qs_lines WHERE id IN ({','.join('?' * len(qids))})", qids).fetchall())
+            qkam = {k: blanks.clean(v) for k, v in c.execute(f"SELECT id,TRIM(COALESCE(kam,'')) FROM qs_lines WHERE id IN ({','.join('?' * len(qids))})", qids)}   # #252
     except sqlite3.OperationalError:
         pass
     try:
         if pids:
-            pkam = dict(c.execute(f"SELECT id,TRIM(COALESCE(kam,'')) FROM pmc_rows WHERE id IN ({','.join('?' * len(pids))})", pids).fetchall())
+            pkam = {k: blanks.clean(v) for k, v in c.execute(f"SELECT id,TRIM(COALESCE(kam,'')) FROM pmc_rows WHERE id IN ({','.join('?' * len(pids))})", pids)}   # #252
     except sqlite3.OperationalError:
         pass
     for r in rows:
@@ -1296,6 +1885,42 @@ def line_extras(c, rows):
             r['start_iso'] = s if _ISO_DATE.fullmatch(s or '') else ''
         r['kam'] = qkam.get(r.get('qs_id')) or pkam.get(r.get('pmc_id')) or ''
     return rows
+
+
+def cisco_link_info(db, ident):
+    """#257 del 2 (designspec afsnit 5): boksen "Fornyelse hos Cisco" i linjens historik (🕘) – kun aflæsning, intet gemmes.
+    before: linjen er fornyet af Cisco til en ny instans (cisco_next med fjerde felt). after: linjen er den nye instans, og Ciscos
+    kobling fra den gamle er dokumenteret (cisco_from) – med den gamle periodes slutdato fra periodehistorikken og om PMC-rækken
+    følger med fra den gamle instans. Ellers {}."""
+    ident = str(ident or '').strip()
+    if not ident:
+        return {}
+    c = _connect(db)
+    try:
+        rows = [dict(r) for r in c.execute("SELECT instance,contract,cisco_next,cisco_from,in_pmc FROM renewal_rows "
+                                           "WHERE ident=? AND src='cisco' AND minor=0 ORDER BY end_iso DESC", (ident,))]
+        for r in rows:
+            new = cisco_next_instance(r)
+            if new:
+                nx = cisco_next(r)
+                return {'before': {'old': r['instance'] or '', 'new': new, 'contract': r['contract'] or '', 'start': nx[0], 'end': nx[1]}}
+        for r in rows:
+            if r.get('cisco_from'):
+                per = ''
+                for p, meta in c.execute("SELECT period,meta FROM period_history WHERE kind='line' AND key=? AND source=? "
+                                         'ORDER BY period DESC', ('I:' + history._norm(r['cisco_from']), CISCO_SOURCE)):
+                    try:
+                        m = json.loads(meta or '{}')
+                    except ValueError:
+                        m = {}
+                    if history._norm(m.get('renewed_to')) == history._norm(r['instance']):
+                        per = p or ''
+                        break
+                return {'after': {'old': r['cisco_from'], 'new': r['instance'] or '', 'period': per,
+                                  'pmc_follows': r.get('in_pmc') == 'renewed'}}
+    finally:
+        c.close()
+    return {}
 
 
 def _cisco_minors(c, parent):
@@ -1310,7 +1935,7 @@ def _cisco_minors(c, parent):
                      'cisco_status': r[9] or '', 'end_iso': r[10] or '', 'service_level': r[11] or '', 'minor': 1, 'n_minor': 0, 'rule': 'minor_part',
                      'start_iso': r[12] if _ISO_DATE.fullmatch(r[12] or '') else '',   # #158
                      'counts': 0, 'in_pmc': '', 'owner': '', 'owner_src': '', 'customer_status': '', 'comment': '', 'value': None,
-                     'value_est_amt': None, 'est_note': '', 'ea': '', 'nav': '', 'signal': '', 'inelig': '', 'dear_optout': 0})
+                     'value_est_amt': None, 'est_note': '', 'ea': '', 'nav': '', 'signal': '', 'inelig': '', 'dear_optout': 0, 'via_sub': ''})
     return rows
 
 
@@ -1324,11 +1949,11 @@ def _multi(c, keys, dupes, clause, params):
     hit = collections.Counter()
     hidden, rids = 0, []
     want = set(keys)
-    for rid, sn, inn, counts in c.execute(f'SELECT rid,serial_n,instance_n,counts FROM renewal_rows WHERE {clause}', params):
+    for rid, sn, inn, nn, counts in c.execute(f'SELECT rid,serial_n,instance_n,next_n,counts FROM renewal_rows WHERE {clause}', params):
         if len(rids) < 5000:
             rids.append(rid)
         hidden += 0 if counts else 1
-        for k in {sn, inn} & want:
+        for k in {sn, inn, nn} & want:   # #257 del 2: Ciscos nye instans tæller som fundet
             hit[k] += 1
     missing = [k for k in keys if k not in hit]
     in_cisco = set()
@@ -1406,6 +2031,20 @@ def _hide_declined(c, db, clause, params, links=None, args=None):
     return f'({clause}) AND rid IN (SELECT value FROM json_each(?))', list(params) + [json.dumps(keep)]
 
 
+def noowner_counts(db, today=None):
+    """#244: tallene i boksen "Uden serviceansvarlig" pr. type (service/license) – præcis de linjer, kliklisten viser
+    (view=noowner, type, nexp=1 når udløbne er fravalgt). with = alle, without = uden udløbne (udløb i dag eller senere + uden
+    slutdato), expired = udløbet før i dag, nodate = uden slutdato (tælles altid med). Ren aflæsning."""
+    t = (today or datetime.date.today()).isoformat()
+    out = {k: {'with': 0, 'without': 0, 'expired': 0, 'nodate': 0} for k in TYPES}
+    with _connect(db) as c:
+        for cat, n, exp, nod in c.execute("SELECT category,COUNT(*),COALESCE(SUM(end_iso<>'' AND end_iso<?),0),COALESCE(SUM(end_iso=''),0) "
+                                          f'FROM renewal_rows WHERE {NOOWNER_SQL} GROUP BY category', (t,)):
+            if cat in out:
+                out[cat] = {'with': n, 'without': n - exp, 'expired': exp, 'nodate': nod}
+    return out
+
+
 def search(db, args):
     raw = str(args.get('q', '')).strip()
     nums = numbers(raw[:40000])
@@ -1454,12 +2093,20 @@ def search(db, args):
         with sqlite3.connect(db) as c2:
             info = pmc.override_info(c2, [r['pmc_id'] for r in rows if r.get('pmc_id') is not None])
             prev = periods.lookup(c2, 'line', [r.get('ident') for r in rows])  # v1.23.0: tidligere perioder
+            # #257 del 2 (designspec afsnit 3): den nye instans viser den gamle instans' perioder med det gamle instansnummer
+            prev_from = periods.lookup(c2, 'line', ['I:' + history._norm(r['cisco_from']) for r in rows if r.get('cisco_from')])
             line_extras(c2, rows)   # #158: Startdato og KAM til kolonnevalget
         for r in rows:
             if r.get('pmc_id') in info:
                 r['ov'] = info[r['pmc_id']]
-            if prev.get(r.get('ident')):
-                r['prev'] = prev[r['ident']]
+            lst = list(prev.get(r.get('ident')) or [])
+            if r.get('cisco_from'):
+                old = [dict(x, instance=r['cisco_from']) for x in prev_from.get('I:' + history._norm(r['cisco_from']), [])]
+                lst = sorted(lst + old, key=lambda x: (str(x.get('period') or ''), bool(x.get('instance'))), reverse=True)[:5]
+                if r.get('in_pmc') == 'renewed':
+                    r['pmc_via'] = r['cisco_from']   # "Ja · via <gammel instans>" i kolonnen I PMC
+            if lst:
+                r['prev'] = lst
     with sqlite3.connect(db) as c3:
         offers = _offers(c3, [r.get('pmc_id') for r in rows])
         import locks   # #63: bookinglås på de viste linjer (reference eller årsag)
@@ -1480,7 +2127,8 @@ def search(db, args):
                  treatment=pmc.TREATMENT_LABELS.get(treatment, ''), nav_label=r.get('nav') or '')
         nx = cisco_next(r)   # #204: Ciscos SIGNED-række vises altid under hovedlinjen (designspec afsnit 3)
         if nx:
-            r['cisco_signed'] = {'start': nx[0], 'end': nx[1]}
+            r['cisco_signed'] = {'start': nx[0], 'end': nx[1], 'contract': cisco_next_contract(r),   # #257: ny kontrakt
+                                 'instance': cisco_next_instance(r)}   # #257 del 2: ny instans
             r['cisco_booked'] = derived == statuses.DERIVED_CISCO
             r['cisco_conflict'] = cat == statuses.DECLINED   # krav 3: Fravalgt vinder – Cisco siger noget andet
         lf = pmc.link_for_row(r, links)   # v1.28.0 (#50): tilbud i programmet – kan åbnes fra linjen; ⚠ ved flere tilbud

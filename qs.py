@@ -16,6 +16,7 @@ Kilde og afgrænsning (ejerens beslutninger 22-10-2026):
 """
 import collections
 import datetime
+import decimal
 import hashlib
 import io
 import json
@@ -30,9 +31,11 @@ import zipfile
 
 import activity
 import colfilter
-import debitors
+import kundekort   # #295: debitorerne registreres ved import (ingen beslutninger)
 import history
+import level_link   # #257: kobling på instans + serviceniveau (+ slutdato)
 import navstate
+import blanks   # #252: tommarkører ("-", "--", "–", "N/A") = tomt felt
 import periods
 import pmc
 
@@ -65,6 +68,10 @@ HEADERS = collections.OrderedDict([
     # #185 (v1.44.0): nyere QS-filer har også debitornummeret. Gemmes kun som særskilt QS-kildefelt pr. linje – bruges
     # aldrig til match eller kundekobling, og det er ikke et krævet felt (gamle filer uden kolonnen læses som før).
     ('debitor_no', 'Debitor Nummer'),
+    # #295 (krav 2–4, 11, 24): Navisions koncernrelation og Spærret på QS-linjen. Ikke krævet – uden kolonnerne virker
+    # kundekortet blot uden Navision-forslag. Registreres pr. debitor i kundekort.kk_debitors (kun oplysning og forslag).
+    ('koncern_rel', 'KoncernRelation'),
+    ('blocked', 'Spærret'),
     ('owner', 'Service Ansvarlig'),
     ('kam', 'KAM'),
     ('offer', 'Tilbuds nr.'),
@@ -99,7 +106,24 @@ STAGE_HOURS = 2
 EXAMPLES = 25
 COUNT_KEYS = ('rows', 'new', 'changed', 'unchanged', 'matched', 'unmatched', 'ambiguous', 'ids_conflict', 'period_other', 'period_unknown',
               'invalid', 'duplicate_rows', 'duplicate_same', 'owner_changes', 'kam_changes', 'offer_changes', 'selection_conflicts',
-              'selection_qs_optout', 'not_in_file')
+              'selection_qs_optout', 'not_in_file',
+              # #253/#254: rækker og grupper for de tre slags grupper (R2). duplicate_rows (= rækker i konflikt) og
+              # duplicate_same (= de ekstra rækker i ens gentagelser) beregnes som før, men vises ikke længere.
+              'single_rows', 'same_rows', 'same_groups', 'split_rows', 'split_groups', 'conflict_rows', 'conflict_groups')
+# #253 (R2.2, designspec 6.4): de ENESTE felter, der må være forskellige i en Architecture-opdeling. Listen står kun her.
+# Besvarer ejeren senere spørgsmålet om flere felter (fx Look-Up Customer Name), tilføjes de her – så flytter grupper
+# mellem "Architecture-opdeling" og "Konflikt", og intet andet ændres.
+# v1.55.2 (ejerens beslutning 08-11-2026, #253 issuecomment-6726429722): samme Architecture må stå flere gange, og
+# OTRR Adjusted Renewed må være forskellig. OTRR lægges IKKE sammen – den står kun på delrækkerne (SPLIT_KEEP).
+SPLIT_VARY = ('architecture', 'quantity', 'adj_opportunity', 'otrr_adjusted')
+# … og de felter, der lægges sammen på den samlede linje (R2.2/R3). Andre beløbsfelter summeres ikke.
+SPLIT_SUM = ('quantity', 'adj_opportunity')
+# … og de felter, der kun står på delrækkerne: den samlede linje får en tom værdi (en tom værdi overskriver intet gemt).
+SPLIT_KEEP = ('architecture', 'otrr_adjusted')
+# Felterne pr. delrække (gemmes i qs_line_parts og vises i QS-listen).
+PART_FIELDS = ('row_number', 'architecture', 'quantity', 'adj_opportunity', 'otrr_adjusted', 'source_table')
+GROUP_KINDS = ('same', 'split', 'conflict')
+GROUP_ROWS = 20   # rækker pr. gruppekort i svaret, før "Vis alle N rækker" (designspec 5.9) – svaret har altid alle rækker
 
 NS = pmc.NS
 
@@ -110,6 +134,13 @@ class Stale(ValueError):
 
 STALE_MSG = ('Data er ændret, siden forhåndsvisningen blev lavet (fx en ny CCW-R-, PMC- eller QS-import). Intet er gemt. '
              'Indlæs QS-filen igen for at få en ny forhåndsvisning.')
+# Review AFL-268-5 (P2): beregningsmarkør i den gemte forhåndsvisning. Bekræftelse og "Vis 25 grupper mere" bruger kun en
+# forhåndsvisning, der er regnet med PRÆCIS de samme regler (grupper, sum, Excel-rest kun for talceller via `_xnum`).
+# En forhåndsvisning uden markøren eller med en anden markør (lavet af en ældre udgave af programmet) afvises – intet gemmes.
+# Tæl CALC op, hver gang en regel ændres, der kan give andre tal i forhåndsvisningen end ved Gem.
+CALC = 'qs-groups-7'   # #295: forhåndsvisningens kundetal (debitorer, nye, forslag, linjer der skifter debitor) og de nye kolonner; #257: QS-match på instans + serviceniveau (+ slutdato) kan give andre tal; v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
+OLD_CALC_MSG = ('Forhåndsvisningen er lavet med en ældre udgave af programmet og kan derfor give andre tal end dem, der blev vist. '
+                'Intet er gemt. Indlæs QS-filen igen for at få en ny forhåndsvisning.')
 
 
 def _norm(v):
@@ -149,6 +180,16 @@ def _setup(c):
     c.execute('CREATE INDEX IF NOT EXISTS qs_field_log_line ON qs_field_log(line_id)')
     c.execute('CREATE TABLE IF NOT EXISTS qs_stage (token TEXT PRIMARY KEY, created TEXT, actor TEXT, filename TEXT, sha256 TEXT, '
               'sheet TEXT, fp TEXT, payload TEXT)')
+    # #253 (R4): delrækkerne i en Architecture-opdeling gemmes uændret pr. import, koblet til den samlede QS-linje.
+    # Kun tilføjelse – summen på linjen regnes altid af delrækkerne i den NYESTE fil (R5), aldrig oven i en tidligere import.
+    c.execute('CREATE TABLE IF NOT EXISTS qs_line_parts (id INTEGER PRIMARY KEY, line_id INTEGER, import_id INTEGER, row_number INTEGER, '
+              'architecture TEXT, quantity TEXT, adj_opportunity TEXT, source_table TEXT)')
+    # v1.55.2: delrækkens OTRR Adjusted Renewed (lægges ikke sammen). Kun tilføjelse – ældre delrækker får en tom værdi.
+    if 'otrr_adjusted' not in {r[1] for r in c.execute('PRAGMA table_info(qs_line_parts)')}:
+        c.execute('ALTER TABLE qs_line_parts ADD COLUMN otrr_adjusted TEXT')
+    c.execute('CREATE INDEX IF NOT EXISTS qs_line_parts_line ON qs_line_parts(line_id, import_id)')
+    c.execute("CREATE TRIGGER IF NOT EXISTS qs_line_parts_no_delete BEFORE DELETE ON qs_line_parts BEGIN SELECT RAISE(ABORT,'QS-delrækker kan ikke slettes'); END")
+    c.execute("CREATE TRIGGER IF NOT EXISTS qs_line_parts_no_update BEFORE UPDATE ON qs_line_parts BEGIN SELECT RAISE(ABORT,'QS-delrækker kan ikke ændres'); END")
     c.execute("CREATE TRIGGER IF NOT EXISTS qs_lines_no_delete BEFORE DELETE ON qs_lines BEGIN SELECT RAISE(ABORT,'QS-linjer kan ikke slettes'); END")
     c.execute("CREATE TRIGGER IF NOT EXISTS qs_imports_no_delete BEFORE DELETE ON qs_imports BEGIN SELECT RAISE(ABORT,'QS-importer kan ikke slettes'); END")
     c.execute("CREATE TRIGGER IF NOT EXISTS qs_field_log_no_delete BEFORE DELETE ON qs_field_log BEGIN SELECT RAISE(ABORT,'QS-historik kan ikke slettes'); END")
@@ -175,8 +216,14 @@ def _workbook(z):
     return ss, sheets
 
 
+class _XNum(str):
+    """Tekst fra en numerisk Excel-celle (ingen t-attribut eller t="n"). Kun en markør i `_rows`/`parse`:
+    `str()` giver almindelig tekst, så værdien gemmes uændret."""
+
+
 def _rows(z, path, ss):
-    """(rækkenummer, {kolonne: tekst}) for hver række i fanen – læses løbende (store filer)."""
+    """(rækkenummer, {kolonne: tekst}) for hver række i fanen – læses løbende (store filer).
+    En værdi fra en numerisk celle er `_XNum` (så Excel-rest-afrundingen kun rammer rigtige tal, P2-1 AFL-268-4)."""
     with z.open(path) as fh:
         for _, el in ET.iterparse(fh, events=('end',)):
             if not el.tag.endswith('}row'):
@@ -185,7 +232,8 @@ def _rows(z, path, ss):
             for cell in el.findall('m:c', NS):
                 m = re.match(r'[A-Z]+', cell.get('r', ''))
                 if m:
-                    cells[m.group()] = pmc.cell_value(cell, ss)
+                    v = pmc.cell_value(cell, ss)
+                    cells[m.group()] = _XNum(v) if cell.get('t', 'n') == 'n' and v else v
             yield int(el.get('r', '0')), cells
             el.clear()
 
@@ -235,11 +283,29 @@ def detect(blob):
 
 def iso(value):
     """Excel-dato (tal) eller tekst -> 'YYYY-MM-DD'; tom -> ''; ugyldig -> None."""
-    v = str(value or '').strip()
+    v = str(blanks.clean(str(value or '').strip()) or '')   # #252: en tommarkør er en manglende dato (ikke en ugyldig)
     if not v:
         return ''
     x = pmc.iso_date(v)[:10]
     return x if periods._d(x) else None
+
+
+def _check(x):
+    """Datokontrol, slutdato og fejl for én QS-linje (bruges af parse og ved bekræftelse af en gemt forhåndsvisning)."""
+    errs = []
+    for f in DATE_FIELDS:
+        if iso(x[f]) is None:
+            errs.append(f'Ugyldig dato i {HEADERS[f]}')
+    x['end_iso'] = iso(x['d_item_end']) or ''
+    if not (x['instance'] or x['serial']):
+        errs.append('Hverken InstansId eller SerieNummer')
+    x['errors'] = errs
+    return x
+
+
+def _clean(d):
+    """#252: en gemt QS-linje fra før reglen kan have "-"/"N/A" – de læses som tomme felter (intet omskrives)."""
+    return blanks.clean_dict(d, skip=('id', 'uid', 'ident', 'end_iso', 'last_import', 'first_import', 'row_number', 'match_note'))
 
 
 def parse(blob, sheet=None):
@@ -267,21 +333,17 @@ def parse(blob, sheet=None):
                 continue
             if rowno < 1 or not cells:
                 continue
-            x = {k: str(cells.get(col, '') or '').strip() for k, col in mapping.items()}
+            # #252: en tommarkør er en tom celle – i alle felter (så sletter den heller aldrig en gemt værdi)
+            x = {k: blanks.clean(str(cells.get(col, '') or '').strip()) for k, col in mapping.items()}
             for k in FIELDS:
                 x.setdefault(k, '')
             if not any(x[k] for k in ('product', 'serial', 'instance')):
                 continue
+            # Felter, der lægges sammen, og som kom fra en numerisk celle: kun dér afrundes en Excel-rest (`_rec_num`).
+            # Tal gemt som tekst beholder alle cifre. Listen følger med i den gemte forhåndsvisning (JSON).
+            x['_xnum'] = [k for k in SPLIT_SUM if k in mapping and isinstance(cells.get(mapping[k]), _XNum) and x[k]]
             x['row_number'] = rowno
-            errs = []
-            for f in DATE_FIELDS:
-                if iso(x[f]) is None:
-                    errs.append(f'Ugyldig dato i {HEADERS[f]}')
-            x['end_iso'] = iso(x['d_item_end']) or ''
-            if not (x['instance'] or x['serial']):
-                errs.append('Hverken InstansId eller SerieNummer')
-            x['errors'] = errs
-            records.append(x)
+            records.append(_check(x))
             if len(records) > MAX_ROWS:
                 raise ValueError(f'QS-filen har flere end {MAX_ROWS:,} linjer'.replace(',', '.'))
     if not records:
@@ -307,7 +369,10 @@ class Index:
         self.inst, self.sp, self.ser = collections.defaultdict(list), collections.defaultdict(list), collections.defaultdict(list)
         for r in rows:
             x = {'ident': r['ident'], 'i': _norm(r.get('instance')), 's': _norm(r.get('serial')),
-                 'p': _norm(r.get('product')), 'end': str(r.get('end_iso') or '')[:10]}
+                 'p': _norm(r.get('product')), 'end': str(r.get('end_iso') or '')[:10],
+                 'lvl': r.get('service_level') or '',   # #257: serviceniveau til koblingen på instans + serviceniveau
+                 # #257: matchets nøgle er den konkrete Cisco-linje (line_key) – flere linjer kan have samme ident (instans)
+                 'key': r.get('line_key') or r['ident']}
             if x['i']:
                 self.inst[x['i']].append(x)
             if x['s']:
@@ -316,7 +381,8 @@ class Index:
 
 
 def classify(rec, idx):
-    """(tilstand, Cisco-ident, forklaring) for én QS-linje. Gætter aldrig: alt usikkert er 'Kræver afklaring'."""
+    """(tilstand, Cisco-linjens nøgle, forklaring) for én QS-linje. Gætter aldrig: alt usikkert er 'Kræver afklaring'.
+    Nøglen er Cisco-linjens line_key (#257 – flere linjer kan have samme ident), ellers dens ident."""
     if rec.get('errors'):
         return 'invalid', '', '; '.join(rec['errors'])
     i, s, p = _norm(rec.get('instance')), _norm(rec.get('serial')), _norm(rec.get('product'))
@@ -328,6 +394,18 @@ def classify(rec, idx):
                 return 'ids_conflict', '', ('Serienummeret findes i Ciscos data med et andet instansnummer. '
                                             'Forbindelsen er ikke dokumenteret – ingen automatisk kobling.')
             return 'unmatched', '', 'Instansnummeret findes ikke i Ciscos seneste data'
+        # #257 del 1 (ejerens beslutning 08-11-2026): har QS-linjen et serviceniveau, er Cisco-linjen den ene med samme
+        # instans + serviceniveau (ellers slutdato). Giver det ingen eller flere, gælder den hidtidige regel (level_link).
+        if len(cand) > 1:
+            one = level_link.pick(cand, rec.get('service'), rec.get('end_iso'), lambda x: x['lvl'], lambda x: x['end'])
+            if one:
+                cand = [one]
+            elif level_link.norm(rec.get('service')):
+                n = sum(1 for x in cand if level_link.norm(x['lvl']) == level_link.norm(rec.get('service')))
+                return 'ambiguous', '', (f'{len(cand)} Cisco-linjer har samme nummer · {n} med samme serviceniveau' if n else
+                                         f'{len(cand)} Cisco-linjer har samme nummer · ingen med QS-linjens serviceniveau')
+            else:
+                return 'ambiguous', '', f'{len(cand)} Cisco-linjer har samme nummer · QS-linjen har intet serviceniveau'
     elif s:
         cand = idx.sp.get((s, p), [])
         if not cand:
@@ -348,11 +426,11 @@ def classify(rec, idx):
                                         'Ingen automatisk kobling.')
     qe, ce = rec.get('end_iso') or '', x['end']
     if not qe or not ce:
-        return 'period_unknown', x['ident'], ('QS-filen har ingen slutdato' if not qe else 'Cisco har ingen slutdato') + \
+        return 'period_unknown', x['key'], ('QS-filen har ingen slutdato' if not qe else 'Cisco har ingen slutdato') + \
             ' – fornyelsesperioden kan ikke kontrolleres'
     if abs((periods._d(qe) - periods._d(ce)).days) > periods.NEW_PERIOD_DAYS:
-        return 'period_other', x['ident'], f'QS-slutdato {qe} hører ikke til Ciscos nuværende fornyelse ({ce})'
-    return 'matched', x['ident'], ''
+        return 'period_other', x['key'], f'QS-slutdato {qe} hører ikke til Ciscos nuværende fornyelse ({ce})'
+    return 'matched', x['key'], ''
 
 
 def _settle(items):
@@ -368,8 +446,8 @@ def _settle(items):
 
 def _cisco_rows(c):
     try:
-        return [dict(zip(('ident', 'instance', 'serial', 'product', 'end_iso', 'owner', 'owner_src', 'qs_id'), r)) for r in c.execute(
-            "SELECT ident,instance,serial,product,end_iso,owner,owner_src,qs_id FROM renewal_rows WHERE src='cisco'")]
+        return [dict(zip(('ident', 'instance', 'serial', 'product', 'end_iso', 'owner', 'owner_src', 'qs_id', 'service_level', 'line_key'), r)) for r in c.execute(
+            "SELECT ident,instance,serial,product,end_iso,owner,owner_src,qs_id,service_level,line_key FROM renewal_rows WHERE src='cisco'")]
     except sqlite3.OperationalError:
         try:
             return [dict(zip(('ident', 'instance', 'serial', 'product', 'end_iso', 'owner', 'owner_src'), r), qs_id=None) for r in
@@ -385,12 +463,13 @@ def overlay(c, rows, canon):
     Matchningen regnes ud på ny mod de aktuelle Cisco-linjer (samme regler som forhåndsvisningen)."""
     try:
         lines = [dict(zip(('id', 'instance', 'serial', 'product', 'end_iso', 'owner', 'last_import', 'd_item_end', 'n_item_end',
-                           'eos_date', 'begin_date', 'contract_expiry'), r)) for r in c.execute(
-            'SELECT id,instance,serial,product,end_iso,owner,last_import,d_item_end,n_item_end,eos_date,begin_date,contract_expiry FROM qs_lines')]
+                           'eos_date', 'begin_date', 'contract_expiry', 'service'), r)) for r in c.execute(
+            'SELECT id,instance,serial,product,end_iso,owner,last_import,d_item_end,n_item_end,eos_date,begin_date,contract_expiry,service FROM qs_lines')]
     except sqlite3.OperationalError:
         return 0
     if not lines:
         return 0
+    lines = [_clean(q) for q in lines]   # #252
     cisco = [r for r in rows if r.get('src') == 'cisco']
     idx = Index(cisco)
     best = {}
@@ -408,7 +487,7 @@ def overlay(c, rows, canon):
             pick[ident] = newest[0]
     n = 0
     for r in cisco:
-        q = pick.get(r['ident'])
+        q = pick.get(r.get('line_key') or r['ident'])   # #257: den konkrete linje, ikke alle linjer med samme instans
         if not q:
             continue
         r['qs_id'] = q['id']
@@ -437,11 +516,20 @@ def _fp(c):
 def _existing(c):
     cols = ['id', 'uid', 'ident', 'end_iso', 'last_import'] + FIELDS
     by_uid, by_ident = {}, collections.defaultdict(list)
+    legacy = collections.defaultdict(list)
     for r in c.execute(f'SELECT {",".join(cols)} FROM qs_lines'):
-        d = dict(zip(cols, r))
+        d = _clean(dict(zip(cols, r)))   # #252: et gemt "-" er tomt (en ny værdi i filen er så en ændring, en tom celle ikke)
         by_uid[d['uid']] = d
-        if d['ident']:
-            by_ident[d['ident']].append(d)
+        # #252 (review AFL-263-2 / Codex): en linje gemt før reglen med fx InstansId "-" har nøglen "I:-#…". Opslagsnøglen
+        # regnes af de rensede felter (kun i hukommelsen – den gemte nøgle omskrives ikke her), så genimporten finder linjen.
+        ident = ident_of(d)
+        if ident:
+            by_ident[ident].append(d)
+        if ident != (d['ident'] or '') and ident:
+            legacy[ident + '#' + (d['end_iso'] or '')].append(d)
+    for u, ds in legacy.items():
+        if u not in by_uid and len(ds) == 1:   # kun entydigt – ellers ingen præcis nøgle (som i _find: intet gættes)
+            by_uid[u] = ds[0]
     return by_uid, by_ident
 
 
@@ -473,6 +561,7 @@ def _pmc_info(c):
         if imp:
             when = imp[1] or ''
             for inst, ser, kam in c.execute('SELECT instance,serial,kam FROM pmc_rows WHERE import_id=?', (imp[0],)):
+                inst, ser, kam = blanks.clean(inst), blanks.clean(ser), blanks.clean(kam)   # #252: gemt "-" = tomt felt
                 if str(kam or '').strip():
                     if _norm(inst):
                         kam_i.setdefault(_norm(inst), kam.strip())
@@ -483,30 +572,291 @@ def _pmc_info(c):
     return nav, kam_i, kam_s, when
 
 
+# ---------------------------------------------------------------- grupper i filen (#253 + #254, regler R1–R3)
+#
+# En gruppe = rækker med samme enhed (instansnummer, ellers serienummer + produkt) og samme [D Item End Date] – samme
+# nøgle som uid_of (R1, uændret). Grupper med flere rækker er én af tre slags (R2):
+#   same     – ens gentagelse: alle felter ens (datoer sammenlignet som datoer) -> én QS-linje (som før),
+#   split    – Architecture-opdeling: kun felterne i SPLIT_VARY er forskellige (samme Architecture må stå flere gange, v1.55.2),
+#              ingen Architecture er tom, og Quantity/[Adjusted Opportunity] kan læses som tal -> én samlet QS-linje med
+#              summen (delrækkerne gemmes; OTRR Adjusted Renewed lægges ikke sammen og står kun på delrækkerne),
+#   conflict – alt andet -> gemmes ikke (som før) og vises med de felter, der er forskellige (#254).
+# Grupperingen afhænger kun af filen – ikke af databasen – så forhåndsvisning, "Vis 25 grupper mere" og Gem giver det samme.
+
+def _cmp_val(f, v):
+    """Værdien, felterne sammenlignes på: datoer som datoer (2027-01-31 = 31-01-2027), ellers teksten som i filen."""
+    v = str(v or '')
+    if f in DATE_FIELDS:
+        x = iso(v)
+        return v if x is None else x   # en ugyldig dato sammenlignes som teksten
+    return v
+
+
+NUM_DIGITS = 30   # teknisk grænse (P2-1, AFL-268-2): højst 30 cifre før og 30 efter kommaet i et antal/beløb, der lægges sammen
+
+
+def _num(v, excel=False):
+    """Decimaltal (eksakt) for et antal/beløb fra filen; None, hvis det ikke kan læses som tal (også en tom celle).
+    Tekst bevarer alle cifre (fx 1234567890123456 forbliver 1234567890123456, review AFL-268-4).
+    Kun en numerisk Excel-celle (`excel=True`) afrundes til 15 betydende cifre, fordi Excel ikke gemmer flere – en rest
+    som 0.55000000000000004 bliver derfor 0.55.
+    Et tal uden for NUM_DIGITS (fx 1e400) returneres uændret; `_num_ok` afgør, om det kan lægges sammen."""
+    s = str(v or '').strip().replace('\u00a0', '').replace(' ', '')
+    if not s:
+        return None
+    if ',' in s:
+        if '.' in s:
+            return None   # fx 1.234,50 eller 1,234.50 – tvetydigt, gættes ikke
+        s = s.replace(',', '.')
+    if not re.fullmatch(r'[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?', s):
+        return None
+    try:
+        d = decimal.Decimal(s)
+    except (decimal.DecimalException, ValueError):
+        return None
+    if excel and len(d.as_tuple().digits) > 15 and _num_ok(d):
+        # Lokal præcision: beregningen afhænger aldrig af Decimals standard (28 cifre) og kan ikke afbryde importen.
+        with decimal.localcontext(decimal.Context(prec=2 * NUM_DIGITS + 2)):
+            d = decimal.Context(prec=15).create_decimal(d)
+            d = d.quantize(decimal.Decimal(1)) if d == d.to_integral_value() else d.normalize()
+    return d
+
+
+def _rec_num(r, f):
+    """`_num` for feltet f i rækken r – Excel-rest-afrundingen kun, hvis cellen var numerisk (se `parse`)."""
+    return _num(r[f], f in (r.get('_xnum') or ()))
+
+
+def _num_ok(d):
+    """Kan tallet lægges sammen eksakt? Højst NUM_DIGITS cifre før og efter kommaet (0 tæller altid med)."""
+    if d is None or not d.is_finite():
+        return False
+    return d.is_zero() or (d.adjusted() < NUM_DIGITS and _places(d) <= NUM_DIGITS)
+
+
+def _places(d):
+    e = d.as_tuple().exponent
+    return -e if isinstance(e, int) and e < 0 else 0
+
+
+def _sum(values, excel=None):
+    """Eksakt sum af tekstværdier ('' når alle er tomme); excel = en markering pr. værdi for en numerisk Excel-celle (`_num`). Antal decimaler = den værdi, der har flest (designspec 7).
+    Regnes med en lokal præcision, der rækker til alle tal inden for NUM_DIGITS og alle delrækker – intet afrundes.
+    Et tal, der ikke kan læses eller er uden for grænsen, giver ValueError (gruppen bliver en konflikt, se `groups`)."""
+    nums = [_num(v, bool(x)) for v, x in zip(values, excel or [False] * len(values))]
+    if not all(_num_ok(d) for d in nums):
+        raise ValueError('tal uden for grænsen')
+    places = max(_places(d) for d in nums)
+    with decimal.localcontext(decimal.Context(prec=2 * NUM_DIGITS + len(str(len(nums))) + 2, traps=[
+            decimal.InvalidOperation, decimal.Inexact, decimal.Overflow, decimal.DivisionByZero])):
+        total = sum(nums, decimal.Decimal(0))
+        return format(total.quantize(decimal.Decimal(1).scaleb(-places)), 'f')
+
+
+def _and(names):
+    return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' og ' + names[-1]
+
+
+def _rows_txt(rows):
+    return 'række ' + _and([str(r) for r in rows])
+
+
+def _judge(recs):
+    """(slags, forskellige felter, årsager [(tekst, felter)], felter med årsag) for en gruppe med flere rækker."""
+    diff = [f for f in FIELDS if len({_cmp_val(f, r[f]) for r in recs}) > 1]
+    if not diff:
+        return 'same', diff, [], set()
+    why, marked = [], set()
+    other = [f for f in diff if f not in SPLIT_VARY]
+    if other:
+        names = [HEADERS[f] for f in other]
+        why.append((names[0] + ' er forskellig.' if len(names) == 1 else _and(names) + ' er forskellige.', other))
+        marked.update(other)
+        if 'source_table' in other and {str(r['source_table']).strip().upper() for r in recs} == {'PYRR', 'FYRR'}:
+            why.append(('PYRR og FYRR har samme slutdato.', ['source_table']))
+        return 'conflict', diff, why, marked
+    # Kun SPLIT_VARY er forskellige: en opdeling kræver, at hver række har en Architecture (samme Architecture må stå
+    # flere gange – v1.55.2) …
+    empty = [r['row_number'] for r in recs if not str(r['architecture']).strip()]
+    if empty:
+        why.append((f'Architecture er tom i {_rows_txt(empty)}.', ['architecture']))
+    # … og at antal og beløb kan lægges sammen (R3). Er feltet tomt i alle rækker, er der intet at lægge sammen.
+    for f in SPLIT_SUM:
+        vals = [r[f] for r in recs]
+        if not any(str(v).strip() for v in vals):
+            continue
+        bad = [r['row_number'] for r in recs if _rec_num(r, f) is None]
+        if bad:
+            why.append((f'{HEADERS[f]} kan ikke læses som tal i {_rows_txt(bad)}. Rækkerne kan derfor ikke lægges sammen.', [f]))
+            continue
+        big = [r['row_number'] for r in recs if not _num_ok(_rec_num(r, f))]
+        if big:
+            why.append((f'{HEADERS[f]} er for stort eller har for mange decimaler i {_rows_txt(big)} (højst {NUM_DIGITS} cifre før '
+                        f'og {NUM_DIGITS} efter kommaet). Rækkerne kan derfor ikke lægges sammen.', [f]))
+    for _, fs in why:
+        marked.update(fs)
+    return ('conflict' if why else 'split'), diff, why, marked
+
+
+def groups(records):
+    """Alle rækker i filen fordelt på grupper (i filens rækkefølge). Hver gruppe: kind ('single', 'same', 'split',
+    'conflict'), recs (rækkerne), rec (den QS-linje, gruppen bliver til – None ved konflikt), parts (delrækker ved
+    opdeling), diff (forskellige felter), why (årsager) og marked (felter med årsag)."""
+    order = collections.OrderedDict()
+    for rec in records:
+        order.setdefault(uid_of(rec) or f"#row{rec['row_number']}", []).append(rec)
+    out = []
+    for recs in order.values():
+        if len(recs) == 1:
+            out.append({'kind': 'single', 'recs': recs, 'rec': recs[0], 'parts': None, 'diff': [], 'why': [], 'marked': set()})
+            continue
+        kind, diff, why, marked = _judge(recs)
+        g = {'kind': kind, 'recs': recs, 'rec': None, 'parts': None, 'diff': diff, 'why': why, 'marked': marked}
+        if kind == 'same':
+            g['rec'] = recs[0]
+        elif kind == 'split':
+            rec = dict(recs[0])
+            rec.pop('_xnum', None)   # markøren hører til delrækkerne, ikke den samlede linje
+            for f in SPLIT_KEEP:   # ingen række vælges: Architecture og OTRR står på delrækkerne (en tom værdi overskriver intet)
+                rec[f] = ''
+            try:
+                for f in SPLIT_SUM:
+                    rec[f] = _sum([r[f] for r in recs], [f in (r.get('_xnum') or ()) for r in recs]) if any(str(r[f]).strip() for r in recs) else ''
+            except (ValueError, ArithmeticError):
+                # Sikkerhedsnet: en sum, der ikke kan regnes eksakt, gør kun denne gruppe til en konflikt – resten af filen behandles.
+                g.update(kind='conflict', why=[('Quantity og [Adjusted Opportunity] kan ikke lægges sammen eksakt.', list(SPLIT_SUM))],
+                         marked=set(SPLIT_SUM))
+                out.append(g)
+                continue
+            g['rec'] = rec
+            g['parts'] = [{f: r.get(f, '') for f in PART_FIELDS} for r in recs]
+        out.append(g)
+    return out
+
+
+def group_counts(gs):
+    k = collections.Counter()
+    for g in gs:
+        n = len(g['recs'])
+        if g['kind'] == 'single':
+            k['single_rows'] += 1
+        else:
+            k[g['kind'] + '_rows'] += n
+            k[g['kind'] + '_groups'] += 1
+            if g['kind'] == 'same':
+                k['duplicate_same'] += n - 1
+            elif g['kind'] == 'conflict':
+                k['duplicate_rows'] += n
+    return {x: k.get(x, 0) for x in ('single_rows', 'same_rows', 'same_groups', 'split_rows', 'split_groups', 'conflict_rows',
+                                     'conflict_groups', 'duplicate_rows', 'duplicate_same')}
+
+
+def _colpos(columns):
+    """Feltets plads i filens kolonnerækkefølge (kolonner kan være flyttet); ukendt -> efter de kendte, i HEADERS' orden."""
+    pos = {_hn(h): i for i, h in enumerate(columns or [])}
+    return {f: pos.get(_hn(HEADERS[f]), 1000 + j) for j, f in enumerate(FIELDS)}
+
+
+def _card(g, colpos):
+    """Gruppekortet (designspec afsnit 5) som data. Værdierne er rå tekst fra filen – brugerfladen sikrer dem mod HTML."""
+    recs, r0 = g['recs'], g['recs'][0]
+    key = {'instance': r0['instance'], 'serial': r0['serial'], 'product': r0['product'], 'end': r0['end_iso']}
+    if len({str(r['source_table']) for r in recs}) == 1 and str(r0['source_table']).strip():
+        key['table'] = r0['source_table']
+    out = {'kind': g['kind'], 'rows': [r['row_number'] for r in recs], 'key': key,
+           'customer': r0['debitor_name'] or r0['lookup_customer'] or ''}
+    if g['kind'] == 'same':
+        return out
+    other = sorted([f for f in g['diff'] if f not in SPLIT_VARY], key=lambda f: colpos.get(f, 9999))
+    # v1.55.2: OTRR Adjusted Renewed vises i en opdeling kun, når den er udfyldt i en af rækkerne (den lægges ikke sammen)
+    split_shown = [f for f in SPLIT_VARY if f not in SPLIT_KEEP or f == 'architecture' or any(str(r[f] or '').strip() for r in recs)]
+    shown = split_shown if g['kind'] == 'split' else other + [f for f in SPLIT_VARY if f in g['diff'] or f in g['marked']]
+    twice = collections.Counter(str(r['architecture']).strip() for r in recs)
+    out['fields'] = [{'key': f, 'label': HEADERS[f], 'reason': f in g['marked'], 'num': f in SPLIT_SUM} for f in shown]
+    out['cells'] = []
+    for r in recs:
+        cell = {'row': r['row_number'], 'v': {f: str(r[f] or '') for f in shown}, 'n': {}}
+        for f in shown:
+            if f in SPLIT_SUM and str(r[f]).strip():
+                d = _rec_num(r, f)
+                cell['n'][f] = format(d, 'f') if _num_ok(d) else None   # uden for grænsen: vises som i filen (aldrig 400 nuller)
+                if d is not None and not _num_ok(d):
+                    cell.setdefault('big', []).append(f)
+        a = str(r['architecture']).strip()
+        if g['kind'] == 'conflict' and 'architecture' in shown and a and twice[a] > 1:
+            cell['twice'] = twice[a]
+        out['cells'].append(cell)
+    if g['kind'] == 'conflict':
+        out['why'] = [t for t, _ in g['why']]
+    else:
+        out['sum'] = {f: g['rec'][f] for f in SPLIT_SUM}
+    return out
+
+
+def group_page(gs, kind, offset=0, limit=EXAMPLES, columns=None):
+    """Én side gruppekort af én slags (i filens rækkefølge) + det samlede antal grupper af den slags."""
+    sel = [g for g in gs if g['kind'] == kind]
+    offset = max(0, int(offset or 0))
+    colpos = _colpos(columns)
+    return {'kind': kind, 'total': len(sel), 'offset': offset, 'items': [_card(g, colpos) for g in sel[offset:offset + limit]]}
+
+
+class Gone(ValueError):
+    """Forhåndsvisningen findes ikke længere eller er over STAGE_HOURS gammel."""
+
+
+GONE_MSG = 'Forhåndsvisningen er for gammel (over 2 timer). Indlæs filen igen for at se flere grupper. Intet er gemt.'
+
+
+def stage_groups(db, token, kind, offset=0):
+    """"Vis 25 grupper mere" (designspec 6.2): næste side fra den gemte forhåndsvisning. Kun læsning – filen læses ikke
+    igen, og intet skrives (skrivebeskyttet forbindelse)."""
+    if kind not in GROUP_KINDS:
+        raise ValueError('Ukendt gruppetype')
+    try:
+        with _ro(db) as c:
+            st = c.execute('SELECT created,payload FROM qs_stage WHERE token=?', (str(token or ''),)).fetchone()
+    except sqlite3.OperationalError:
+        st = None
+    if not st:
+        raise Gone(GONE_MSG)
+    lim = (datetime.datetime.now() - datetime.timedelta(hours=STAGE_HOURS)).isoformat(timespec='seconds')
+    if (st[0] or '') < lim:
+        raise Gone(GONE_MSG)
+    data = json.loads(st[1])
+    if data.get('calc') != CALC:   # review AFL-268-5: ældre forhåndsvisning – vis ikke grupper regnet med andre regler
+        raise Gone(OLD_CALC_MSG)
+    records = data['records']
+    for rec in records:   # som ved bekræftelsen: en forhåndsvisning fra før et nyt felt/reglen
+        for f in FIELDS:
+            rec[f] = blanks.clean(rec.get(f, '') or '')
+        _check(rec)
+    return group_page(groups(records), kind, offset, columns=(data.get('meta') or {}).get('columns'))
+
+
+def period_text(rec, cisco_end):
+    """Designspec afsnit 9 (ejerens ja 06-11-2026 – kun tekst): forklaringen for "anden fornyelsesperiode". Tidligere/
+    Senere følger kun datoerne (QS-slut før Ciscos = tidligere). TableName i parentes, når feltet er udfyldt."""
+    qe, ce = rec.get('end_iso') or '', str(cisco_end or '')[:10]
+    if not qe or not ce:
+        return ''
+    dmy = lambda x: f'{x[8:10]}-{x[5:7]}-{x[0:4]}'
+    t = str(rec.get('source_table') or '').strip()
+    return (f"{'Tidligere' if qe < ce else 'Senere'} fornyelse{f' ({t})' if t else ''}: QS {dmy(qe)} · Cisco {dmy(ce)}.")
+
+
 def _plan(c, records, canon):
     """Beregn hele importen uden at skrive. Bruges både af forhåndsvisningen og (igen) ved bekræftelsen."""
     by_uid, by_ident = _existing(c)
     cisco = _cisco_rows(c)
     idx = Index(cisco)
-    by_cid = {r['ident']: r for r in cisco}
+    by_cid = {r.get('line_key') or r['ident']: r for r in cisco}   # #257: nøglen fra classify
     nav, kam_i, kam_s, pmc_when = _pmc_info(c)
-    # Dubletter i filen: samme enhed og slutdato flere gange. Ens rækker tælles som én; forskellige gemmes ikke.
-    groups = collections.OrderedDict()
-    for rec in records:
-        groups.setdefault(uid_of(rec) or f"#row{rec['row_number']}", []).append(rec)
-    keep, dups = [], []
-    for u, recs in groups.items():
-        if len(recs) == 1:
-            keep.append(recs[0])
-            continue
-        vals = {json.dumps([r[f] for f in FIELDS]) for r in recs}
-        if len(vals) == 1:
-            keep.append(recs[0])
-            dups.append({'rows': [r['row_number'] for r in recs], 'same': True, 'instance': recs[0]['instance'],
-                         'serial': recs[0]['serial'], 'product': recs[0]['product'], 'end': recs[0]['end_iso']})
-        else:
-            dups.append({'rows': [r['row_number'] for r in recs], 'same': False, 'instance': recs[0]['instance'],
-                         'serial': recs[0]['serial'], 'product': recs[0]['product'], 'end': recs[0]['end_iso']})
+    # #253/#254 (R1–R3): grupper i filen. Ens gentagelser bliver én linje, Architecture-opdelinger én samlet linje med
+    # summen (delrækkerne gemmes), konflikter gemmes ikke. Samme funktion i forhåndsvisning, "Vis flere" og Gem.
+    gs = groups(records)
+    keep = [g['rec'] for g in gs if g['rec'] is not None]
+    parts = {id(g['rec']): g['parts'] for g in gs if g['parts']}
     items = _settle([(rec,) + classify(rec, idx) for rec in keep])
     plan, ex = [], collections.defaultdict(list)
     counts = collections.Counter({k: 0 for k in COUNT_KEYS})
@@ -526,15 +876,20 @@ def _plan(c, records, canon):
         kind = 'new' if old is None else ('changed' if changes else 'unchanged')
         counts[kind] += 1
         counts[st] += 1
-        p = {'rec': rec, 'state': st, 'cid': cid if st == 'matched' else '', 'note': note, 'old_id': old['id'] if old else None,
-             'changes': changes, 'kind': kind}
+        # match_ident gemmes som før med Cisco-linjens ident (#257: classify giver linjens nøgle)
+        p = {'rec': rec, 'state': st, 'cid': (by_cid.get(cid) or {}).get('ident', cid) if st == 'matched' else '', 'note': note, 'old_id': old['id'] if old else None,
+             'changes': changes, 'kind': kind, 'parts': parts.get(id(rec))}
         plan.append(p)
         base = {'row': rec['row_number'], 'instance': rec['instance'], 'serial': rec['serial'], 'product': rec['product'],
                 'end': rec['end_iso'], 'customer': rec['debitor_name'] or rec['lookup_customer'] or rec['site']}
         if len(ex[kind]) < EXAMPLES:
-            ex[kind].append(dict(base, changes=[{'field': HEADERS[f], 'old': o, 'new': n} for f, o, n in changes[:6]]))
+            ex[kind].append(dict(base, changes=[dict({'field': HEADERS[f], 'old': o, 'new': n},
+                                                     **({'sum_of': len(p['parts'])} if p['parts'] and f in SPLIT_SUM else {}))
+                                                for f, o, n in changes[:6]]))
         if st != 'matched' and len(ex[st]) < EXAMPLES:
-            ex[st].append(dict(base, note=note))
+            # designspec afsnit 9: forklaringen for anden fornyelsesperiode (kun tekst – tilstand og tal er uændrede)
+            txt = period_text(rec, (by_cid.get(cid) or {}).get('end_iso')) if st == 'period_other' else ''
+            ex[st].append(dict(base, note=txt or note))
         # Virkninger på sikkert matchede linjer
         if st == 'matched':
             cur = by_cid.get(cid) or {}
@@ -561,11 +916,10 @@ def _plan(c, records, canon):
                 if len(ex[k]) < EXAMPLES:
                     ex[k].append(dict(base, pmc=pmc_sel or '(ingen værdi i PMC-arket)', pmc_date=pmc_when, qs=navstate.label(rec['selection'])))
     counts['rows'] = len(records)
-    counts['duplicate_rows'] = sum(len(d['rows']) for d in dups if not d['same'])
-    counts['duplicate_same'] = sum(len(d['rows']) - 1 for d in dups if d['same'])
+    counts.update(group_counts(gs))
     plan_uids = {p['old_id'] for p in plan if p['old_id']}
-    counts['not_in_file'] = len([1 for d in by_uid.values() if d['id'] not in plan_uids])
-    return plan, dict(counts), dict(ex), [d for d in dups if not d['same']][:EXAMPLES]
+    counts['not_in_file'] = len({d['id'] for d in by_uid.values() if d['id'] not in plan_uids})   # #252: en linje kan stå under to nøgler
+    return plan, dict(counts), dict(ex), gs
 
 
 def selection_conflict(pmc_sel, qs_raw):
@@ -595,17 +949,21 @@ def preview(db, blob, filename, actor='', sheet=None, canon=None):
     with sqlite3.connect(db, timeout=30) as c:
         setup(c)
         canon = canon or renewal._employees(c)
-        plan, counts, ex, dups = _plan(c, records, canon)
-        deb = debitors.preview_counts(c, db, plan)   # #230: kunder (debitornummer) – samme regler som ved gemning
+        plan, counts, ex, gs = _plan(c, records, canon)
+        # #295 (krav 6): importen træffer ingen beslutninger – tallene for kundekortene regnes som ved gemning
+        deb = {k: v for k, v in kundekort.import_plan(c, records, kundekort.present_fields(meta['missing_columns']), plan).items()
+               if not k.startswith('_')}
         token = uuid.uuid4().hex
         _drop_old_stage(c)
         c.execute('INSERT INTO qs_stage(token,created,actor,filename,sha256,sheet,fp,payload) VALUES(?,?,?,?,?,?,?,?)',
                   (token, datetime.datetime.now().isoformat(timespec='seconds'), str(actor or '')[:120], str(filename or '')[:160], sha,
-                   meta['sheet'], _fp(c), json.dumps({'records': records, 'meta': meta, 'counts': counts}, ensure_ascii=False)))
+                   meta['sheet'], _fp(c), json.dumps({'records': records, 'meta': meta, 'counts': counts, 'calc': CALC}, ensure_ascii=False)))
         last = c.execute('SELECT imported,filename FROM qs_imports ORDER BY id DESC LIMIT 1').fetchone()
         same = c.execute('SELECT imported FROM qs_imports WHERE sha256=? ORDER BY id DESC LIMIT 1', (sha,)).fetchone()
     return {'kind': 'qs', 'token': token, 'filename': filename, 'sheet': meta['sheet'], 'sheet_state': meta['sheet_state'],
-            'counts': counts, 'debitors': deb, 'examples': ex, 'duplicates': dups, 'extra_columns': meta['extra_columns'],
+            'counts': counts, 'debitors': deb, 'examples': ex, 'extra_columns': meta['extra_columns'],
+            # #253/#254: første side gruppekort af hver slags; flere hentes med stage_groups (/api/qs/groups)
+            'groups': {k: group_page(gs, k, 0, columns=meta['columns']) for k in GROUP_KINDS},
             'missing_columns': meta['missing_columns'], 'state_labels': STATE_LABELS,
             'last_import': {'imported': last[0], 'filename': last[1]} if last else None,
             'same_file_imported': same[0] if same else ''}
@@ -637,10 +995,13 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
         if fp != _fp(c):
             raise Stale(STALE_MSG)
         data = json.loads(payload)
+        if data.get('calc') != CALC:   # review AFL-268-5: regnet med andre regler end Gem – intet gemmes
+            raise Stale(OLD_CALC_MSG)
         records = data['records']
         for rec in records:   # #185: en forhåndsvisning fra før et nyt felt – det manglende felt er tomt (overskriver intet)
             for f in FIELDS:
-                rec.setdefault(f, '')
+                rec[f] = blanks.clean(rec.get(f, '') or '')   # #252: også en forhåndsvisning fra før reglen
+            _check(rec)
         canon = canon or renewal._employees(c)
         plan, counts, _, _ = _plan(c, records, canon)
         now = datetime.datetime.now().isoformat(timespec='seconds')
@@ -652,11 +1013,12 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
         for p in plan:
             rec = p['rec']
             if p['old_id'] is None:
-                c.execute(f'INSERT INTO qs_lines(uid,ident,end_iso,{",".join(cols)},row_number,first_import,last_import,match_state,match_ident,match_note) '
+                lid = c.execute(f'INSERT INTO qs_lines(uid,ident,end_iso,{",".join(cols)},row_number,first_import,last_import,match_state,match_ident,match_note) '
                           f'VALUES(?,?,?,{",".join("?" for _ in cols)},?,?,?,?,?,?)',
                           [_unique_uid(c, uid_of(rec) or f'#{iid}:{rec["row_number"]}'), ident_of(rec), rec['end_iso']] +
-                          [rec[f] for f in cols] + [rec['row_number'], iid, iid, p['state'], p['cid'], p['note']])
+                          [rec[f] for f in cols] + [rec['row_number'], iid, iid, p['state'], p['cid'], p['note']]).lastrowid
             else:
+                lid = p['old_id']
                 sets = [f'{f}=?' for f, _, _ in p['changes']]
                 vals = [nv for _, _, nv in p['changes']]
                 if rec['end_iso']:
@@ -671,13 +1033,16 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
                 c.execute(f'UPDATE qs_lines SET {",".join(sets)} WHERE id=?', vals + [p['old_id']])
                 c.executemany('INSERT INTO qs_field_log(line_id,import_id,field,old,new,changed) VALUES(?,?,?,?,?,?)',
                               [(p['old_id'], iid, f, o, nv, now) for f, o, nv in p['changes']])
+            if p['parts']:   # #253 (R4): delrækkerne fra denne fil, uændret, koblet til den samlede linje
+                c.executemany(f'INSERT INTO qs_line_parts(line_id,import_id,{",".join(PART_FIELDS)}) VALUES(?,?,{",".join("?" * len(PART_FIELDS))})',
+                              [(lid, iid) + tuple(x.get(f, '') for f in PART_FIELDS) for x in p['parts']])
             n += 1
             if _fail_after is not None and n >= _fail_after:
                 raise RuntimeError('Testfejl midt i QS-importen')
         summary = {k: counts.get(k, 0) for k in COUNT_KEYS}
-        # #230: kendte debitornumre kobles, helt nye får et kundekort, og et nyt Debitor Navn bliver hovednavn – i samme
-        # transaktion som QS-linjerne (fejler noget, gemmes intet). Usikre debitorer står i Kundematch (intet gættes).
-        deb = debitors.apply_import(c, db, iid, actor)
+        # #295 (krav 6, afløser #230's automatiske handlinger): debitorerne registreres – hvert nyt debitornummer er sit eget
+        # kundekort; intet lægges sammen, flyttes eller kobles. Samme transaktion som QS-linjerne (fejler noget, gemmes intet).
+        deb = kundekort.register_import(c, records, iid, kundekort.present_fields(data['meta'].get('missing_columns')), plan)
         counts['debitors'] = deb
         c.execute('UPDATE qs_imports SET counts=? WHERE id=?', (json.dumps(counts, ensure_ascii=False), iid))
         activity.log(c, 'import_qs', 'import', filename, source='import', ref=filename,
@@ -725,7 +1090,7 @@ def overview(db, state='', q='', offset=0, limit=100):
         cisco = _cisco_rows(c)
         idx = Index(cisco)
         cols = ['id', 'end_iso', 'last_import', 'match_note'] + FIELDS
-        lines = [dict(zip(cols, r)) for r in c.execute(f'SELECT {",".join(cols)} FROM qs_lines ORDER BY id')]
+        lines = [_clean(dict(zip(cols, r))) for r in c.execute(f'SELECT {",".join(cols)} FROM qs_lines ORDER BY id')]   # #252
         items = []
         for d in lines:
             d['errors'] = [f'Ugyldig dato i {HEADERS[f]}' for f in DATE_FIELDS if iso(d.get(f)) is None]
@@ -775,11 +1140,12 @@ MATCH_LABELS = {'conflict': 'Uenig med PMC', 'review': 'Kræver afklaring', 'unm
 # Kolonnenøglerne (= QS_COLS i index.html). Standard og rækkefølge står i brugerfladen; serveren kender kun de gyldige nøgler.
 # Et nyt felt i HEADERS tilføjes her og i QS_COLS (slået fra som standard).
 VIEW_COLS = ('customer', 'match', 'debitor_no', 'product', 'serial', 'instance', 'd_item_end', 'selection', 'owner', 'kam', 'offer',
-             'lookup_customer', 'site', 'site_global', 'service', 'description', 'quantity', 'architecture', 'begin_date',
+             'lookup_customer', 'koncern_rel', 'blocked', 'site', 'site_global', 'service', 'description', 'quantity', 'architecture', 'begin_date',
              'n_item_end', 'eos_date', 'contract_expiry', 'exp_month', 'adj_opportunity', 'include_calcs', 'renewal_status',
-             'otrr_status', 'otrr_adjusted', 'cancelled', 'qs_status', 'source_table', 'last_import', 'first_import')
+             'otrr_status', 'otrr_adjusted', 'cancelled', 'qs_status', 'source_table', 'last_import', 'first_import', 'parts')
+SPLIT_LABEL = 'Opdelt på flere'   # #253 (designspec 8): Architecture-værdien for en samlet linje i QS-listen og dens kolonnefilter
 LIST_DATES = DATE_FIELDS + ('last_import', 'first_import')
-LIST_NUMERIC = ('quantity', 'adj_opportunity')
+LIST_NUMERIC = ('quantity', 'adj_opportunity', 'parts')
 LIST_SEARCH = ('debitor_name', 'lookup_customer', 'debitor_no', 'product', 'serial', 'instance', 'owner', 'kam', 'offer')
 PAGE = 50
 _LIST = {'stamp': None, 'mem': None, 'info': None}
@@ -806,12 +1172,18 @@ def _plain(state, note, sel_conf, d, pmc_sel, pmc_when, qs_when):
         txt = ('Instansnummeret findes ikke i Ciscos seneste data.' if 'Instansnummeret' in note
                else 'Serienummer + produkt findes ikke i Ciscos seneste data.')
     elif state == 'ambiguous':
-        txt = 'To QS-linjer peger på samme Cisco-linje.' if 'QS-linjer' in note else 'Flere mulige Cisco-linjer.'
+        # #257 designspec afsnit 5: notens tekst efter, om QS-linjen har et serviceniveau (kun instans-sporet)
+        txt = ('To QS-linjer peger på samme Cisco-linje.' if 'QS-linjer' in note
+               else 'Flere mulige Cisco-linjer. QS-linjen har intet serviceniveau.' if 'intet serviceniveau' in note
+               else 'Flere mulige Cisco-linjer med samme instansnummer og serviceniveau.' if 'serviceniveau' in note
+               else 'Flere mulige Cisco-linjer.')
     elif state == 'ids_conflict':
         txt = 'Instans- og serienummer passer ikke sammen.'
     elif state == 'period_other':
+        # #253 designspec afsnit 9 (ejerens ja 06-11-2026 – kun tekst): "Tidligere/Senere fornyelse (PYRR/FYRR): QS … · Cisco …."
         ds = re.findall(r'\d{4}-\d{2}-\d{2}', note)
-        txt = f'Anden fornyelsesperiode: QS {_dk(ds[0])} · Cisco {_dk(ds[1])}.' if len(ds) >= 2 else 'Anden fornyelsesperiode end Ciscos.'
+        txt = (period_text({'end_iso': ds[0], 'source_table': d.get('source_table')}, ds[1]) if len(ds) >= 2
+               else 'Anden fornyelsesperiode end Ciscos.')
     elif state == 'period_unknown':
         txt = 'Slutdato mangler.'
     elif state == 'invalid':
@@ -835,21 +1207,29 @@ def _list_build(c, db):
     mem = sqlite3.connect('file::memory:', uri=True, check_same_thread=False)
     mem.isolation_level = None
     colfilter.register(mem)
+    mem.create_function('BLANK', 1, blanks.clean, deterministic=True)   # #252
     mem.execute('ATTACH DATABASE ? AS src', (pathlib.Path(db).resolve().as_uri() + '?mode=ro',))
     mem.execute('BEGIN')   # ét sammenhængende øjebliksbillede af QS-lageret
     imp = mem.execute('SELECT id,filename,imported,row_count FROM src.qs_imports ORDER BY id DESC LIMIT 1').fetchone()
     when = {i: w for i, w in mem.execute('SELECT id,imported FROM src.qs_imports')}
-    cols = ['id', 'end_iso', 'last_import', 'first_import', 'instance', 'serial', 'product', 'selection'] + list(DATE_FIELDS)
+    cols = ['id', 'end_iso', 'last_import', 'first_import', 'instance', 'serial', 'product', 'selection', 'source_table',
+            'service'] + list(DATE_FIELDS)   # #257: serviceniveauet indgår i matchet
+    # #253 (R4/R5): antal delrækker fra linjens SENESTE import (den, summen kommer fra). Ingen delrækker = 1 (almindelig linje).
+    try:
+        nparts = dict(mem.execute('SELECT p.line_id, COUNT(*) FROM src.qs_line_parts p JOIN src.qs_lines q ON q.id=p.line_id '
+                                  'AND p.import_id=q.last_import GROUP BY p.line_id'))
+    except sqlite3.OperationalError:   # database fra før #253 (tabellen oprettes ved næste opstart)
+        nparts = {}
     items = []
     for r in mem.execute(f'SELECT {",".join(cols)} FROM src.qs_lines ORDER BY id'):
-        d = dict(zip(cols, r))
+        d = _clean(dict(zip(cols, r)))   # #252
         isos = {f: iso(d[f]) for f in DATE_FIELDS}   # én gang pr. felt (bruges både til fejl og visning)
         d['_iso'] = isos
         d['errors'] = [f'Ugyldig dato i {HEADERS[f]}' for f in DATE_FIELDS if isos[f] is None]
         items.append((d,) + classify(d, idx))
     items = _settle(items)
     mem.execute('CREATE TEMP TABLE k (qs_id INTEGER PRIMARY KEY, rank INTEGER, match TEXT, state TEXT, note TEXT, end_sort TEXT, '
-                'sel TEXT, li TEXT, fi TEXT, ' + ', '.join(f'i_{f} TEXT' for f in DATE_FIELDS) + ')')
+                'sel TEXT, li TEXT, fi TEXT, parts INTEGER, ' + ', '.join(f'i_{f} TEXT' for f in DATE_FIELDS) + ')')
     stats = collections.Counter({k: 0 for k in MATCH_ORDER})
     rank = {k: i for i, k in enumerate(MATCH_ORDER)}
     rows = []
@@ -863,18 +1243,20 @@ def _list_build(c, db):
         qs_when = when.get(d['last_import'], '')
         isos = d['_iso']
         rows.append([d['id'], rank[m], m, st, _plain(st, note, sel_conf, d, pmc_sel, pmc_when, qs_when), isos['d_item_end'] or '9999',
-                     navstate.label(d['selection']) or '', str(qs_when or '')[:10], str(when.get(d['first_import'], '') or '')[:10]] +
-                    [isos[f] or '' for f in DATE_FIELDS])
-    mem.executemany(f'INSERT INTO k VALUES ({",".join("?" for _ in range(9 + len(DATE_FIELDS)))})', rows)
+                     navstate.label(d['selection']) or '', str(qs_when or '')[:10], str(when.get(d['first_import'], '') or '')[:10],
+                     max(1, nparts.get(d['id'], 0))] + [isos[f] or '' for f in DATE_FIELDS])
+    mem.executemany(f'INSERT INTO k VALUES ({",".join("?" for _ in range(10 + len(DATE_FIELDS)))})', rows)
     vcols = [x for x in VIEW_COLS if x != 'match']
-    T_ = lambda e: f"TRIM(COALESCE({e},''))"
+    T_ = lambda e: f"TRIM(COALESCE(BLANK({e}),''))"   # #252: gemte tommarkører vises som tomme felter
     expr = {x: T_('q.' + x) for x in vcols if x in FIELDS}
-    expr['customer'] = T_("COALESCE(NULLIF(TRIM(COALESCE(q.debitor_name,'')),''),q.lookup_customer)")
+    expr['customer'] = T_("COALESCE(NULLIF(TRIM(COALESCE(BLANK(q.debitor_name),'')),''),q.lookup_customer)")
     for f in DATE_FIELDS:
         expr[f] = f"COALESCE(NULLIF(k.i_{f},''),{T_('q.' + f)})"
     expr['selection'] = f"COALESCE(NULLIF(k.sel,''),{T_('q.selection')})"
     expr['last_import'], expr['first_import'] = 'k.li', 'k.fi'
-    search = 'UNICODE_CASEFOLD(' + "||' '||".join(f"COALESCE(q.{x},'')" for x in LIST_SEARCH) + ')'
+    expr['parts'] = 'k.parts'
+    expr['architecture'] = f"CASE WHEN k.parts>1 THEN '{SPLIT_LABEL}' ELSE {T_('q.architecture')} END"   # #253: samlet linje
+    search = 'UNICODE_CASEFOLD(' + "||' '||".join(f"COALESCE(BLANK(q.{x}),'')" for x in LIST_SEARCH) + ')'
     mem.execute('CREATE TABLE main.v AS SELECT k.qs_id AS rid, k.qs_id AS qs_id, k.rank AS rank, k.match AS match, k.state AS state, '
                 'k.note AS note, k.end_sort AS end_sort, ' + search + ' AS search, ' +
                 ', '.join(f'{expr[x]} AS {x}' for x in vcols) + ' FROM src.qs_lines q JOIN k ON k.qs_id=q.id')
@@ -884,7 +1266,10 @@ def _list_build(c, db):
     mem.execute('CREATE INDEX v_default ON v(rank, end_sort, rid)')   # standardrækkefølgen (også sidste side)
     mem.execute('CREATE UNIQUE INDEX v_rid ON v(rid)')
     stats['lines'] = len(items)
-    info = {'import': {'id': imp[0], 'filename': imp[1], 'imported': imp[2], 'rows': imp[3]} if imp else None,
+    # #253 (designspec 8): importlinjen – QS-linjer i den seneste import og heraf samlede (nøgletallene er uændrede)
+    latest = [d for d, *_ in items if imp and d['last_import'] == imp[0]]
+    info = {'import': {'id': imp[0], 'filename': imp[1], 'imported': imp[2], 'rows': imp[3], 'lines': len(latest),
+                       'split': sum(1 for d in latest if nparts.get(d['id'], 0) > 1)} if imp else None,
             'stats': dict(stats), 'cisco': has_cisco or bool(cisco)}
     return mem, info
 
@@ -1023,6 +1408,40 @@ def list_values(db, args):
         return colfilter.sql_values(mem, 'FROM v' + where, params, LIST_EXPR[col], str(args.get('search') or '').strip()[:200])
 
 
+def line_parts(db, qs_id):
+    """#253 (designspec 8): delrækkerne bag én samlet QS-linje – fra linjens seneste import (summen) og fra tidligere importer
+    (kun sporbarhed, tæller ikke med i summen). Kun læsning på en skrivebeskyttet forbindelse."""
+    try:
+        qs_id = int(qs_id)
+    except (TypeError, ValueError):
+        raise ValueError('Ukendt QS-linje')
+    c = _ro(db)
+    try:
+        line = c.execute('SELECT id,last_import,quantity,adj_opportunity FROM qs_lines WHERE id=?', (qs_id,)).fetchone()
+        if not line:
+            raise ValueError('Ukendt QS-linje')
+        parts = []
+        # v1.55.2: en database fra før kolonnen otrr_adjusted (skrivebeskyttet – `_setup` har ikke kørt) læses uden den
+        for otrr in ('p.otrr_adjusted', "''"):
+            try:
+                parts = c.execute('SELECT p.import_id,i.filename,i.imported,p.row_number,p.architecture,p.quantity,p.adj_opportunity,'
+                                  f'p.source_table,{otrr} FROM qs_line_parts p LEFT JOIN qs_imports i ON i.id=p.import_id WHERE p.line_id=? '
+                                  'ORDER BY p.import_id DESC, p.row_number', (qs_id,)).fetchall()
+                break
+            except sqlite3.OperationalError:
+                continue
+    finally:
+        c.close()
+    by = collections.OrderedDict()
+    for iid, fn, when, rn, arch, qty, adj, tbl, otrr in parts:
+        g = by.setdefault(iid, {'import': {'id': iid, 'filename': fn or '', 'imported': when or ''}, 'parts': []})
+        g['parts'].append({'row': rn, 'architecture': arch or '', 'quantity': qty or '', 'adj_opportunity': adj or '',
+                           'otrr_adjusted': otrr or '', 'source_table': tbl or ''})
+    cur = by.pop(line[1], None)
+    return {'id': line[0], 'current': cur, 'sum': {'quantity': blanks.clean(line[2] or ''), 'adj_opportunity': blanks.clean(line[3] or '')},
+            'earlier': list(by.values())}
+
+
 def line_info(db, ident):
     """QS-oplysninger for én linje i Fornyelsesoverblikket (kun når den er sikkert matchet), med tilbudsnr.-historik."""
     with sqlite3.connect(db) as c:
@@ -1031,7 +1450,7 @@ def line_info(db, ident):
         if not r:
             return {'qs': None}
         cols = ['id', 'end_iso', 'last_import', 'first_import'] + FIELDS
-        d = dict(zip(cols, c.execute(f'SELECT {",".join(cols)} FROM qs_lines WHERE id=?', (r[0],)).fetchone()))
+        d = _clean(dict(zip(cols, c.execute(f'SELECT {",".join(cols)} FROM qs_lines WHERE id=?', (r[0],)).fetchone())))   # #252
         when = {i: w for i, w in c.execute('SELECT id,imported FROM qs_imports WHERE id IN (?,?)', (d['first_import'], d['last_import']))}
         hist = [{'field': LABELS.get(f, HEADERS.get(f, f)), 'old': o, 'new': n, 'changed': ch} for f, o, n, ch in c.execute(
             "SELECT field,old,new,changed FROM qs_field_log WHERE line_id=? AND field IN ('offer','owner','kam','selection') ORDER BY id", (d['id'],))]
@@ -1048,7 +1467,8 @@ def kam_map(c):
     try:
         for ident, kam in c.execute("SELECT r.ident,q.kam FROM renewal_rows r JOIN qs_lines q ON q.id=r.qs_id "
                                     "WHERE r.src='cisco' AND TRIM(COALESCE(q.kam,''))<>'' AND COALESCE(r.ident,'')<>''"):
-            out.setdefault(ident, kam.strip())
+            if blanks.clean(kam.strip()):   # #252: gemt "-" = ingen KAM (PMC-arkets KAM bruges som hidtil)
+                out.setdefault(ident, kam.strip())
     except sqlite3.OperationalError:
         pass
     return out

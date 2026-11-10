@@ -546,7 +546,9 @@ det, den selv læser på GitHub.
 **Når en PR er klar til gennemgang:**
 1. Læs og følg den aktuelle `AGENTS.md`.
 2. Sørg for, at issue, PR-beskrivelse og acceptkriterier er opdaterede.
-3. Kør de relevante tests og oplys de faktiske resultater.
+3. Kør de relevante tests lokalt og oplys de faktiske resultater. GitHub kører ikke testene endnu – det sker først, når
+   mærket `klar-til-merge` sættes efter et rent review (se "Tests" og "Efter review"). En ren dokumentations-PR køres
+   aldrig på GitHub; den har i stedet fritagelsen i "Tests".
 4. Angiv dit eget præcise agent-/sessionsnavn som afsender og returmodtager.
 5. Gem overleveringen herunder som kommentar på PR'en. Skriv derefter til ejeren:
    **"Kent: Kopiér nedenstående til ChatGPT · CRM · PR-reviewer."** (ikke blot "send det til ChatGPT"), efterfulgt af
@@ -586,8 +588,19 @@ Start svaret med kvitteringen (se "Løbenummer og kvittering").
 3. Besvar hvert fund med rettelse eller begrundet uenighed.
 4. Hver ny commit giver en ny head-SHA og kræver en ny overlevering og et nyt review med næste AFL-nummer. Et review
    gælder kun den head-SHA, det har gennemgået.
-5. Et positivt review uden efterfølgende ændringer kan gå direkte til ejerens merge-beslutning.
-6. Vent på ejerens udtrykkelige merge-godkendelse. "Klar til ejerens merge-beslutning" er ikke en tilladelse til merge.
+5. Er reviewet rent uden åbne fund, sættes mærket `klar-til-merge` på PR'en. Det må revieweren, Project Manager og den
+   agent, der ejer PR'en, gøre (#266). Mærket starter testkørslen på GitHub (se "Tests").
+6. Den agent, der ejer PR'en, følger kørslen. Er den rød på grund af en fejl i PR'en, fjernes mærket, fejlen rettes, og
+   PR'en sendes til nyt review efter punkt 1–4. Mærket sættes først igen, når det nye review er rent. Skyldes den røde
+   kørsel en kendt ustabil test eller GitHub selv, må kørslen startes igen ("Re-run jobs") – skriv årsagen i PR'en.
+7. Et positivt review uden efterfølgende ændringer og med en grøn kørsel på GitHub – eller, for en ren
+   dokumentations-PR, med den dokumenterede fritagelse (se "Tests") – kan gå direkte til ejerens merge-beslutning.
+   "Skipped", fordi mærket manglede, er hverken en grøn kørsel eller en fritagelse.
+8. **Før merge:** er `main` ændret, efter kørslen startede, skal der køres igen mod den aktuelle `main` – fjern mærket
+   `klar-til-merge`, og sæt det igen. Vent på den nye grønne kørsel. En ren dokumentations-PR med fritagelsen køres ikke
+   igen; kontrollér kun, at PR'ens samlede ændringer stadig kun er `**/*.md` eller `docs/**`. Mærket, en grøn kørsel og en
+   fritagelse giver ikke tilladelse til merge.
+9. Vent på ejerens udtrykkelige merge-godkendelse. "Klar til ejerens merge-beslutning" er ikke en tilladelse til merge.
 
 ## Kundedata og hemmeligheder
 
@@ -606,9 +619,25 @@ Start svaret med kvitteringen (se "Løbenummer og kvittering").
 Kør testene fra repo-roden. Servertests skal køre mod en mappe **uden** rigtig `renewals.db`.
 
 **Én kommando (fra #70):** `python tools/run_tests.py` kører suiten `ci` i en isoleret midlertidig mappe med eget program –
-den samme, som GitHub Actions kører på hvert pull request. Udviklingsafhængigheder: `requirements-dev.txt`. Suiter,
+den samme, som GitHub Actions kører før merge (se herunder). Udviklingsafhængigheder: `requirements-dev.txt`. Suiter,
 rækkefølge, afhængigheder og hvad der ikke er dækket: `TESTING.md`. Nye tests tilføjes i `tools/run_tests.py` (og i
 tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kører – den stopper alle `app.py`-processer.
+
+**Hvornår GitHub kører testene (#266, ejerens beslutning 06-11-2026 – én kørsel før merge):**
+- På en PR mod `main` kører GitHub suiten `ci`, når mærket `klar-til-merge` sættes, og igen ved en ny commit, mens mærket
+  står på. Et andet mærke, der sættes eller fjernes, starter ingen kørsel.
+- Ingen kørsel ved push eller merge til `main`, og ingen kørsel, når en PR kun ændrer `.md`-filer eller `docs/`. En ny
+  kørsel på samme PR stopper den ældre. Manuel kørsel ("Run workflow" under Actions → Tests) kan altid bruges.
+- **Fritagelse for en ren dokumentations-PR:** ændrer PR'ens **samlede** ændringer mod `main` (alle commits, fanen
+  "Files changed" – ikke kun sidste commit) udelukkende filer, der matcher `**/*.md` eller `docs/**`, kører GitHub ikke
+  testene, heller ikke når mærket `klar-til-merge` sættes. Den agent, der sætter mærket, skriver fritagelsen i PR'en med
+  listen over ændrede filer. Det erstatter den grønne kørsel. Kommer der senere en fil uden for de to mønstre i PR'en,
+  bortfalder fritagelsen, og den grønne kørsel kræves. En kørsel med "skipped", fordi mærket `klar-til-merge` manglede, er
+  **ikke** en fritagelse – den viser kun, at testene ikke er kørt.
+- Agenterne kører fortsat hele suiten lokalt før hver PR og efter hver rettelse (punkt 4 i "Arbejdsgang"). GitHub-kørslen
+  erstatter ikke den lokale kørsel.
+- Kørslen tester PR'en lagt sammen med `main`, som den så ud, da kørslen startede. Er `main` ændret efter kørslen, køres
+  igen mod den aktuelle `main` før merge: fjern mærket `klar-til-merge`, og sæt det igen (se "Efter review").
 
 | Hvornår | Kommando |
 |---|---|
@@ -620,6 +649,8 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | PMC-forrang, valutakurs, subscriptions (v1.22.0) | `python tests/override_test.py` · `python tests/subs_window_test.py` · med server: `python tests/fx_test.py` |
 | Én fornyelse ad gangen (v1.23.0/v1.23.1) | `python tests/period_test.py` · med server: `python tests/period_ui_test.py` |
 | Statuskategorier (v1.24.0) | `python tests/status_category_test.py` · med server: `python tests/status_category_ui_test.py` |
+| "Ingen svar fra kunden" = Fravalgt (#234): mapping (kun i `statuses.py`, andre statusser uændrede), åben/lukket, Fravalgt vinder over tilbudsnr., tilbudsbehandling og Booket (Cisco) (#204, med konfliktmærke), fælles optælling (`statuses.measure`, periodevindue, Min uge), eksisterende linjer uden ny registrering (gemt tekst uændret), kategorifilter, "Vis fravalgte", eksport, udløbet linje ikke åben, tidligere periode, regelversion v13, PMC-arket og EA Finder | `python tests/ingen_svar_234_test.py` · regression: `python tests/status_category_test.py` · `python tests/cisco_booked_204_test.py` · `python tests/period_status_test.py` |
+| Do Not Renew (#258, v1.55.3): EA-migrerede ("Do Not Renew" + CXEA/EA) = Under EA, SBP ("Do Not Renew – SBP … Sub…") og L0SPT med Related Subscription ID = Fornyes via subscription (regel `viasub`), kun Ciscos tekst (varianter og ikke-omfattede tekster), separat hardwarekontrakt på samme enhed tæller, L0SPT uden ID uændret, samme tal overalt (periodekort, Min uge, konkurrence, Uden serviceansvarlig, standardlisten), aftalen tælles i Subscriptions, søgning (også på Sub-ID), Kategori, status/kommentar bevares, Find enhed, regelversion v14; brugerfladen: mærkerne (tekst + farve, grund under mærket, +N med oplæsning, Sub-ID mangler, langt ID), "Tæller ikke med i tallene", beskeden ved søgning, "Vis aftalen" (tastatur, kun med Subscriptions-adgang), 375 px | `python tests/dnr_258_test.py` · med server (tom database): `python tests/dnr_258_ui_test.py` · regression: `python tests/ingen_svar_234_test.py` · `python tests/period_status_test.py` · `python tests/cisco_booked_204_test.py` · `python tests/noowner_244_test.py` |
 | Navision-udtræk (v1.24.1/v1.24.2) | `python tests/journal_optout_test.py` · med server: `python tests/journal_error_ui_test.py` |
 | Navision-journal: Fra-/Tildato som Excel-datoer, salgsbeløb = linjetotal ved antal > 1 (#137) | `python tests/journal_137_test.py` |
 | CCW-R Services: minor-linjer uden Service SKU indlæses ikke, gemte slettes ved Services-upload (også partiel) – forhåndsvisning med antal, intet før Bekræft, sikkerhedskopi før, én hændelse med antal, linjer med brugerdata beholdes og vises; Licenser, Subscriptions og Udækkede enheder urørte (#200) | `python tests/minor_sku_200_test.py` · med server (tom database): `python tests/minor_sku_200_ui_test.py` · regression: `python tests/minor_rules_test.py` |
@@ -649,6 +680,7 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Booket (Cisco) (#204, v1.45.0): SIGNED-række for næste periode (samme kontrakt + instans, start 1–30 dage efter) = afledt Booket, én linje, Fravalgt vinder, manuel/tilbudsbooking uændret, ingen lås, intet skrevet før periodeskift, periodeskift gemmes som Booket (Cisco), SIGNED forsvinder = markering væk, #184 CCWR-01/-08; brugerfladen: mærke, hjælpetekst, SIGNED-række under hovedlinjen (også med lukket ＋), konfliktmærke, 375 px | `python tests/cisco_booked_204_test.py` · med server (tom database): `python tests/cisco_booked_204_ui_test.py` |
 | Klik på firmanavn i Fornyelsesoverblikket (#213, v1.46.0): kolonnefilteret Kunde = præcis navnet, side 1, markering nulstilles, fane/periode/filtre/søgning/sortering bevares, ✕ fjerner kun firmafilteret, tom tilstand "Fjern firmafilteret", ＋/markering uændret, tidligere perioder følger firmaet (målingerne gør ikke), sammen med Datakontrol (#208: begge mærker, hver ✕ fjerner kun sit, nyt Datakontrol-klik fjerner firmaet, menupunkt/Nulstil), tastatur, 375 px | `python tests/firmaklik_213_test.py` · med server (tom database): `python tests/firmaklik_213_ui_test.py` |
 | Kundeklik fra Min uge (#241): Udløb "Udløbet eller inden 90 dage" (til og med i dag + 90, ingen fra-dato), landing med kundemærket (#213) + perioden + kassens statusser = samme linjer og antal som kassen, ingen skjult afgrænsning, periode-/statusskift beholder kunden, ✕ fjerner kun kunden, Nulstil alt, "fra Min uge" i antal-linjen, tom tilstand, oplæsning, 375 px | `python tests/kundeklik_241_test.py` · med server (tom database): `python tests/kundeklik_241_ui_test.py` · regression: `python tests/home_178_ui_test.py` · `python tests/home_222_del1_ui_test.py` · `python tests/firmaklik_213_ui_test.py` |
+| Min uge – Uden serviceansvarlig (#244): Service, Licenser (pr. linje) og Subscriptions (pr. aftale) uden udledt ansvarlig, alle aktuelle poster uden øvre datogrænse, "Medtag udløbne" til/fra (udløb i dag med, uden dato altid med og for sig selv), tal = kliklisten (Fornyelsesoverblikket `view=noowner` / Subscriptions "Ikke tildelt"), "Mangler ansvarlig" som delmængde, #229-rettelse fjerner posten, samme tal under Mine/Teamets tal, adgang pr. kilde, layout (#186), Tilbage med fokus, ✕, tastatur, tom tilstand, intet skrives, 375 px | `python tests/noowner_244_test.py` · med server (tom database): `python tests/noowner_244_ui_test.py` · regression: `python tests/home_186_test.py` · `python tests/home_227_test.py` · `python tests/home_222_del4_test.py` · `python tests/home_222_del4_ui_test.py` |
 | Venteindikator, dagens joke, Ugens postmand (v1.25.1) | `python tests/jokes_postman_test.py` · med server: `python tests/wait_ui_test.py` · `python tests/postman_ui_test.py` |
 | EA-test (v1.26.0) | `python tests/ea_accounts_test.py` · med server (tom database): `python tests/ea_accounts_ui_test.py` |
 | ZIP-opdatering og gendannelse (v1.26.2) | `python tests/update_runner_test.py` · med server: `python tests/update_ui_test.py` |
@@ -674,17 +706,28 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
 | Adressen åbner sin egen side ved direkte åbning/genindlæsning (#34, v1.37.1) | med server (tom database): `python tests/homepanel_address_ui_test.py` |
 | QS-import (#66, v1.33.0) | `python tests/qs_test.py` · med server (tom database): `python tests/qs_ui_test.py` |
 | QS-listen (#214, v1.46.0): matchtilstand (alle tilstande + uenighed med PMC), nøgletal = liste, gammel/ny fil, flyttede kolonner, Debitor Nummer som tekst med nuller, gentagen import, Kun i QS tæller ikke, ingen kobling på navn/nummer, intet skrives ved aflæsning; brugerfladen: menupunkt, tom tilstand, rettigheder (403 på liste/værdier/kolonnevalg), filtre, filtermærker, firmaklik, Kolonner … pr. profil, Find enheden, links fra Data og import, Min menu, 375 px; hastighed med stor QS-fil | `python tests/qs_214_test.py` · `python tests/qs_214_speed_test.py` (stor: `python tests/qs_214_speed_test.py 300000`) · med server (tom database): `python tests/qs_214_ui_test.py` · regression: `python tests/qs_ui_test.py` |
+| QS-grupper (#253 + #254): regressionsmatrixen (helt ens, kun Architecture/Quantity/beløb, fire delrækker 0,55/0,36/0,08/0,01 = 1,00, startdato, fornyelsesstatus, N Item End Date, ansvarlig, slutdato +1 dag/+1 år, ISO = dd-mm-åååå), PYRR/FYRR, ikke et tal, tom Architecture, summer med decimaltal, meget store/små tal (1e-28, 1e28: eksakt sum; 1e400: konflikt, resten af filen behandles – forhåndsvisning, Vis 25 grupper mere, Gem, genimport), delrækker gemt (kun tilføjelse), genimport 0/0 og ny sum = ændret linje, "Vis 25 grupper mere" skriver intet, for gammel forhåndsvisning, tal = Gem, fil uden Architecture, flyttede kolonner og "Dublet"; brugerfladen: rækker og grupper, regnestykket, gruppekort (kun forskellige felter, Årsag, (tom), ikke et tal, for stort tal, står N gange, sikret mod HTML), sum med dansk komma, Vis alle N rækker, fejl + Prøv igen, tastatur/fokus/oplæsning, kun administrator, 375 px | `python tests/qs_253_test.py` · med server (tom database): `python tests/qs_253_ui_test.py` · regression: `python tests/qs_test.py` · `python tests/qs_ui_test.py` · `python tests/qs_185_test.py` · `python tests/qs_214_test.py` · `python tests/qs_214_ui_test.py` · `python tests/kundekort_295_test.py` · `python tests/tommarkoer_252_test.py` |
+| QS-grupper v1.55.2 (#253): samme Architecture flere gange (0,55/0,36/0,08/0,01 og 0,65/0,35) = én samlet linje, PYRR med forskellig OTRR Adjusted Renewed = én linje (OTRR ikke summeret, tom på linjen, gemt og vist på delrækkerne), samme Architecture + Line Cancelled/Status/Debitor Nummer/Servicetilstand forskellig = konflikt, tom Architecture og ikke et tal = konflikt, Quantity ≠ 1 stadig opdeling (R3), helt ens = ens gentagelse, forhåndsvisning med `qs-groups-4` afvises, genimport efter v1.55.1-reglen (gemte linjer uændrede, tidligere konflikter bliver nye samlede linjer, igen = 0/0), migration af `qs_line_parts` | `python tests/qs_arch_1552_test.py` · regression: `python tests/qs_253_test.py` · med server (tom database): `python tests/qs_253_ui_test.py` · `python tests/qs_test.py` · `python tests/qs_185_test.py` · `python tests/qs_214_test.py` · `python tests/kundekort_295_test.py` · `python tests/tommarkoer_252_test.py` |
+| QS-listen med samlede linjer (#253 PR 2): mærket "Samlet af N delrækker", Vis/Skjul delrækker (tastatur, fokus), delrækker fra seneste import med dansk komma og "Sum på QS-linjen", tidligere importer kun til sporbarhed, "sum af N", "Opdelt på flere" i filteret, kolonnen Delrækker (sortering), importlinjen "heraf N samlet", forklaringen "Tidligere/Senere fornyelse (PYRR/FYRR)", nøgletal uændrede, intet skrives, `/api/qs/parts` 403 uden Se, 375 px | `python tests/qs_253_test.py` (afsnit 14) · med server (tom database): `python tests/qs_253_ui_test.py` (afsnit 7) · regression: `python tests/qs_214_test.py` · `python tests/qs_214_ui_test.py` |
 | QS-feltet Debitor Nummer (#185, v1.44.0): ny fil med nummer, gammel fil uden, genimport, tom celle, ændring logges, flyttet/ukendt kolonne, migration af database fra før feltet, forhåndsvisning fra før feltet, ingen match på nummeret | `python tests/qs_185_test.py` |
 | Kundeportal, model og kunde-API (#95 fase B1, v1.39.0) | `python tests/portal_scope_test.py` · med server (tom database): `python tests/portal_http_test.py` · `python tests/portal_ui_test.py` (B2: fanen Kundeportal og "Vis som kunde") |
 | Kundeportal trin 1 (#219, v1.47.0): "Log ind i kundeportal" – konti kun under GU'en (konto under to GU'er/anden GU udelades), manipuleret GU/konto, kategoriregel (Subscription Number / licens / service med serienummer), ingen priser i svaret, Kræver din opmærksomhed, faner, kontovalg, intet i `portal_users`/`portal_grants`, aktivitetslog; brugerfladen: knap kun i fanen Kundeportal med ret, adgangskoden sendes aldrig, Vis linjerne, piletaster, Escape, Log ud/Luk, "Vis som kunde" uændret, 375 px | `python tests/portal_219_test.py` · med server (tom database): `python tests/portal_219_ui_test.py` · regression: `python tests/portal_scope_test.py` · `python tests/portal_ui_test.py` |
 | Behandlingsfrist og notifikationer (#64, v1.34.0) | `python tests/deadline_test.py` · med server (tom database): `python tests/deadline_ui_test.py` (genstarter selv serveren med simuleret dato og stopper den) · `python tests/deadline_move_ui_test.py` (fristoverførsel i flyttedialogen) |
 | Søgning i Subscriptions-overblikket på tværs af tidsvinduer (#82, v1.35.2) | `python tests/subs_search_test.py` · med server (tom database, én kørsel pr. rækkefølge): `python tests/subs_search_ui_test.py cisco` · `python tests/subs_search_ui_test.py ark` |
 | Forsidens hastighed (#84, v1.35.3) | `python tests/home_speed_test.py` (stor: `python tests/home_speed_test.py 300000`) · med server: `python tests/home_speed_ui_test.py` |
+| Tommarkører (#252): "-", "--", "–" og "N/A" (store/små bogstaver, mellemrum) = tomt felt i alle felter i PMC-arket og QS-filen – ved import og for gemte værdier (overblik, PMC-arket inkl. fritekstsøgning, PMC-assistenten, QS-listen, overlay, KAM, Servicetilstand, Kundematch); tom celle sletter ikke; ægte ugyldige datoer er fejl; forhåndsvisning = som med tomme celler; gemt QS-linje med InstansId "-" genkendes ved genimport; overblikket bygges om én gang (regelversion v12) | `python tests/tommarkoer_252_test.py` |
+| Kobling på instans + serviceniveau (#257 del 1, PR A): PMC-række på den Cisco-linje med samme instans + serviceniveau, ellers slutdato; stadig flere/ingen = hidtidig regel (Datakontrol 3), uden serviceniveau og tommarkør = hidtidig regel, én linje med andet niveau stadig koblet; Servicetilstand pr. linje (lookup pr. instans uændret); SIGNED-række (#204) får ikke PMC-rækken; to ens PMC-rækker = én koblet + Kun i PMC; QS: hver kontrakt sin QS-linje (qs_id/ansvarlig), Kræver afklaring med de nye noter, én linje med andet niveau matchet, slutdato afgør, `qs.CALC` talt op | `python tests/level_link_257_test.py` · regression: `python tests/pmc_link_207_test.py` · `python tests/qs_214_test.py` · `python tests/datakontrol_208_test.py` · `python tests/cisco_booked_204_test.py` |
+| Ny kontrakt og sikkert periodeskift (#257 del 1, PR B): SIGNED på ny kontrakt 1–30 dage efter = Booket (Cisco) med kontraktnummeret (én aktuel linje, ellers samme serviceniveau, ellers intet; to SIGNED mod samme linje, minor, annulleret, 40 dage = intet), co-term < 12 mdr., krav 2 (senere ikke-parret række flytter intet – egen rettelse og PMC), genimport af identisk fil = 0 nye historikrækker og uændrede renewal_edits (ny kontrakt, lagdelt service, EA-række), krav 3 (genskabelse kun i tomme felter, PMC fra arket/programmet, logges, ikke igen, ingen dobbelttælling, ingen årsag = urørt), periodeskift efter parringen; brugerfladen: "Ny kontrakt ·", SIGNED-rækken med kontraktnr. og aria-label, "på en ny kontrakt", ↺ Tidligere for samme periode skjult, 12 px grå 600, 375 px | `python tests/ny_kontrakt_257_test.py` · med server (tom database): `python tests/ny_kontrakt_257_ui_test.py` · regression: `python tests/cisco_booked_204_test.py` · `python tests/cisco_booked_204_ui_test.py` · `python tests/period_test.py` · `python tests/period_status_test.py` · `python tests/datakontrol_208_test.py` · `python tests/level_link_257_test.py` |
+| Ciscos egen kobling til en ny instans (#257 del 2): "Renewed From"/"Renewed To" + samme kontrakt og kunde + SIGNED dagen efter = Booket (Cisco) · ny instans (én linje, ny række tæller ikke, status/kommentar uændrede, intet "Kræver handling"), ændret SKU/serie/antal kobles, ingen kobling ved 2 dage, anden kontrakt, anden kunde (ID/navn), takeover, to nye mod samme gamle, gammel instans med to rækker, flere numre i feltet, modstridende felter, ikke SIGNED, minor og annulleret; søgning på det nye instansnummer (ét, fritekst, flere numre), Fravalgt vinder, genimport af identisk fil, periodeskift (EXPIRED og helt væk) med Booket (Cisco) under den gamle instans og meta, ↺ Tidligere med instans, Status i kvartalet én gang med ny instans og ny dækning, uden dokumenteret kobling intet, PMC-rækken via Ciscos kobling (ændret serie), egen Fravalgt-status gemt ved skiftet, Datakontrol 1 uændret; brugerfladen: "Ny instans ·", Ciscos række med instansnr. og aria-label, "på en ny instans", historikboksen før/efter, "Sådan regnes tallene", I PMC "via …" (12 px grå 600), 403 uden Se, 375 px | `python tests/fornyelse_instans_257_test.py` · med server (tom database): `python tests/fornyelse_instans_257_ui_test.py` · regression: `python tests/ny_kontrakt_257_test.py` · `python tests/cisco_booked_204_test.py` · `python tests/pmc_link_207_test.py` · `python tests/period_test.py` · `python tests/period_status_test.py` · `python tests/dnr_258_test.py` |
 | PMC-koblingen (#207): serienummer kun når PMC-rækkens eget instansnummer ikke er i Ciscos seneste eksport (også Servicetilstand), egen rettelse på ny instans bevares og flyttes til PMC-rækken, når den gamle forsvinder | `python tests/pmc_link_207_test.py` |
-| Datakontrol (#208, v1.46.0): kontrol 1, 2, 3, 4 og 6 (#184-scenarierne, #204-par er ingen dublet, #207-koblingen), tal = den afgrænsede liste (Cisco-visninger, PMC-ark, Kun i PMC), CCW-R-forhåndsvisningens advarsler for kontrol 1 og 6 = siden efter importen (komplet og partiel fil, Line Category), adgang pr. modul, intet ændres; brugerfladen: placering A (fanen Data og import også uden administrator, kun Datakontrol), Se som, klik/✕/Tilbage med fokus, 375 px | `python tests/datakontrol_208_test.py` · med server (tom database): `python tests/datakontrol_208_ui_test.py` · hastighed: `tests/ccwr_speed_test.py 800000` (Cisco-visningerne uændrede) |
-| Kundematch (#230, v1.50.0): debitornummer og -navn fra QS – nyt kundekort ved helt nyt nummer, kendt nummer kobles, nyt navn = nyt hovednavn med gammelt navn som alias (nøgle, kontakter, noter og koblinger uændrede), præcis anden kunde = kø, én række pr. debitor/navn, årsagerne, afgørelser (Knyt, Vælg kunde, Opret, Flyt, Behold, Ikke samme kunde, Lad stå, Fortryd) genbruges ved næste import, Fjern/Brug som hovednavn/alias på kortet, tal i forhåndsvisning = efter gemning, aflæsning skriver intet, intet slettes; brugerfladen: gruppen i QS-forhåndsvisningen, kassen Kundematch under Datakontrol, dialogen (fokus, Escape), Se på Kundekartotek uden knapper, afgøre kræver Koncernstruktur (403 fra serveren, "Se som …"), Kundekartotekets advarsel/søgning/kort, 375 px | `python tests/kundematch_230_test.py` · med server (tom database): `python tests/kundematch_230_ui_test.py` · regression: `python tests/qs_185_test.py` · `python tests/qs_test.py` · `python tests/qs_214_test.py` · `python tests/datakontrol_208_ui_test.py` |
-| Ansvarlig på tværs af Cisco-konti (#228, v1.51.0): samme kunde via debitornummer (sikkert QS-match) eller kortets navne/aliaser, stavefejl og nærliggende kunde uden kobling, flertal, uafgjort afgjort på startdato, stadig lige = tom (også uden "samme koncern"), konto med to debitornumre (række i Kundematch, Knyt til/Lad stå/Fortryd, nye debitornumre = ny afklaring, straks efter QS-import uden ombygning imellem, note efter CCW-R-import), alias på to kort, "samme Cisco-konto" først, eksisterende ansvarlig urørt, nyt alias ved næste ombygning | `python tests/ansvarlig_228_test.py` · med server (tom database): `python tests/ansvarlig_228_ui_test.py` (Kundematch-kontorækken: visning, Knyt til, Lad stå, Fortryd, rettigheder, noten og "Åbn Fornyelsesoverblikket", 375 px) · regression: `python tests/kundematch_230_test.py` · `python tests/kundematch_230_ui_test.py` · `python tests/pmc_link_207_test.py` |
-| Ret serviceansvarlig (#229, v1.52.0): regel pr. kundekort (alle konti, minor, licenser, også uden for filter/side) eller kun Cisco-kontoen ved usikkert kundematch (valg A), forhåndsvisning = det, der gemmes, andre kunder (også med lignende navn) urørte, regel overlever genimport af PMC/QS/CCW-R og gælder nye linjer, kortets regel vinder over kontoens, "Brug automatisk ansvarlig" = "Forventet bagefter", ændret imens (409), status/kommentar/historik/PMC-kilde uændret, aktivitetslog, kun tilføjelse; brugerfladen: Ret/Vælg i cellen, vinduet, "N af dem vises ikke i listen", Gem grå ved samme person, Escape/fokus, Se (Bo) og "Se som …" uden knap og 403, Se og rette uden administrator, 375 px | `python tests/serviceansvarlig_229_test.py` · med server (tom database): `python tests/serviceansvarlig_229_ui_test.py` · regression: `python tests/ansvarlig_228_test.py` · `python tests/kundematch_230_test.py` · `python tests/ansvarlig_228_ui_test.py` |
+| Datakontrol (#208, v1.46.0): kontrol 1, 2, 3, 4 og 6 (#184-scenarierne, #204-par er ingen dublet, #207-koblingen), tal = den afgrænsede liste (Cisco-visninger, PMC-ark, Kun i PMC), CCW-R-forhåndsvisningens advarsler for kontrol 1 og 6 = siden efter importen (komplet og partiel fil, Line Category), adgang pr. modul, intet ændres; brugerfladen: placering A (fanen Data og import også uden administrator, kun Datakontrol), Se som, klik/✕/Tilbage med fokus, første åbning af en Cisco-visning fra Datakontrol (en langsom, uafgrænset hentning overskriver ikke den afgrænsede), 375 px | `python tests/datakontrol_208_test.py` · med server (tom database): `python tests/datakontrol_208_ui_test.py` · hastighed: `tests/ccwr_speed_test.py 800000` (Cisco-visningerne uændrede) |
+| Kundekort på Navision-debitorer (#295, v1.58.0, PR A1 – afløser testene for #228, #230, #259 og #270): hvert debitornummer sit eget kort, QS-importen træffer ingen beslutninger (KoncernRelation, Spærret og Look-Up Customer Name registreres; uden kolonnerne virker alt), forhåndsvisningens tal = efter gem, forslag (Navisions koncernrelation, samme Look-Up Customer Name, mulig dublet; fejl i koncernrelationen = intet forslag; afvist forslag kommer ikke igen), Læg under (to niveauer), Læg sammen, Del op, Løsn, Flyt, Læg alle under (kun Navision-forslag), fortryd (og afvist fortryd efter en senere ændring, også 409 når fortrydelsen ville give en ring/tre niveauer – A under B, løsn A, B under A, fortryd), én hændelse pr. debitor, intet slettes, "n linjer får en anden ansvarlig" = de linjer, der skifter, rækkefølgen for ansvarlig (E5: samme debitor, samme Navision-koncern, uafgjort springer trin 6 over, Kundekartotek = øverste debitor, GU bruges ikke), #229 Kun debitor/Hele koncernen/Cisco-konto (E3), linjer uden debitor (E7: kontoens placering, nye linjer, QS vinder, linjer der skifter debitor), Subscriptions (E4: entydig, spredt, uden debitor, placér/knyt/fortryd), opgraderingen (E2/E3: gamle kort med debitornumre -> hoveddebitoren, kortregel -> Hele koncernen, øvrige kortregler ophører, #228-konto -> placering, anden opstart ændrer intet) og krav 22 (status, kommentarer, bookinger og periodehistorik uændrede); serveren: Se = Se på Kundekartotek, ændre = Koncernstruktur (403), "Se som …" (403), 409 ved forældet forhåndsvisning, Kundematchs afgørelsesruter 410 | `python tests/kundekort_295_test.py` · med server (tom database): `python tests/kundekort_295_http_test.py` · regression: `python tests/serviceansvarlig_229_test.py` · `python tests/flere_ansvarlige_235_test.py` · `python tests/smaa_256_test.py` · `python tests/qs_214_test.py` · `python tests/qs_253_test.py` |
+| Ret serviceansvarlig (#229, v1.52.0; #295: Hele koncernen / Kun debitor / Cisco-konto): regel pr. koncern eller debitor (alle konti, minor, licenser, også uden for filter/side) eller kun Cisco-kontoen ved usikkert kundematch (valg A), forhåndsvisning = det, der gemmes, andre kunder (også med lignende navn) urørte, regel overlever genimport af PMC/QS/CCW-R og gælder nye linjer, kortets regel vinder over kontoens, "Brug automatisk ansvarlig" = "Forventet bagefter", ændret imens (409), status/kommentar/historik/PMC-kilde uændret, aktivitetslog, kun tilføjelse; brugerfladen: Ret/Vælg i cellen, vinduet, "N af dem vises ikke i listen", Gem grå ved samme person, Escape/fokus, Se (Bo) og "Se som …" uden knap og 403, Se og rette uden administrator, 375 px | `python tests/serviceansvarlig_229_test.py` · med server (tom database): `python tests/serviceansvarlig_229_ui_test.py` · regression: `python tests/kundekort_295_test.py` |
+| Flere serviceansvarlige (#235, v1.53.0; #295: pr. koncern): mindst to navngivne ansvarlige, uden ansvarlig særskilt (krav 3-eksemplet), kun linjer med debitor (ens/lignende navne og usikker konto indgår ikke), alle aktuelle Service-/Licenslinjer (minor, licenser, udløb > 12 mdr.), Subscriptions påvirker ikke, mærke = antal kunder, søgning, sideskift, aflæsning skriver intet, #229's vindue med samme tal, gem tager kunden ud / Brug automatisk sætter den ind igen; brugerfladen: placering under Kundematch, rækker og brikker, søgning, Escape/fokus, besked og tom tilstand efter gem, Opdatér, Vis i Fornyelsesoverblik, Se (Bo) med info-besked, uden Se ingen kasse og 403, "Se som …" uden knap, "Alle" + Opdatér henter fra første kunde, 375 px | `python tests/flere_ansvarlige_235_test.py` · med server (tom database): `python tests/flere_ansvarlige_235_ui_test.py` · regression: `python tests/serviceansvarlig_229_test.py` · `python tests/serviceansvarlig_229_ui_test.py` · `python tests/kundekort_295_test.py` |
+| Små rettelser (#256): Min uge (Kritisk, Haster, Kommende udløb, Kunder at tage fat i, prognose, kvartalsmål) og PMC-arkets dashboard viser valutaen fra "Valuta for PMC-priser" (USD/DKK/Ikke bekræftet) med de samme beløb – aldrig "kr."; Kritisk-kortet nævner ikke PMC; aktivitetsloggen skriver antal rækker i Subscriptions-filen (Header/Line Level, xlsx/csv); Subscriptions-overblikket viser seneste import, og kvitteringen efter en import bliver stående; Flere serviceansvarlige uden kundekort siger, at kontrollen kræver kundekort fra QS | `python tests/smaa_256_test.py` · med server (tom database): `python tests/smaa_256_ui_test.py` · regression: `python tests/home_178_ui_test.py` · `python tests/fun_222_ui_test.py` · `python tests/flere_ansvarlige_235_test.py` · `python tests/flere_ansvarlige_235_ui_test.py` · `python tests/activity_test.py` |
+| KAM-pakkens valuta (#265): de tre PMC-kolonner i KAM-pakkens Excel (Overblik → EA-typer i koncernen · PMC-værdi, Udløbskalender · PMC-værdi (Adj. Opportunity), Data og EA-typefanerne · PMC Adj. Opportunity) har talformatet med valutaen fra "Valuta for PMC-priser" (USD/DKK/EUR; "Ikke bekræftet" = uden valuta; aldrig gemt = USD) – aldrig "kr."; samme beløb som rigtige tal (ingen omregning); faner og alle andre celler uændrede | `python tests/kam_valuta_265_test.py` · regression: `python tests/smaa_256_test.py` · med server (efter `ea_test.py`): `python tests/kam_ui_test.py` |
+| Slutkundevalg ved CCW-R-tilbudsimport (#272): antal linjer pr. End Customer Name = de linjer, der kommer med; "Alle slutkunder i koncernen <GU> (N linjer)" kun når alle linjer har samme End Customer GU (ID, ellers navn – fundet på overskriften) og der er mindst to slutkunder; serveren afviser forkert koncern, flere GU'er, manglende GU og navn + koncern på én gang; hver linje beholder sin slutkunde; kundefelt = GU-navnet, Price Protection = tidligste af topfelt og linjer (også når topfeltet er senere); valglisten = kun navne med importerbare linjer (antal > 0); flere GU'er = som før (v1.11.7); ny fil/nyt tilbud nulstiller valget | `python tests/slutkunder_272_test.py` · med server (tom database): `python tests/slutkunder_272_ui_test.py` · regression: `python tests/list_price_test.py` · `python tests/list_discount_test.py` · `python tests/quote_187_ui_test.py` |
+| Beregning HW Support (#291, v1.57.0): fanerne Beregning · Ciscos fane · Parameter, Ciscos fane uændret (værdier, typer, talformater, fletninger, bredder), overskrifter i række 1 med filter, de tre gule kolonner efter Extended Net Price som formler med linjens egen rabat, navngivet celle Uplift (10 %, 0–99 %), TEST-SW-24 = 30,00/33,33/2.000,00 og ved 5 % 31,58/1.894,74 (genberegnet med LibreOffice, når det findes), TEST-SW-8 = 40 md/133,33, pris 0 = 0, anden Price UOM = "kan ikke beregnes", kontrolsum 3.220,00, afvisninger (filtype, flere faner, overskrifter, kolonner – også manglende Extended Net Price, IB Assessment Number, ingen linjer); Ciscos dele byte for byte uændrede, formel med/uden beregnet værdi (henvisning, ingen 0-priser, genberegnet), datosystem 1904, kant og skjult række (review AFL-296-2), tomt `<numFmts count="0"/>`, præfikserede relationer/indholdstyper/alle XML-dele (review AFL-296-4), beregningskæden fjernet med/uden præfiks som selvlukkende og tomt par (review AFL-296-6); serveren: Se på EA-team-tilbud (ellers 403), 400 med besked, Se som, log uden kundedata, intet gemt; brugerfladen: menupunkt, Min menu, Hjælp, trækfelt (klik/Enter/mellemrum), tilstande, 375 px | `python tests/hwcalc_291_test.py` · med server (tom database): `python tests/hwcalc_291_ui_test.py` |
 | Faste datoer i testene (#203): `tests/fixed_today.py` (CRM_TEST_TODAY), kvartalsvalget på kvartalsskift, månedsskift og i skudår, subs_window_test og period_status_test på de kritiske dage, Min uge = nuværende + næste kvartal | `python tests/datoskift_203_test.py` |
 | Lokal login (#183, v1.40.0): hash, regler, startkoder, låsning, 1 t / 8 t, identitet fra session, "Se som …" kun visning, alle /api/-ruter kræver login, `tools/nulstil_admin.py`. Alle server- og browsertests logger ind via `tests/crm_login.py` (rigtige login-ruter, ingen genvej i programmet) | `python tests/auth_183_test.py` · med server (tom database): `python tests/auth_183_http_test.py` · `python tests/auth_183_ui_test.py` (skærmene: opsætning, login, startkode, Se som, udløb, Skift adgangskode, Login i Brugeradministration) |
 | Timekontrol-workflowet: højst én kommentar pr. mærkeperiode, alle sider, API-fejl giver fejlet kørsel (#139, review af PR #140) | `python tests/timekontrol_test.py` (kræver bash og jq; falsk `gh`, intet sendes til GitHub; ikke i suiten `ci`, fordi jq ikke findes på alle pc'er) |
@@ -714,12 +757,65 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   gamle instansnummer er væk, men låner den ikke, mens begge findes. En rettelse på den nye linje gemmes på linjen selv
   (`renewal_edits`); når den senere finder PMC-rækken via serienummeret, beholder den sin egen status/kommentar for sin
   nuværende periode, og rettelsen flyttes til PMC-rækken som programmets forrang (`renewal._handover`, efter `_roll`).
+- **Kobling på instans + serviceniveau (#257 del 1, ejerens beslutning 08-11-2026, i del 1 efter beslutningen 09-11-2026):**
+  reglen står kun i `level_link.pick`: blandt Ciscos linjer med rækkens instansnummer vælges den ene med samme serviceniveau,
+  ellers den ene med rækkens slutdato. Giver det ingen eller flere, eller har rækken intet serviceniveau, gælder den hidtidige
+  regel uændret (intet gættes). PMC: `renewal._pmc_binding` kobler rækken (`[D Item End Date]`, ellers udløbsdatoen); rækker uden
+  entydigt valg følger instansnummeret til de linjer, der ikke har fået en koblet række; en SIGNED-række, der lægges på en anden
+  linje (`renewal._next_pairs`, #204), er ingen kandidat. Servicetilstand følger den koblede række pr. linje
+  (`navstate.lookup_line`); `navstate.lookup` (pr. instans) er uændret for de øvrige moduler. QS: `qs.classify` returnerer
+  Cisco-linjens `line_key` (flere linjer kan have samme ident), og `qs.overlay` sætter kun `qs_id` på netop den linje; `match_ident`
+  gemmes som før med ident. #207 og #252 er uændrede.
+- **Ny kontrakt og sikkert periodeskift (#257 del 1 PR B, ejerens beslutning 2 på #255 og 09-11-2026):** `renewal._new_contract_pairs`
+  (i `_next_pairs`, også brugt af Datakontrol) parrer en række på en NY kontrakt med samme instans og type, der starter 1–30 dage
+  efter en aktuel linjes slutdato – kun entydigt: én aktuel linje (ikke SIGNED, minor, annulleret eller ældre periode på samme
+  kontrakt), ellers den med samme serviceniveau, ellers intet; flere rækker mod samme linje eller en linje med en næste periode på
+  samme kontrakt = intet. SIGNED → `cisco_next` 'start|slut|kontrakt' (Booket (Cisco), `renewal.cisco_next_contract`); ikke-SIGNED
+  (kræver samme serviceniveau) → et "superseded"-par som #204. Periodeskift (`_roll`) kun når den gamle periodes række er væk eller
+  parret (`renewal._old_period_present`, PMC- og egen-rettelse-sporet). Genskabelse (`renewal._restore_plan`/`_restore_write`):
+  historikposter (kilde program/pmc-ark) for netop én linjes nuværende periode, når fejlens årsag findes, føres tilbage i tomme
+  felter (status og kommentar hver for sig; PMC-rækken med periodens dato, forrang kun for 'program'); hændelsen `period_restored`
+  pr. felt, og en ident + periode genskabes kun én gang. Historikken slettes aldrig. "↺ Tidligere" (`prevTag` i `index.html`) viser
+  ikke en post for samme fornyelse som linjens nuværende periode.
+- **Ciscos egen kobling til en ny instans (#257 del 2, ejerens beslutning 3 på #253, svaret 09-11-2026 og designspec del 2):**
+  `renewal._renewed_pairs` (i `_next_pairs` efter del 1) kobler en gammel og en ny instans, når Ciscos "Renewed From Instance"
+  (på den nye) eller "Renewed To Instance" (på den gamle) peger på den anden, og ALT passer: netop én række pr. instans, ingen
+  anden række peger på samme, felterne modsiger ikke hinanden (flere numre = flertydigt), samme kontrakt, samme End Customer ID
+  og navn, ingen takeover-række ("Potential Takeover" = Yes, #261), og den nye starter dagen efter (`CISCO_LINK_GAP`). Ellers
+  intet (del 3). SIGNED → `cisco_next` 'start|slut||instans' (Booket (Cisco) · ny instans, `renewal.cisco_next_instance`; søgning
+  via `next_n`/søgeteksten); ikke SIGNED → "superseded"-par. Periodeskift (`renewal._link_shift`) gemmer den gamle periode under
+  den gamle instans (Booket (Cisco) med meta `renewed_to`, eller linjens egen status/kommentar) – kun når den gamle instans er væk
+  eller parret. Den nye linje får `cisco_from` ved dokumenteret kobling (`renewal._cisco_links`), og PMC-rækken for den gamle
+  instans følger via Ciscos kobling (`in_pmc='renewed'`) forud for serienummeret (#207); Servicetilstand følger #207 uændret.
+  Intet overføres til den nye periode. Datakontrol kalder `_pair_periods(..., links=False)` og er uændret.
+  Review AFL-293-2: alle henvisninger (også fra rækker, der ikke selv kan kobles) tælles før entydighedskontrollen; koblingen er
+  dokumenteret af forrige udgaves `cisco_next`/`cisco_from` eller historik med meta `renewed_to` (alle kilder); en parret gammel
+  række (fx EXPIRED) vises ikke igen, når koblingen er dokumenteret; Servicetilstand og reglen regnes af den PMC-række, linjen får
+  via Ciscos kobling. Overblikkets regelversion er `v16`, og en tabel uden `cisco_from`/`next_n` genbruges aldrig.
+  Review AFL-293-4: kun et GENNEMFØRT periodeskift tæller som dokumentation (`_link_shift`'s `shifted`, forrige udgaves
+  `cisco_from` eller historik med `renewed_to`) – forrige udgaves `cisco_next` alene er ikke nok. Opfylder skiftet ikke
+  periodereglen (fx ændret slutdato), gemmes intet, og den gamle linje bliver stående med sine værdier.
+- **Tommarkører (#252, ejerens beslutninger 05- og 06-11-2026):** "-", "--", "–" og "N/A" (uanset store/små bogstaver, efter
+  trimning) betyder et tomt felt i ALLE felter i PMC-arket og QS-filen (datoer, Debitor Nummer, KAM, Tilbuds nr., Status,
+  Kommentar, Line Cancelled …). Reglen står kun i `blanks.py` (`blanks.clean`/`clean_dict`); andre markører kræver ejerens
+  beslutning. Den bruges ved import (`pmc.import_pmc`/`pmc.save_import`, `qs.parse`) og når gemte værdier læses (gemte data
+  omskrives ikke): `statuses.classify` (status og tilbudsnr. – "-" giver ikke afledt "Tilbud sendt"), `debitors.clean_no`,
+  `renewal._rebuild`/`_offers`/`line_extras`, `navstate.load`, PMC-arket (visning, kolonnefiltre og fritekstsøgning via
+  SQL-funktionen `BLANK`, tal), `qs.iso`/`qs._clean` (overlay, QS-oversigt, QS-listen, linjeoplysninger, `kam_map`; `qs._existing`
+  regner opslagsnøglerne af de rensede felter, så en gemt linje med InstansId "-" genkendes – kun entydigt) og de gamle
+  PMC-læsere (KAM-pakke, EA Finder, Min side i PMC-tilstanden, kundeoverblik, PMC-assistenten). Overblikkets kontrolnøgle har
+  regelversion `v12` (fra #234: `v13`), så et overblik fra før reglen bygges om én gang. En tommarkør er en tom celle, så den sletter aldrig en gemt værdi (PMC-
+  arkets regel, `field_overrides`, QS' tom-celle-regel). Ægte ugyldige datoer giver fortsat fejl; mangler [D Item End Date],
+  bliver QS-linjen "slutdato mangler" (andre datoer bruges ikke). CCW-R er ikke omfattet. Nye læsere af PMC-/QS-felter skal
+  bruge `blanks.clean`.
 - PMC-arket udfases, når programmet overtager arbejdsgangen. Navision får sin egen import med klare feltregler og arver
   ikke PMC-reglerne for status og kommentar.
 - **Statuskategorier (v1.24.0):** Ikke behandlet / I gang / Booket / Fravalgt defineres kun i `statuses.py`. Ingen egne
   statuslister i andre moduler eller i brugerfladen. Booket (status) ≠ bookingomsætning; Fravalgt ≠ tabt omsætning.
   **v1.27.0:** kategorien findes med `statuses.classify()`: Servicetilstand (E) = Fravalgt vinder altid (også over
   Booket); tom status + tilbudsnr. giver afledt "Tilbud sendt" (I gang) uden at overskrive kildestatus.
+  **#234 (ejerens beslutning 03-11-2026):** "Ingen svar fra kunden" er Fravalgt (før: I gang) – kun i `statuses.py`; den gemte
+  statustekst bevares.
 - **Teams og rettigheder (v1.25.0):** defineres kun i `users.py` (funktioner, se/rette, teamenes forvalg). Nye
   handlinger, der ændrer data, skal have en rettighedskontrol på serveren (`ADMIN_POST`/`FUNC_POST` eller `need()` i
   `app.py`). Fra v1.40.0 (#183) kommer profilen kun fra login-sessionen (se "Lokal login" nedenfor); profilskifteren er fjernet.
@@ -828,6 +924,25 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   kommentarer, tilbud, kurve eller fravalg. Match kun på entydigt instansnummer (ellers serie + produkt) i samme
   fornyelse – aldrig kundenavn. QS må sætte serviceansvarlig (`qs.overlay` i `renewal.build`) og KAM (`qs.kam_map`);
   QS-tilbudsnr. er kun en reference; Servicetilstand: PMC-arket gælder i testfasen. Feltmapping: `QS_IMPORT.md`.
+  **QS-grupper (#253 + #254, regler R1–R7 og designspec godkendt 06-11-2026):** rækker med samme enhed og [D Item End
+  Date] (uændret nøgle, datoer som datoer) er en ens gentagelse (én linje), en Architecture-opdeling (kun felterne i
+  `qs.SPLIT_VARY` er forskellige, ingen tom Architecture, tal kan læses → én samlet linje med summen af Quantity
+  og [Adjusted Opportunity] i eksakte decimaltal med egen præcision – tal med flere end `qs.NUM_DIGITS` (30) cifre før eller
+  efter kommaet giver en konflikt med årsag, aldrig en fejl, der afbryder filen; delrækkerne gemmes i `qs_line_parts`, kun
+  tilføjelse) eller en konflikt
+  (gemmes ikke, vises med feltforskelle). `qs.groups` er den eneste regel og bruges af forhåndsvisning, "Vis 25 grupper
+  mere" (`/api/qs/groups`, kun administrator, kun læsning) og Gem. Summen regnes kun af den nyeste fil (R5). Den gemte
+  forhåndsvisning har beregningsmarkøren `qs.CALC`; en forhåndsvisning uden den eller med en anden (fra en ældre udgave) afvises
+  ved Gem (409) og "Vis flere" (410) – tæl `CALC` op, når en regel ændres, der kan give andre tal (review AFL-268-5). Sum = 1 er
+  ingen kontrol; ingen sum på tværs af PYRR/FYRR; match mod Cisco og #214 Valg A er uændrede.
+  **v1.55.2 (ejerens beslutning 08-11-2026, ændrer R2.2):** samme Architecture må stå flere gange i en opdeling, og OTRR Adjusted
+  Renewed (`otrr_adjusted`, i `qs.SPLIT_VARY`) må være forskellig. OTRR lægges ikke sammen: den samlede linje får en tom værdi
+  (`qs.SPLIT_KEEP`; en tom værdi overskriver intet gemt), og hver delrække beholder sin i `qs_line_parts.otrr_adjusted` (kolonnen
+  tilføjes i `qs._setup`, kun tilføjelse). Alle andre forskellige felter = konflikt som før. `qs.CALC` = `qs-groups-5`.
+  **QS-listen (#253 PR 2, designspec afsnit 8–9):** en samlet linje = delrækker fra linjens seneste import (`qs_line_parts` med
+  `import_id = last_import`); kolonnen `parts` (1 for en almindelig linje) og Architecture = `qs.SPLIT_LABEL` ("Opdelt på flere")
+  regnes i `qs._list_build`. Delrækkerne vises kun via `qs.line_parts`/`GET /api/qs/parts` (se-ret til Fornyelsesoverblikket,
+  skrivebeskyttet). Tidligere importers delrækker er kun sporbarhed. Nøgletallene og matchtilstanden er uændrede.
   **v1.44.0 (#185):** `Debitor Nummer` gemmes som særskilt QS-kildefelt (`debitor_no`) – kræves ikke, bruges aldrig til
   match eller kundekobling. Et nyt felt i `qs.HEADERS` tilføjes en eksisterende database i `qs._setup` (`ALTER TABLE … ADD
   COLUMN`, kun tilføjelse); en tom celle sletter aldrig en gemt værdi.
@@ -873,6 +988,30 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   `list_price` (kolonne, antal med pris, ulæselige) og `version`, så siden kan sige det, når listeprisen mangler.
   Formatvalg i `parse_xlsx`: EA-fil kun ved EA-oplysninger øverst (`_is_ea_file`); ellers CCW-R, når række 27 passer
   (`_is_ccwr_quote`) – også med "End Customer GU Name". `list_price` returnerer altid et decimaltal uden eksponent.
+- **Slutkunde ved import af en CCW-R-tilbudsfil (#272, ejerens beslutning 06-11-2026):** udvider reglen fra v1.11.7 (ét
+  tilbud = én valgt End Customer Name). Har alle linjer i filen samme End Customer GU (`End Customer GU ID`, ellers `End
+  Customer GU Name`, fundet på overskriften), og er der mindst to slutkunder, kan man også vælge "Alle slutkunder i koncernen";
+  så kommer alle linjer med, og hver linje beholder sin egen `end_customer`. Mangler GU på én linje, eller er der flere GU'er,
+  gælder v1.11.7 uændret. Reglen står kun i `app._customer_info` (antal pr. navn og fælles koncern, `QuoteLines.customer_info`)
+  og `app.import_scope` (`/api/import` med `X-End-Customer` eller `X-End-Customer-Group`; serveren kontrollerer koncernen). Antallet
+  ved hvert navn er de linjer, der kommer med ved det valg, og valglisten bygger på de samme importerbare linjer (AFL-273-2:
+  et navn, der kun står på rækker med antal 0, tilbydes ikke). Price Protection ved koncernvalget er den tidligste af topfeltet
+  og alle linjernes datoer (`price_protection_group`); ved én slutkunde er datovalget uændret. Tilbud fra gentegningskladde har
+  sit eget slutkundevalg (uændret).
+  Beregning, gem, eksport, booking og kobling er uændrede.
+- **Beregning HW Support (#291, v1.57.0, ejerens beslutninger 09–10-11-2026, designspec issuecomment-6740950122):** defineres i
+  `hwcalc.py` (ingen tabeller) og ruten `/api/hwcalc/xlsx` (POST med filen, Se på EA-team-tilbud; i `VIEW_POST_OK`/`VIEW_OK`, fordi
+  eksport er visning). Ciscos rå IB Assessment-fil (én fane) læses med standardbiblioteket; overskriftsrækken genkendes på mindst tre af
+  beregningens kendte overskrifter (`hwcalc.KNOWN`), så en manglende påkrævet kolonne – også Extended Net Price – nævnes ved navn, og IB
+  Assessment Number findes på navn. Den nye Excel-fil bygges OVEN PÅ Ciscos egen pakke (review AFL-296-2): Ciscos dele kopieres byte for
+  byte (fanen – kun uden "valgt fane" –, delte tekster, billeder, datosystemet date1904), og kun workbook.xml (faneliste, navnene `Uplift`
+  og filteret, `fullCalcOnLoad`), styles.xml (nye formater SIDST), relationer og indholdstyper ændres; calcChain.xml udelades. Fanerne er
+  Beregning · Ciscos fane · Parameter. Beregning har Ciscos celler med samme værdi, type og celleformat (tekst skrevet i cellen); en
+  formelcelle hos Cisco bliver en henvisning til netop den celle, og mangler en indgangscelle en beregnet værdi, gemmes intet tal (aldrig
+  et tavst 0). De tre kolonner efter Extended Net Price er rigtige Excel-formler, der henviser til den navngivne celle `Uplift`
+  (Parameter!B3, 0–99 %). Formlernes regel står kun i
+  `hwcalc.build` (og `hwcalc.line_values` for de mellemlagrede værdier og antallet "kan ikke beregnes"). Intet gemmes i databasen –
+  kun hændelsen `export` uden kundedata. EA-tilbuddets `calculate` og `parse_ea` er uændrede. Filen er intern (kostpriser, #89).
 - **B1-design og fælles byggeklodser (#146, v1.39.3):** skærme i B1-stil bruger de fælles byggeklodser i `index.html`
   (CSS-klasserne `crm-*` og `window.CRM_UI`: faner, kort, kolonnevalg, handlingsbjælke, "x dage", statusmærker, tilstande
   og oplæsning) – ingen egne kopier pr. skærm. Statusfarver kun fra `.status--*` i `assets/atea-tokens.css`. Visningsvalg
@@ -1118,7 +1257,10 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   valg af Line Category) bruger samme funktioner og standser ikke importen. Fanen Data og import vises for alle med Se-adgang
   til Fornyelsesoverblik eller Subscriptions; uden administrator kun kassen Datakontrol (`#dkBlock`, `data-dk`) – importruterne
   er uændret kun for administrator. Brugerfladen: scriptet `#208` sidst i `index.html`. Kontrol 5 er ikke bygget.
-- **Kundematch (#230, v1.50.0, ejerens beslutning 1–4 og designspec 03-11-2026):** defineres i `debitors.py` (tabellerne
+- **Kundematch (#230, v1.50.0, ejerens beslutning 1–4 og designspec 03-11-2026) – AFLØST af #295 (krav 6, 21):** QS-importen træffer
+  ikke længere beslutninger (`debitors.apply_import` kaldes ikke), og ruterne `/api/kundematch/decide` og `/api/kundematch/card` svarer 410.
+  Tabellerne og de gemte afgørelser bevares uændrede og bruges kun af opgraderingen (`kundekort.upgrade`). Kassen Kundematch afløses af
+  Kundestruktur i PR A2. Teksten nedenfor er historik: defineres i `debitors.py` (tabellerne
   `cust_debitors`, `cust_name_aliases`, `cust_match_decisions` og `kundematch_meta`; kun tilføjelse – en fjernet kobling eller et
   fortrudt valg markeres med tid og person, triggere forhindrer sletning) og ruterne `/api/kundematch` (GET, Se på Kundekartotek),
   `/api/kundematch/decide` og `/api/kundematch/card` (POST, `FUNC_POST` → Koncernstruktur rette). Kundekortet = koncernen/den
@@ -1131,7 +1273,25 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   (`previous`), medmindre det præcis er en ANDEN kundes navn (kø). Navnelighed (`debitors.core`/`close`) giver kun forslag. QS-linjer
   kobles fortsat kun til Cisco på instans/serie (#66/#185). Et alias kobler kun et navn, der ellers ville stå under "Ikke koblet".
   Brugerfladen: scriptet `#km-230-js` sidst i `index.html` (`window.crmKmLoad`, `window.kcKm`) og kassen `#kmBlock` (`data-km`).
-- **Ansvarlig på tværs af Cisco-konti (#228, v1.51.0, ejerens beslutninger 03-11-2026 – beslutning 5, 6 og 6b):** rækkefølgen for
+  **Kundekortets navn (#259, ejerens beslutning 8 af 06-11-2026) – AFLØST af #295 (krav 5 og 14):** kortet hedder den øverste debitors
+  navn; Look-Up Customer Name er kun en oplysning og et forslag. Historik: kortets visningsnavn
+  (`debitors.display_name`, `g['display']`) er hoveddebitorens Look-Up Customer Name fra QS (`cust_debitors.lookup_name`, kolonnen tilføjes
+  i `debitors._setup`), når det er udfyldt – ellers hoveddebitorens Debitor Navn som før. Feltet læses på kolonnenavnet; tommarkører er tomme
+  (#252), og en tom celle sletter aldrig et gemt navn. Det er KUN visning: Look-Up Customer Name bruges aldrig i `debitors.analyze`/`Cards`,
+  `debitors.account_cards` (#228) eller koncernens alias-kobling og bliver aldrig et alias. Debitor Navn gemmes som visningsalias (kilde
+  `debitor`, "Debitor Navn (QS)", kun tilføjelse); navnereglerne bruger fortsat Debitor Navn fra debitorkoblingen som i dag og ignorerer
+  visningsaliaset (`debitors.match_aliases`). Et nyt Look-Up Customer Name sættes kun ved QS-import (`apply_import`, samme transaktion) for en
+  sikkert koblet debitor, der ikke står i Kundematch, og ved en afgørelse (Knyt/Opret – kun hvis kortet ikke allerede har et gemt navn);
+  det logges som `debitor_display_renamed`. Ved import tæller KUN de udfyldte celler i selve filen – alle rækker før grupperingen, også en konfliktgruppe, der ikke gemmes
+  (`debitors.file_lookups(records)`, review AFL-277-4) – ikke
+  et gammelt navn, som en QS-linje har bevaret ved en tom celle (review af PR #277). Står der flere forskellige navne for samme debitor i
+  filen, ændres intet. Forhåndsvisningens tal `display` (eksisterende kort, der får nyt
+  visningsnavn fra Look-Up Customer Name) regnes med samme funktion som ved gem (`qs.CALC` = `qs-groups-4`). Kortets nøgle, kontakter, noter,
+  koblinger og #229's regler flyttes aldrig.
+- **Ansvarlig på tværs af Cisco-konti (#228, v1.51.0, ejerens beslutninger 03-11-2026 – beslutning 5, 6 og 6b) – AFLØST af #295 (E5):**
+  rækkefølgen står nu i `kundekort.derive` (se #295 nedenfor). Rettelse af teksten herunder: QS' ansvarlige overskriver PMC-arkets
+  (`qs.overlay` kører efter PMC-arket), så QS går forud for PMC-arket – ikke omvendt. Uafgjort-reglen (`card_owner`) gælder uændret for
+  "samme debitor". Historik: rækkefølgen for
   ansvarlig i `renewal._rebuild` er PMC-arket → QS → samme Cisco-konto → **samme kunde (andre Cisco-konti)** → samme koncern →
   Kundekartotek → tilbud. Kunden findes kun i `debitors.account_cards`: kontoens debitornummer (linjer sikkert matchet til QS på
   instans/serie, `qs_id`) på et kundekort, eller kontonavnet er præcis et af kortets navne (Debitor Navn eller aktivt alias, uden
@@ -1148,7 +1308,12 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   stadig lige eller en startdato mangler → tom, og "samme koncern" bruges så heller ikke (Kundekartoteket og tilbuddet gælder som
   før). Kun linjer uden ansvarlig udfyldes. Kilden hedder `renewal.SRC_SAME_CUSTOMER` ("Samme kunde (andre Cisco-konti)").
   Intet gemmes; overblikket bygges om, når debitornumre eller aliaser ændres (`kundematch_meta` i `renewal._fingerprint`).
-- **Ret serviceansvarlig (#229, v1.52.0, ejerens beslutning 7 og 8 af 03-11-2026, valg A og designspec 04-11-2026):**
+- **Ret serviceansvarlig (#229, v1.52.0, ejerens beslutning 7 og 8 af 03-11-2026, valg A og designspec 04-11-2026; #295 E3):**
+  **#295 (E3):** områderne er nu "Hele koncernen" (scope `koncern`, nøgle = den øverste debitor – også debitorer, der lægges ind senere),
+  "Kun debitor" (scope `debitor`, nøgle = debitorens række) og Cisco-kontoen for linjer uden debitor (scope `account`, valg A). Rækkefølge:
+  Kun debitor → Hele koncernen → Cisco-konto (`owner_rules.effective_for`). `owner_rules.plan` tager `rid` (eller `customer_id`), `scope` og
+  `debitor`. En kontoregel, der gælder for linjer i området, vises og fjernes med "Brug automatisk" (AFL-247-2). Gamle kortregler (`card`)
+  er omsat/ophørt ved opgraderingen og bruges ikke. Kunden nedenfor = koncernen (`renewal_rows.card_key`). Historik:
   defineres i `owner_rules.py` (tabellen `owner_rules`, kun tilføjelse: en ændring eller fjernelse markerer den gamle regel
   `removed_at`/`removed_by`; en trigger forhindrer sletning) og ruterne `/api/renewal/owner/preview` og `/api/renewal/owner/save`
   (POST, `FUNC_POST` → Se og rette på Fornyelsesoverblik; spærret under "Se som …"). En manuel ansvarlig er en REGEL for kunden –
@@ -1164,6 +1329,60 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   og Subscriptions røres ikke. Hver rettelse og fjernelse logges (`owner_rule_set`/`owner_rule_removed`, entity `customer`) med
   tidligere og ny ansvarlig og antal linjer. Brugerfladen: `ownerCell` i Fornyelsesoverblikket og scriptet `#ow-229-js` sidst i
   `index.html` (`window.crmOwner.open`) – den ene fælles rettefunktion, som #244 og #235 skal genbruge.
+- **Flere serviceansvarlige (#235, v1.53.0, ejerens beslutninger 04-11-2026, designspec issuecomment-6641808414; #295 E3: tæller pr.
+  koncern – `card_key` er den øverste debitor, linjer uden debitor indgår ikke):** defineres
+  i `flere_ansvarlige.py` (ingen tabeller) og ruten `/api/flere-ansvarlige` (GET, Se på Fornyelsesoverblik; `can_edit` = Se og
+  rette og ikke "Se som …"). Kun aflæsning på en skrivebeskyttet forbindelse af det senest byggede overblik (GET-ruten bygger
+  aldrig overblikket; er det ældre end seneste import, vises en note som i Kundematch). Grundlaget er alle kundens aktuelle
+  Service- og Licenslinjer i `renewal_rows` (`src='cisco'`, også minor, EA, fravalgte og udløb mere end 12 måneder fremme) – ikke
+  Subscriptions og ikke periodehistorik. Kunden = kundekortet i `renewal_rows.card_key` (#228/#229); konti uden sikker kobling
+  indgår ikke. En kunde vises ved mindst to forskellige navngivne ansvarlige; linjer uden ansvarlig vises særskilt og tæller
+  aldrig som en ekstra. Mærkets tal = antal kunder i listen. Rettelse kun med `window.crmOwner.open` (#229, tilvalget `doneText`
+  giver kassens egen besked og fokus). Brugerfladen: kassen `#msBlock` (`data-ms`) lige under Kundematch og scriptet `#ms-235-js`
+  sidst i `index.html`; "Vis i Fornyelsesoverblik" bruger `window.rnGoCustomers` (kolonnefilteret Kunde = kundens kontonavne).
+- **Kundekort på Navision-debitorer (#295, v1.58.0, ejerens krav 1–30 og E1–E9 af 10-11-2026, designet godkendt 10-11-2026 kl. 14:18;
+  PR A1 = model, import og opgradering):** defineres i `kundekort.py` (tabellerne `kk_debitors`, `kk_links`, `kk_rejects`, `kk_acc_places`,
+  `kk_sub_links`, `kk_upgrade`, `kk_upgrade_owners` og `kk_meta`; alle kun tilføjelse – triggere forhindrer sletning, en fjernet kobling
+  markeres med tid, person og handling). Navision-debitoren er grundstenen: ét debitornummer = én kunde; koncernen = den øverste debitor;
+  præcis to niveauer (`State.top`/`State.head`). QS-importen træffer INGEN beslutninger (krav 6): `kundekort.register_import` (i
+  `qs.confirm`, samme transaktion) registrerer kun Debitor Navn, Look-Up Customer Name, KoncernRelation og Spærret pr. debitor
+  (`qs.HEADERS` `koncern_rel`/`blocked`, ikke krævet – krav 24); forhåndsvisningens tal (`kundekort.import_plan`) = tallene efter gem.
+  Teamets handlinger (`kundekort.act`, `/api/kundekort/act`, ret Koncernstruktur i `FUNC_POST`, spærret under "Se som …"): Læg under
+  (debitorerne under følger med), Læg sammen (kun samme koncern), Del op, Løsn, Flyt, Læg alle under (kun Navision-forslag, én koncern),
+  Ikke samme koncern/fortryd, Placér Cisco-konto (E7), Placér/Knyt aftale (E4) og Fortryd (`undo` på handlingens `op`; afvises med 409, hvis
+  noget er ændret siden – også når fortrydelsen ville give en ugyldig struktur, fx en ring eller tre niveauer, fordi en anden debitor siden
+  er lagt under den løsnede; hele strukturen kontrolleres med `kundekort._structure_faults` før gem, review AFL-298-2). Én hændelse pr. debitor/konto/aftale (`kk_*` i `activity.CATALOG`). Forslag (`kundekort.suggestions`) ændrer
+  intet; Ciscos GU/konti, adresse, Party ID og Party Name giver aldrig et forslag om placering af en debitor (krav 8, E1). Spærret, mulig
+  dublet og fejl i koncernrelationen er kun oplysninger. En linjes debitor (`kundekort.line_debitors`, E7): QS-linjens Debitor Nummer vinder
+  altid; ellers Cisco-kontoens placering (også nye linjer); `renewal_rows.deb_no/deb_src/card_key`. Rækkefølgen for ansvarlig (E5) står kun
+  i `kundekort.derive`: fast regel (#229) → QS → PMC-arket → samme Cisco-konto → samme debitor → samme Navision-koncern → Kundekartotek
+  (den øverste debitors ansvarlige, `cust_groups` 'DEB:<nr>') → tilbud. Uafgjort i trin 5 springer trin 6 over; GU bruges ikke. Samme
+  funktion giver "n linjer får en anden ansvarlig" (`kundekort.owner_impact`) i forhåndsvisningen (`/api/kundekort/preview`). Kontakter,
+  noter og ansvarlig hører til debitoren (E2: `customer_contacts.debitor_no`, `cust_groups` 'DEB:<nr>'). Subscriptions (E4, `kundekort.subs`):
+  automatisk kun, når alle aftalens Cisco-kontos linjer med debitor ligger i én koncern – ellers "uden sikker kunde" med forslag; Knyt til
+  debitor er altid teamets valg. Opgraderingen (`kundekort.upgrade`, én gang ved opstart, E2/E3, krav 21): gamle kort med debitornumre →
+  øvrige debitorer "lagt under" hoveddebitoren (kilde `kundematch`), kortets ansvarlige/note/kontakter → hoveddebitoren, kortregel → "Hele
+  koncernen" med samme person, øvrige kortregler ophører (markeres, slettes aldrig), #228's "Knyt til" → kontoens placering; gamle kort
+  uden debitornummer vises ikke. Antallet af linjer med anden ansvarlig efter opgraderingen kan aflæses (`upgrade_owner_changes`). Kilden
+  til Navision-felterne (`kk_debitors.src`) kan skiftes senere uden at ændre struktur eller valg (krav 23). Afsnit B (hovedkontrakt) er ikke
+  bygget. Brugerfladen for kundekortet kommer i PR A2; Min uge, kolonner og kladde i PR A3.
+- **Uden serviceansvarlig (#244, ejerens krav og designspec 04-11-2026):** kortet `noowner` på Min uge (`users.LAYOUT_CARDS`, fuld
+  bredde umiddelbart efter Kvartalets fremdrift, vist som standard) tæller kun med de eksisterende regler: Service og Licenser pr. linje =
+  `renewal.NOOWNER_SQL` (`VIEWS['noowner']`: hovedlinjer fra Cisco med `period_status.LINE_RULES` + uden slutdato og tom udledt ansvarlig
+  `renewal_rows.owner` efter #228/#229); Subscriptions pr. aftale = `subscriptions.NOOWNER_ARGS` (Ansvarlig "Ikke tildelt", alle datoer,
+  alle fire statusser). `renewal.noowner_counts`/`subscriptions.noowner_counts` regner tallene med præcis listens afgrænsning for begge valg
+  af "Medtag udløbne" (`nexp=1` = udløb i dag eller senere + poster uden dato), så tal og klikliste altid er ens. Samme tal under Mine og
+  Teamets tal; kilder uden Se-adgang sendes ikke. "Mangler ansvarlig" (Skal rettes) er samme regel i 12-månedersvinduet. Kun visning:
+  ingen automatisk tildeling; teamet retter med #229 og Subscriptions' rettefunktion. Brugerfladen: `noOwner` og `goSubsNo` i Min uges
+  script, landingen genbruger #222 del 4 (`n222go`, `n222Bar`) med `S.n222.noowner`.
+- **Do Not Renew (#258, ejerens beslutning 4 på #255 og tillægget 08-11-2026):** en Service-/Licenslinje, som Cisco har markeret
+  "Do Not Renew" i "Reason for ineligibility", tæller ikke i grundlaget. Genkendes kun på Ciscos tekst (`recon.inelig_kind`):
+  "Do Not Renew" + CXEA/Enterprise Agreement/EA → reglen `ea` (Under EA); "Do Not Renew" + SBP → reglen `viasub` (Fornyes via
+  subscription, Sub-ID'erne fra teksten). En L0SPT-række med Related Subscription ID → `viasub` (`recon.via_sub`). Reglen gælder
+  pr. linje i `recon.classify` – en anden kontrakt på samme enhed tæller som før. `viasub` står hverken i `recon.COUNTS` eller
+  `period_status.LINE_RULES`, så alle tal følger. Sub-ID'erne står i `renewal_rows.via_sub` ('-' = ikke læseligt) og i søgeteksten.
+  Status, kommentar, historik og bookinger røres ikke. Brugerfladen er scriptet `#dnr-258-js` sidst i `index.html` (`window.crmDnr`);
+  "Vis aftalen" kræver Se på Subscriptions. Datakontrol (Ciscos rene data, #174/#208) er uændret.
 - Ciscos data (CCW-R) er hoveddata. PMC-arket er en overgangskilde, indtil programmet bliver master.
 - Programmet lytter kun på 127.0.0.1 og bruger en nøgle pr. opstart (`X-CRM-Token`). Svæk ikke denne beskyttelse.
 - Brugerrettede tekster er på dansk.

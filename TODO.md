@@ -32,6 +32,104 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Ciscos egen kobling til en ny instans – #257 del 2 (ejerens beslutning 3 på #253 og svaret 09-11-2026)
+
+- **Beslutninger:** beslutning 3 (#253 issuecomment-6672009867), AFL-I253-6 afsnit 1–3, svaret på afsnit 7 (#257
+  issuecomment-6745480035: Booket (Cisco) · ny instans), designspec del 2 (issuecomment-6745997077) og godkendelsen inkl.
+  afsnit 8 (issuecomment-6746685022: Servicetilstand følger #207 uændret). Udviklingsstart 09-11-2026 (issuecomment-6748994629).
+- **Bygget:** `renewal._renewed_pairs` (kaldt af `_next_pairs` efter del 1): automatisk kun når alt passer – begge instanser har
+  netop én række, ingen anden række peger på samme gamle/nye, felterne modsiger ikke hinanden, samme kontrakt, samme End Customer
+  ID og navn, ingen takeover-række, og den nye starter dagen efter. SIGNED → `cisco_next` 'start|slut||instans'
+  (`renewal.cisco_next_instance`); ikke SIGNED → et "superseded"-par. Periodeskift under den gamle instans (`renewal._link_shift`:
+  Booket (Cisco) med meta `renewed_to`, eller linjens egen status/kommentar for den gamle periode). Den nye linje får `cisco_from`,
+  når koblingen er dokumenteret (`renewal._cisco_links`) og den gamle instans ikke selv er en linje; PMC-rækken følger via Ciscos
+  kobling (`in_pmc='renewed'`) forud for serienummeret. Søgning: `next_n` og søgeteksten. Linjeoplysninger:
+  `/api/renewal/cisco-link`. Datakontrol bruger parringen uden del 2 (`_pair_periods(..., links=False)`).
+- **Maskeret kunde-ID:** der findes endnu ingen regel for at genkende et maskeret ID (#261). Del 2 kræver derfor samme End Customer
+  ID **og** navn, udfyldt kontrakt og SIGNED, og afviser rækker med "Potential Takeover" = Yes. Takeover-rækker (uden kontrakt og
+  status) kan dermed ikke kobles.
+- **Review AFL-293-2 (rettet):** opgradering (regelversion v16 + skemakontrol), dokumenteret kobling bevares uanset hvordan den
+  gamle periode endte, den gamle EXPIRED-række vises ikke igen, Servicetilstand følger PMC-rækken via Ciscos kobling, og
+  konkurrerende henvisninger forhindrer koblingen.
+- **Review AFL-293-4 (rettet):** den gamle linje fjernes kun, når periodeskiftet er gennemført efter periodereglen. Ved ændret
+  slutdato gemmes intet, og den gamle linje bliver stående med status, kommentar og PMC-række (ingen ny perioderegel).
+- **Ikke bygget:** forslag med bekræftelse, afvisning og fortryd (del 3), forsvundne linjer (#260) og delt ident (se nedenfor).
+
+## Booket (Cisco) på ny kontrakt, sikkert periodeskift og genskabelse – #257 del 1 PR B (ejerens beslutning 2 på #255)
+
+- **Beslutninger:** beslutning 2 på #255 (05–06-11-2026); kun entydig parring (#257 issuecomment-6735021221); ny værdi bliver
+  stående ved genskabelse (issuecomment-6735042112); testkrav AFL-I257-5 (genimport af identisk fil, co-term < 12 mdr.).
+- **Bygget:** `renewal._new_contract_pairs` (kaldt af `_next_pairs`): én aktuel linje, ellers samme serviceniveau, ellers intet;
+  flere rækker mod samme linje = intet. `cisco_next` = 'start|slut|kontrakt' ved ny kontrakt (`renewal.cisco_next_contract`).
+  `renewal._old_period_present` (krav 2) i både PMC- og egen-rettelse-sporet. `renewal._restore_plan`/`_restore_write` (krav 3)
+  med hændelsen `period_restored`; kun når fejlens årsag findes (en anden, ikke-parret række med senere periode, eller en nu
+  parret SIGNED-række på ny kontrakt). Datakontrol bruger samme parring (med serviceniveau).
+- **Delt ident (undersøgt efter AFL-I257-4):** `history.ident` = instansnummeret, så to samtidige kontrakter på samme instans deler
+  `renewal_edits` og `period_history`. Parringen bruger ikke ident (kontrakt, instans, serviceniveau). Periodeskiftet tjekker nu
+  den anden rækkes periode (krav 2), og genskabelsen kræver netop én linje med periodens dato. Tilbage står: uden PMC-række deler
+  to samtidige kontrakter én egen rettelse (status/kommentar) – en rettelse på den ene vises også på den anden, når periodernes
+  datoer ligger inden for 30 dage. Det er uændret fra før #257 og kræver en ny regel (nøgle pr. linje) – ikke bygget.
+
+## Kobling af PMC-/QS-rækker på instans + serviceniveau (+ slutdato) – #257 del 1 (ejerens beslutning 08-11-2026)
+
+- **Beslutning 08-11-2026 (issuecomment-6726693411):** en PMC-/QS-række kobles til den Cisco-linje med samme instansnummer og
+  serviceniveau; er der flere, bruges slutdatoen; stadig flere eller ingen = usikker (som i dag) – intet gættes. Uden serviceniveau
+  gælder den hidtidige regel. #207 og #252 uændret. **09-11-2026:** reglen ligger i #257 del 1 (v1.55.3, PR A).
+- **Bygget (PR A):** reglen står kun i `level_link.pick` og bruges af `renewal._pmc_binding` (PMC-koblingen og Servicetilstand pr.
+  linje via `navstate.lookup_line`) og `qs.classify` (QS-matchet peger på Cisco-linjens `line_key`). En SIGNED-række, der lægges på
+  en anden linje (#204, `renewal._next_pairs`), kan ikke få PMC-rækken. Regelversion `v15`, `qs.CALC` = `qs-groups-6`.
+- **Tolkning af "usikker (som i dag)":** giver reglen intet entydigt valg, bruges præcis den hidtidige regel – PMC-rækken følger
+  instansnummeret til de linjer, der ikke har fået en koblet række (Datakontrol 3 viser det), og QS er matchet ved én Cisco-linje og
+  "Kræver afklaring" ved flere. Dermed mister ingen linje en kobling, den har i dag.
+- **Ikke ændret (instansniveau som før):** `navstate.lookup` i Find enhed, KAM-pakken, EA Finder og QS' sammenligning af
+  Servicetilstand; `qs.line_info`/`qs.kam_map` slår stadig op på ident.
+
+## Do Not Renew: EA-migrerede, SBP og L0SPT tæller ikke som fornyelser – #258 (ejerens beslutning 4 på #255 og 08-11-2026)
+
+- **Beslutning 4 (05–06-11-2026):** linjer, som Cisco har markeret "Do Not Renew" i "Reason for ineligibility", fordi de er flyttet
+  til en EA (fx CXEA-TOV) eller fornyes via en subscription (SBP, "brug Subscription ID Sub…"), tæller ikke længere i grundlaget,
+  men kan stadig findes ved søgning. **Tillæg 08-11-2026:** L0SPT-rækker med Related Subscription ID behandles som SBP; den
+  klassiske kontrakt på samme enhed tæller som før; L0SPT uden Related Subscription ID er uændret.
+- **Design:** AFL-I258-2 godkendt 08-11-2026 inkl. "Vis aftalen" (kun med adgang til Subscriptions).
+- **Bygget i v1.55.3:** reglen pr. linje i `recon.classify` (`recon.inelig_kind`, `recon.via_sub`; nye regel `viasub` uden for
+  `period_status.LINE_RULES` og `recon.COUNTS`), Sub-ID'erne i `renewal_rows.via_sub`, regelversion `v14`. Kun Ciscos tekst – "Do
+  Not Renew" alene, "SBP" uden "Do Not Renew" og "Migrated to EA" uden "Do Not Renew" genkendes ikke.
+- **Ikke afklaret (forelagt i PR'en):** en SBP-/L0SPT-linje tæller ikke, også når den nævnte aftale ikke findes i de importerede
+  Subscriptions-data. Mærkerne står i kolonnerne Mærker og Statuskategori, som ikke er standardkolonner (#158).
+- **Version:** v1.55.3, udviklingsstart godkendt af ejeren 09-11-2026 (AFL-I258-3). Merge, ZIP og udgivelse kræver ejerens
+  særskilte godkendelse.
+
+## QS-filen: Architecture-opdelinger med samme Architecture flere gange – #253 (ejerens beslutning 08-11-2026)
+
+- **Baggrund:** i en rigtig QS-fil blev ingen opdelinger lagt sammen. 198 grupper fordelte én enhed, men samme Architecture stod
+  to gange (og i nogle PYRR-grupper var OTRR Adjusted Renewed forskellig, afrundet pr. række). 19 grupper var rigtige dubletter.
+- **Beslutning (ændrer R2.2):** en gruppe er en Architecture-opdeling, også når samme Architecture står flere gange. OTRR
+  Adjusted Renewed må være forskellig; den lægges ikke sammen og står kun på delrækkerne. Alt andet er uændret: et andet felt
+  forskelligt = konflikt, tom Architecture/ulæseligt tal = konflikt, og R3 gælder (Quantity = 1 er ingen kontrol).
+- **Bygget i v1.55.2:** `qs.SPLIT_VARY`/`qs.SPLIT_KEEP`, delrækkernes OTRR i `qs_line_parts.otrr_adjusted` (kun tilføjelse),
+  beregningsmarkøren `qs-groups-5`. Genimport af samme fil tager de tidligere konfliktgrupper med (R5).
+- **Version:** v1.55.2, godkendt af ejeren 08-11-2026 (#255). Merge, ZIP og udgivelse kræver ejerens særskilte godkendelse.
+
+## "Ingen svar fra kunden" tæller som Fravalgt – #234 (ejerens beslutning 03-11-2026)
+
+- **Beslutning:** "Ingen svar fra kunden" flyttes fra I gang til Fravalgt i den fælles statusdefinition (`statuses.py`). Erstatter
+  mappingen for netop denne status i #18. Statusteksten, kommentarer og historik bevares; kun kategorien er ændret.
+- **Virkning:** gælder straks for eksisterende linjer og tidligere perioder. Linjerne tæller som Fravalgt og færdigbehandlet, bliver
+  i grundlaget (formlen er uændret) og vinder over Booket (Cisco) (#204). Overblikket bygges om én gang (regelversion v13).
+- **Følger af den fælles definition:** statussen står nu også blandt fravalgsårsagerne (sidst i listen), og et tilbud kan ikke bookes
+  for en tilvalgt linje med denne status, før status er rettet – som for de andre Fravalgt-statusser.
+- **Udviklingsstart:** godkendt af ejeren 08-11-2026. Version v1.55.1 (ejerens ja 04-11 og 07-11-2026).
+
+## Slutkundevalg ved CCW-R-tilbudsimport – #272 (ejerens beslutning 06-11-2026)
+
+- **Fejlen:** en CCW-R-tilbudsfil med linjer for flere selskaber i samme koncern (samme End Customer GU, flere End Customer
+  Name) gav kun linjerne for ét navn i tilbuddet. Det korteste navn stod øverst i listen og lignede hele kunden. Ikke en fejl i
+  Atea Premium.
+- **Beslutning (kl. 13:51):** valget "Alle slutkunder i koncernen <GU> (N linjer)", når alle linjer har samme GU, og antal linjer
+  ved hvert navn. Mangler GU, eller er der flere GU'er, gælder reglen fra v1.11.7 (én slutkunde pr. tilbud) uændret.
+- **Ikke med:** tilbud fra gentegningskladde (eget slutkundevalg), Navision-debitor pr. tilbud (#76).
+- **Version:** særskilt versions-PR; placeringen afgøres af ejeren.
+
 ## Subscriptions: kolonnevalg, Fornyelse-dato og udfoldede detaljer – #161 (ejerens beslutninger 28-10-2026)
 - **Besluttet:** de 11 standardkolonner som teamets ark; kolonnevalget gemmes pr. medarbejderprofil som #158 (visning `subs`,
   nøgle `cols.subs`). Dette udvider #158-reglen til Subscriptions og erstatter den tidligere browserlagring (`crm_cols_subs`)
@@ -98,6 +196,57 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 - Version v1.40.0 (rækkefølgen v1.40.0 login → v1.41.0 stil B (#190) → v1.42.0 EA-sletning (#54)).
 - Ikke med: kryptering af databasen, "Se" på den enkelte funktion i lister og søgninger (#27), Entra ID (#31).
 - Merge, release og udlevering kræver ejerens særskilte godkendelse.
+
+## Udgivelse v1.55.1 – #234, #265, #270 og #272 (08-11-2026)
+
+- Indhold: #234 ("Ingen svar fra kunden" = Fravalgt), #265 (KAM-pakkens valuta), #270 (Kundematch med "Alle") og #272
+  (slutkundevalg ved CCW-R-tilbudsimport). Versionsplacering: #234, #265 og #270 godkendt 04-11-2026 og omnummereret
+  v1.54.0 → v1.55.1 07-11-2026 (#255). 08-11-2026: "Ja til #272 og #265 i v1.55.1, og ja til start af #234" (#272) og
+  udviklingsstart for #270.
+- Lagt sammen efter ejerens udtrykkelige godkendelse: #272 med PR #273 (merge-commit `e5e7c41`), #234 med PR #279 (`9c4df02`),
+  #265 med PR #280 (`e2661f4`) og #270 med PR #281 (`0ccca8e`, ejerens godkendelse 08-11-2026 kl. 16:52).
+- Ejerens besked 08-11-2026 kl. 16:55: "Opret 1.55.1 nu" – versions-PR'en er godkendt til klargøring.
+- Godkendelserne omfatter ikke merge af versions-PR'en, ZIP, udgivelse, udlevering til teamet eller installation.
+
+## Udgivelse v1.55.0 – #253 + #254 QS-grupper og #259 Kundekortets navn (07-11-2026)
+
+- Ejerens beslutninger 05- og 06-11-2026: reglerne R1–R7 for QS-grupper, designspec (inkl. afsnit 8 og 9) og placering af
+  #253 + #254 i v1.55.0. Beslutning 8 (06-11-2026): Look-Up Customer Name er kundekortets visningsnavn (#259).
+- #253 + #254 er lagt sammen med PR #268 (merge-commit `8e62ccd`) og PR #276 (merge-commit `3af8b11`). #259 er lagt sammen med
+  PR #277 (merge-commit `ef8760b`) efter ejerens udtrykkelige godkendelse 07-11-2026.
+- Ejerens beslutning 07-11-2026 kl. 17.27 (#255): v1.55.0 = #253 + #254 + #259 nu, uden #257 og #258. Det tidligere v1.54.0
+  (#234, #265, #270) bliver v1.55.1, og #257 del 1 + #258 bliver v1.55.2. Milestonen v1.54.0 bruges ikke længere.
+  Versions-PR'en er godkendt til klargøring.
+- PR #273 (#272) har ingen versionsplacering og kommer ikke med i v1.55.0.
+- Godkendelserne omfatter ikke merge af versions-PR'en, ZIP, udgivelse, udlevering til teamet eller installation.
+
+## Udgivelse v1.53.1 – #252 Tommarkører og #256 Små rettelser (06-11-2026)
+
+- Ejerens beslutning 06-11-2026 kl. 00:35 (#255): v1.53.1 = #252 + #256, og udviklingsstarten er godkendt.
+- #252 er lagt sammen med PR #263 (merge-commit `4aea2d7`). #256 er lagt sammen med PR #264 (merge-commit `89f1f93`) efter
+  ejerens godkendelse kl. 09:42.
+- Ejerens beslutning kl. 09:43 (#256): versionsnummeret v1.53.1 sættes i en særskilt versions-PR, når PR #251 (v1.53.0) er lagt
+  sammen. Samtidig ja til to nye sager: KAM-pakkens "PMC-værdi" med valuta (#265) og færre testkørsler på GitHub (#266).
+- Ejerens beslutning kl. 11:54 (PR #251): versions-PR'en for v1.53.1 testes og reviewes før ejerens næste merge-beslutning.
+- Ejerens beslutning kl. 12:21: Kundematch-fejlen med "Alle" + Opdatér (#270 – "Til senere" under v1.53.0) placeres i v1.54.0
+  med lav prioritet. Udviklingsstart er ikke godkendt.
+- Godkendelserne omfatter ikke merge af versions-PR'en, udlevering af ZIP'en til teamet eller installation.
+
+## Udgivelse v1.53.0 – #235 Flere serviceansvarlige og #244 Uden serviceansvarlig (05-11-2026)
+
+- Ejerens beslutning 04-11-2026: #235 og #244 samles i v1.53.0 som to separate sager med egne krav og tests.
+- #244 er lagt sammen med PR #250 (merge-commit `43076d2`). #235 er lagt sammen med PR #249 (merge-commit `546f192`) efter
+  ejerens udtrykkelige merge-godkendelse 05-11-2026 og rent genreview AFL-249-8.
+- Ejeren bestilte 05-11-2026 versions-PR og ZIP for v1.53.0 fra den aktuelle main: kun versionsnummer og versionsnoter.
+- Godkendelsen omfatter ikke merge af versions-PR'en, udlevering af ZIP'en til teamet eller installation.
+- Til senere: Kundematch har samme "Alle" + Opdatér-svaghed, som blev rettet i kassen Flere serviceansvarlige (review PR #249).
+
+## Udgivelse v1.52.0 – #229 Ret serviceansvarlig (04-11-2026)
+
+- #229 er lagt sammen i main med PR #247 (merge-commit `1154e03`) efter ejerens merge-godkendelse 04-11-2026 (AFL-247-5) og
+  review AFL-247-4.
+- Ejeren bestilte 04-11-2026 versions-PR og ZIP for v1.52.0 fra den aktuelle main: kun versionsnummer og versionsnoter.
+- Godkendelsen omfatter ikke merge af versions-PR'en, udlevering af ZIP'en til teamet eller installation.
 
 ## Udgivelse v1.51.1 – #228 og #241 samlet (04-11-2026)
 
@@ -265,6 +414,35 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Implementeringsvalg (forelagt i PR'en): "Vælger man den, der allerede står på alle linjer, er Gem grå" (designspec afsnit 3)
   gælder også, når der endnu ingen regel er – så gemmes der ingen regel for en kunde, hvor alle linjer allerede har personen
   automatisk. Aktivitetsloggen har én hændelse pr. rettelse for kunden (ikke én pr. linje).
+
+## Kundekort på Navision-debitorer – #295 (ejerens beslutninger 10-11-2026, v1.58.0)
+
+- Krav 1–30 godkendt 10-11-2026 kl. 09:37 (issuecomment-6762885074). Beslutningerne E1–E9 (10-11-2026) og designet (spec + tillæg 1–3,
+  godkendt kl. 14:18). Version v1.58.0 = afsnit A i tre PR'er (A1 model/import/opgradering → A2 kundekortet → A3 Min uge, kolonner og
+  kladde), godkendt kl. 14:32. Afsnit B (hovedkontrakt) venter på kolonnerne fra Navision-holdet.
+- Afløser: #230 Kundematch (importen træffer ingen beslutninger; gemte afgørelser bevares), #259 (kortets navn = den øverste debitors),
+  #228 (samme kunde → samme debitor og samme Navision-koncern), #270 (Kundematch med "Alle"). #229 og #235 bygger nu på koncernen.
+- E1: ingen adresser fra Cisco; adresse, Party ID og Party Name bruges aldrig til match eller forslag.
+- E2: kontakter, noter og ansvarlig hører til debitoren. Gamle kort med debitornumre → hoveddebitoren; gamle kort uden debitornummer
+  vises ikke (slettes ikke).
+- E3: fast ansvarlig = "Hele koncernen" (standard) eller "Kun debitor"; rækkefølge Kun debitor → Hele koncernen → Cisco-konto. Kortregel
+  → Hele koncernen; øvrige gamle kortregler ophører uden sletning.
+- E4: en aftale placeres kun automatisk, når det er entydigt; ellers "Aftaler uden sikker kunde" med forslag. "Knyt til debitor" pr. aftale.
+- E5: rækkefølgen for ansvarlig – trin 5 Samme debitor, trin 6 Samme Navision-koncern; GU bruges ikke. Antallet af linjer med anden
+  ansvarlig vises i PR'en og kan aflæses efter opgraderingen (`kundekort.upgrade_owner_changes`).
+- E6 (kladde med flere debitorer), E8 (Læg alle under) og E9 (standardkolonner): server i A1 for E8; brugerfladen i A2/A3.
+- E7: placering af linjer uden debitor gælder hele Cisco-kontoen (også nye linjer); QS vinder for den enkelte linje.
+- Implementeringsvalg i PR A1 (forelægges i PR'en):
+  - "Samme Navision-koncern" (trin 6) bruger samme uafgjort-regel som trin 5 (flest linjer → seneste startdato → tom) i stedet for
+    "flest linjer" alene, så der aldrig gættes ved lige mange.
+  - En kontoregel (valg A) gælder fortsat for kontoens linjer, når hverken "Kun debitor" eller "Hele koncernen" gælder. Den bevares, når
+    koncernen får en regel, og vises/fjernes med "Brug automatisk ansvarlig" (AFL-247-2).
+  - "Linjer, der skifter debitor ved seneste QS-fil" = Cisco-linjer, hvis QS-linje får et andet Debitor Nummer med filen (samme tal i
+    forhåndsvisningen og efter gem).
+  - Mulig dublet: to ikke-spærrede debitorer med samme navn (uden forskel på store/små bogstaver og mellemrum) i samme koncern.
+  - Samme Look-Up Customer Name: forslaget lægger de øvrige koncerner under den koncern, der har flest debitorer (ved lige mange det
+    laveste nummer); brugeren vælger selv, hvem der er øverst (A2).
+  - Kundematchs afgørelsesruter svarer 410 i A1; kassen afløses af Kundestruktur i A2.
 
 ## Kundematch – #230 (ejerens beslutninger 03-11-2026, v1.50.0)
 

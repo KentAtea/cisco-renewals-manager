@@ -1,4 +1,8 @@
-"""#229 (v1.52.0): serviceansvarlig sat manuelt for en kunde i Fornyelsesoverblikket.
+"""#229 (v1.52.0) med #295 (v1.58.0, E3): serviceansvarlig sat manuelt for en kunde i Fornyelsesoverblikket.
+
+#295: kunden er nu koncernen (den øverste Navision-debitor). Kontiene uden QS-linje placeres på debitoren i fanen Uden debitor
+(E7) i stedet for #228's navnekobling. "Hele koncernen" afløser kortreglen; kontoreglen (valg A) er uændret. En kontoregel
+under en koncern uden egen regel vises og fjernes med "Brug automatisk" (AFL-247-2); koncernens regel vinder over den.
 
 Ejerens beslutninger (issue #229): 7 (regel for kunden, øverst i rækkefølgen, "Brug automatisk ansvarlig"), 8 (Se og rette,
 log) og valg A 04-11-2026 (usikkert kundematch -> kun den ene Cisco-konto). Designspec issuecomment-6639214565.
@@ -14,7 +18,7 @@ sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
 import fixed_today
 T = fixed_today.install('2026-11-16')
 import openpyxl, xlsxwriter
-import app, ccwr_lines, pmc, renewal, qs, debitors, owner_rules, activity
+import app, ccwr_lines, pmc, renewal, qs, owner_rules, activity, kundekort
 
 os.makedirs('tdb', exist_ok=True)
 db = os.path.abspath('tdb/serviceansvarlig_229_test.db')
@@ -47,7 +51,7 @@ SVC = [
     ('229201', 'FOC229201', '9201', '7201', 'TESTKUNDE OMEGA A/S', 'Carl', '', ''),
 ]
 LIC = [('229501', 'PAK229501', '9001', '7001', 'TESTKUNDE ALFA A/S', '', '', '')]   # licens på kundekortet ALFA
-CARD = 'GU:9001'
+CARD = '22901'   # #295: koncernen = den øverste debitor
 
 
 def ccwr(lines, cat, extra=()):
@@ -91,15 +95,16 @@ def pmc_import(owner_override=None):
         for i, (inst, ser, gu, ec, ecn, own, _, _) in enumerate(SVC) if own], {}, {})
 
 
-def seed_card(group, no, name, aliases=()):
+def place(account, no):
+    """#295 (E7): Cisco-kontoens linjer uden QS-debitor placeres på debitoren (teamets valg i fanen Uden debitor)."""
+    kundekort.act(db, {'action': 'place_account', 'customer_id': account, 'debitor': no}, 'Anna')
+
+
+def new_debitor(no, name):
     with sqlite3.connect(db) as c:
-        debitors.setup(c)
-        if no:
-            c.execute("INSERT INTO cust_debitors(debitor_no,group_key,qs_name,is_primary,source,added,actor) VALUES(?,?,?,1,'test',?,'Anna')",
-                      (no, group, name, T.isoformat()))
-        for a in aliases:
-            c.execute("INSERT INTO cust_name_aliases(group_key,alias,source,added,actor) VALUES(?,?,'user',?,'Anna')", (group, a, T.isoformat()))
-        debitors._bump(c)
+        kundekort.setup(c)
+        c.execute("INSERT INTO kk_debitors(debitor_no,name,first_seen,updated) VALUES(?,?,?,?)", (no, name, T.isoformat(), T.isoformat()))
+        kundekort._bump(c)
 
 
 def owners():
@@ -125,15 +130,16 @@ def save(p, actor='Anna'):
 ccwr(SVC, 'service')
 ccwr(LIC, 'license')
 pmc_import()
-seed_card(CARD, '22901', 'TESTKUNDE ALFA A/S')
 qs_import([('229001', 'FOC2291', '22901', 'TESTKUNDE ALFA A/S', ''), ('229011', 'FOC22911', '22901', 'TESTKUNDE ALFA A/S', '')])
+place('7001', '22901')
+place('7003', '22901')
 renewal.rebuild(db, force=True)
 O0 = owners()
 check(set(O0) >= {i[0] for i in SVC + LIC}, f'Forudsætning: alle opdigtede linjer står i overblikket (mangler {sorted({i[0] for i in SVC + LIC} - set(O0))})')
 with sqlite3.connect(db) as c:
     ck = dict(c.execute("SELECT customer_id,COALESCE(card_key,'') FROM renewal_rows WHERE src='cisco' GROUP BY customer_id").fetchall())
-check(ck.get('7001') == CARD and ck.get('7002') == CARD and ck.get('7003') == CARD, f'Forudsætning: konto 7001, 7002 og 7003 hører sikkert til kundekortet (fik {ck})')
-check(ck.get('7101') == '' and ck.get('7102') == '', 'Forudsætning: BETA-kontiene er ikke koblet til et kundekort')
+check(ck.get('7001') == CARD and ck.get('7002') == CARD and ck.get('7003') == CARD, f'Forudsætning: konto 7001, 7002 og 7003 hører til koncernen 22901 (QS og placering) (fik {ck})')
+check(ck.get('7101') == '' and ck.get('7102') == '', 'Forudsætning: BETA-kontiene har ingen debitor')
 check(O0['229001'] == ('Bo', 'PMC') and O0['229003'] == ('Anna', 'PMC'), 'Forudsætning: PMC-arkets ansvarlige før rettelsen')
 
 # status og kommentar på en linje, der ændres – må ikke røres
@@ -149,8 +155,8 @@ hist0 = snap('SELECT COUNT(*) FROM period_history')
 
 print('1) Forhåndsvisning for kundekortet – også andre Cisco-konti, minor og licenser')
 P = preview('7003', 'set', 'Carl')
-check(P['scope'] == 'card' and P['key'] == CARD and not P['unsure'], 'Kunden findes via kundekortet (sikkert kundematch)')
-check(P['debitors'] == ['22901'] and P['n_accounts'] == 3, f'Viser debitor og 3 Cisco-konti (fik {P["debitors"]}, {P["n_accounts"]})')
+check(P['scope'] == 'koncern' and P['key'] == CARD and not P['unsure'], 'Standard: Hele koncernen (linjen har en debitor)')
+check([x['no'] for x in P['debitors']] == ['22901'] and P['n_accounts'] == 3, f'Viser koncernens debitor og 3 Cisco-konti (fik {P["debitors"]}, {P["n_accounts"]})')
 alfa = [i for i in O0 if i in {'229001', '229002', '229003', '229004', '229011', '229021', '229501'}]
 check(P['total'] == len(alfa) == 7, f'Alle 7 linjer på kortet tælles, også minor og licens (fik {P["total"]})')
 check(P['change']['n'] == 7 and P['change']['service'] == 6 and P['change']['license'] == 1, f'7 linjer ændres: 6 service, 1 licens (fik {P["change"]})')
@@ -172,14 +178,14 @@ for bad, msg in (({'owner': 'Ukendt Person'}, 'ukendt medarbejder'), ({'customer
 print('2) Gem for hele kunden')
 R = save(P)
 O1 = owners()
-check(R['changed'] == 7 and R['scope'] == 'card', 'Svaret: 7 linjer ændret for kundekortet')
+check(R['changed'] == 7 and R['scope'] == 'koncern', 'Svaret: 7 linjer ændret for hele koncernen')
 check(all(O1[i] == ('Carl', MAN) for i in alfa), 'Alle kundens linjer (3 konti, minor, licens) har Carl – sat manuelt')
 check(all(O1[i] == O0[i] for i in O0 if i not in alfa), 'Andre kunders linjer er urørte (også BETA og OMEGA)')
 check(snap(STATE_SQL) == state0 and snap('SELECT * FROM renewal_edits ORDER BY ident') == edits0, 'Status og kommentar er uændrede')
 check(snap('SELECT id,owner,customer_status,comment FROM pmc_rows ORDER BY id') == pmc0, 'PMC-arkets data er uændrede (kilden overskrives ikke)')
 check(snap('SELECT COUNT(*) FROM period_history') == hist0, 'Periodehistorikken er uændret')
 ev = snap("SELECT action,entity_type,entity_key,field,old_value,new_value,customer,details,actor FROM activity_log WHERE action='owner_rule_set'")
-check(len(ev) == 1 and ev[0][2] == 'card:' + CARD and ev[0][5] == 'Carl' and 'Bo (' in ev[0][4] and 'Anna (1)' in ev[0][4] and ev[0][8] == 'Anna'
+check(len(ev) == 1 and ev[0][2] == 'koncern:' + CARD and ev[0][5] == 'Carl' and 'Bo (' in ev[0][4] and 'Anna (1)' in ev[0][4] and ev[0][8] == 'Anna'
       and json.loads(ev[0][7])['lines'] == 7, f'Aktivitetsloggen: kunde, tidligere og ny ansvarlig, antal linjer, hvem (fik {ev})')
 with sqlite3.connect(db) as c:
     check(renewal.search(db, {'limit': 1, 'q': 'TESTKUNDE ALFA'})['total'] >= 1, 'Søgning virker efter gemning')
@@ -219,13 +225,14 @@ check(O3['229101'] == ('Dorthe', MAN) and O3['229102'] == ('Dorthe', MAN), 'Kont
 check(O3['229111'] == O2['229111'] and O3['229201'] == O2['229201'], 'Konto med lignende navn (BETA APS DANMARK) og andre kunder er urørte')
 check(all(O3[i] == ('Carl', MAN) for i in alfa), 'Kundekortets regel er urørt')
 
-print('6) Kontoen kobles senere sikkert til et kundekort (review AFL-247-2, P1)')
-seed_card('GU:9301', '', '', ['TESTKUNDE BETA ApS'])   # kort uden regel: kontoens regel bliver stående
+print('6) Kontoen placeres senere på en debitor (review AFL-247-2, P1 – stadig gældende)')
+new_debitor('23901', 'TESTKUNDE BETA ApS')
+place('7101', '23901')      # koncern uden regel: kontoens regel bliver stående (valg A)
 renewal.rebuild(db)
 O4 = owners()
-check(O4['229101'] == ('Dorthe', MAN), 'Kort uden regel: kontoens regel (Dorthe) bliver stående (valg A)')
+check(O4['229101'] == ('Dorthe', MAN), 'Koncern uden regel: kontoens regel (Dorthe) bliver stående (valg A)')
 P6 = preview('7101', 'set', '')
-check(P6['scope'] == 'card' and P6['key'] == 'GU:9301' and not P6['unsure'], 'Nu rettes for hele kundekortet')
+check(P6['scope'] == 'koncern' and P6['key'] == '23901' and not P6['unsure'], 'Nu rettes for hele koncernen')
 check(P6['rule'] is None and P6['account_rules'] == [{'account': '7101', 'owner': 'Dorthe', 'set_by': 'Anna', 'set_at': P6['account_rules'][0]['set_at'], 'active': True}],
       f'Vinduet viser kontoreglen, der stadig gælder (fik {P6.get("account_rules")})')
 P6a = preview('7101', 'auto')
@@ -235,7 +242,7 @@ O5a = owners()
 check(O5a['229101'] == ('Anna', 'PMC') and O5a['229102'] == ('Anna', 'Samme Cisco-konto'), f'Kontoreglen er fjernet – automatisk ansvarlig (fik {O5a["229101"]}, {O5a["229102"]})')
 check(all(O5a[i] == O4[i] for i in O4 if i not in ('229101', '229102')), 'Øvrige konti er urørte')
 check(snap("SELECT COUNT(*) FROM owner_rules WHERE removed_at IS NULL AND scope='account' AND key='7101'") == [(0,)], 'Kontoreglen er markeret fjernet (ikke slettet)')
-ev6 = snap("SELECT entity_key,old_value FROM activity_log WHERE action='owner_rule_removed' AND entity_key='card:GU:9301'")
+ev6 = snap("SELECT entity_key,old_value FROM activity_log WHERE action='owner_rule_removed' AND entity_key='koncern:23901'")
 check(len(ev6) == 1 and 'Dorthe (sat manuelt for Cisco-konto 7101)' in ev6[0][1], f'Fjernelsen er logget med den tidligere ansvarlige (fik {ev6})')
 renewal.rebuild(db, force=True)
 check(owners() == O5a, 'Genopbygning: kontoreglen kommer ikke tilbage')
@@ -245,22 +252,26 @@ except ValueError:
     ok = True
 check(ok, 'Ingen manuel regel tilbage: "Brug automatisk" afvises')
 
-print('6b) Kortregel over en kontoregel – sat og fjernet')
-save(preview('7102', 'set', 'Erik'))   # konto 7102 er usikker: kontoregel
-check(owners()['229111'] == ('Erik', MAN), 'Usikker konto 7102 får kontoreglen Erik')
-seed_card('GU:9302', '', '', ['TESTKUNDE BETA APS DANMARK'])
+print('6b) Hele koncernen over en kontoregel (E3: Kun debitor -> Hele koncernen -> Cisco-konto)')
+save(preview('7102', 'set', 'Erik'))   # konto 7102 uden debitor: kontoregel
+check(owners()['229111'] == ('Erik', MAN), 'Konto 7102 uden debitor får kontoreglen Erik')
+new_debitor('23902', 'TESTKUNDE BETA APS DANMARK')
+place('7102', '23902')
 renewal.rebuild(db)
 P6b = preview('7102', 'set', 'Erik')
-check(P6b['scope'] == 'card' and not P6b['nothing'] and P6b['account_rules'][0]['owner'] == 'Erik',
-      'Samme person som kontoreglen kan gemmes som kundens regel (kontoreglen erstattes)')
-P6c = preview('7102', 'set', 'Gustav')
-save(P6c)
-check(owners()['229111'] == ('Gustav', MAN), 'Kortreglen (Gustav) gælder')
-check(snap("SELECT COUNT(*) FROM owner_rules WHERE removed_at IS NULL AND scope='account' AND key='7102'") == [(0,)], 'Kontoreglen under kortet er erstattet af kortreglen')
+check(P6b['scope'] == 'koncern' and not P6b['nothing'] and P6b['account_rules'][0]['owner'] == 'Erik',
+      'Samme person som kontoreglen kan gemmes som koncernens regel')
+save(preview('7102', 'set', 'Gustav'))
+check(owners()['229111'] == ('Gustav', MAN), 'Koncernens regel (Gustav) vinder over kontoreglen')
+check(snap("SELECT COUNT(*) FROM owner_rules WHERE removed_at IS NULL AND scope='account' AND key='7102'") == [(1,)],
+      'Kontoreglen bevares – den gælder igen, hvis kontoen mister sin debitor')
 P6d = preview('7102', 'auto')
-check(P6d['after'] == [{'owner': 'Bo', 'n': 1, 'src': ['PMC']}], f'"Brug automatisk": automatisk ansvarlig – ikke den gamle kontoregel (fik {P6d["after"]})')
+check(P6d['after'] == [{'owner': 'Erik', 'n': 1, 'src': [MAN]}], f'"Brug automatisk" for koncernen: kontoreglen gælder igen, og forhåndsvisningen siger det (fik {P6d["after"]})')
 save(P6d)
-check(owners()['229111'] == ('Bo', 'PMC'), 'Efter fjernelse: Bo fra PMC-arket (Erik kommer ikke tilbage)')
+check(owners()['229111'] == ('Erik', MAN), 'Efter fjernelse: kontoreglen Erik (rækkefølgen E3)')
+P6e = preview('7102', 'auto')
+check(P6e['account_rules'] and P6e['after'] == [{'owner': 'Bo', 'n': 1, 'src': ['PMC']}], f'Næste "Brug automatisk" fjerner kontoreglen (fik {P6e["after"]})')
+save(P6e)
 renewal.rebuild(db, force=True)
 check(owners()['229111'] == ('Bo', 'PMC') and owners()['229101'] == ('Anna', 'PMC'), 'Også efter genopbygning')
 
@@ -274,7 +285,7 @@ try:
 except owner_rules.Conflict as e:
     ok = e.data.get('owner') == 'Bo' and e.data.get('rule', {}).get('owner') == 'Anna'
 check(ok, 'Forældet forhåndsvisning afvises med den nye forhåndsvisning')
-check(owners() == before and len(snap("SELECT 1 FROM owner_rules WHERE removed_at IS NULL AND scope='card' AND key='GU:9001'")) == 1,
+check(owners() == before and len(snap("SELECT 1 FROM owner_rules WHERE removed_at IS NULL AND scope='koncern' AND key='22901'")) == 1,
       'Intet er ændret, og der er stadig præcis én gældende regel')
 
 print('8) Brug automatisk ansvarlig = forhåndsvisningen')
@@ -289,7 +300,7 @@ for i in alfa + ['229031']:
 check(got == expect, f'Resultatet = forhåndsvisningen "Forventet bagefter" (forventet {expect}, fik {got})')
 check(O5['229001'] == ('Dorthe', 'QS') and O5['229011'] == ('Dorthe', 'QS'), f'De automatiske kilder gælder igen (QS før PMC) (fik {O5["229001"]}, {O5["229011"]})')
 check(all(O5[i][1] != MAN for i in alfa), 'Ingen af kundens linjer står som sat manuelt')
-ev2 = snap("SELECT old_value,new_value FROM activity_log WHERE action='owner_rule_removed' AND entity_key='card:GU:9001'")
+ev2 = snap("SELECT old_value,new_value FROM activity_log WHERE action='owner_rule_removed' AND entity_key='koncern:22901'")
 check(len(ev2) == 1 and ev2[0][0] == 'Anna (sat manuelt)', f'Fjernelsen er logget med tidligere og ny ansvarlig (fik {ev2})')
 renewal.rebuild(db, force=True)
 check(owners() == O5, 'En ombygning giver samme resultat som fjernelsen')

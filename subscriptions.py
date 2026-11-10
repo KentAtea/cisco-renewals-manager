@@ -165,28 +165,31 @@ def _parse_csv(blob):
   return ''
  body=rows[header_index+1:]
  if 'item name' in cols or 'major/minor' in cols:
-  items={};lines=[]
+  items={};lines=[];n=0
   for i,r in enumerate(body,header_index+2):
    sid=get(r,'Subscription ID');item=get(r,'Item Name')
    if not sid:continue
+   n+=1
    if sid not in items:
     items[sid]={'sub_id':sid,'customer':get(r,'End Customer','End Customer Name'),'offer':get(r,'Offer Name'),'agent':'','status':'','notice':'','renewal':get(r,'Renewal Date'),'end':get(r,'End Date'),'start':get(r,'Start Date'),'currency':get(r,'Currency'),'monthly':get(r,'Monthly Charge'),'po':get(r,'Purchase Order Number','PO Number'),'cisco_status':get(r,'Subscription Status','Status'),'auto_renew_term':get(r,'Auto Renewal Term')}
    if item:
     lines.append({'sub_id':sid,'line_key':str(i),'item':item,'major_minor':get(r,'Major/Minor'),'quantity':get(r,'Quantity'),'description':get(r,'Suite Name','TF Groups','Description'),'renewal':get(r,'Renewal Date'),'end':get(r,'End Date'),'unit_net_price':get(r,'Unit Net Price'),'unit_list_price':get(r,'Unit List Price'),'line_monthly':get(r,'Monthly Charge'),'line_currency':get(r,'Currency')})
   if not items:raise ValueError('Ingen subscriptions fundet i CSV')
-  return {'source':'Cisco Line Level CSV','items':list(items.values()),'lines':lines}
+  return {'source':'Cisco Line Level CSV','items':list(items.values()),'lines':lines,'rows':n}
  # Header-level Cisco CSV must never inject Cisco employees into our Atea service agents.
  # Atea-specific CSV exports are identified by their explicit Service Agent column.
  atea='service agent' in cols
- items={}
+ items={};n=0
  for r in body:
   sid=get(r,'Subscription ID')
   if not sid:continue
+  n+=1
   items[sid]={'sub_id':sid,'customer':get(r,'End Customer','End Customer Name'),'offer':get(r,'Offer Name'),'agent':get(r,'Service Agent') if atea else '', 'status':get(r,'Status') if atea else '', 'notice':get(r,'Notice') if atea else '', 'renewal':get(r,'Renewal Date'),'end':get(r,'End Date'),'start':get(r,'Start Date'),'currency':get(r,'Currency'),'monthly':get(r,'Monthly Charge','Monthly Cost'),'po':get(r,'Purchase Order Number','PO Number'),'cisco_status':get(r,'Subscription Status','Status'),'auto_renew_term':get(r,'Auto Renewal Term')}
  if not items:raise ValueError('Ingen subscriptions fundet i CSV')
- return {'source':'Atea Header' if atea else 'Cisco Header CSV','items':list(items.values()),'lines':None}
+ return {'source':'Atea Header' if atea else 'Cisco Header CSV','items':list(items.values()),'lines':None,'rows':n}
 
 def parse_file(blob,filename):
+ # #256 (N1): svaret har også 'rows' = antal rækker i filen med et Subscription ID (til aktivitetsloggen)
  if filename.lower().endswith('.csv'):return _norm_item_dates(_parse_csv(blob))
  if filename.lower().endswith('.xlsx'):return _norm_item_dates(parse(blob))
  raise ValueError('Vælg en .xlsx- eller .csv-fil')
@@ -202,10 +205,11 @@ def parse(blob):
   if name.casefold()=='subscription details-line level':
    if not col('Subscription ID') or not col('Item Name'):raise ValueError('Cisco-filen mangler Subscription ID eller Item Name')
    def get(v,label):return v.get(col(label),'') if col(label) else ''
-   items={};lines=[]
+   items={};lines=[];n=0
    for index,v in enumerate(rows[1:],2):
     sid=get(v,'Subscription ID');item=get(v,'Item Name')
     if not sid:continue
+    n+=1
     if sid not in items:
      items[sid]={'sub_id':sid,'customer':get(v,'End Customer'),'offer':get(v,'Offer Name'),'agent':'','status':'','notice':'','renewal':get(v,'Renewal Date'),'end':get(v,'End Date'),'start':get(v,'Start Date'),'currency':get(v,'Currency'),'monthly':get(v,'Monthly Charge'),'po':get(v,'Purchase Order Number'),'cisco_status':get(v,'Status'),'auto_renew_term':get(v,'Auto Renewal Term')}
     else:
@@ -214,18 +218,19 @@ def parse(blob):
     if item:
      lines.append({'sub_id':sid,'line_key':str(index),'item':item,'major_minor':get(v,'Major/Minor'),'quantity':get(v,'Quantity'),'description':get(v,'Suite Name') or get(v,'TF Groups'),'renewal':get(v,'Renewal Date'),'end':get(v,'End Date'),'unit_net_price':get(v,'Unit Net Price'),'unit_list_price':get(v,'Unit List Price'),'line_monthly':get(v,'Monthly Charge'),'line_currency':get(v,'Currency')})
    if not items:raise ValueError('Ingen subscriptions fundet')
-   return {'source':'Cisco Line Level','items':list(items.values()),'lines':lines,'date1904':d1904}
+   return {'source':'Cisco Line Level','items':list(items.values()),'lines':lines,'date1904':d1904,'rows':n}
   if name.casefold()=='subscription details-header':
    if not col('Subscription ID'):raise ValueError('Mangler Subscription ID')
-   items={}
+   items={};n=0
    for v in rows[1:]:
     def get(label,occ=0):return v.get(col(label,occ),'') if col(label,occ) else ''
     sid=get('Subscription ID')
     if not sid:continue
+    n+=1
     x={k:get(label) for k,label in FIELDS.items()};x['cisco_status']=get('Status',1) or get('Subscription Status');x['sub_id']=sid;x['auto_renew_term']=get('Auto Renewal Term')
     items[sid]=x
    if not items:raise ValueError('Ingen subscriptions fundet')
-   return {'source':'Atea Header','items':list(items.values()),'lines':None,'date1904':d1904}
+   return {'source':'Atea Header','items':list(items.values()),'lines':None,'date1904':d1904,'rows':n}
  raise ValueError('Ukendt Subscription Excel-format. Forventet fane: Subscription Details-Line Level (Cisco) eller Subscription Details-Header (Atea).')
 
 def _roll_period(c,sid):
@@ -329,13 +334,13 @@ def save(db,filename,parsed):
     base=(x['sub_id'],x['item'],x['major_minor']);seen[base]=seen.get(base,0)+1
     payload.append((x['sub_id'],x['item']+'|'+x['major_minor']+'|'+str(seen[base]),x['item'],x['major_minor'],x['quantity'],x['description'],x['renewal'],x['end'],x.get('unit_net_price',''),x.get('unit_list_price',''),x.get('line_monthly',''),x.get('line_currency','')))
    c.executemany('INSERT INTO sub_lines(sub_id,line_key,item,major_minor,quantity,description,renewal,end,unit_net_price,unit_list_price,line_monthly,line_currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',payload)
-  c.execute('INSERT INTO sub_imports(filename,imported,count,source) VALUES(?,?,?,?)',(filename,stamp,len(items),source))
+  import_id=c.execute('INSERT INTO sub_imports(filename,imported,count,source) VALUES(?,?,?,?)',(filename,stamp,len(items),source)).lastrowid   # #256: kvitteringen hører til netop denne import
   if source=='Atea Header':
    # v1.19.0: keep the team's own sheet exactly as uploaded (kilde-visningen "Subscriptions-ark").
    c.execute('CREATE TABLE IF NOT EXISTS sub_sheet_rows (sub_id TEXT,customer TEXT,offer TEXT,agent TEXT,status TEXT,notice TEXT,renewal TEXT,end TEXT,start TEXT,monthly TEXT,currency TEXT,po TEXT,filename TEXT,imported TEXT)')
    c.execute('DELETE FROM sub_sheet_rows')
    c.executemany('INSERT INTO sub_sheet_rows VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[(x.get('sub_id',''),x.get('customer',''),x.get('offer',''),x.get('agent',''),x.get('status',''),x.get('notice',''),x.get('renewal',''),x.get('end',''),x.get('start',''),x.get('monthly',''),x.get('currency',''),x.get('po',''),filename,stamp) for x in items])
- return {'count':len(items),'line_count':len(lines) if lines is not None else None,'source':source,'new_period':rolled,'old_period_values':stale}
+ return {'count':len(items),'line_count':len(lines) if lines is not None else None,'source':source,'new_period':rolled,'old_period_values':stale,'import_id':import_id}
 
 def details(db,sid):
  with sqlite3.connect(db) as c:
@@ -477,6 +482,15 @@ def column_values(db,args):
  if col not in CF_GET:raise ValueError('Ukendt kolonne')
  rows=search(db,args,_skip=col,_raw=True)
  return colfilter.py_values((CF_GET[col](x) for x in rows),str(args.get('search','')).strip()[:200])
+def last_import(db):
+ """#256: den seneste Subscriptions-import (teamets ark, Cisco-fil eller CCW-R) til overblikkets overskrift. None = ingen import."""
+ try:
+  with sqlite3.connect(db) as c:
+   r=c.execute('SELECT id,filename,imported,count,source FROM sub_imports ORDER BY id DESC LIMIT 1').fetchone()
+ except sqlite3.OperationalError:
+  return None
+ return {'id':r[0],'filename':r[1] or '','imported':r[2] or '','count':r[3] or 0,'source':r[4] or ''} if r else None
+
 def search(db,args,_skip=None,_raw=False):
  with sqlite3.connect(db) as c:
   c.row_factory=sqlite3.Row
@@ -529,6 +543,7 @@ def search(db,args,_skip=None,_raw=False):
  window=str(args.get('window','all'))
  if window not in WINDOWS:window='all'
  today=datetime.date.today().isoformat()
+ nexp=str(args.get('nexp',''))=='1'
  cutoff=(datetime.date.today()+datetime.timedelta(days=30)).isoformat()
  agents=sorted({x['agent'] for x in rows if x['agent']})
  def status_group(x):
@@ -574,6 +589,7 @@ def search(db,args,_skip=None,_raw=False):
   if from_date and (not d or d<from_date):continue
   if to_date and (not d or d>to_date):continue
   if qranges is not None and not period_status.inside(qranges,d):continue
+  if nexp and d and d<today:continue   # #244: "Medtag udløbne" slået fra – fornyelse i dag eller senere + aftaler uden dato
   x['grace_left']=grace_left(x)
   # v1.24.0 (ejerens beslutning): udløbet over 30 dage uden booking står under Fravalgt – årsagen skal fremgå tydeligt
   x['cat_reason']=EXPIRED_REASON if (lifecycle(x)=='expired' and x['grace_left'] is None and (x.get('status') or '').strip().casefold() not in ('booket','fravalgt')) else ''
@@ -643,7 +659,20 @@ def search(db,args,_skip=None,_raw=False):
   qitems=period_status.sub_items(db,[(opts[0]['from'],opts[-1]['to'])],ok,only_set)
   qopts=[dict(o,n=sum(1 for x in qitems if o['from']<=x['period']<=o['to'])) for o in opts]
  else:qopts=opts
- return {'quarter_options':qopts,'declined_hidden':0 if (show_declined or card) else stats['declined'],'period':period,'measure':measure,'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all,'scope':'me' if mine is not None else '','me':mine or '','source':source}
+ return {'quarter_options':qopts,'declined_hidden':0 if (show_declined or card) else stats['declined'],'period':period,'measure':measure,'rows':page,'total':len(filtered),'agents':agents,'card':card,'focus':card=='focus','focus_total':len(focus_due),'focus_expired_total':focus_expired,'focus_next30_total':len(focus_due)-focus_expired,'focus_expired':sum(x['renewal_iso']<today for x in filtered) if card=='focus' else 0,'focus_next30':sum(today<=x['renewal_iso']<=cutoff for x in filtered) if card=='focus' else 0,'stats':stats,'show_declined':show_declined,'show_inactive':show_inactive,'window':window,'window_counts':wcounts,'search_all':search_all,'scope':'me' if mine is not None else '','me':mine or '','source':source,'last_import':last_import(db)}
+
+
+# #244: boksen "Uden serviceansvarlig" på Min uge – aftaler uden ansvarlig i Subscriptions-overblikket med alle datoer (window=all),
+# alle fire statusser og fravalgte vist. Samme argumenter som kliklisten sender, så tallet altid er listens antal (én pr. aftale:
+# sub_rows har subscription-ID som nøgle). Synlighed som overblikket (EXPIRED/CANCELLED efter de 30 dage vises ikke; opsagte tæller
+# ikke – period_cat). Ingen egen regel for ansvarlig: tom ansvarlig = filteret "Ikke tildelt" ('__unassigned__').
+NOOWNER_ARGS={'agent':'__unassigned__','window':'all','show_declined':'1','cats':'none,in_progress,booked,declined'}
+
+def noowner_counts(db,today=None):
+ t=(today or datetime.date.today()).isoformat()
+ rows=search(db,dict(NOOWNER_ARGS),_raw=True)
+ exp=sum(1 for x in rows if x.get('renewal_iso') and x['renewal_iso']<t)
+ return {'with':len(rows),'without':len(rows)-exp,'expired':exp,'nodate':sum(1 for x in rows if not x.get('renewal_iso'))}
 
 
 def sheet(db,args):

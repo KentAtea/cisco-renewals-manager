@@ -1,6 +1,14 @@
 # Automatiske tests (#70). Kører samme kommando som lokalt: python tools/run_tests.py --suite ci
+# Hvornår (#266, ejerens valg 06-11-2026 – mulighed A: én kørsel før merge):
+# - På en PR mod main: når mærket klar-til-merge sættes, og igen ved en ny commit, mens mærket står på.
+#   Et andet mærke, der sættes eller fjernes, starter ingen kørsel (GitHub viser den som sprunget over, 0 minutter).
+# - Manuelt med "Run workflow". Ingen kørsel ved push/merge til main.
+# - Ingen kørsel, når PR'en kun ændrer .md-filer eller docs/.
+# - Er main ændret efter kørslen: fjern mærket og sæt det igen før merge (AGENTS.md, "Efter review").
 # - Kun læseadgang til koden, ingen hemmeligheder, ingen merge/udgivelse, ingen AI-kørsel.
-# - En ny kørsel på samme PR annullerer den gamle (sparer minutter). Maks. 20 minutter pr. kørsel.
+# - En ny kørsel på samme PR annullerer den gamle (sparer minutter). Et andet mærke får sin egen gruppe,
+#   så det aldrig stopper en kørsel. Maks. 60 minutter pr. kørsel (#269).
+# - "Systempakker til browseren" stoppes efter 5 minutter pr. forsøg og prøves én gang til (#269, langsomt pakkespejl).
 # - Logs fra fejlede tests (kun syntetiske testdata) gemmes i 7 dage.
 # Se TESTING.md for indhold, rækkefølge og hvad der ikke er dækket.
 name: Tests
@@ -8,9 +16,7 @@ name: Tests
 on:
   pull_request:
     branches: [main]
-    paths-ignore: ['**/*.md', 'docs/**']
-  push:
-    branches: [main]
+    types: [labeled, synchronize]
     paths-ignore: ['**/*.md', 'docs/**']
   workflow_dispatch:
 
@@ -18,14 +24,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.event.pull_request.number || github.ref }}
+  group: tests-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'klar-til-merge' && format('-andet-maerke-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   tests:
     name: Testsuite ci (Linux, Python 3.10)
+    # Kør manuelt, når mærket klar-til-merge sættes, eller ved en ny commit, mens mærket står på
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'klar-til-merge') ||
+      (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'klar-til-merge'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Hent koden
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,8 +55,28 @@ jobs:
       - name: Browser til browsertests (Chromium headless shell)
         run: python -m playwright install --only-shell chromium
 
+      # #269: Ubuntus pakkespejl kan være meget langsomt. Hvert forsøg varer højst 5 minutter, og der prøves én gang til:
+      # stopsignal efter 270 sekunder og hårdt stop 30 sekunder senere (timeout -k 30 270 = højst 300 sekunder i alt).
+      # dpkg --configure -a gør en installation færdig, hvis et stoppet forsøg efterlod den halvt færdig.
       - name: Systempakker til browseren
-        run: python -m playwright install-deps chromium-headless-shell
+        timeout-minutes: 12
+        run: |
+          for forsoeg in 1 2; do
+            status=0
+            timeout -k 30 270 python -m playwright install-deps chromium-headless-shell || status=$?
+            if [ "$status" -eq 0 ]; then
+              echo "Systempakker installeret i forsøg $forsoeg af 2."
+              exit 0
+            fi
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::warning::Systempakker til browseren: forsøg $forsoeg af 2 stoppet ved tidsgrænsen på højst 5 minutter (langsomt pakkespejl)."
+            else
+              echo "::warning::Systempakker til browseren: forsøg $forsoeg af 2 fejlede (kode $status)."
+            fi
+            sudo dpkg --configure -a || true
+          done
+          echo "::error::Systempakker til browseren kunne ikke installeres i 2 forsøg à højst 5 minutter. Skyldes det GitHubs pakkespejl, så start kørslen igen med \"Re-run jobs\" (AGENTS.md, \"Efter review\")."
+          exit 1
 
       - name: Kør testsuite ci
         run: python tools/run_tests.py --suite ci --timeout 300 --report test-rapport.md --logs test-logs

@@ -24,18 +24,21 @@ import kam
 import fun
 import koncern
 import debitors   # #230 (v1.50.0): Kundematch – debitornummer og -navn fra QS
+import kundekort   # #295 (v1.58.0): kundekort på Navision-debitorer
 import colfilter
 import finder, recon, history, renewal
 import activity
 import auth   # #183 (v1.40.0): lokal login – konti, sessioner og administratorens skrivebeskyttede brugerskift
 import dktime   # v1.36.1 (#102): dansk dato til Ugens postmand ved deaktivering
+import hwcalc   # #291 (v1.57.0): Beregning HW Support – IB Assessment → EA-teamets beregningsark (intet gemmes)
 import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
 import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
 import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
+import flere_ansvarlige   # #235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige, kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.51.1'
+VERSION='1.57.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -353,11 +356,13 @@ def init():
  subscriptions.setup(DB)
  customers.setup(DB)
  koncern.setup(DB)
- debitors.setup(DB)   # #230: debitornumre, aliaser og Kundematch (kun tilføjelse)
+ debitors.setup(DB)   # #230: debitornumre, aliaser og Kundematch (kun tilføjelse – bevares, krav 21)
+ kundekort.setup(DB)   # #295: kundekort på Navision-debitorer (kun tilføjelse)
  ccwr_lines.setup(DB)
  ea_engine.setup(DB)
  home.setup(DB)
  renewal.setup(DB)
+ kundekort.upgrade(DB)   # #295 (E2/E3): gamle kundekort og kortregler omsættes én gang – intet slettes
  fx_net.setup(DB)
  ccwr_lines.sync_subscriptions_once(DB)
  with sqlite3.connect(DB) as c:
@@ -599,8 +604,10 @@ def preview_ea(rows,lines):
          'notes':['Cisco CX EA-fil (IB Assessment). Kunde aflæses fra End Customer GU Name – alle selskaber i koncernen kommer med.']}
 
 class QuoteLines(list):
- """Tilbudslinjer fra CCW-R-filen med oplysning om listeprisen (list_info) til importsvaret. Opfører sig som en liste."""
+ """Tilbudslinjer fra CCW-R-filen med oplysning om listeprisen (list_info) til importsvaret. Opfører sig som en liste.
+ #272: customer_info = antal linjer pr. slutkunde og en eventuel fælles koncern (_customer_info)."""
  list_info=None
+ customer_info=None
 
 def list_price(value):
  """#89: Prorated List Price i USD som tekst – tom, hvis feltet mangler eller ikke kan læses entydigt som et ikke-negativt tal.
@@ -639,6 +646,51 @@ def list_price_column(header):
   n=_norm_head(t)
   if n=='prorated list price' or re.fullmatch(r'prorated list price\s*[\(\[]\s*usd\s*[\)\]]',n):return k,str(t)
  return None,''
+
+def _customer_info(lines,header,rows):
+ """#272 (ejerens beslutning 06-11-2026): slutkunderne i en CCW-R-tilbudsfil.
+ counts = antal linjer pr. End Customer Name – præcis de linjer, der kommer med, når navnet vælges (samme filter som
+ /api/import). group = den fælles koncern, når ALLE linjer har samme End Customer GU, og der er mindst to slutkunder;
+ ellers None. GU findes på overskriften (End Customer GU ID, ellers End Customer GU Name) – ikke på placering. Mangler GU
+ på bare én linje, eller er der flere GU'er, er der ingen fælles koncern (reglen fra v1.11.7 gælder så uændret)."""
+ counts={}
+ for x in lines:
+  n=x.get('end_customer') or ''
+  if n:counts[n]=counts.get(n,0)+1
+ gid_col=next((k for k,t in header.items() if _norm_head(t)=='end customer gu id'),None)
+ gname_col=next((k for k,t in header.items() if _norm_head(t)=='end customer gu name'),None)
+ group=None
+ if len(counts)>1 and (gid_col or gname_col):
+  byrow=dict(rows);keys=set();names={}
+  for x in lines:
+   v=byrow.get(x['row'],{})
+   gid=str(v.get(gid_col,'') if gid_col else '').strip();gname=str(v.get(gname_col,'') if gname_col else '').strip()
+   key=('id:'+gid if gid else '') if gid_col else ('name:'+gname.casefold() if gname else '')
+   if not key:keys=None;break
+   keys.add(key)
+   if gname:names[gname]=names.get(gname,0)+1
+  if keys and len(keys)==1:
+   key=next(iter(keys))
+   name=max(names,key=lambda k:(names[k],k)) if names else 'GU '+key.split(':',1)[1]
+   group={'key':key,'name':name,'lines':len(lines),'customers':len(counts)}
+ return {'counts':counts,'group':group}
+
+def import_scope(lines,chosen='',group=''):
+ """#272: de linjer, der må komme med i tilbuddet ved importen. Uændret fra v1.11.7: én valgt slutkunde (End Customer Name),
+ og flere slutkunder kræver et valg. Nyt: group = den fælles koncern fra _customer_info – så kommer alle linjer med, og hver
+ linje beholder sin egen slutkunde. Serveren kontrollerer, at filen faktisk har netop den fælles koncern.
+ Returnerer (linjer, svar-felter)."""
+ found=sorted({x['end_customer'] for x in lines if x['end_customer']})
+ if group:
+  if chosen:raise ValueError('Vælg enten én slutkunde eller alle slutkunder i koncernen – ikke begge.')
+  g=(getattr(lines,'customer_info',None) or {}).get('group')
+  if not g or g['key']!=group:raise ValueError('Filen har ikke én fælles koncern (GU) for alle linjer. Vælg én slutkunde, eller vælg filen igen.')
+  return list(lines),{'end_customer':g['name'],'end_customer_scope':'group','end_customer_count':g['customers']}
+ if chosen:
+  if chosen not in found:raise ValueError('Den valgte slutkunde findes ikke i filen. Vælg filen igen.')
+  return [x for x in lines if x['end_customer']==chosen],{'end_customer':chosen}
+ if len(found)>1:raise ValueError('Filen indeholder flere slutkunder. Vælg slutkunde, før tilbuddet oprettes.')
+ return list(lines),{'end_customer':found[0] if found else ''}
 
 def _is_ea_file(rows):
  """AFL-136-2 (P1): en Cisco CX EA-fil (IB Assessment) kendes på sine egne oplysninger øverst i filen – de samme felter,
@@ -701,6 +753,7 @@ def parse_xlsx(data):
   result.list_info={'column':lp_col or '','header':lp_head[:80],'lines':len(result),'with_price':sum(1 for x in result if x['list_usd']),
                     'unreadable':sum(1 for row,v in rows if row>27 and lp_col and str(v.get(lp_col,'')).strip() and v.get('A') and v.get('Z')
                                      and not list_price(v.get(lp_col,'')))}
+  result.customer_info=_customer_info(result,header,rows)   # #272: antal pr. slutkunde og fælles koncern (GU)
   return result
 
 def compare_file(raw):
@@ -743,27 +796,35 @@ def preview_xlsx(data):
   initials=match.group(1).upper() if match else ''
   with zipfile.ZipFile(io.BytesIO(data)) as z:
    root=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
-   customers_found=set()
+   # AFL-273-2 (P2): slutkunderne læses fra de linjer, der kan importeres (samme linjer som /api/import og import_scope) –
+   # et navn, der kun står på rækker med antal 0, kan derfor hverken vælges eller udløse et unødvendigt valg.
+   customers_found={x['end_customer'] for x in lines if x.get('end_customer')}
    ids_found=set()
    for row in root.findall('.//x:sheetData/x:row',NS):
     if int(row.attrib.get('r','0'))<=27:continue
     for cell in row.findall('x:c',NS):
      ref=cell.attrib.get('r','');col=''.join(k for k in ref if k.isalpha())
-     if col not in ('AE','AD'):continue
+     if col!='AD':continue
      v=cell.find('x:v',NS);inline=cell.find('x:is',NS)
      value=v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
      if cell.attrib.get('t')=='s' and value:value=strings[int(value)]
-     if col=='AE' and value.strip():customers_found.add(value.strip())
-     if col=='AD' and value.strip():ids_found.add(value.strip())
+     if value.strip():ids_found.add(value.strip())
   raw_customer=next(iter(customers_found)) if len(customers_found)==1 else ''
   resolved=customers.resolve(DB,raw_customer) if raw_customer else {'customer':'','status':'missing','candidates':[]}
   if len(customers_found)>1:resolved={'customer':'','status':'multiple','candidates':sorted(customers_found)}
+  ci=getattr(lines,'customer_info',None) or {}   # #272: antal linjer pr. slutkunde og fælles koncern (GU)
+  top_pp=ccwr_date(fields.get('price protection',''))
+  line_pp=[x['price_protection'] for x in lines if x.get('price_protection')]
   return {'customer_raw':raw_customer,'customer_status':resolved['status'],'customer_candidates':resolved['candidates'],'customer_ids':sorted(ids_found),
+          'customer_counts':{c:(ci.get('counts') or {}).get(c,0) for c in customers_found},'customer_group':ci.get('group'),
           'lines_count':len(lines),'quote_number':fields.get('quote number',''),
           'quote_name':fields.get('quote name',''),'created_by':creator,
           'creator_initials':initials,'currency':fields.get('quote currency',''),
           'customer':resolved['customer'],'navision_draft':'',
-          'price_protection':ccwr_date(fields.get('price protection','')) or min([x['price_protection'] for x in lines if x.get('price_protection')] or ['']),
+          'price_protection':top_pp or min(line_pp or ['']),
+          # AFL-273-2 (P1): koncernvalget tager alle linjer med – derfor den tidligste dato af topfeltet og alle linjerne,
+          # så tilbuddets gyldighed aldrig bliver længere end beskyttelsen på en af linjerne. Enkeltkunde er uændret.
+          'price_protection_group':min([d for d in [top_pp]+line_pp if d] or ['']),
           'price_protection_by_customer':{c:min([x['price_protection'] for x in lines if x.get('end_customer')==c and x.get('price_protection')] or ['']) for c in customers_found},
           'notes':['Kundenavn aflæses fra End Customer Name (kolonne AE). Kontrollér kunden og udfyld Navision-kladdenummer manuelt.']}
 
@@ -1282,6 +1343,14 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(200,baskets.detail(DB,int(args.get('id','0') or 0)));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p=='/api/qs/parts':   # #253 (designspec 8): delrækkerne bag en samlet QS-linje – se-ret til Fornyelsesoverblikket; kun læsning
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('renewal','view')
+    self.respond(200,qs.line_parts(DB,args.get('id','')));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p in ('/api/qs/lines','/api/qs/values'):   # #214: QS-listen – se-ret til Fornyelsesoverblikket (liste, filterværdier og antal)
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
@@ -1289,6 +1358,15 @@ class Handler(BaseHTTPRequestHandler):
     self.need('renewal','view')
     self.respond(200,qs.list_lines(DB,args) if p=='/api/qs/lines' else qs.list_values(DB,args));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p=='/api/qs/groups':   # #253/#254: "Vis 25 grupper mere" i QS-forhåndsvisningen – kun administrator (som forhåndsvisningen); kun læsning
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need_admin()
+    self.respond(200,qs.stage_groups(DB,args.get('token',''),args.get('kind',''),int(args.get('offset','0') or 0)));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   except qs.Gone as e:self.respond(410,{'error':str(e),'stale':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
   elif p in ('/api/qs/overview','/api/qs/line'):   # #66: QS-data – se-ret til Fornyelsesoverblikket
    from urllib.parse import parse_qs
@@ -1299,6 +1377,13 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(200,qs.overview(DB,args.get('state',''),args.get('q',''),int(args.get('offset','0') or 0)));return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p=='/api/renewal/cisco-link':   # #257 del 2: "Fornyelse hos Cisco" i linjens historik – se-ret til Fornyelsesoverblikket
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   try:
+    self.need('renewal','view')
+    self.respond(200,renewal.cisco_link_info(DB,args.get('ident','')));return
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
   elif p=='/api/renewal/threshold':
    with sqlite3.connect(DB) as c:
     renewal.setup(DB);self.respond(200,{'threshold':renewal.threshold(c),'currency':renewal.currency(c),'switch_date':renewal.switch_date(c),'active':renewal.active(c)});return
@@ -1323,6 +1408,19 @@ class Handler(BaseHTTPRequestHandler):
      self.respond(200,res)
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
+  elif p in ('/api/kundekort','/api/kundekort/uden','/api/kundekort/struktur','/api/kundekort/subs'):   # #295: Se på Kundekartotek; kun aflæsning
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   with sqlite3.connect(DB) as c:
+    nm=self.profile_name()
+    if not users.can(c,nm,'customers','view'):self.respond(403,{'error':'Kundekortet kræver Se-adgang til Kundekartotek.','forbidden':True});return
+    can_edit=users.can(c,nm,'koncern','edit') and not (self._sess and self._sess.get('view'))
+   if p=='/api/kundekort':res=kundekort.cards(DB,args.get('q','')[:200])
+   elif p=='/api/kundekort/uden':res=kundekort.uden_debitor(DB)
+   elif p=='/api/kundekort/struktur':res=kundekort.struktur(DB)
+   else:
+    with sqlite3.connect(DB) as c:res={'subs':list(kundekort.subs(c).values())}
+   res['can_edit']=bool(can_edit);self.respond(200,res);return
   elif p in ('/api/kundematch','/api/kundematch/count'):   # #230: se = Se på Kundekartotek; afgøre kræver Koncernstruktur (rette)
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
@@ -1336,6 +1434,17 @@ class Handler(BaseHTTPRequestHandler):
    except ValueError:offset=0
    res=debitors.report(DB,tab,args.get('q','')[:200],offset,colfilter.page_limit(args,100),args.get('group','')[:200])
    res['can_decide']=bool(can_decide);self.respond(200,res);return
+  elif p=='/api/flere-ansvarlige':   # #235: kun aflæsning; Se på Fornyelsesoverblik. Rettelse kun med #229's funktion (Se og rette, FUNC_POST)
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   with sqlite3.connect(DB) as c:
+    nm=self.profile_name()
+    if not users.can(c,nm,'renewal','view'):self.respond(403,{'error':'Kontrollen kræver Se-adgang til Fornyelsesoverblik.','forbidden':True});return
+    can_edit=users.can(c,nm,'renewal','edit') and not (self._sess and self._sess.get('view'))
+   try:offset=max(0,int(args.get('offset') or 0))
+   except ValueError:offset=0
+   res=flere_ansvarlige.report(DB,args.get('q','')[:200],offset,colfilter.page_limit(args,100))
+   res['can_edit']=bool(can_edit);self.respond(200,res);return
   elif p=='/api/customers':
    from urllib.parse import parse_qs
    args=parse_qs(urlparse(self.path).query)
@@ -1625,6 +1734,7 @@ class Handler(BaseHTTPRequestHandler):
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
             '/api/koncern/move':'koncern','/api/kundematch/decide':'koncern','/api/kundematch/card':'koncern',   # #230: spec-svar 2
+            '/api/kundekort/preview':'koncern','/api/kundekort/act':'koncern',   # #295 (krav 9, 25): Koncernstruktur – rette
             '/api/eaa/customer/create':'ea_accounts','/api/eaa/customer/update':'ea_accounts','/api/eaa/activity':'ea_accounts',
             '/api/eaa/task':'ea_accounts','/api/eaa/opp':'ea_accounts'}
  # ------------------------------------------------------------------------------------------------ #183 lokal login
@@ -1633,7 +1743,7 @@ class Handler(BaseHTTPRequestHandler):
  AUTH_PUBLIC={'/api/auth/state','/api/auth/login','/api/auth/setup','/api/auth/password','/api/auth/logout'}
  # Under administratorens brugerskift ("Se som …") er alt skrivebeskyttet. Kun disse POST-kald ændrer intet og er tilladt
  # (beregning, Excel af det viste koblingsresultat, kundeportalens visning). Eksport er visning (ejerens beslutning 30-10-2026).
- VIEW_POST_OK={'/api/calculate','/api/link-report/xlsx','/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts',
+ VIEW_POST_OK={'/api/calculate','/api/link-report/xlsx','/api/hwcalc/xlsx','/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts',
                '/api/portal/login-preview','/api/auth/touch','/api/auth/view-as/stop'}
  def session(self,allow_temp=False):
   """Slå forespørgslens login-session op (cookie). Serveren afgør medarbejder, rolle og rettigheder ved HVERT kald;
@@ -2088,9 +2198,10 @@ class Handler(BaseHTTPRequestHandler):
     from urllib.parse import unquote
     filename=unquote(self.headers.get('X-Filename','Subscriptions.xlsx'))[:160]
     if not filename.lower().endswith(('.xlsx','.csv')):raise ValueError('Vælg en .xlsx- eller .csv-fil')
-    raw=self.rfile.read(length);rows=subscriptions.parse_file(raw,filename)
-    res=subscriptions.save(DB,filename,rows)
-    self.alog('import_subs','import',filename,source='import',ref=filename,details={'sha256':hashlib.sha256(raw).hexdigest(),'rækker':len(rows)})
+    raw=self.rfile.read(length);parsed=subscriptions.parse_file(raw,filename)
+    res=subscriptions.save(DB,filename,parsed)
+    # #256 (N1): antal rækker i filen (ikke antal nøgler i svaret fra parse_file, der altid gav 3) + antal subscriptions
+    self.alog('import_subs','import',filename,source='import',ref=filename,details={'sha256':hashlib.sha256(raw).hexdigest(),'rækker':parsed.get('rows',len(parsed['items'])),'subscriptions':res['count']})
     self.respond(200,{'ok':True,**res});return
    if p=='/api/subscriptions/edit':
     length=int(self.headers.get('Content-Length','0'))
@@ -2167,13 +2278,19 @@ class Handler(BaseHTTPRequestHandler):
     try:res=qs.confirm(DB,data.get('token',''),self.profile_name())
     except qs.Stale as e:self.respond(409,{'error':str(e),'stale':True});return
     self.respond(200,res);return
-   if p in ('/api/kundematch/decide','/api/kundematch/card'):   # #230: rettighed i FUNC_POST (Koncernstruktur – rette); log i samme transaktion
+   if p in ('/api/kundematch/decide','/api/kundematch/card'):   # #295 (krav 6): Kundematch er afløst af kundekortet – afgørelser bevares (krav 21), nye gemmes ikke
+    self.respond(410,{'error':'Kundematch er afløst af kundekortet på Navision-debitorer (#295). Læg debitorer sammen og under hinanden på kundekortet i Kundekartoteket. Intet er gemt.','gone':True});return
+   if p in ('/api/kundekort/preview','/api/kundekort/act'):   # #295: rettighed i FUNC_POST (Koncernstruktur – rette), spærret under "Se som …", log i samme transaktion
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>5000:raise ValueError('Ugyldig forespørgsel')
     data=json.loads(self.rfile.read(length))
     if not isinstance(data,dict):raise ValueError('Ugyldig forespørgsel')
-    try:res=(debitors.decide if p=='/api/kundematch/decide' else debitors.card_action)(DB,data,self.profile_name())
-    except debitors.Conflict as e:self.respond(409,{'error':str(e),'stale':True});return
+    if p.endswith('/preview'):
+     renewal.rebuild(DB)
+     with sqlite3.connect(DB) as c:_,res=kundekort.plan_action(c,data)
+     self.respond(200,res);return
+    try:res=kundekort.act(DB,data,self.profile_name())
+    except kundekort.Conflict as e:self.respond(409,{'error':str(e),'stale':True});return
     self.respond(200,res);return
    if p in ('/api/koncern/save','/api/koncern/link','/api/koncern/move','/api/koncern/contact'):
     length=int(self.headers.get('Content-Length','0'))
@@ -2355,17 +2472,28 @@ class Handler(BaseHTTPRequestHandler):
     length=int(self.headers.get('Content-Length','0'))
     if length>15_000_000:raise ValueError('Filen er for stor (maks. 15 MB)')
     from urllib.parse import unquote
-    lines=lines_all=parse_xlsx(self.rfile.read(length))
+    lines_all=parse_xlsx(self.rfile.read(length))
     # v1.11.7: only the chosen legal end customer's lines may enter the quote.
-    chosen=unquote(self.headers.get('X-End-Customer','')).strip()
-    found=sorted({x['end_customer'] for x in lines if x['end_customer']})
-    if chosen:
-     if chosen not in found:raise ValueError('Den valgte slutkunde findes ikke i filen. Vælg filen igen.')
-     lines=[x for x in lines if x['end_customer']==chosen]
-    elif len(found)>1:raise ValueError('Filen indeholder flere slutkunder. Vælg slutkunde, før tilbuddet oprettes.')
+    # #272 (ejerens beslutning 06-11-2026): or all lines, when every line has the same End Customer GU (X-End-Customer-Group).
+    lines,scope=import_scope(lines_all,unquote(self.headers.get('X-End-Customer','')).strip(),
+                             unquote(self.headers.get('X-End-Customer-Group','')).strip())
     info=getattr(lines_all,'list_info',None) or {}
     if info:info=dict(info,lines=len(lines),with_price=sum(1 for x in lines if x.get('list_usd')))
-    self.respond(200,{'lines':lines,'end_customer':chosen or (found[0] if found else ''),'list_price':info,'version':VERSION});return
+    self.respond(200,dict(scope,lines=lines,list_price=info,version=VERSION));return
+   if p=='/api/hwcalc/xlsx':   # #291 (v1.57.0): Beregning HW Support – Se på EA-team-tilbud; eksport = visning; intet gemmes, kun log uden kundedata
+    try:self.need('quotes_ea','view')
+    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+    length=int(self.headers.get('Content-Length','0') or 0)
+    try:
+     if length>hwcalc.MAX_BYTES:raise hwcalc.HwError('Filen er for stor.','Filen må højst fylde 15 MB.')
+     name,payload,info=hwcalc.build(self.rfile.read(length) if length>0 else b'',dktime.today())
+    except hwcalc.HwError as e:self.respond(400,{'error':str(e),'title':e.title,'hint':e.hint});return
+    self.alog('export','export','beregning-hw-support',ref='Beregning HW Support (Excel)',details={'linjer':info['lines'],'kan ikke beregnes':info['cannot']})
+    from urllib.parse import quote
+    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    self.send_header('Content-Disposition',f"attachment; filename=\"{name.encode('ascii','replace').decode()}\"; filename*=UTF-8''{quote(name)}")
+    self.send_header('X-HW-Lines',str(info['lines']));self.send_header('X-HW-Cannot',str(info['cannot']))
+    self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
    if p=='/api/settings/proxy':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<2000:raise ValueError('Ugyldig proxyindstilling')

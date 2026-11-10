@@ -73,8 +73,13 @@ with sync_playwright() as p:
           'Dialogen åbner, har en overskrift og fokus er i dialogen')
     for area in ('Min uge', 'Fornyelsesoverblik', 'Subscriptions-overblik', 'Opret tilbud', 'Gemte tilbud', 'Indstillinger', 'Find enhed'):
         check(area in txt, f'Vejledningen nævner {area}')
-    for _ in range(25): pg.keyboard.press('Tab')
-    check(in_(pg, '#crmHelpDlg'), 'Tab bliver i dialogen (modal)')
+    # #291: kontrollér hvert trin – fokus er i dialogen eller kort i browserens egen ramme (document.body), aldrig på siden bagved
+    outside = []
+    for _ in range(25):
+        pg.keyboard.press('Tab')
+        if not in_(pg, '#crmHelpDlg') and pg.evaluate('document.activeElement!==document.body'):
+            outside.append(active(pg))
+    check(not outside, f'Tab bliver i dialogen (modal) ({outside[:3]})')
     pg.click('#crmHelpDlg [data-help-go="#renewalPanel"]'); pg.wait_for_timeout(1200)
     check(not pg.is_visible('#crmHelpDlg') and pg.evaluate("getComputedStyle(document.getElementById('renewalPanel')).display!=='none'")
           and pg.get_attribute('.sidebar a.nav-item[href="#renewalPanel"]', 'aria-current') == 'page' and pg.url.endswith('#renewalPanel'),
@@ -104,7 +109,7 @@ with sync_playwright() as p:
         pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.goto(B + '/'); pg.wait_for_timeout(1500)
         crm_login.nav(pg, '#createPanel', 'renewal'); pg.wait_for_timeout(1000)
-        lab = pg.evaluate("[...document.querySelectorAll('.crm-steplabel')].map(e=>e.innerText.trim())")
+        lab = pg.evaluate("[...document.querySelectorAll('#createPanel .crm-steplabel, #servicePanel .crm-steplabel, #managePanel .crm-steplabel')].map(e=>e.innerText.trim())")   # #291: andre sider har også en label
         check(lab == ['RENEWAL TILBUD · TRIN 1 AF 3', 'RENEWAL TILBUD · TRIN 2 AF 3', 'RENEWAL TILBUD · TRIN 3 AF 3'], f'{w} px: trin som label over Opret tilbud, Servicelinjer og Gemte tilbud ({lab})')
         check(pg.inner_text('#quoteCustomerHeading') == 'Opret tilbud', 'Overskriften er "Opret tilbud" uden trinnummer')
         tv = pg.locator('#createPanel > .crm-testver')
@@ -114,7 +119,7 @@ with sync_playwright() as p:
               'Træk-fil-feltet, Opret tilbud, Gem og eksportknapperne findes uændret')
         check(pg.evaluate('document.documentElement.scrollWidth') <= w, f'{w} px: ingen vandret rulning på tilbudssiden')
         crm_login.nav(pg, '#createPanel', 'ea'); pg.wait_for_timeout(1000)
-        lab = pg.evaluate("[...document.querySelectorAll('.crm-steplabel')].map(e=>e.innerText.trim())")
+        lab = pg.evaluate("[...document.querySelectorAll('#createPanel .crm-steplabel, #servicePanel .crm-steplabel, #managePanel .crm-steplabel')].map(e=>e.innerText.trim())")   # #291: andre sider har også en label
         check(lab and all(l.startswith('CISCO EA TEAM · TRIN') for l in lab), f'EA-tilbud: label "Cisco EA Team · Trin …" ({lab[:1]})')
         crm_login.nav(pg, '#renewalPanel'); pg.wait_for_timeout(1200)
         check(not pg.locator('.crm-testver').is_visible(), 'TESTVERSION vises ikke på de andre sider')

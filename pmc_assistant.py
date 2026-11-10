@@ -2,6 +2,7 @@
 import re, sqlite3, datetime
 
 import statuses
+import blanks   # #252
 # v1.24.0: fælles statuskategorier (statuses.py)
 BOOKED=statuses.BOOKED_STATUSES
 CLOSED=statuses.DECLINED_STATUSES
@@ -32,6 +33,10 @@ def ask(db, question, selected_owner=''):
   else:
    imp=c.execute('SELECT id FROM pmc_imports ORDER BY id DESC LIMIT 1').fetchone()
    if not imp:return {'answer':'Importér et PMC-ark først, så kan jeg søge i dine fornyelsesdata.','rows':[],'filters':{},'count':0,'mode':'lokal regelsøgning'}
+   # #252 (review AFL-263-2): et gemt PMC-ark kan have "-", "--", "–" og "N/A" – de læses som tomme felter (intet omskrives)
+   c.create_function('BLANK',1,blanks.clean,deterministic=True)
+   c.execute('CREATE TEMP VIEW pm_src AS SELECT import_id,'+','.join(f'BLANK({f}) AS {f}' for f in ('customer','product','description','expiry','owner','customer_status','opportunity','selection','instance','serial','service'))+' FROM pmc_rows')
+   T='pm_src'
    where=['import_id=?',"EASTATE(instance,serial,service)=''"]
   params=[imp['id']]; notes=['uden linjer under EA']
   owners=[x[0] for x in c.execute(f'SELECT DISTINCT owner FROM {T} WHERE import_id=? AND owner<>? ORDER BY owner',(imp['id'],''))]

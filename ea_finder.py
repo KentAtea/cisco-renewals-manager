@@ -100,7 +100,7 @@ def customer_summary(db,customer):
          'EA':r'enterprise agreement|\bea\b|service ea'}
  combined=' '.join(c['comment'] for c in comments).lower()
  note_themes=[{'theme':name,'mentions':len(re.findall(pattern,combined,re.I))} for name,pattern in themes.items() if re.search(pattern,combined,re.I)]
- pending=sum(v for k,v in status_counts.items() if k in ('Tilbud sendt','Afventer kunden','Ingen svar fra kunden'))
+ pending=sum(v for k,v in status_counts.items() if k in ('Tilbud sendt','Afventer kunden'))   # #234: "Ingen svar fra kunden" er Fravalgt – ikke en opfølgning
  actions=[]
  if overdue:actions.append(f'Undersøg {len(overdue)} udløbne linjer uden booking.')
  if upcoming:actions.append(f'Prioritér {len(upcoming)} linjer med udløb inden for 90 dage.')

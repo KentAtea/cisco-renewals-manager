@@ -8,6 +8,7 @@ Cisco data itself cannot be deselected, so this state follows the instance numbe
 number into Service, Licenser, EA Finder, KAM package, Min uge and the PMC dashboard.
 """
 import sqlite3
+import blanks   # #252
 
 FRAVALGT, TILVALGT, NOT_IN_NAV = 'Fravalgt', 'Tilvalgt', 'Ikke i Navision'
 MIXED = 'Blandet'
@@ -32,8 +33,9 @@ def load(c):
         if not latest:
             return by_inst, by_ser
         rows = c.execute('SELECT instance,serial,selection FROM pmc_rows WHERE import_id=?', (latest,)).fetchall()
-        cisco_inst = cisco_instances(c, [r[0] for r in rows if r[2] and str(r[0] or '').strip()])
+        cisco_inst = cisco_instances(c, [r[0] for r in rows if blanks.clean(r[2]) and str(blanks.clean(r[0]) or '').strip()])
         for inst, ser, sel in rows:
+            inst, ser, sel = blanks.clean(inst), blanks.clean(ser), blanks.clean(sel)   # #252: gemt "-" = tomt felt
             st = label(sel)
             if not st:
                 continue
@@ -80,6 +82,26 @@ def serial_fallback_ok(instance, cisco_inst):
     serial number (e.g. a renewed licence with a new instance number) must not borrow it."""
     i = _norm(instance)
     return not (i and i in cisco_inst)
+
+
+def lookup_line(nav, line_key, instance, serial):
+    """#257 del 1: Servicetilstand for netop én Cisco-linje. nav = (by_instance, by_serial[, extra]); extra kommer fra
+    renewal._pmc_binding: {'line': {line_key: tilstand}, 'inst': {instansnummer: tilstand}} for de linjer og instanser, hvor
+    PMC-rækken er koblet på instans + serviceniveau. Uden extra (eller for andre linjer) gælder lookup uændret. En tom tilstand
+    falder tilbage til serienummeret som i lookup (instansnummeret har så ingen tilstand)."""
+    extra = nav[2] if len(nav) > 2 else None
+    if extra:
+        if line_key in extra['line']:
+            st = extra['line'][line_key]
+        elif _norm(instance) in extra['inst']:
+            st = extra['inst'][_norm(instance)]
+        else:
+            return lookup(nav[0], nav[1], instance, serial)
+        if st:
+            return st
+        s = str(serial or '').strip().upper()
+        return nav[1].get(s, '') if s else ''
+    return lookup(nav[0], nav[1], instance, serial)
 
 
 def lookup(by_inst, by_ser, instance, serial):
