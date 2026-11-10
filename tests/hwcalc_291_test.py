@@ -283,6 +283,69 @@ check(wd['K31'].border.left.style == 'thin' and wd['K31'].border.bottom.style ==
       'Tynd cellekant og skjult række er bevaret i Ciscos fane')
 check(idd['lines'] == 4, 'Den skjulte række er stadig en linje i Beregning')
 
+print('11) Gyldige XML-varianter: tomme selvlukkende elementer og præfiks (review AFL-296-4):')
+import xml.etree.ElementTree as _ET
+def rezip(raw, fix):
+    """Kopi af pakken, hvor fix(navn, tekst) må ændre XML-delene."""
+    zi, out = zipfile.ZipFile(io.BytesIO(raw)), io.BytesIO()
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zw:
+        for n in zi.namelist():
+            d = zi.read(n)
+            if n.endswith(('.xml', '.rels')):
+                d = fix(n, d.decode('utf-8')).encode('utf-8')
+            zw.writestr(n, d)
+    return out.getvalue()
+def no_numfmts(n, x):
+    """Kun indbyggede talformater: <numFmts count="0"/> og cellernes egne formater erstattet af indbyggede (14 = dato, 4 = beløb)."""
+    if n != 'xl/styles.xml':
+        return x
+    ids = _re.findall(r'<numFmt [^>]*numFmtId="(\d+)"[^>]*formatCode="([^"]*)"', x)
+    for i, code in ids:
+        x = x.replace(f'numFmtId="{i}"', 'numFmtId="14"' if 'yy' in code else 'numFmtId="4"')
+    return _re.sub(r'<numFmts\b[^>]*>.*?</numFmts>', '<numFmts count="0"/>', x, flags=_re.S)
+prefixed = lambda n, x: _ET.tostring(_ET.fromstring(x), encoding='unicode')   # samme XML, men med ns0:/ns1:-præfiks
+def check_out(raw, label):
+    try:
+        nm, b, inf = hwcalc.build(raw, TODAY)
+    except Exception as e:
+        check(False, f'{label}: filen kunne ikke laves ({type(e).__name__}: {e})'); return
+    try:
+        w = openpyxl.load_workbook(io.BytesIO(b)); wv = openpyxl.load_workbook(io.BytesIO(b), data_only=True)
+    except Exception as e:
+        check(False, f'{label}: filen kan ikke åbnes igen ({type(e).__name__}: {e})'); return
+    zo_ = zipfile.ZipFile(io.BytesIO(b))
+    rels_ = zo_.read('xl/_rels/workbook.xml.rels').decode(); ct_ = zo_.read('[Content_Types].xml').decode()
+    ok = (w.sheetnames == ['Beregning', '123456789', 'Parameter'] and 'hwcalc_beregning.xml' in rels_ and 'hwcalc_parameter.xml' in rels_
+          and '/xl/worksheets/hwcalc_beregning.xml' in ct_ and '/xl/worksheets/hwcalc_parameter.xml' in ct_
+          and [R2(wv['Beregning'][c + '2'].value) for c in KC] == [30.0, 33.33, 2000.0] and wv['Parameter']['B3'].value == 0.1
+          and w['Parameter']['B3'].number_format == '0 %' and wv['123456789']['A31'].value == 'TEST-SW-24')
+    check(ok, f'{label}: alle tre faner åbnes, relationer og indholdstyper findes, tallene og 0 %-formatet er rigtige')
+    got = lo_values(b, [('Beregning', c + '2') for c in KC] + [('Beregning', 'G2')])
+    if got is not None:
+        check([R2(float(x)) for x in got[:3]] == [30.0, 33.33, 2000.0] and got[3] == datetime.datetime(2027, 1, 1),
+              f'{label}: genberegnet i LibreOffice ({got})')
+raw_nf = rezip(RAW, no_numfmts)
+check(b'<numFmts count="0"/>' in zipfile.ZipFile(io.BytesIO(raw_nf)).read('xl/styles.xml') and openpyxl.load_workbook(io.BytesIO(raw_nf)) is not None,
+      'Testfil: styles.xml med <numFmts count="0"/> (kun indbyggede formater) kan åbnes')
+check_out(raw_nf, 'Tomt <numFmts count="0"/>')
+check_out(rezip(raw_nf, prefixed), 'Tomt <ns0:numFmts count="0"/> med præfiks')
+raw_pr = rezip(RAW, lambda n, x: prefixed(n, x) if n in ('xl/_rels/workbook.xml.rels', '[Content_Types].xml') else x)
+check(b'ns0:Relationships' in zipfile.ZipFile(io.BytesIO(raw_pr)).read('xl/_rels/workbook.xml.rels'), 'Testfil: relationer og indholdstyper med ns0-præfiks')
+check_out(raw_pr, 'Præfikserede relationer og indholdstyper')
+check_out(rezip(RAW, prefixed), 'Alle XML-dele med præfiks')
+def with_calcchain(n, x):
+    if n == 'xl/_rels/workbook.xml.rels':
+        x = x.replace('</ns0:Relationships>', '<ns0:Relationship Id="rIdCc" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+                      'relationships/calcChain" Target="calcChain.xml"></ns0:Relationship></ns0:Relationships>')
+    if n == '[Content_Types].xml':
+        x = x.replace('</ns0:Types>', '<ns0:Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-'
+                      'officedocument.spreadsheetml.calcChain+xml"/></ns0:Types>')
+    return x
+raw_cc = rezip(raw_pr, with_calcchain)
+_zc = zipfile.ZipFile(io.BytesIO(hwcalc.build(raw_cc, TODAY)[1]))
+check('calcChain' not in _zc.read('xl/_rels/workbook.xml.rels').decode() and 'calcChain' not in _zc.read('[Content_Types].xml').decode(),
+      'Præfikseret henvisning til Excels beregningskæde (også som tomt par) fjernes')
+
 print()
 if fails:
     print(f'{len(fails)} FEJL'); sys.exit(1)

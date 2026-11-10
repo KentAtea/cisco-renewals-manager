@@ -357,17 +357,40 @@ def _rgb(hex_color):
 
 def _prefix(xml, tag):
     """Navnerumspræfikset på rodelementet (fx '' eller 'x:'), så tilføjelser følger filens egen skrivemåde."""
-    m = re.search(r'<(\w+:)?' + tag + r'[\s>]', xml)
+    m = re.search(r'<([\w.-]+:)?' + tag + r'[\s/>]', xml)
     return (m.group(1) or '') if m else ''
+
+
+def _open(xml, p, tag):
+    """Find åbningstagget <p:tag …>. Et selvlukkende element (fx <numFmts count="0"/>) udvides først til et tomt par, så der kan
+    tilføjes elementer. Returnerer (xml, match eller None) – match.end() er lige efter åbningstagget (review AFL-296-4)."""
+    pat = r'<' + re.escape(p + tag) + r'((?:\s[^>]*?)?)\s*(/?)>'
+    m = re.search(pat, xml)
+    if m and m.group(2):
+        xml = xml[:m.start()] + f'<{p}{tag}{m.group(1)}></{p}{tag}>' + xml[m.end():]
+        m = re.search(pat, xml)
+    return xml, m
+
+
+def _add_last(xml, tag, items):
+    """Tilføj elementer sidst i rodelementet <tag> (Relationships/Types) med filens eget præfiks. items(p) giver teksten."""
+    p = _prefix(xml, tag)
+    xml, m = _open(xml, p, tag)
+    if not m:
+        raise _err_type()
+    end = xml.rindex('</' + p + tag + '>')
+    return xml[:end] + items(p) + xml[end:]
+
+
+def _drop(xml, tag, needle):
+    """Fjern elementer <tag …needle…/> (også med præfiks og som tomt par) – bruges til Excels beregningskæde."""
+    return re.sub(r'<([\w.-]+:)?' + tag + r'\b[^>]*' + needle + r'[^>]*?(?:/>|>\s*</\1' + tag + r'>)', '', xml)
 
 
 def _append(xml, p, tag, items, before=()):
     """Tilføj elementer sidst i <p:tag> og ret count. Findes elementet ikke, oprettes det før det første af `before`.
     Returnerer (ny xml, indeks for første tilføjede element)."""
-    m = re.search(r'<' + re.escape(p + tag) + r'(\s[^>]*)?(/?)>', xml)
-    if m and m.group(2) == '/':   # tomt element <fonts count="0"/>
-        xml = xml[:m.start()] + f'<{p}{tag}{m.group(1) or ""}></{p}{tag}>' + xml[m.end():]
-        m = re.search(r'<' + re.escape(p + tag) + r'(\s[^>]*)?>', xml)
+    xml, m = _open(xml, p, tag)   # også et tomt, selvlukkende element som <numFmts count="0"/>
     if not m:
         pos = None
         for b in before:
@@ -378,7 +401,7 @@ def _append(xml, p, tag, items, before=()):
         if pos is None:
             pos = xml.rindex('</' + p + 'styleSheet>')
         xml = xml[:pos] + f'<{p}{tag} count="0"></{p}{tag}>' + xml[pos:]
-        m = re.search(r'<' + re.escape(p + tag) + r'(\s[^>]*)?>', xml)
+        xml, m = _open(xml, p, tag)
     end = xml.index('</' + p + tag + '>', m.end())
     inner = xml[m.end():end]
     child = {'numFmts': 'numFmt', 'fonts': 'font', 'fills': 'fill', 'borders': 'border', 'cellXfs': 'xf'}[tag]
@@ -525,7 +548,7 @@ def _workbook(xml, cisco_rid, rid_calc, rid_param, filter_ref, rename=None):
     """Fanelisten Beregning · Ciscos fane · Parameter, navnene Uplift og filteret, regn alt ved åbning, Beregning åbnes først.
     Alt andet i Ciscos workbook.xml (fx datosystemet date1904) står uændret."""
     p = _prefix(xml, 'workbook')
-    ms = re.search(r'<' + re.escape(p) + r'sheets>(.*?)</' + re.escape(p) + r'sheets>', xml, re.S)
+    ms = re.search(r'<' + re.escape(p) + r'sheets\b[^>]*>(.*?)</' + re.escape(p) + r'sheets>', xml, re.S)
     if not ms:
         raise _err_type()
     inner = ms.group(1)
@@ -541,10 +564,10 @@ def _workbook(xml, cisco_rid, rid_calc, rid_param, filter_ref, rename=None):
     xml = xml[:ms.start(1)] + new + xml[ms.end(1):]
     # eksisterende navne med localSheetId henviste til fane 0 (Ciscos) – den er nu fane 1
     xml = re.sub(r'(<' + re.escape(p) + r'definedName\b[^>]*\blocalSheetId=")(\d+)"', lambda m: f'{m.group(1)}{int(m.group(2)) + 1}"', xml)
-    xml = re.sub(r'<' + re.escape(p) + r'definedNames\s*/>', f'<{p}definedNames></{p}definedNames>', xml)   # tomt element
+    xml, _ = _open(xml, p, 'definedNames')   # et tomt <definedNames/> udvides
     names = (f'<{p}definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">{escape(filter_ref)}</{p}definedName>'
              f'<{p}definedName name="{UPLIFT_NAME}">{SHEET_PARAM}!$B$3</{p}definedName>')
-    if re.search(r'<' + re.escape(p) + r'definedNames>', xml):
+    if re.search(r'<' + re.escape(p) + r'definedNames\b[^>]*>', xml):
         xml = xml.replace(f'</{p}definedNames>', names + f'</{p}definedNames>', 1)
     else:
         pos = max(m.end() for m in re.finditer(r'</' + re.escape(p) + r'(sheets|functionGroups|externalReferences)>', xml))
@@ -586,10 +609,10 @@ def build(data, today):
                   '<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>'
                   '</cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>'
                   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
-        rels = rels.replace('</Relationships>', '<Relationship Id="rIdHwStyles" Type="http://schemas.openxmlformats.org/'
-                            'officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
-        ctypes = ctypes.replace('</Types>', '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-'
-                                'officedocument.spreadsheetml.styles+xml"/></Types>')
+        rels = _add_last(rels, 'Relationships', lambda q: f'<{q}Relationship Id="rIdHwStyles" Type="http://schemas.openxmlformats.org/'
+                         'officeDocument/2006/relationships/styles" Target="styles.xml"/>')
+        ctypes = _add_last(ctypes, 'Types', lambda q: f'<{q}Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-'
+                           'officedocument.spreadsheetml.styles+xml"/>')
     styles, sty = _styles(styles)
     calc_xml, filter_ref = _calc_sheet(a, sty)
     # relationer: to nye faner; Excels beregningskæde udelades (fanernes rækkefølge ændres – Excel laver den selv igen)
@@ -597,12 +620,13 @@ def build(data, today):
     rid_calc, rid_param = 'rIdHwCalc', 'rIdHwParam'
     while rid_calc in rel_ids or rid_param in rel_ids:
         rid_calc, rid_param = rid_calc + 'X', rid_param + 'X'
-    rels = re.sub(r'<Relationship\b[^>]*calcChain[^>]*/>', '', rels)
-    rels = rels.replace('</Relationships>', f'<Relationship Id="{rid_calc}" Type="{REL_SHEET}" Target="worksheets/hwcalc_beregning.xml"/>'
-                        f'<Relationship Id="{rid_param}" Type="{REL_SHEET}" Target="worksheets/hwcalc_parameter.xml"/></Relationships>')
-    ctypes = re.sub(r'<Override\b[^>]*calcChain[^>]*/>', '', ctypes)
-    ctypes = ctypes.replace('</Types>', f'<Override PartName="/{PART_CALC}" ContentType="{CT_SHEET}"/>'
-                            f'<Override PartName="/{PART_PARAM}" ContentType="{CT_SHEET}"/></Types>')
+    # review AFL-296-4: relationer og indholdstyper tilføjes og fjernes med filens eget præfiks (fx ns0:Relationships)
+    rels = _drop(rels, 'Relationship', 'calcChain')
+    rels = _add_last(rels, 'Relationships', lambda q: f'<{q}Relationship Id="{rid_calc}" Type="{REL_SHEET}" Target="worksheets/hwcalc_beregning.xml"/>'
+                     f'<{q}Relationship Id="{rid_param}" Type="{REL_SHEET}" Target="worksheets/hwcalc_parameter.xml"/>')
+    ctypes = _drop(ctypes, 'Override', 'calcChain')
+    ctypes = _add_last(ctypes, 'Types', lambda q: f'<{q}Override PartName="/{PART_CALC}" ContentType="{CT_SHEET}"/>'
+                       f'<{q}Override PartName="/{PART_PARAM}" ContentType="{CT_SHEET}"/>')
     cisco_rid = None
     for r in ET.fromstring(z.read('xl/workbook.xml')).iter(M + 'sheet'):
         cisco_rid = r.get(R_ID)
