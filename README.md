@@ -89,10 +89,12 @@ udviklingsstarten 10-11-2026.
   efter Extended Net Price står tre gule kolonner: **Kost pris pr måned**, **Salgspris pr. måned** og **Salgspris for perioden** –
   som rigtige Excel-formler med linjens egen rabat og periode.
 - **Fanen Parameter** har cellen "Uplift (dækningsgrad) %" (starter på 10 %, kun 0–99 %). Ændres den i Excel, regnes alle linjer
-  om. Fanen er mærket "Intern – indeholder kostpriser". **Ciscos originale fane** står uændret med samme navn.
+  om. Fanen er mærket "Intern – indeholder kostpriser". **Ciscos originale fane** står uændret med samme navn: den nye fil bygges
+  oven på Ciscos egen fil, så formler, datoer (også 1904-datosystemet), kanter, skjulte rækker og billeder bevares. Står der en
+  formel i Ciscos fil, henviser Beregning til den celle i stedet for at gemme et fast tal.
 - Pris 0 giver 0. En linje med anden prisenhed end Annual (eller uden prisenhed) får "kan ikke beregnes", og siden siger hvor
   mange. Kreditter trækkes ikke fra månedsprisen. Kun USD.
-- Forkert fil giver en besked om hvorfor – fx manglende kolonne (med navnet), flere faner, intet IB Assessment Number eller ingen
+- Forkert fil giver en besked om hvorfor – fx manglende kolonne (med navnet, også Extended Net Price), flere faner, intet IB Assessment Number eller ingen
   linjer – og der laves ingen fil.
 - Til alle med adgang til EA-team-tilbud (også kun "se"). Med i Min menu og Hjælp (?). Intet gemmes i programmet; eksporten
   skrives i aktivitetsloggen uden kundedata. EA-tilbuddets beregning og indlæsning af EA-tilbud er uændrede.

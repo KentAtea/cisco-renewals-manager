@@ -163,8 +163,13 @@ rejects(b'Product Number;Extended Net Price\n', 'Filen kan ikke bruges.', 'CSV-f
 rejects(b'', 'Filen kan ikke bruges.', 'Tom fil')
 rejects(b'%PDF-1.4 opdigtet', 'Filen kan ikke bruges.', 'PDF-fil')
 rejects(ib_file(extra_sheet=True), 'Filen har flere faner.', 'Fil med flere faner')
-rejects(ib_file(head=[h if h != 'Extended Net Price' else 'Net' for h in HEAD]), 'Det ligner ikke en IB Assessment-fil fra Cisco.',
-        'Overskriftsrækken findes ikke')
+rejects(ib_file(head=['Product Number', 'Product Description', 'Service Level', 'End Customer Name']),
+        'Det ligner ikke en IB Assessment-fil fra Cisco.', 'Overskriftsrækken findes ikke (ingen af beregningens kolonner)')
+# review AFL-296-2, P2: en manglende Extended Net Price nævnes ved navn – også sammen med en anden påkrævet kolonne
+rejects(ib_file(head=[h if h != 'Extended Net Price' else 'Net' for h in HEAD]), 'Filen mangler kolonnen "Extended Net Price".',
+        'Manglende Extended Net Price (P2)')
+rejects(ib_file(head=[h for h in HEAD if h not in ('Extended Net Price', 'Quantity')]),
+        'Filen mangler kolonnerne "Quantity" og "Extended Net Price".', 'Manglende Extended Net Price og Quantity (P2)')
 rejects(ib_file(head=[h for h in HEAD if h != 'Unit List Price']), 'Filen mangler kolonnen "Unit List Price".', 'Én manglende kolonne')
 rejects(ib_file(head=[h for h in HEAD if h not in ('Total Discounts', 'Price UOM')]),
         'Filen mangler kolonnerne "Total Discounts" og "Price UOM".', 'To manglende kolonner')
@@ -184,6 +189,99 @@ check(n4.endswith('_987654321.xlsx') and w4.sheetnames == ['Beregning', '9876543
       'Overskrifter findes på navn (anden række og rækkefølge, "Prorated List Price (USD)")')
 check([w4['Beregning'].cell(1, c).value for c in range(2, 6)] == ['Extended Net Price', *hwcalc.NEW_COLS],
       'De nye kolonner står lige efter Extended Net Price, også når den er kolonne B')
+
+print('10) Ciscos fane er uændret – også formler, datosystem 1904, kanter og skjulte rækker (review AFL-296-2, P1):')
+import zipfile, re as _re
+from openpyxl.styles import Border, Side
+from openpyxl.utils.datetime import CALENDAR_MAC_1904
+zs, zo = zipfile.ZipFile(io.BytesIO(RAW)), zipfile.ZipFile(io.BytesIO(blob))
+strip = lambda x: _re.sub(rb'\s+tabSelected="(1|true)"', b'', x)
+same_parts = [n for n in zs.namelist() if n not in ('[Content_Types].xml', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml')]
+check(all((strip(zs.read(n)) if n.startswith('xl/worksheets/') else zs.read(n)) ==
+          (strip(zo.read(n)) if n.startswith('xl/worksheets/') else zo.read(n)) for n in same_parts),
+      f'Alle Ciscos dele (fanen, delte tekster, egenskaber …) er byte for byte uændrede – fanen kun uden "valgt fane" ({len(same_parts)} dele)')
+st_src, st_out = zs.read('xl/styles.xml').decode(), zo.read('xl/styles.xml').decode()
+xfs = lambda x: _re.findall(r'<xf\b[^>]*?(?:/>|>.*?</xf>)', _re.search(r'<cellXfs[^>]*>(.*?)</cellXfs>', x, _re.S).group(1), _re.S)
+check(xfs(st_out)[:len(xfs(st_src))] == xfs(st_src), "Ciscos celleformater står uændret først i styles.xml (nye formater tilføjes sidst)")
+
+def via_openpyxl(change, epoch=None):
+    w = openpyxl.load_workbook(io.BytesIO(RAW))
+    change(w.worksheets[0])
+    if epoch:
+        w.epoch = epoch
+    b = io.BytesIO(); w.save(b); return b.getvalue()
+def lo_values(raw, cells):
+    """Genberegn med LibreOffice og læs (fane, celle)-værdier; None, hvis LibreOffice ikke findes."""
+    if not soffice:
+        return None
+    tmp = tempfile.mkdtemp()
+    try:
+        pin = os.path.join(tmp, 'x.xlsx'); open(pin, 'wb').write(raw)
+        subprocess.run([soffice, '--headless', '--calc', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', os.path.join(tmp, 'o'), pin],
+                       capture_output=True, timeout=180)
+        w = openpyxl.load_workbook(os.path.join(tmp, 'o', 'x.xlsx'), data_only=True)
+        return [w[sh][c].value for sh, c in cells]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+KC = [hwcalc.col_letter(K - 1 + k) for k in range(3)]   # kolonnerne R, S, T i Beregning
+
+# a) Unit List Price som formel UDEN beregnet værdi (openpyxl gemmer ingen værdi)
+def f_nocache(ws): ws['K31'] = '=600*2'
+raw_a = via_openpyxl(f_nocache)
+na, ba, ia = hwcalc.build(raw_a, TODAY)
+wa, wav = openpyxl.load_workbook(io.BytesIO(ba)), openpyxl.load_workbook(io.BytesIO(ba), data_only=True)
+check(wa['123456789']['K31'].value == '=600*2', f"Formel uden værdi: formlen står uændret i Ciscos fane ({wa['123456789']['K31'].value})")
+check(wa['Beregning']['K2'].value == "='123456789'!K31", f"Beregning: cellen henviser til Ciscos celle – intet fast tal ({wa['Beregning']['K2'].value})")
+check([wav['Beregning'][c + '2'].value for c in KC] == [None, None, None] and wa['Beregning'][KC[0] + '2'].value.startswith('=IF('),
+      'De tre nye kolonner har formler uden gemt tal – ingen tavse 0-priser (Excel regner dem ved åbning)')
+check(_re.search(rb'fullCalcOnLoad="1"', zipfile.ZipFile(io.BytesIO(ba)).read('xl/workbook.xml')) is not None,
+      'Projektmappen beder Excel regne alle formler igen ved åbning')
+got = lo_values(ba, [('Beregning', 'K2')] + [('Beregning', c + '2') for c in KC])
+if got is None:
+    print('  (genberegning med LibreOffice springes over – LibreOffice findes ikke)')
+else:
+    check([R2(float(x)) for x in got] == [1200.0, 30.0, 33.33, 2000.0], f'Genberegnet: 1.200 → 30,00 · 33,33 · 2.000,00 ({got})')
+
+# b) formel MED beregnet værdi (som Excel gemmer den)
+def ib_with_cached():
+    import xlsxwriter
+    b = io.BytesIO(); w = xlsxwriter.Workbook(b, {'in_memory': True}); s_ = w.add_worksheet('123456789')
+    s_.write_string(3, 1, 'IB Assessment Number'); s_.write_number(3, 2, 123456789)
+    for c, h in enumerate(HEAD): s_.write_string(29, c, h)
+    row = {'Product Number': 'TEST-SW-24', 'Quantity': 1, 'Price UOM': 'Annual', 'Total Discounts': 70, 'Prorated List Price': 6000,
+           'Extended Net Price': 1800}
+    for c, h in enumerate(HEAD):
+        if h == 'Unit List Price': s_.write_formula(30, c, '=600*2', None, 1200)
+        elif h in row: (s_.write_number if isinstance(row[h], (int, float)) else s_.write_string)(30, c, row[h])
+    w.close(); return b.getvalue()
+nb, bb, ib_ = hwcalc.build(ib_with_cached(), TODAY)
+wb_, wbv = openpyxl.load_workbook(io.BytesIO(bb)), openpyxl.load_workbook(io.BytesIO(bb), data_only=True)
+check(wb_['123456789']['K31'].value == '=600*2' and wbv['123456789']['K31'].value == 1200, 'Formel med værdi: formel og værdi bevaret i Ciscos fane')
+check(wb_['Beregning']['K2'].value == "='123456789'!K31" and wbv['Beregning']['K2'].value == 1200
+      and [R2(wbv['Beregning'][c + '2'].value) for c in KC] == [30.0, 33.33, 2000.0],
+      'Beregning: henvisning med samme værdi (1.200) og de rigtige tal 30,00 · 33,33 · 2.000,00 – ikke et fast tal')
+
+# c) datosystem 1904
+raw_c = via_openpyxl(lambda ws: None, epoch=CALENDAR_MAC_1904)
+nc, bc, ic = hwcalc.build(raw_c, TODAY)
+wc_ = openpyxl.load_workbook(io.BytesIO(bc))
+check(b'date1904="1"' in zipfile.ZipFile(io.BytesIO(bc)).read('xl/workbook.xml') or b"date1904='1'" in zipfile.ZipFile(io.BytesIO(bc)).read('xl/workbook.xml')
+      or b'date1904="true"' in zipfile.ZipFile(io.BytesIO(bc)).read('xl/workbook.xml'), 'Datosystemet 1904 er bevaret i projektmappen')
+check(wc_['123456789']['G31'].value == datetime.datetime(2027, 1, 1) and wc_['Beregning']['G2'].value == datetime.datetime(2027, 1, 1),
+      f"1904: Start Date er 01-01-2027 i både Ciscos fane og Beregning ({wc_['123456789']['G31'].value}, {wc_['Beregning']['G2'].value})")
+got = lo_values(bc, [('Beregning', 'G2'), ('123456789', 'G31')])
+if got is not None:
+    check(got == [datetime.datetime(2027, 1, 1)] * 2, f'1904 genberegnet i LibreOffice: samme dato ({got})')
+
+# d) tynd kant og skjult række
+def f_border(ws):
+    ws['K31'].border = Border(left=Side(style='thin'), bottom=Side(style='thin'))
+    ws.row_dimensions[32].hidden = True
+nd, bd, idd = hwcalc.build(via_openpyxl(f_border), TODAY)
+wd = openpyxl.load_workbook(io.BytesIO(bd))['123456789']
+check(wd['K31'].border.left.style == 'thin' and wd['K31'].border.bottom.style == 'thin' and wd.row_dimensions[32].hidden,
+      'Tynd cellekant og skjult række er bevaret i Ciscos fane')
+check(idd['lines'] == 4, 'Den skjulte række er stadig en linje i Beregning')
 
 print()
 if fails:
