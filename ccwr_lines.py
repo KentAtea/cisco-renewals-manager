@@ -475,6 +475,7 @@ def preview(db, blob, filename):
     with sqlite3.connect(db) as c:
         partial = _partial(c, token)
         delete, protected = minor_plan(c)
+        cover = coverage(c, token)   # #260
     # #200: hvad en bekræftelse gør med minor-linjer uden Service SKU – pr. valg af Line Category. Intet er ændret endnu.
     minor = {'skip': {'auto': null_auto, 'service': null_service, 'license': 0, 'subscription': 0},
              'applies': {'auto': counts['service'] > 0, 'service': total > counts['uncovered'], 'license': False, 'subscription': False},
@@ -488,7 +489,7 @@ def preview(db, blob, filename):
     return {'suggested': suggested, 'diagnostics': diag_rows, 'token': token, 'filename': filename, 'rows': total, 'counts': counts,
             'labels': LABELS, 'statuses': statuses, 'report_date': meta.get('date', ''),
             'columns': len(header), 'missing_columns': missing,
-            'standard_report': len(header) < 20, 'partial': partial, 'minor_no_sku': minor}
+            'standard_report': len(header) < 20, 'partial': partial, 'minor_no_sku': minor, 'coverage': cover}
 
 
 # #260 (første skridt): Ciscos Service-data kan komme som flere filer, fx én med status ACTIVE og én med SIGNED/OVERDUE
@@ -641,6 +642,75 @@ def _partial(c, token, prots=None):
                           f'AND NOT {PROT_SQL}', (cat, json.dumps(prots.get(cat) or []))).fetchone()[0]
         if cat == 'uncovered' or (known and n < 0.5 * known):
             out[cat] = n
+    return out
+
+
+# #260 (krav 4, designspec afsnit 3, ejerens svar 10-11-2026): forhåndsvisningen viser filens slutdatoer pr. kategori og advarer, når
+# Service/Licenser ikke går 12 måneder tilbage (PYRR) – med 31 dages tolerance. Importen standses aldrig.
+COVER_MONTHS = 12
+COVER_TOLERANCE = 31
+COVER_CATS = ('service', 'license')
+
+
+def cover_need(today=None):
+    """Datoen, en fil skal gå tilbage til (12 måneder – samme grænse som PYRR og forsvundne linjer)."""
+    import recon
+    return recon.add_months(today or datetime.date.today(), -COVER_MONTHS).isoformat()
+
+
+def cover_ok(earliest, today=None):
+    """Dækker en tidligste slutdato de seneste 12 måneder (med tolerancen)?"""
+    if not earliest:
+        return True
+    need = datetime.date.fromisoformat(cover_need(today))
+    return earliest <= (need + datetime.timedelta(days=COVER_TOLERANCE)).isoformat()
+
+
+def _cover_choices(stage_cats):
+    """{valg: {kategori: filens kategorier, der lander dér}} – som confirm() med brugerens Line Category (datakontrol._choices)."""
+    out = {'auto': {cat: (cat,) for cat in ('service', 'license', 'subscription') if cat in stage_cats}}
+    real = tuple(sorted(k for k in stage_cats if k != 'uncovered'))
+    for forced in ('service', 'license', 'subscription'):
+        out[forced] = {forced: real} if real else {}
+    return out
+
+
+def coverage(c, token):
+    """{valg: [{cat, label, min, max, need, short, missing}]} for forhåndsvisningen. missing = gemte hovedlinjer i kategorien med
+    slutdato fra grænsen til før filens første, hvis enhed ikke er i filen (de bliver "Forsvundet hos Cisco") – None ved en delvis
+    fil (der markeres intet). Kun aflæsning."""
+    import history as _h
+    c.create_function('CCWR_ISO', 1, iso_date, deterministic=True)
+    c.create_function('CCWR_IDENT', 3, _h.ident, deterministic=True)
+    need = cover_need()
+    stage_cats = {r[0] for r in c.execute('SELECT DISTINCT category FROM ccwr_stage WHERE token=?', (token,))}
+    memo, out = {}, {}
+    for choice, targets in _cover_choices(stage_cats).items():
+        res = []
+        for cat, incl in targets.items():
+            key = (cat, incl)
+            if key not in memo:
+                marks = ','.join('?' * len(incl))
+                keep = f"token=? AND category IN ({marks})" + (f" AND NOT ({NULL_MINOR_SQL})" if cat == 'service' else '')
+                kp = [token, *incl]
+                lo, hi, n_cust = c.execute(f"SELECT MIN(NULLIF(CCWR_ISO(end_date),'')),MAX(NULLIF(CCWR_ISO(end_date),'')),"
+                                           f"COUNT(DISTINCT end_customer_id) FROM ccwr_stage WHERE {keep}", kp).fetchone()
+                short = cat in COVER_CATS and bool(lo) and not cover_ok(lo)
+                missing = None
+                if short:
+                    sc = sorted({st for v in scope(c, token, keep[len('token=? AND '):], incl).values() for st in v})
+                    pj = json.dumps(protected_imports(c, cat, sc))
+                    known = c.execute(f'SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category=? AND in_latest=1 AND NOT {PROT_SQL}',
+                                      (cat, pj)).fetchone()[0]
+                    if not (known and n_cust < 0.5 * known):
+                        missing = c.execute(
+                            f"SELECT COUNT(*) FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1 AND NOT {PROT_SQL} "
+                            "AND lower(trim(COALESCE(major_minor,''))) NOT LIKE 'minor%' AND end_date_iso>=? AND end_date_iso<? "
+                            f"AND CCWR_IDENT(instance,serial,product) NOT IN (SELECT CCWR_IDENT(instance,serial,product) FROM ccwr_stage WHERE {keep})",
+                            (cat, pj, need, lo, *kp)).fetchone()[0]
+                memo[key] = {'cat': cat, 'label': LABELS[cat], 'min': lo or '', 'max': hi or '', 'need': need, 'short': short, 'missing': missing}
+            res.append(memo[key])
+        out[choice] = res
     return out
 
 
@@ -1170,9 +1240,31 @@ def sources(db):
 
     with sqlite3.connect(db) as c:
         for cat in ('service', 'license', 'subscription'):
-            row = c.execute("SELECT imported,filename FROM ccwr_imports WHERE counts LIKE ? ORDER BY id DESC LIMIT 1", (f'%"{cat}"%',)).fetchone()
-            n = c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1', (cat,)).fetchone()[0]
-            add('CCW-R · ' + LABELS[cat], row[0] if row else '', f'{n} linjer' + (f' · {row[1]}' if row else ''))
+            # #260 (krav 5, designspec afsnit 4): alle filer, de nuværende linjer kommer fra (fx Active + Signed_Overdue) – antal og
+            # slutdatoer pr. fil. "Sidst opdateret" = den nyeste fil; alderen følger den ældste (8-dagesreglen gælder pr. fil).
+            files = [{'import_id': iid, 'filename': fn or '', 'imported': imp or '', 'lines': n, 'min': lo or '', 'max': hi or ''}
+                     for iid, fn, imp, n, lo, hi in c.execute(
+                         "SELECT l.last_import_id,i.filename,i.imported,COUNT(*),MIN(NULLIF(l.end_date_iso,'')),MAX(NULLIF(l.end_date_iso,'')) "
+                         'FROM ccwr_lines l LEFT JOIN ccwr_imports i ON i.id=l.last_import_id WHERE l.category=? AND l.in_latest=1 '
+                         'GROUP BY l.last_import_id ORDER BY l.last_import_id DESC', (cat,))]
+            n = sum(f['lines'] for f in files)
+            if files:
+                newest = max(f['imported'] for f in files)
+                oldest = min(f['imported'] for f in files)
+                add('CCW-R · ' + LABELS[cat], newest, f'{n} linjer fra {len(files)} fil{"er" if len(files) != 1 else ""}')
+                if oldest and oldest != newest:
+                    try:
+                        age = (today - datetime.date.fromisoformat(oldest[:10])).days
+                        out[-1].update(age_days=age, stale=age > 8)
+                    except ValueError:
+                        pass
+            else:
+                row = c.execute("SELECT imported,filename FROM ccwr_imports WHERE counts LIKE ? ORDER BY id DESC LIMIT 1", (f'%"{cat}"%',)).fetchone()
+                add('CCW-R · ' + LABELS[cat], row[0] if row else '', f'{n} linjer' + (f' · {row[1]}' if row else ''))
+            out[-1].update(files=files, lines=n, category=cat)
+            if cat in COVER_CATS and files:
+                earliest = min((f['min'] for f in files if f['min']), default='')
+                out[-1]['coverage'] = {'ok': cover_ok(earliest), 'earliest': earliest}
         try:
             for label, sources in (('Workbench (Cisco subscriptions)', ('Cisco Line Level', 'Cisco Line Level CSV', 'Cisco Header CSV')),
                                    ('Internt Subscriptions-ark', ('Atea Header',))):

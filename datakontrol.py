@@ -11,9 +11,10 @@ Kontrollerne (første version: 1, 2, 3, 4 og 6 – kontrol 5 er udsat):
 1. Samme instans flere gange i Ciscos seneste eksport (pr. visning: Service, Licenser, Subscriptions).
 2. Samme serienummer/PAK med flere instansnumre i Ciscos seneste eksport (Service, Licenser).
 3. Én PMC-række koblet til flere Cisco-linjer i Fornyelsesoverblikket.
-4. Linjer "Ikke i seneste eksport" (Service, Licenser) og PMC-rækker "Kun i PMC".
+4. Linjer "Forsvundet hos Cisco" (før #260: "Ikke i seneste eksport") (Service, Licenser), heraf dem, der skal afklares i
+   Fornyelsesoverblikket (#260), og PMC-rækker "Kun i PMC".
 6. Den seneste import blev brugt som komplet eksport, men kunder fra den forrige import mangler: deres linjer er nu markeret
-   "Ikke i seneste eksport".
+   "Forsvundet hos Cisco".
 Minor-linjer er ikke med i kontrol 1 og 2: de er ikke linjer i overblikket og tælles ikke selv (beslutning 14).
 
 Et tal på siden er altid antallet i listen, man klikker sig ind til: listen afgrænses med `restriction()`, som bruger præcis
@@ -240,6 +241,14 @@ def _data(db, refresh=False):
         return value
 
 
+def _gone_open(db):
+    """#260: antal linjer i Fornyelsesoverblikket med Kategori "Forsvundet hos Cisco" (renewal.VIEWS['gone'], hovedlinjer)."""
+    with sqlite3.connect(db) as c:
+        if not _table(c, 'renewal_rows') or 'gone' not in {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}:
+            return 0
+        return c.execute(f"SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND ({renewal.VIEWS['gone']})").fetchone()[0]
+
+
 def _link(view, n, **extra):
     return {'view': view, 'label': VIEW_LABEL.get(view, view), 'count': n, **extra}
 
@@ -264,9 +273,12 @@ def report(db, allow, refresh=False):
                        'links': [{'view': 'pmc', 'label': 'PMC-arket', 'count': len(p.get('k3', []))}] if p.get('k3') else []})
         stale = [_link(cat, cis[cat]['k4'], part='stale') for cat in ('service', 'license') if cat in cis]
         only = {'view': 'renewal', 'label': 'Fornyelsesoverblik · Kun i PMC', 'count': p.get('pmc_only', 0), 'part': 'pmc_only'}
+        # #260 (designspec afsnit 5): de forsvundne linjer, der skal afklares i Fornyelsesoverblikket (Kategori "Forsvundet hos
+        # Cisco"). Tælles ved hvert kald (ikke gemt), fordi en status kan ændres uden en ny ombygning – tallet = listen.
+        gone = {'view': 'renewal', 'label': 'Fornyelsesoverblik · Forsvundet hos Cisco – afklar', 'count': _gone_open(db), 'part': 'gone'}
         checks.append({'id': 4, 'count': sum(x['count'] for x in stale) + only['count'], 'stale': sum(x['count'] for x in stale),
-                       'pmc_only': only['count'], 'has_pmc': bool(p.get('has_pmc')),
-                       'links': [x for x in stale + [only] if x['count']]})
+                       'pmc_only': only['count'], 'has_pmc': bool(p.get('has_pmc')), 'gone': gone['count'],
+                       'links': [x for x in stale + [gone, only] if x['count']]})
     if cats:
         links = [_link(cat, cis[cat]['k6']) for cat in cats if cat in cis]
         latest = [{'view': cat, 'label': CAT_SHORT[cat], 'imported': d['imports'].get(cat, '')} for cat in cats if d['imports'].get(cat)]

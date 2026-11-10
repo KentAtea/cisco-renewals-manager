@@ -78,6 +78,34 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.59.0 – Forsvundet hos Cisco: forsvundne linjer bliver i tallene, og forhåndsvisningen viser filens datointerval (#260, 10-11-2026)
+**En linje, der forsvinder fra Ciscos komplette eksport uden at være Booket eller Fravalgt, falder ikke længere ud af tallene.**
+Den bliver i Fornyelsesoverblikket som "Forsvundet hos Cisco – afklar", til teamet har afklaret den. Kravene er ejerens beslutning 6
+(#255) og svarene 10-11-2026; designet, versionen og udviklingsstarten er godkendt af ejeren 10-11-2026.
+
+- **Service som to filer (Active + Signed_Overdue):** før kunne den sidst importerede fil markere den førstes linjer som
+  forsvundet, og en SIGNED-række kunne overskrive ACTIVE-rækken med samme kontrakt og instans. Nu husker hver import filens
+  statusser. Linjer fra en fil med helt andre statusser røres ikke, uanset rækkefølgen. Én samlet fil virker som før.
+- **Mærket:** orange "Forsvundet hos Cisco – afklar" i "Status på kunden" med "Sidst med i Ciscos eksport <dato>. Sæt Booket eller
+  Fravalgt." Når linjen er Booket eller Fravalgt, står kun en grå linje "Forsvundet hos Cisco · sidst med <dato>". Kommer linjen
+  igen i en eksport, forsvinder mærket af sig selv – status og kommentar er urørte. Kolonnen Cisco-status viser "sidst set <dato>".
+- **Hvilke linjer:** Service og Licenser med slutdato højst 12 måneder tilbage (PYRR) og med slutdato i fremtiden (FYRR). Linjen
+  tæller med den fælles regel (åben, indtil den er Booket eller Fravalgt). Ikke forsvundet: linjer, Cisco selv har fornyet (samme
+  enhed i eksporten, ny kontrakt eller ny instans), takeover-linjer, minor-linjer (også dem uden Service SKU) og linjer fra en
+  delvis fil. Efter 12 måneder fra slutdatoen forlader linjen tallene som alle andre udløbne linjer.
+- **Find dem:** Filtre → Mere → Kategori → "Forsvundet hos Cisco" (antal = listen). Historikken (🕘) har boksen "Forsvundet hos
+  Cisco" med eksporten, der registrerede det. "Sådan regnes tallene" har en ny sætning.
+- **CCW-R-forhåndsvisningen:** kolonnen "Slutdatoer i filen" pr. kategori og en advarsel, når Service eller Licenser ikke går 12
+  måneder tilbage (31 dages tolerance) – ved en komplet fil med antallet af gemte linjer, der bliver "Forsvundet hos Cisco".
+  Advarslen følger valget af Line Category. Importen standses aldrig.
+- **Datakilder:** CCW-R viser alle filer, de nuværende linjer kommer fra (filnavn, importeret, antal, slutdatoer fra–til) og et
+  mærke "Dækker de seneste 12 måneder" / "Går ikke 12 måneder tilbage". Alderen følger den ældste fil.
+- **Ét udtryk:** "Forsvundet hos Cisco" erstatter "Ikke i seneste eksport" i Cisco-visningerne, Find enhed, Datakontrol,
+  forhåndsvisningen og kvitteringen. Datakontrol kontrol 4 har et nyt link til de linjer, der skal afklares. Kun ordet er ændret dér.
+- Intet slettes (kun #200's nul-linjer som før). Overblikket bygges om én gang efter opdateringen.
+
+Tests: `tests/to_filer_260_test.py`, `tests/forsvundet_260_test.py` og `tests/forsvundet_260_ui_test.py` (nye).
+
 # v1.57.0 – Beregning HW Support: fra Ciscos IB Assessment til EA-teamets beregningsark (#291, 10-11-2026)
 **Nyt menupunkt under Cisco EA Team: "Beregning HW Support".** EA-teamet trækker Ciscos rå IB Assessment-fil ind og får straks
 teamets beregningsark tilbage som Excel. Krav og regler er ejerens beslutninger 09-11-2026; designet er godkendt 09-11-2026 og

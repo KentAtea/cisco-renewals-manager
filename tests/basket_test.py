@@ -68,6 +68,18 @@ def members(number):
 def status_of(n):
     return rows()[INST(n)]['customer_status']
 
+
+def age_gone(inst):
+    """#260: en forsvundet linje bliver i overblikket i 12 måneder efter slutdatoen. Testen simulerer, at slutdatoen er over 12
+    måneder gammel, så linjen forlader overblikket (og kurven viser "Findes ikke længere i overblikket" som før #260)."""
+    old = (datetime.date.today() - datetime.timedelta(days=400)).isoformat()
+    renewal.rebuild(db)
+    with sqlite3.connect(db) as c:
+        gone = c.execute("SELECT COUNT(*) FROM renewal_rows WHERE instance=? AND COALESCE(gone,'')<>''", (inst,)).fetchone()[0]
+        c.execute('UPDATE ccwr_lines SET end_date_iso=? WHERE instance=? AND in_latest=0', (old, inst))
+    renewal.rebuild(db, force=True)
+    return gone
+
 print('1) Opret kurv fra markerede linjer – plan først, intet gemmes før bekræftelse:')
 before = nlog()
 p = move([1, 4, 7], {'new': {'name': 'TESTKUNDE TAU – switche'}}, confirm=False)
@@ -344,6 +356,8 @@ d1 = baskets.detail(db, bid('GK-00001'))
 l9 = next(x for x in d1['lines'] if x['instance'] == INST(9))
 check(l9['state'] == 'history' and l9.get('current_end') == NEW2[9].isoformat(),
       f"Kurvsiden viser straks den nye Cisco-periode som tidligere fornyelse ({l9['state']}, {l9.get('current_end')})")
+check(next(x for x in baskets.detail(db, bid('GK-00004'))['lines'] if x['instance'] == INST(12))['state'] != 'missing' and age_gone(INST(12)) == 1,
+      '#260: den forsvundne linje bliver i overblikket som "Forsvundet hos Cisco" (slutdato inden for 12 mdr.)')
 d4 = baskets.detail(db, bid('GK-00004'))
 l12 = next(x for x in d4['lines'] if x['instance'] == INST(12))
 check(l12['state'] == 'missing', 'En linje, der er forsvundet fra Ciscos data, vises som "Findes ikke længere i overblikket"')
