@@ -57,6 +57,17 @@ with sqlite3.connect(DB, timeout=30) as c:
 check(ev == [('kk_under', 'debitor', '10002', 'Carl')], f'Én hændelse i aktivitetsloggen med debitoren og personen fra login-sessionen (fik {ev})')
 st, r = L.call('POST', '/api/kundekort/act', {'action': 'undo', 'op': r['op']}, profile='Carl')
 check(st == 200, f'Fortryd ({st})')
+# Review AFL-298-2: A under B -> løsn A -> B under A -> fortryd løsningen af A = 409, intet gemmes
+L.call('POST', '/api/kundekort/act', {'action': 'under', 'debitor': '10002', 'target': '10003'}, profile='Carl')
+st, rr = L.call('POST', '/api/kundekort/act', {'action': 'release', 'debitor': '10002'}, profile='Carl')
+L.call('POST', '/api/kundekort/act', {'action': 'under', 'debitor': '10003', 'target': '10002'}, profile='Carl')
+with sqlite3.connect(DB, timeout=30) as c:
+    n_links = c.execute('SELECT COUNT(*),COUNT(removed) FROM kk_links').fetchone()
+st, r = L.call('POST', '/api/kundekort/act', {'action': 'undo', 'op': rr['op']}, profile='Carl')
+with sqlite3.connect(DB, timeout=30) as c:
+    n_after = c.execute('SELECT COUNT(*),COUNT(removed) FROM kk_links').fetchone()
+check(st == 409 and r.get('stale') and n_after == n_links, f'Fortryd, der ville lægge to debitorer under hinanden: 409 og intet gemmes ({st}, {n_links} -> {n_after})')
+L.call('POST', '/api/kundekort/act', {'action': 'release', 'debitor': '10003'}, profile='Carl')
 
 print('3) "Se som …": ændringer er spærret')
 st, r = L.call('POST', '/api/auth/view-as', {'employee_id': EMP['Carl']})

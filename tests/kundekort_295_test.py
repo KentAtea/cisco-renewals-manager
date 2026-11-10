@@ -10,7 +10,7 @@ Dækker:
  3. Rækkefølgen for ansvarlig (E5): samme Cisco-konto, samme debitor, samme Navision-koncern, uafgjort springer trin 6 over,
     Kundekartotek = den øverste debitors ansvarlige, Ciscos GU bruges ikke.
  4. Handlinger: Læg under (to niveauer), Læg sammen, Del op, Løsn, Flyt, Læg alle under (kun Navision, fejl-debitorer udelades),
-    fortryd, afvis/fortryd afvisning – én hændelse pr. debitor, intet slettes, "n linjer får en anden ansvarlig" = de linjer,
+    fortryd (afvist, hvis den ville give en ring eller tre niveauer – review AFL-298-2), afvis/fortryd afvisning – én hændelse pr. debitor, intet slettes, "n linjer får en anden ansvarlig" = de linjer,
     der faktisk skifter.
  5. #229 (E3): Kun debitor -> Hele koncernen -> Cisco-konto; ny regel via forhåndsvisning/gem; Løsn ændrer ansvarlig med det
     viste antal.
@@ -373,6 +373,42 @@ with sqlite3.connect(db) as c:
 check(len(kk_events(db, 'kk_move')) == 2 and all(k for _, k in kk_events(db)), 'Hver handling står i aktivitetsloggen med debitoren/kontoen/aftalen')
 with sqlite3.connect(db) as c:
     check(activity.verify(c)['ok'], 'Aktivitetsloggen er intakt')
+
+print('9b) Fortryd må ikke give en ugyldig struktur (review AFL-298-2): A under B -> løsn A -> B under A -> fortryd løsningen')
+A, B = '10031', '10032'      # to debitorer uden koblinger
+kundekort.act(db, {'action': 'under', 'debitor': A, 'target': B}, 'Bo')
+r_rel = kundekort.act(db, {'action': 'release', 'debitor': A}, 'Bo')
+kundekort.act(db, {'action': 'under', 'debitor': B, 'target': A}, 'Bo')
+def dump_links():
+    with sqlite3.connect(db) as c:
+        return c.execute('SELECT id,debitor_no,kind,target_no,removed FROM kk_links ORDER BY id').fetchall()
+snap = dump_links()
+n_ev = len(kk_events(db))
+try:
+    kundekort.act(db, {'action': 'undo', 'op': r_rel['op']}, 'Bo'); ok, why = False, ''
+except kundekort.Conflict as e:
+    ok, why = True, str(e)
+check(ok and 'ugyldig struktur' in why, f'Fortrydelsen afvises (Conflict = 409 på serveren), fordi B nu ligger under A (fik {why or "ingen afvisning"})')
+check(dump_links() == snap and len(kk_events(db)) == n_ev, 'Intet er gemt: koblingerne og aktivitetsloggen er uændrede')
+with sqlite3.connect(db) as c:
+    st = kundekort.load(c)
+    mem = st.members()
+check(st.top(B) == A and st.top(A) == A and all(st.top(k) == k for k in mem), 'Strukturen er stadig gyldig: B under A, og hver koncern har én øverste debitor')
+check(sorted(n for v in mem.values() for n in v) == sorted(st.reg), 'Hver debitor står i præcis én koncern')
+C3 = '10030'
+kundekort.act(db, {'action': 'release', 'debitor': B}, 'Bo')
+kundekort.act(db, {'action': 'under', 'debitor': C3, 'target': A}, 'Bo')    # tre niveauer: C under A, og A ville komme under B
+try:
+    kundekort.act(db, {'action': 'undo', 'op': r_rel['op']}, 'Bo'); ok = False
+except kundekort.Conflict:
+    ok = True
+check(ok, 'Fortryd afvises også, når den ville give tre niveauer (C under A under B)')
+kundekort.act(db, {'action': 'release', 'debitor': C3}, 'Bo')
+kundekort.act(db, {'action': 'undo', 'op': r_rel['op']}, 'Bo')              # nu er fortrydelsen gyldig igen
+with sqlite3.connect(db) as c:
+    st = kundekort.load(c)
+check(st.top(A) == B and st.top(B) == B, 'Når strukturen igen tillader det, kan løsningen fortrydes (A under B)')
+kundekort.act(db, {'action': 'release', 'debitor': A}, 'Bo')
 
 print('10) Flere serviceansvarlige (#235) tæller pr. koncern')
 R = flere_ansvarlige.report(db)

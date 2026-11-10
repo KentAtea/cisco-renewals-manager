@@ -945,14 +945,35 @@ _UNDO_TABLES = (('kk_links', 'debitor_no', ('kind', 'target_no', 'source')), ('k
                 ('kk_sub_links', 'sub_id', ('kind', 'target_no', 'source')), ('kk_rejects', 'sug_key', ('debitor_no', 'target_no', 'kind')))
 
 
+def _structure_faults(links):
+    """De koblinger, der bryder strukturens regler (krav 3): en debitor lagt under en debitor, der selv har en kobling
+    (tre niveauer eller en ring – fx A under B og B under A), en sammenlægning ind i en debitor, der selv er lagt sammen
+    med en anden, eller en kobling til sig selv. Det er de samme regler, som Læg under og Læg sammen kontrollerer."""
+    out = set()
+    for no, l in links.items():
+        t = l['target']
+        tl = links.get(t)
+        if t == no:
+            out.add((no, l['kind'], t))
+        elif l['kind'] == 'merge':
+            if tl and tl['kind'] == 'merge':
+                out.add((no, 'merge', t))
+        elif tl:
+            out.add((no, l['kind'], t))
+    return out
+
+
 def _undo(c, d, op, actor, now):
     """Fortryd en handling (beskeden "… Fortryd"): det, handlingen tilføjede, markeres fjernet, og det, den fjernede,
-    tilføjes igen som nye rækker. Kun når intet er ændret siden (ellers Conflict). Én hændelse pr. debitor/konto/aftale."""
+    tilføjes igen som nye rækker. Kun når intet er ændret siden (ellers Conflict). Én hændelse pr. debitor/konto/aftale.
+    Review AFL-298-2: den samlede struktur efter fortrydelsen kontrolleres, før der gemmes. Giver fortrydelsen en kobling,
+    der bryder strukturens regler (fx en ring, fordi en anden debitor siden er lagt under den løsnede), gemmes intet."""
     target = str(d.get('op') or '')[:40]
     if not target:
         raise ValueError('Mangler handlingen, der skal fortrydes')
     done = 0
     msg = 'Handlingen kan ikke fortrydes, fordi der er ændret noget bagefter. Ret det på kundekortet i stedet.'
+    faults_before = _structure_faults(_links(c))
     for t, key, cols in _UNDO_TABLES:
         # Rækker, handlingen både tilføjede og selv fjernede (mellemtrin), er hverken tilføjet eller fjernet
         added = c.execute(f'SELECT id,{key},removed FROM {t} WHERE op=? AND removed_op<>?', (target, target)).fetchall()
@@ -982,6 +1003,10 @@ def _undo(c, d, op, actor, now):
             done += 1
     if not done:
         raise Conflict('Handlingen findes ikke')
+    # Hele strukturen, som den ville blive (skrevet i transaktionen, men ikke gemt): nye brud = afvis, alt rulles tilbage
+    if _structure_faults(_links(c)) - faults_before:
+        raise Conflict('Handlingen kan ikke fortrydes, fordi kundestrukturen er ændret bagefter, og fortrydelsen ville give '
+                       'en ugyldig struktur (fx to debitorer under hinanden). Ret det på kundekortet i stedet.')
     _bump(c)
     return {'ok': True, 'op': op, 'undone': target}
 
