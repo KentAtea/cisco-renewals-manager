@@ -84,8 +84,9 @@ L.call('GET', '/api/renewal?limit=10')
 st, pv = L.call('POST', '/api/pmc/import', body=qs_file(), headers={'X-Filename': 'QS.xlsx'})
 st2, _ = L.call('POST', '/api/qs/confirm', {'token': pv.get('token')})
 check(st == 200 and st2 == 200, 'QS-filen er indlæst')
-for key, g in (('D:10001', 'GU:9901'), ('D:10003', 'GU:9931')):
-    L.call('POST', '/api/kundematch/decide', {'key': key, 'action': 'link', 'group_key': g})
+for acc, no in (('7901', '10001'), ('7902', '10001'), ('7903', '10001'), ('7931', '10003')):   # #295 (E7): afløser Kundematch
+    st, r = L.call('POST', '/api/kundekort/act', {'action': 'place_account', 'customer_id': acc, 'debitor': no})
+    check(st == 200, f'Cisco-konto {acc} placeret på debitor {no} ({st} {r.get("error", "")})')
 L.call('GET', '/api/renewal?limit=10')   # overblikket bygges med kundekortene
 st, R = L.call('GET', '/api/flere-ansvarlige')
 check(st == 200 and [r['name'] for r in R['rows']] == [ALFA], f'Forudsætning: kun ALFA er et fund ({st} {[(r["name"], r["owners"], r["none"]) for r in R.get("rows", [])]})')
@@ -154,7 +155,7 @@ with sync_playwright() as p:
     check('Anna på 2 linjer' in now and 'Bo på 2 linjer' in now and 'ingen på 1 linje' in now, f'"Nu" i vinduet = kontrollens tal ({now!r})')
     check('Debitor 10001 · 3 Cisco-konti' in pg.inner_text('#owWho'), 'Vinduet gælder hele kunden')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
-    check(not pg.evaluate("document.querySelector('#owDlg').open") and pg.evaluate("document.activeElement.dataset.msRet") == 'GU:9901',
+    check(not pg.evaluate("document.querySelector('#owDlg').open") and pg.evaluate("document.activeElement.dataset.msRet") == '10001',
           'Escape lukker uden at gemme, fokus tilbage på Ret')
 
     print('5) Gem for hele kunden')
