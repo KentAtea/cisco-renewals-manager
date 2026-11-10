@@ -146,11 +146,9 @@ qs_import([('999256', 'FOC999256', '25699', 'TESTKUNDE ANDEN 256 A/S')])   # gem
 renewal.rebuild(db, force=True)
 R = fa.report(db)
 check(R['has_cards'] is False and R['qs_saved'] is True and R['count'] == 0, f'QS gemt, men ingen Cisco-konto koblet til et kundekort (fik {R["has_cards"]}/{R["qs_saved"]})')
-with sqlite3.connect(db) as c:   # kundekortet for koncernen med debitornummeret (som i #235's test)
-    debitors.setup(c)
-    c.execute("INSERT INTO cust_debitors(debitor_no,group_key,qs_name,is_primary,source,added,actor) VALUES('25601','GU:9561','TESTKUNDE ALFA 256 A/S',1,'test',?,'Anna')", (T.isoformat(),))
-    debitors._bump(c)
 qs_import([('256001', 'FOC256001', '25601', 'TESTKUNDE ALFA 256 A/S')])
+import kundekort   # #295: kontoens øvrige linjer (uden QS-linje) placeres på debitoren (E7) – som i #235's test
+kundekort.act(db, {'action': 'place_account', 'customer_id': '7561', 'debitor': '25601'}, 'Anna')
 renewal.rebuild(db, force=True)
 R = fa.report(db)
 check(R['has_cards'] is True and R['qs_saved'] is True, f'Konto koblet via debitornummer: kontrollen har kundekort (fik {R["has_cards"]})')

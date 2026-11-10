@@ -24,6 +24,7 @@ import kam
 import fun
 import koncern
 import debitors   # #230 (v1.50.0): Kundematch – debitornummer og -navn fra QS
+import kundekort   # #295 (v1.58.0): kundekort på Navision-debitorer
 import colfilter
 import finder, recon, history, renewal
 import activity
@@ -354,11 +355,13 @@ def init():
  subscriptions.setup(DB)
  customers.setup(DB)
  koncern.setup(DB)
- debitors.setup(DB)   # #230: debitornumre, aliaser og Kundematch (kun tilføjelse)
+ debitors.setup(DB)   # #230: debitornumre, aliaser og Kundematch (kun tilføjelse – bevares, krav 21)
+ kundekort.setup(DB)   # #295: kundekort på Navision-debitorer (kun tilføjelse)
  ccwr_lines.setup(DB)
  ea_engine.setup(DB)
  home.setup(DB)
  renewal.setup(DB)
+ kundekort.upgrade(DB)   # #295 (E2/E3): gamle kundekort og kortregler omsættes én gang – intet slettes
  fx_net.setup(DB)
  ccwr_lines.sync_subscriptions_once(DB)
  with sqlite3.connect(DB) as c:
@@ -1404,6 +1407,19 @@ class Handler(BaseHTTPRequestHandler):
      self.respond(200,res)
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
+  elif p in ('/api/kundekort','/api/kundekort/uden','/api/kundekort/struktur','/api/kundekort/subs'):   # #295: Se på Kundekartotek; kun aflæsning
+   from urllib.parse import parse_qs
+   args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   with sqlite3.connect(DB) as c:
+    nm=self.profile_name()
+    if not users.can(c,nm,'customers','view'):self.respond(403,{'error':'Kundekortet kræver Se-adgang til Kundekartotek.','forbidden':True});return
+    can_edit=users.can(c,nm,'koncern','edit') and not (self._sess and self._sess.get('view'))
+   if p=='/api/kundekort':res=kundekort.cards(DB,args.get('q','')[:200])
+   elif p=='/api/kundekort/uden':res=kundekort.uden_debitor(DB)
+   elif p=='/api/kundekort/struktur':res=kundekort.struktur(DB)
+   else:
+    with sqlite3.connect(DB) as c:res={'subs':list(kundekort.subs(c).values())}
+   res['can_edit']=bool(can_edit);self.respond(200,res);return
   elif p in ('/api/kundematch','/api/kundematch/count'):   # #230: se = Se på Kundekartotek; afgøre kræver Koncernstruktur (rette)
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
@@ -1717,6 +1733,7 @@ class Handler(BaseHTTPRequestHandler):
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
             '/api/koncern/move':'koncern','/api/kundematch/decide':'koncern','/api/kundematch/card':'koncern',   # #230: spec-svar 2
+            '/api/kundekort/preview':'koncern','/api/kundekort/act':'koncern',   # #295 (krav 9, 25): Koncernstruktur – rette
             '/api/eaa/customer/create':'ea_accounts','/api/eaa/customer/update':'ea_accounts','/api/eaa/activity':'ea_accounts',
             '/api/eaa/task':'ea_accounts','/api/eaa/opp':'ea_accounts'}
  # ------------------------------------------------------------------------------------------------ #183 lokal login
@@ -2260,13 +2277,19 @@ class Handler(BaseHTTPRequestHandler):
     try:res=qs.confirm(DB,data.get('token',''),self.profile_name())
     except qs.Stale as e:self.respond(409,{'error':str(e),'stale':True});return
     self.respond(200,res);return
-   if p in ('/api/kundematch/decide','/api/kundematch/card'):   # #230: rettighed i FUNC_POST (Koncernstruktur – rette); log i samme transaktion
+   if p in ('/api/kundematch/decide','/api/kundematch/card'):   # #295 (krav 6): Kundematch er afløst af kundekortet – afgørelser bevares (krav 21), nye gemmes ikke
+    self.respond(410,{'error':'Kundematch er afløst af kundekortet på Navision-debitorer (#295). Læg debitorer sammen og under hinanden på kundekortet i Kundekartoteket. Intet er gemt.','gone':True});return
+   if p in ('/api/kundekort/preview','/api/kundekort/act'):   # #295: rettighed i FUNC_POST (Koncernstruktur – rette), spærret under "Se som …", log i samme transaktion
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>5000:raise ValueError('Ugyldig forespørgsel')
     data=json.loads(self.rfile.read(length))
     if not isinstance(data,dict):raise ValueError('Ugyldig forespørgsel')
-    try:res=(debitors.decide if p=='/api/kundematch/decide' else debitors.card_action)(DB,data,self.profile_name())
-    except debitors.Conflict as e:self.respond(409,{'error':str(e),'stale':True});return
+    if p.endswith('/preview'):
+     renewal.rebuild(DB)
+     with sqlite3.connect(DB) as c:_,res=kundekort.plan_action(c,data)
+     self.respond(200,res);return
+    try:res=kundekort.act(DB,data,self.profile_name())
+    except kundekort.Conflict as e:self.respond(409,{'error':str(e),'stale':True});return
     self.respond(200,res);return
    if p in ('/api/koncern/save','/api/koncern/link','/api/koncern/move','/api/koncern/contact'):
     length=int(self.headers.get('Content-Length','0'))

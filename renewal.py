@@ -37,6 +37,7 @@ import period_status
 import periods
 import statuses
 import navstate
+import kundekort
 import owner_rules
 import pmc
 import qs
@@ -60,12 +61,15 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'cisco_next TEXT',  # #204: se nedenfor
         'card_key TEXT', 'owner_auto TEXT', 'owner_auto_src TEXT',  # #229: kundekortet (#228) og ansvarlig uden manuel regel
         'via_sub TEXT',  # #258: Sub-ID'erne (kommasepareret, '-' = mangler), når linjen fornyes via en subscription
-        'cisco_from TEXT', 'next_n TEXT']  # #257 del 2: se nedenfor
+        'cisco_from TEXT', 'next_n TEXT',  # #257 del 2: se nedenfor
+        'deb_no TEXT', 'deb_src TEXT', 'deb_row TEXT', 'owner_qp TEXT', 'owner_qp_src TEXT', 'start10 TEXT']  # #295: se nedenfor
 # cisco_next (#204): Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom.
 # cisco_next (#257 del 2): 'start|slut|kontrakt|instans' – fjerde felt = den nye instans, når Cisco selv har fornyet linjen til en
 # ny instans ("Renewed From/To Instance"). next_n = det nye instansnummer normaliseret (søgning på det nye nummer finder linjen).
 # cisco_from (#257 del 2): på den nye instans' linje efter periodeskiftet – den gamle instans, Ciscos kobling er dokumenteret fra.
-# card_key (#229): kundekortets nøgle, når Cisco-kontoen er sikkert koblet (debitors.account_cards), ellers tom.
+# card_key (#295, før #229/#228): koncernen = den øverste debitor (kundekort.State.top) for linjens debitor, ellers tom.
+# deb_no/deb_src (#295, E7): linjens debitor – 'qs' (QS-linjens Debitor Nummer) eller 'placed' (Cisco-kontoens placering); deb_row =
+# rækken (sammenlagte debitorer). owner_qp/owner_qp_src = ansvarlig efter QS/PMC-arket (før trin 4–7 og reglerne); start10 = startdato.
 # owner_auto/owner_auto_src (#229): den automatiske ansvarlige (uden manuel regel og uden tilbud) – til "Brug automatisk ansvarlig".
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
@@ -102,7 +106,8 @@ def _fingerprint(c):
     for sql in ('SELECT MAX(id) FROM ccwr_imports', 'SELECT MAX(id) FROM pmc_imports', 'SELECT MAX(id) FROM qs_imports',
                 "SELECT COUNT(*)||'-'||COALESCE(MAX(updated),'') FROM cust_groups WHERE owner<>''",
                 'SELECT COUNT(*) FROM employees',
-                "SELECT v FROM kundematch_meta WHERE k='rev'"):   # #228: debitornumre og aliaser afgør "samme kunde"
+                "SELECT v FROM kundematch_meta WHERE k='rev'",   # #228: debitornumre og aliaser afgør "samme kunde"
+                "SELECT v FROM kk_meta WHERE k='rev'"):   # #295: debitorer, teamets struktur og placeringer
         try:
             row = c.execute(sql).fetchone()   # #228: kundematch_meta kan være tom (ingen række endnu)
             parts.append(str(row[0]) if row else '')
@@ -111,7 +116,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v16|' + '|'.join(parts)  # v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
+    return 'v17|' + '|'.join(parts)  # v17 (#295): ansvarlig på debitor/Navision-koncern og kolonnerne deb_no/owner_qp; v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -1093,7 +1098,7 @@ def rebuild(db, force=False):
             with sqlite3.connect(db) as c:
                 # klar = listen findes og har de nye kolonner (ellers venter vi på første ombygning efter opdateringen)
                 have = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}
-                ready = 'stext' in have and 'cisco_next' in have and 'card_key' in have and 'next_n' in have   # #204/#229/#257: forespørgslerne læser dem
+                ready = 'stext' in have and 'cisco_next' in have and 'card_key' in have and 'next_n' in have and 'deb_no' in have   # #204/#229/#257: forespørgslerne læser dem
         except sqlite3.OperationalError:
             ready = None
         if ready and not force:
@@ -1105,24 +1110,9 @@ def rebuild(db, force=False):
         _LOCK.release()
 
 
-SRC_SAME_CUSTOMER = 'Samme kunde (andre Cisco-konti)'   # #228: kildeteksten ved ansvarlig (forelægges ejeren i PR'en)
-
-
-def card_owner(counts, starts):
-    """#228 (beslutning 6): den person, der står på flest linjer for kunden. Lige mange -> den af dem, der står på linjen med
-    den seneste startdato. Stadig lige (samme dato) eller mangler en af dem startdato -> None (ansvarlig står tom)."""
-    if not counts:
-        return None
-    top = max(counts.values())
-    tied = sorted(o for o, n in counts.items() if n == top)
-    if len(tied) == 1:
-        return tied[0]
-    dates = [starts.get(o, '') for o in tied]
-    if not all(dates):
-        return None
-    best = max(dates)
-    win = [o for o, d in zip(tied, dates) if d == best]
-    return win[0] if len(win) == 1 else None
+SRC_SAME_DEBITOR = kundekort.SRC_SAME_DEBITOR   # #295 (E5): afløser "Samme kunde (andre Cisco-konti)" (#228)
+SRC_SAME_KONCERN = kundekort.SRC_SAME_KONCERN   # #295 (E5): afløser "Samme koncern" (Ciscos GU)
+card_owner = kundekort.card_owner              # #228's uafgjort-regel (flest linjer -> seneste startdato -> tom)
 
 
 def _merge_states(selections):
@@ -1329,7 +1319,7 @@ def _rebuild(db, force):
         exists = c.execute("SELECT name FROM sqlite_master WHERE name='renewal_rows'").fetchone()
         # #257 del 2 (review AFL-293-2 fund 1): en tabel fra en ældre udgave uden de nye kolonner genbruges aldrig
         cols = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')} if exists else set()
-        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n'} <= cols:
+        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n', 'deb_no', 'owner_qp'} <= cols:
             return False
         started = _dirty_start(c)  # før data læses
         today = datetime.date.today()
@@ -1532,48 +1522,16 @@ def _rebuild(db, force):
         # #66 (ejerens beslutning 22-10-2026): QS må bestemme den sikkert matchede linjes serviceansvarlige. Sættes efter
         # PMC-arket og før ansvarlig udledes fra konto/koncern/kundekartotek og tilbud. Tom QS-celle ændrer intet.
         qs.overlay(c, rows, canon)
-        # Responsible for lines not in PMC: most PMC lines on the same account -> koncern -> Kundekartotek (beslutning 1).
-        by_acc, by_gu = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
+        # #295 (E5, ejerens beslutning 10-11-2026): rækkefølgen for ansvarlig, når linjen ikke har en fast ansvarlig:
+        # fast regel (#229: Kun debitor -> Hele koncernen -> Cisco-konto) -> QS -> PMC-arket -> samme Cisco-konto -> samme debitor
+        # -> samme Navision-koncern -> Kundekartotek (den øverste debitors ansvarlige) -> tilbud (nedenfor). Ciscos GU bruges ikke
+        # længere (krav 8). Linjens debitor: QS-linjens Debitor Nummer, ellers Cisco-kontoens placering (E7). Hele beregningen
+        # står i kundekort.derive, som også bruges af forhåndsvisningen "n linjer får en anden ansvarlig".
+        kundekort.line_debitors(c, rows)
         for r in rows:
-            if r['src'] == 'cisco' and r['owner']:
-                if r['customer_id']:
-                    by_acc[r['customer_id']][r['owner']] += 1
-                if r['gu']:
-                    by_gu[r['gu']][r['owner']] += 1
-        # #228 (ejerens beslutninger 03-11-2026): samme kunde på tværs af Cisco-konti – efter "samme Cisco-konto", før
-        # "samme koncern". Kunden = samme kundekort via debitornummer (sikkert QS-match) eller kortets navne/aliaser
-        # (debitors.account_cards); aldrig navnelighed. Tæller de samme linjer som ovenfor (ansvarlig fra PMC-arket/QS).
-        acc_card = debitors.account_cards(c, rows)
-        by_card, card_start = collections.defaultdict(collections.Counter), collections.defaultdict(dict)
-        for r in rows:
-            k = acc_card.get(r['customer_id']) if r['src'] == 'cisco' and r['owner'] else None
-            if k:
-                by_card[k][r['owner']] += 1
-                st = str(r.get('_start') or '')[:10]
-                if st > card_start[k].get(r['owner'], ''):
-                    card_start[k][r['owner']] = st
-        for r in rows:
-            if r['owner']:
-                continue
-            k = acc_card.get(r['customer_id']) if r['src'] == 'cisco' else None
-            if r['customer_id'] and by_acc.get(r['customer_id']):
-                r['owner'], r['owner_src'] = by_acc[r['customer_id']].most_common(1)[0][0], 'Samme Cisco-konto'
-            elif k and by_card.get(k):
-                who = card_owner(by_card[k], card_start[k])
-                if who:
-                    r['owner'], r['owner_src'] = who, SRC_SAME_CUSTOMER
-                # Uafgjort efter startdato: ingen gæt – "samme koncern" springes over (samme kunde, samme uafgjorte valg).
-                # Kundekartotekets ansvarlige og tilbuddets ansvarlige (sidste udvej) er ikke gæt og gælder som før.
-                elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
-                    r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
-            elif r['gu'] and by_gu.get(r['gu']):
-                r['owner'], r['owner_src'] = by_gu[r['gu']].most_common(1)[0][0], 'Samme koncern'
-            elif groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id']):
-                r['owner'], r['owner_src'] = canon(groups.get('GU:' + r['gu']) or groups.get('EC:' + r['customer_id'])), 'Kundekartotek'
-        # #229 (ejerens beslutning 7, 03-11-2026): en manuel ansvarlig for kunden (eller kontoen ved usikkert kundematch,
-        # valg A) ligger øverst – over PMC, QS, konto, kunde, koncern, Kundekartotek og tilbud. Den automatiske ansvarlige
-        # gemmes i owner_auto (til "Brug automatisk ansvarlig").
-        owner_rules.apply_rows(c, rows, acc_card, canon)
+            r['owner_qp'], r['owner_qp_src'] = r.get('owner') or '', r.get('owner_src') or ''
+            r['start10'] = str(r.get('_start') or '')[:10]
+        kundekort.derive(rows, kundekort.load(c), owner_rules.rules(c), kundekort.deb_owners(c), canon)
         # v1.28.0 (issue #50, ejerens beslutning 22-10-2026): Renewal-tilbuddets ansvarlige (tilbuddets egen – ikke den, der
         # gemte) bruges KUN som sidste udvej: når hverken PMC-arket, samme Cisco-konto, samme koncern eller kundekartoteket
         # giver en ansvarlig. Eksisterende ansvarlige ændres aldrig. owner_base er ansvarlig uden tilbud, så linjen bliver
@@ -1667,7 +1625,7 @@ def _rebuild(db, force):
         tag = str(time.time_ns())
         for idx, col in (('ident', 'ident'), ('end', 'end_iso'), ('owner', 'owner'), ('pmc', 'pmc_id'), ('rule', 'rule'), ('parent', 'parent_instance'),
                          ('sern', 'serial_n'), ('instn', 'instance_n'), ('counts', 'counts,minor'),
-                         ('card', 'card_key'), ('acct', 'customer_id'),
+                         ('card', 'card_key'), ('acct', 'customer_id'), ('deb', 'deb_no'),
                          ('nextn', 'next_n')):   # #257 del 2: søgning på Ciscos nye instans   # #229: kundens linjer i "Ret serviceansvarlig"
             c.execute(f'CREATE INDEX renewal_{idx}_idx_{tag} ON renewal_rows_new({col})')
         c.commit()
@@ -1704,7 +1662,7 @@ VIEWS = {  # quick filters from the cards (beslutning: click a number -> the lis
     # v1.21.0: datakvalitet – service-linjer der tæller, men hverken har kendt eller anslået listepris
     'dq_noprice': "counts=1 AND category='service' AND value IS NULL AND value_est_amt IS NULL",
     'svc': "category='service' AND counts=1", 'lic': "category='license' AND counts=1",
-    'owner_konto': "owner_src='Samme Cisco-konto' AND counts=1", 'owner_koncern': "owner_src='Samme koncern' AND counts=1",
+    'owner_konto': "owner_src='Samme Cisco-konto' AND counts=1", 'owner_koncern': "owner_src='Samme Navision-koncern' AND counts=1",
     'owner_kartotek': "owner_src='Kundekartotek' AND counts=1",
     # v1.39.3 (#146, B1): fanen "Skal rettes" = de tre datakvalitetstal samlet (samme regler som kortene før)
     'fix': "((counts=1 AND category='service' AND value IS NULL AND value_est_amt IS NULL) OR (owner='' AND counts=1) OR rule='nodate')",

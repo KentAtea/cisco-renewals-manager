@@ -1,4 +1,7 @@
-"""#235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige. Kun aflæsning.
+"""#235 (v1.53.0) med #295 (v1.58.0): Datakontrol – kunder med flere serviceansvarlige. Kun aflæsning.
+
+#295 (E3): kontrollen tæller pr. koncern (den øverste Navision-debitor). Konti uden QS-linje placeres på debitoren (E7) i
+stedet for #228's navnekobling; konti uden debitor indgår ikke.
 
 Ejerens beslutninger 04-11-2026 (issue #235, krav 1–8 og linjegrundlaget "alle aktuelle Service- og Licenslinjer") og
 designspec issuecomment-6641808414 afsnit 4, 6, 10 og 15. Kontrollerer: Anna + uden ansvarlig udløser ikke kontrollen, Anna +
@@ -14,7 +17,7 @@ sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
 import fixed_today
 T = fixed_today.install('2026-11-16')
 import openpyxl, xlsxwriter
-import app, ccwr_lines, pmc, renewal, qs, debitors, owner_rules, flere_ansvarlige as fa
+import app, ccwr_lines, pmc, renewal, qs, owner_rules, kundekort, flere_ansvarlige as fa
 
 os.makedirs('tdb', exist_ok=True)
 db = os.path.abspath('tdb/flere_ansvarlige_235_test.db')
@@ -56,7 +59,7 @@ SVC = [
     ('235111', 'FOC235111', '9102', '7102', 'TESTKUNDE BETA APS DANMARK', 'Carl', '', '', END),
 ]
 LIC = [('235501', 'PAK235501', '9003', '7003', 'TESTKUNDE ALFA A/S', '', '', '', END)]   # licens uden ansvarlig på ALFA
-ALFA, GAMMA, DELTA = 'GU:9001', 'GU:9301', 'GU:9401'
+ALFA, GAMMA, DELTA = '23501', '23503', '23504'   # #295: koncernen = den øverste debitor
 
 
 def ccwr(lines, cat):
@@ -100,12 +103,15 @@ def pmc_import():
         for i, (inst, ser, gu, ec, ecn, own, _, _, end) in enumerate(SVC) if own], {}, {})
 
 
-def seed_card(group, no, name):
+def new_debitor(no, name):
     with sqlite3.connect(db) as c:
-        debitors.setup(c)
-        c.execute("INSERT INTO cust_debitors(debitor_no,group_key,qs_name,is_primary,source,added,actor) VALUES(?,?,?,1,'test',?,'Anna')",
-                  (no, group, name, T.isoformat()))
-        debitors._bump(c)
+        kundekort.setup(c)
+        c.execute("INSERT INTO kk_debitors(debitor_no,name,first_seen,updated) VALUES(?,?,?,?)", (no, name, T.isoformat(), T.isoformat()))
+        kundekort._bump(c)
+
+
+def place(account, no):
+    kundekort.act(db, {'action': 'place_account', 'customer_id': account, 'debitor': no}, 'Anna')
 
 
 def state():
@@ -114,21 +120,22 @@ def state():
                 c.execute('SELECT * FROM owner_rules ORDER BY id').fetchall(), c.execute('PRAGMA data_version').fetchone())
 
 
-print('0) Opsætning (Cisco Service + Licenser, PMC-arket, kundekort via debitornummer og præcist Debitor Navn)')
-seed_card(ALFA, '23501', 'TESTKUNDE ALFA A/S')
-seed_card(GAMMA, '23503', 'TESTKUNDE GAMMA A/S')
-seed_card(DELTA, '23504', 'TESTKUNDE DELTA A/S')
+print('0) Opsætning (Cisco Service + Licenser, PMC-arket, debitorer fra QS og konti placeret på debitoren)')
 ccwr(SVC, 'service')
 ccwr(LIC, 'license')
 pmc_import()
 qs_import([('235001', 'FOC2351', '23501', 'TESTKUNDE ALFA A/S'), ('235011', 'FOC23511', '23501', 'TESTKUNDE ALFA A/S')])
+new_debitor(GAMMA, 'TESTKUNDE GAMMA A/S')
+new_debitor(DELTA, 'TESTKUNDE DELTA A/S')
+for acc, no in (('7001', ALFA), ('7002', ALFA), ('7003', ALFA), ('7301', GAMMA), ('7401', DELTA)):
+    place(acc, no)
 renewal.rebuild(db, force=True)
 with sqlite3.connect(db) as c:
     ck = dict(c.execute("SELECT customer_id,COALESCE(card_key,'') FROM renewal_rows WHERE src='cisco' GROUP BY customer_id").fetchall())
     own = {r[0]: r[1] or '' for r in c.execute("SELECT instance,owner FROM renewal_rows WHERE src='cisco'")}
-check(ck.get('7001') == ALFA and ck.get('7002') == ALFA and ck.get('7003') == ALFA, f'Forudsætning: ALFA-kontiene hører sikkert til kundekortet (fik {ck})')
-check(ck.get('7301') == GAMMA and ck.get('7401') == DELTA, 'Forudsætning: GAMMA og DELTA er koblet til deres kundekort')
-check(ck.get('7101') == '' and ck.get('7102') == '', 'Forudsætning: BETA-kontiene er ikke koblet til et kundekort')
+check(ck.get('7001') == ALFA and ck.get('7002') == ALFA and ck.get('7003') == ALFA, f'Forudsætning: ALFA-kontiene hører til koncernen 23501 (fik {ck})')
+check(ck.get('7301') == GAMMA and ck.get('7401') == DELTA, 'Forudsætning: GAMMA og DELTA står på deres debitor')
+check(ck.get('7101') == '' and ck.get('7102') == '', 'Forudsætning: BETA-kontiene har ingen debitor')
 check(own.get('235001') == 'Anna' and own.get('235011') == 'Bo' and own.get('235003') == 'Anna' and own.get('235021') == '' and own.get('235501') == '',
       f'Forudsætning: ansvarlige fra PMC-arket; konto 7003 uden ansvarlig (uafgjort) (fik {own})')
 
@@ -155,7 +162,7 @@ check(R['has_data'] and not R['stale'], 'Der er data, og overblikket er ikke for
 print('2) #229\'s vindue tæller de samme linjer')
 with sqlite3.connect(db) as c:
     P = owner_rules.plan(c, db, {'customer_id': a['customer_id'], 'action': 'set', 'owner': ''})
-check(P['scope'] == 'card' and P['key'] == ALFA and P['total'] == a['total'], f'Vinduet åbnes for hele kunden med samme antal linjer (fik {P["scope"]} {P["total"]})')
+check(P['scope'] == 'koncern' and P['key'] == ALFA and P['total'] == a['total'], f'Vinduet åbnes for hele kunden med samme antal linjer (fik {P["scope"]} {P["total"]})')
 check({x['owner']: x['n'] for x in P['now']} == {'Anna': 3, 'Bo': 2, '': 2}, f'"Nu" i vinduet = kontrollens tal (fik {P["now"]})')
 
 print('3) Subscriptions og periodehistorik påvirker ikke listen')

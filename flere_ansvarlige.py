@@ -5,8 +5,8 @@ Ejerens beslutninger 04-11-2026 (issue #235, krav 1–8 og linjegrundlaget) og d
 * Grundlaget er alle kundens AKTUELLE Service- og Licenslinjer i Fornyelsesoverblikket (renewal_rows med src='cisco' –
   bygget af Ciscos seneste eksport, også minor, EA og fravalgte og også udløb mere end 12 måneder fremme). Samme linjer,
   som #229's vindue retter. Periodehistorik og Subscriptions er ikke med.
-* "Samme kunde" = samme kundekort som #228/#229 (renewal_rows.card_key fra debitors.account_cards: debitornummer via sikkert
-  QS-match, kortets navne/godkendte aliaser). Konti, der ikke er koblet sikkert til et kort, indgår ikke. Aldrig navnelighed.
+* "Samme kunde" = samme koncern (#295, E3: "#235 tæller pr. koncern"): renewal_rows.card_key = den øverste debitor for linjens
+  debitor (QS-linjens Debitor Nummer eller Cisco-kontoens placering). Linjer uden debitor indgår ikke. Aldrig navnelighed.
 * En kunde vises, når linjerne har mindst to FORSKELLIGE NAVNGIVNE serviceansvarlige. Linjer uden ansvarlig tæller ikke som
   en ekstra ansvarlig, men vises særskilt.
 * Rettelse sker kun med #229's fælles funktion (owner_rules / window.crmOwner) – intet rettes her.
@@ -30,13 +30,12 @@ def _card_names(db):
 
 
 def _debitors(c):
-    out = collections.defaultdict(list)
+    """#295: koncernens debitorer (den øverste først) – læst af kundekortets struktur (kun læsning)."""
     try:
-        for g, no in c.execute('SELECT group_key,debitor_no FROM cust_debitors WHERE removed IS NULL ORDER BY is_primary DESC,id'):
-            out[g].append(no)
+        import kundekort
+        return kundekort.load(c).members()
     except sqlite3.OperationalError:
-        pass
-    return out
+        return collections.defaultdict(list)
 
 
 def _order(owners):

@@ -188,7 +188,8 @@ def report(db, canon=None):
         if not r['in_pmc']:
             missing_total += 1
             own[{'Sat manuelt': 'manual',   # #229: kundens manuelle ansvarlig
-                 'Samme Cisco-konto': 'account', 'Samme kunde (andre Cisco-konti)': 'kunde', 'Samme koncern': 'koncern', 'Kundekartotek': 'kartotek'}.get(r['owner_src'], 'none')] += 1
+                 'Samme Cisco-konto': 'account', 'Samme debitor': 'kunde', 'Samme Navision-koncern': 'koncern',   # #295 (E5)
+                 'Kundekartotek': 'kartotek'}.get(r['owner_src'], 'none')] += 1
     by_acc = collections.defaultdict(set)
     for r in rows:
         if r['owner_src'] == 'PMC' and r['owner'] and r['customer_id']:
