@@ -346,6 +346,42 @@ _zc = zipfile.ZipFile(io.BytesIO(hwcalc.build(raw_cc, TODAY)[1]))
 check('calcChain' not in _zc.read('xl/_rels/workbook.xml.rels').decode() and 'calcChain' not in _zc.read('[Content_Types].xml').decode(),
       'Præfikseret henvisning til Excels beregningskæde (også som tomt par) fjernes')
 
+print('12) Excels beregningskæde fjernes i alle skrivemåder (review AFL-296-6):')
+def with_real_calcchain(prefixed_xml, pair):
+    """Inputfil med formel i K31 og en rigtig xl/calcChain.xml; relation og indholdstype som selvlukkende eller tomt par,
+    med eller uden præfiks."""
+    base = via_openpyxl(f_nocache)
+    if prefixed_xml:
+        base = rezip(base, lambda n, x: prefixed(n, x) if n in ('xl/_rels/workbook.xml.rels', '[Content_Types].xml') else x)
+    zi, out = zipfile.ZipFile(io.BytesIO(base)), io.BytesIO()
+    q = 'ns0:' if prefixed_xml else ''
+    rel = (f'<{q}Relationship Id="rIdCc" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" '
+           f'Target="calcChain.xml"' + (f'></{q}Relationship>' if pair else '/>'))
+    ov = (f'<{q}Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"'
+          + (f'></{q}Override>' if pair else '/>'))
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zw:
+        for n in zi.namelist():
+            d = zi.read(n).decode('utf-8') if n.endswith(('.xml', '.rels')) else zi.read(n)
+            if n == 'xl/_rels/workbook.xml.rels':
+                d = d.replace(f'</{q}Relationships>', rel + f'</{q}Relationships>')
+            if n == '[Content_Types].xml':
+                d = d.replace(f'</{q}Types>', ov + f'</{q}Types>')
+            zw.writestr(n, d.encode('utf-8') if isinstance(d, str) else d)
+        zw.writestr('xl/calcChain.xml', f'<?xml version="1.0" encoding="UTF-8"?><calcChain xmlns="{hwcalc.NS_MAIN}"><c r="K31" i="1"/></calcChain>')
+    return out.getvalue()
+for pre in (False, True):
+    for pair in (False, True):
+        label = f"{'med' if pre else 'uden'} præfiks, {'tomt par' if pair else 'selvlukkende'}"
+        raw_x = with_real_calcchain(pre, pair)
+        zx = zipfile.ZipFile(io.BytesIO(raw_x))
+        ok_in = ('calcChain' in zx.read('xl/_rels/workbook.xml.rels').decode() and 'calcChain' in zx.read('[Content_Types].xml').decode()
+                 and 'xl/calcChain.xml' in zx.namelist() and openpyxl.load_workbook(io.BytesIO(raw_x))['123456789']['K31'].value == '=600*2')
+        bx = hwcalc.build(raw_x, TODAY)[1]
+        zy = zipfile.ZipFile(io.BytesIO(bx))
+        check(ok_in and 'calcChain' not in zy.read('xl/_rels/workbook.xml.rels').decode() and 'calcChain' not in zy.read('[Content_Types].xml').decode()
+              and 'xl/calcChain.xml' not in zy.namelist() and openpyxl.load_workbook(io.BytesIO(bx)).sheetnames == ['Beregning', '123456789', 'Parameter'],
+              f'Beregningskæde ({label}): relation, indholdstype og ZIP-del er væk, og filen kan åbnes')
+
 print()
 if fails:
     print(f'{len(fails)} FEJL'); sys.exit(1)

@@ -384,7 +384,8 @@ def _add_last(xml, tag, items):
 
 def _drop(xml, tag, needle):
     """Fjern elementer <tag …needle…/> (også med præfiks og som tomt par) – bruges til Excels beregningskæde."""
-    return re.sub(r'<([\w.-]+:)?' + tag + r'\b[^>]*' + needle + r'[^>]*?(?:/>|>\s*</\1' + tag + r'>)', '', xml)
+    # præfiksgruppen matcher altid (evt. tom), så sluttagget også passer uden præfiks (review AFL-296-6)
+    return re.sub(r'<((?:[\w.-]+:)?)' + tag + r'\b[^>]*' + needle + r'[^>]*?(?:/>|>\s*</\1' + tag + r'\s*>)', '', xml)
 
 
 def _append(xml, p, tag, items, before=()):
