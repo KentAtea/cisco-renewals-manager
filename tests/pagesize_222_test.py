@@ -74,7 +74,7 @@ used = re.findall(r"crmPager\(\s*'([a-z_]+)'", html) + (['ccwr_service', 'ccwr_l
                                                           if "crmPager(pgList(view)" in html and "view.startsWith('kc_')?view:'ccwr_'+view" in html else [])
 check(sorted(used) == sorted(users.PAGE_LISTS), f'Hver liste i users.PAGE_LISTS har en bjælke ({sorted(used)})')
 sites = [l for l in html.splitlines() if 'crmPager(' in l and "closest('.pmc-pager')" in l]
-check(len(sites) == 9, f'Ni steder i koden (ti lister; Cisco-visningerne deler ét; #230 Kundematch er nr. 9) sætter bjælken på det eksisterende sideskift ({len(sites)})')
+check(len(sites) == 9, f'Ni steder i koden (ti lister; Cisco-visningerne deler ét; #295 Kundekartotekets liste er nr. 9) sætter bjælken på det eksisterende sideskift ({len(sites)})')
 left = re.findall(r'offset\s*[+-]\s*(?:50|40)\b|Offset\s*[+-]\s*50\b', html)
 check(not left, f'Ingen faste sidestørrelser 50/40 tilbage i listerne ({left[:5]})')
 check('">Linjer pr. side</span><select data-pagesize=' in html and 'aria-labelledby="\'+lid+\'"' in html and "(v==='all'?'Alle':N(v))" in html, 'Rigtig <select> med label "Linjer pr. side" og valget Alle')

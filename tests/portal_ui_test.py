@@ -69,6 +69,11 @@ if not (carl_me.get('profile') or {}).get('perms', {}).get('customers'):
     ch.append({'op': 'set_exception', 'employee_id': emps[EA], 'func': 'customers', 'level': 'view', 'reason': 'Test: kundekartotek'})
 check(call('POST', '/api/access/save', {'rev': ov['rev'], 'changes': ch}, ADMIN)[0] == 200, 'Bo: "se" på kundeportalen; Bo og Carl kan se kundekartoteket')
 
+# #295 PR A2: Kundekartoteket bygger på Navision-debitorer – koncernernes Cisco-konti placeres på opdigtede debitorer (E7)
+import kk_seed
+kk_seed.place(DB, {'90001': ('TESTKONCERN NORD', ['1001', '1002', '1003', '1004']), '90002': ('TESTKONCERN SYD', ['2001'])})
+call('GET', '/api/renewal?limit=1', profile=ADMIN)
+
 with sync_playwright() as p:
     br = p.chromium.launch(); pg = crm_login.browser_page(br, viewport={'width': 1440, 'height': 1000})
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))

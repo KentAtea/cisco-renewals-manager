@@ -443,6 +443,15 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
   - Samme Look-Up Customer Name: forslaget lægger de øvrige koncerner under den koncern, der har flest debitorer (ved lige mange det
     laveste nummer); brugeren vælger selv, hvem der er øverst (A2).
   - Kundematchs afgørelsesruter svarer 410 i A1; kassen afløses af Kundestruktur i A2.
+- Implementeringsvalg i PR A2 (forelægges i PR'en):
+  - "Linjer" og "Åbne" på kortet tæller Ciscos hovedlinjer (ikke minor-linjer); Åbne = Ikke behandlet + I gang efter den fælles regel i
+    arbejdsvinduet. Fanen Uden debitor og Kundestruktur tæller også hovedlinjer.
+  - "Vis fornyelser" på kortet bruger indtil PR A3 kolonnefilteret Kunde med Ciscos kontonavne på kortets linjer (#235's `rnGoCustomers`).
+    Mærket "Koncern: …" og "Vis alle n i Fornyelsesoverblikket" pr. debitor kommer med kolonnerne Koncern/Debitor i A3.
+  - Søgefeltet nævner ikke hovedkontrakt, fordi afsnit B ikke er bygget.
+  - Fanen Uden debitor viser alle konti/aftaler på én side (filtreret af søgefeltet) – uden "Linjer pr. side".
+  - Har en koncern Cisco-konti under flere Cisco-koncerner (GU), vælges GU'en i fanen Kundeportal (tillæg 1 H6); "Vis i EA Finder" og EA-tallet
+    bruger kun GU'en, når der er netop én.
 
 ## Kundematch – #230 (ejerens beslutninger 03-11-2026, v1.50.0)
 

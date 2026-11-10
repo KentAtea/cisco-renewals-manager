@@ -1085,9 +1085,10 @@ def subs(c, st=None):
     lines = collections.defaultdict(collections.Counter)      # konto -> koncern -> antal linjer med debitor
     debl = collections.defaultdict(collections.Counter)       # konto -> række (debitor) -> antal
     try:
-        for cid, no in c.execute("SELECT customer_id,deb_no FROM renewal_rows WHERE src='cisco' AND COALESCE(deb_no,'')<>'' AND COALESCE(customer_id,'')<>''"):
-            lines[cid][st.top(no)] += 1
-            debl[cid][st.head(no)] += 1
+        for cid, no, n in c.execute("SELECT customer_id,deb_no,COUNT(*) FROM renewal_rows WHERE src='cisco' AND COALESCE(deb_no,'')<>'' "
+                                    "AND COALESCE(customer_id,'')<>'' GROUP BY customer_id,deb_no"):
+            lines[cid][st.top(no)] += n
+            debl[cid][st.head(no)] += n
     except sqlite3.OperationalError:
         pass
     links = {}
@@ -1170,35 +1171,42 @@ def cards(db, q=''):
 
 
 def uden_debitor(db):
-    """Fanen Uden debitor: Cisco-konti med linjer uden debitor (med forslag) og aftaler uden sikker kunde (E4)."""
+    """Fanen Uden debitor (afsnit 7 + tillæg 3 afsnit 4 B): Cisco-konti med linjer uden debitor (med forslag) og aftaler uden
+    sikker kunde (E4). Linjer = hovedlinjer. Kun læsning."""
     with sqlite3.connect(db) as c:
         st = load(c)
-        acc = collections.defaultdict(lambda: {'n': 0, 'name': '', 'gu': ''})
-        other = collections.defaultdict(collections.Counter)
-        try:
-            for cid, nm, gu, no in c.execute("SELECT customer_id,customer,gu,COALESCE(deb_no,'') FROM renewal_rows WHERE src='cisco' AND COALESCE(customer_id,'')<>''"):
-                if no:
-                    other[cid][st.head(no)] += 1
-                else:
-                    a = acc[cid]
-                    a['n'] += 1
-                    a['name'] = a['name'] or nm or ''
-                    a['gu'] = a['gu'] or gu or ''
-        except sqlite3.OperationalError:
-            pass
+        no_deb, with_deb, info = _acc_matrix(c)
+        usug = _uden_suggest(no_deb, with_deb, st)
+        gu_top = _gu_by_top(c, st)
         out = []
-        for cid, a in sorted(acc.items()):
-            o = other.get(cid)
-            sug = ''
-            if o:
-                top = max(o.values())
-                best = sorted(k for k, n in o.items() if n == top)
-                sug = best[0] if len(best) == 1 else ''
-            out.append({'customer_id': cid, 'name': a['name'], 'gu': a['gu'], 'lines': a['n'], 'suggest': sug,
-                        'suggest_lines': o.get(sug, 0) if sug else 0})
-        sx = [x for x in subs(c, st).values() if x['how'] == 'unsure']
+        for cid, a in sorted(no_deb.items(), key=lambda x: (x[1]['name'].casefold(), x[0])):
+            sug, n = usug.get(cid, ('', 0))
+            support = ''
+            if not sug and a['gu']:   # kun støtte: en debitor med linjer under samme Cisco-koncern (GU)
+                tops = sorted(t for t, g in gu_top.items() if a['gu'] in g)
+                if len(tops) == 1:
+                    support = tops[0]
+            out.append({'customer_id': cid, 'name': a['name'], 'gu': a['gu'], 'lines': a['n'], 'suggest': sug, 'suggest_name': st.name(sug),
+                        'suggest_lines': n, 'support': support, 'support_name': st.name(support)})
+        sx = []
+        for x in subs(c, st).values():
+            if x['how'] != 'unsure':
+                continue
+            x = dict(x, account_name=info.get(x['account'], {}).get('name', ''), suggest_name=st.name(x['suggest']),
+                     koncern_names={k: st.name(k) for k in x['koncerns']}, suggest_debitor_name=st.name(x['suggest_debitor']))
+            sx.append(x)
+        try:
+            meta = {r[0]: {'offer': r[1] or '', 'renewal': r[2] or '', 'customer': r[3] or ''} for r in c.execute(
+                'SELECT sub_id,MAX(offer),MAX(renewal),MAX(customer) FROM sub_rows GROUP BY sub_id')}
+        except sqlite3.OperationalError:
+            meta = {}
+        for x in sx:
+            x.update(meta.get(x['sub_id'], {}))
+        sx.sort(key=lambda x: x['sub_id'])
         places = account_places(c)
-        return {'accounts': out, 'subs': sx, 'placed': [dict(v, customer_id=k) for k, v in sorted(places.items())]}
+        return {'accounts': out, 'lines': sum(a['n'] for a in no_deb.values()), 'subs': sx,
+                'placed': [dict(v, customer_id=k, debitor_name=st.name(v['no'])) for k, v in sorted(places.items())],
+                'qs_saved': _has(c, 'qs_lines') and bool(c.execute('SELECT 1 FROM qs_lines LIMIT 1').fetchone())}
 
 
 def struktur(db):
@@ -1208,7 +1216,7 @@ def struktur(db):
         rej = _rejected(c)
         sugs = suggestions(st, rej)
         try:
-            no_deb = c.execute("SELECT COUNT(*) FROM renewal_rows WHERE src='cisco' AND COALESCE(deb_no,'')=''").fetchone()[0]
+            no_deb = c.execute("SELECT COUNT(*) FROM renewal_rows WHERE src='cisco' AND minor=0 AND COALESCE(deb_no,'')=''").fetchone()[0]
         except sqlite3.OperationalError:
             no_deb = 0
         sx = subs(c, st)
@@ -1365,3 +1373,500 @@ def upgraded_contacts(c, no):
                                      (no, 'DEB:' + no))]
     except sqlite3.OperationalError:
         return []
+
+
+# ---------------------------------------------------------------- PR A2: kundekortets brugerflade (kun aflæsning)
+# Designspec afsnit 2–13 + tillæg 1 (roligt kort, Flyt, Cisco-konti som oplysning) + tillæg 3 (E1–E9). Linjer = Ciscos
+# nuværende Service- og Licenslinjer (hovedlinjer) i overblikket med linjens debitor (E7). Åbne = Ikke behandlet + I gang
+# efter den fælles regel (renewal.classify_row) for linjerne i arbejdsvinduet (renewal.work_where). Intet skrives.
+
+def _acc_matrix(c):
+    """(uden debitor {konto: {n, name, gu}}, med debitor {konto: Counter(debitor)}, navn/GU pr. konto) – hovedlinjer."""
+    no_deb, with_deb, info = {}, collections.defaultdict(collections.Counter), {}
+    try:
+        for cid, nm, gu, no, n in c.execute("SELECT customer_id,MAX(COALESCE(customer,'')),MAX(COALESCE(gu,'')),COALESCE(deb_no,''),COUNT(*) "
+                                            "FROM renewal_rows WHERE src='cisco' AND minor=0 AND COALESCE(customer_id,'')<>'' "
+                                            "GROUP BY customer_id,COALESCE(deb_no,'')"):
+            info.setdefault(cid, {'name': nm or '', 'gu': gu or ''})
+            if no:
+                with_deb[cid][no] += n
+            else:
+                no_deb[cid] = {'n': n, 'name': nm or '', 'gu': gu or ''}
+    except sqlite3.OperationalError:
+        pass
+    return no_deb, with_deb, info
+
+
+def _deb_counts(c):
+    """{debitor: [linjer, åbne, udløbet åbne, næste udløb]} efter den fælles regel."""
+    import pmc
+    import renewal
+    import statuses
+    out = collections.defaultdict(lambda: [0, 0, 0, ''])
+    try:
+        for no, n in c.execute("SELECT deb_no,COUNT(*) FROM renewal_rows WHERE src='cisco' AND minor=0 AND COALESCE(deb_no,'')<>'' GROUP BY deb_no"):
+            out[no][0] = n
+        c.row_factory = sqlite3.Row
+        rows = c.execute(f"SELECT ident,deb_no,customer_status,nav,pmc_id,instance,serial,end_iso,cisco_next FROM renewal_rows "
+                         f"WHERE {renewal.work_where()} AND COALESCE(deb_no,'')<>''").fetchall()
+        c.row_factory = None
+        if rows:
+            offers, links = renewal._offers(c, [r['pmc_id'] for r in rows]), pmc.quote_links_c(c)
+            today = datetime.date.today().isoformat()
+            for r in rows:
+                cat = renewal.classify_row(dict(r), offers, links)[0]
+                if cat in (statuses.NONE, statuses.IN_PROGRESS):
+                    x = out[r['deb_no']]
+                    x[1] += 1
+                    e = r['end_iso'] or ''
+                    if e and e < today:
+                        x[2] += 1
+                    elif e and (not x[3] or e < x[3]):
+                        x[3] = e
+    except sqlite3.OperationalError:
+        pass
+    finally:
+        c.row_factory = None
+    return out
+
+
+def _aliases(c):
+    """{debitor: [{id, alias, source, added, actor}]} – aliaser fra opgraderede kort (via hoveddebitoren) og nye på 'DEB:<nr>'."""
+    out = collections.defaultdict(list)
+    try:
+        old = {r[0]: r[1] for r in c.execute('SELECT old_key,debitor_no FROM kk_upgrade')}
+        for i, gk, a, src, added, actor in c.execute('SELECT id,group_key,alias,source,added,actor FROM cust_name_aliases WHERE removed IS NULL ORDER BY id'):
+            no = gk[4:] if gk.startswith('DEB:') else old.get(gk)
+            if no:
+                out[no].append({'id': i, 'alias': a, 'source': src, 'added': added or '', 'actor': actor or ''})
+    except sqlite3.OperationalError:
+        pass
+    return out
+
+
+def _deb_info(c):
+    """E2: ansvarlig og note pr. debitor ('DEB:<nr>' vinder over det gamle kort via opgraderingen) + kontakter pr. debitor."""
+    info = collections.defaultdict(lambda: {'owner': '', 'notes': '', 'contacts': []})
+    try:
+        old = {r[0]: r[1] for r in c.execute('SELECT old_key,debitor_no FROM kk_upgrade')}
+        rows = c.execute('SELECT key,owner,notes FROM cust_groups').fetchall()
+        for k, o, n in rows:
+            if k in old and not k.startswith('DEB:'):
+                x = info[old[k]]
+                x['owner'] = x['owner'] or (o or '')
+                x['notes'] = x['notes'] or (n or '')
+        for k, o, n in rows:
+            if k.startswith('DEB:'):
+                info[k[4:]]['owner'], info[k[4:]]['notes'] = o or '', n or ''
+    except sqlite3.OperationalError:
+        pass
+    try:
+        for r in c.execute("SELECT id,name,email,phone,role,product_area,subscription_id,notes,COALESCE(debitor_no,''),group_key,entity_key "
+                           "FROM customer_contacts WHERE COALESCE(debitor_no,'')<>'' OR group_key LIKE 'DEB:%' ORDER BY name COLLATE NOCASE"):
+            no = r[8] or (r[9][4:] if str(r[9]).startswith('DEB:') else '')
+            if no:
+                info[no]['contacts'].append({'id': r[0], 'name': r[1], 'email': r[2], 'phone': r[3], 'role': r[4], 'product_area': r[5],
+                                             'subscription_id': r[6], 'notes': r[7], 'debitor': no, 'account': r[10] or ''})
+    except sqlite3.OperationalError:
+        pass
+    return info
+
+
+def _hay(c):
+    """Søgetekst pr. debitor (afsnit 8): debitorens navn og nummer, Look-Up Customer Name, aliaser og Ciscos kontonavne og
+    -ID'er på debitorens linjer. Aldrig Party ID/Party Name eller adresser (E1)."""
+    out = collections.defaultdict(set)
+    try:
+        for no, cu, cid in c.execute("SELECT DISTINCT deb_no,COALESCE(customer,''),COALESCE(customer_id,'') FROM renewal_rows "
+                                     "WHERE src='cisco' AND COALESCE(deb_no,'')<>''"):
+            out[no].add(cu)
+            out[no].add(cid)
+    except sqlite3.OperationalError:
+        pass
+    for no, al in _aliases(c).items():
+        for a in al:
+            out[no].add(a['alias'])
+    return out
+
+
+def _suggestion_view(st, s, acc_gu=None):
+    v = dict(s)
+    v['labels'] = [SUG_LABELS[k] for k in s['sources']]
+    v['subject_name'] = st.name(s['subject'])
+    v['target_name'] = st.name(s['target'])
+    v['subject_top'] = st.top(s['subject'])
+    if acc_gu is not None:   # Ciscos konti er kun støtte (krav 8): fælles Cisco-koncern (GU) nævnes, men giver aldrig forslaget
+        a, b = acc_gu.get(st.top(s['subject']), set()), acc_gu.get(s['target'], set())
+        both = sorted(a & b)
+        v['support'] = f'Støtte: begge har linjer under Cisco-koncern {both[0]}.' if both else ''
+    return v
+
+
+def _gu_by_top(c, st):
+    out = collections.defaultdict(set)
+    try:
+        for no, gu in c.execute("SELECT DISTINCT deb_no,COALESCE(gu,'') FROM renewal_rows WHERE src='cisco' AND COALESCE(deb_no,'')<>'' AND COALESCE(gu,'')<>''"):
+            if st.known(no):
+                out[st.top(no)].add(gu)
+    except sqlite3.OperationalError:
+        pass
+    return out
+
+
+def _uden_suggest(no_deb, with_deb, st):
+    """Forslag for en Cisco-konto uden debitor (krav 7): debitoren (rækken) med flest af kontoens øvrige linjer via QS."""
+    out = {}
+    for cid, a in no_deb.items():
+        o = collections.Counter()
+        for no, n in with_deb.get(cid, {}).items():
+            if st.known(no):
+                o[st.head(no)] += n
+        sug, n = '', 0
+        if o:
+            top = max(o.values())
+            best = sorted(k for k, k_n in o.items() if k_n == top)
+            if len(best) == 1:
+                sug, n = best[0], top
+        out[cid] = (sug, n)
+    return out
+
+
+def list_cards(db, q='', only_sug=False, offset=0, limit=None):
+    """Kundekartotekets liste (afsnit 2): ét kort pr. koncern, alfabetisk, med mærkerne "n forslag", "Fejl i Navisions
+    koncernrelation" og "n linjer uden debitor foreslået her". Søgningen (afsnit 8) giver altid koncernen; passede en
+    underdebitor, står den under kortet ("Fundet: …")."""
+    with sqlite3.connect(db) as c:
+        st = load(c)
+        sugs = suggestions(st, _rejected(c))
+        counts = _deb_counts(c)
+        no_deb, with_deb, _ = _acc_matrix(c)
+        usug = _uden_suggest(no_deb, with_deb, st)
+        hay = _hay(c) if q else {}
+        qs_saved = _has(c, 'qs_lines') and bool(c.execute('SELECT 1 FROM qs_lines LIMIT 1').fetchone())
+        nav = nav_known(c)
+    by_target = collections.Counter()
+    for s in sugs:
+        by_target[s['target']] += 1
+        if st.top(s['subject']) != s['target']:
+            by_target[st.top(s['subject'])] += 1
+    uden_here = collections.Counter()
+    for cid, (sug, n) in usug.items():
+        if sug:
+            uden_here[st.top(sug)] += no_deb[cid]['n']
+    qk = name_key(q)
+    out = []
+    for t, nos in st.members().items():
+        found = None
+        if qk:
+            def text(no):
+                d = st.reg[no]
+                return ' '.join([no, d.get('name') or '', d.get('lookup_name') or ''] + sorted(hay.get(no, ()))).casefold()
+            if qk not in ' '.join(text(no) for no in nos):
+                continue
+            if qk not in text(t):
+                hit = next((no for no in nos if qk in text(no)), '')
+                if hit:
+                    found = {'no': hit, 'name': st.name(hit)}
+        n_sug = by_target.get(t, 0)
+        if only_sug and not n_sug:
+            continue
+        rows = {st.head(no) for no in nos}
+        out.append({'key': t, 'name': st.name(t) or t, 'n_debitors': len(nos), 'n_rows': len(rows),
+                    'lines': sum(counts[no][0] for no in nos if no in counts), 'open': sum(counts[no][1] for no in nos if no in counts),
+                    'suggestions': n_sug, 'nav_error': any(no in st.errors for no in nos), 'uden_here': uden_here.get(t, 0), 'found': found})
+    out.sort(key=lambda x: (x['name'].casefold(), x['key']))
+    total = len(out)
+    with_sug = sum(1 for t in st.members() if by_target.get(t))
+    page = out[offset:offset + limit] if limit else out[offset:]
+    return {'cards': page, 'total': total, 'with_suggestions': with_sug, 'all': len(st.members()), 'uden_accounts': len(no_deb),
+            'uden_lines': sum(a['n'] for a in no_deb.values()), 'nav_columns': nav, 'qs_saved': qs_saved}
+
+
+def card_detail(db, key):
+    """Ét kundekort (afsnit 3 + tillæg 1 og 3). key kan være koncernen eller en debitor i den (så foldes den ud)."""
+    import koncern
+    with sqlite3.connect(db) as c:
+        st = load(c)
+        key = clean(key)
+        if not st.known(key):
+            raise ValueError('Kundekortet blev ikke fundet. Debitoren findes ikke (længere) i kundekartoteket.')
+        top = st.top(key)
+        mem = st.members().get(top, [top])
+        rej = _rejected(c)
+        sugs = suggestions(st, rej)
+        counts = _deb_counts(c)
+        no_deb, with_deb, accinfo = _acc_matrix(c)
+        gu_top = _gu_by_top(c, st)
+        info = _deb_info(c)
+        aliases = _aliases(c)
+        places = account_places(c)
+        dub = dublets(st)
+        nav = nav_known(c)
+        mset = set(mem)
+        # Cisco-konti pr. række (tillæg 1 afsnit 2, kun oplysning): antal linjer på rækken + andre debitorer med samme konto
+        acc_rows = collections.defaultdict(collections.Counter)
+        acc_all = collections.defaultdict(collections.Counter)
+        for cid, cn in with_deb.items():
+            for no, n in cn.items():
+                if st.known(no):
+                    acc_all[cid][st.head(no)] += n
+                    if no in mset:
+                        acc_rows[st.head(no)][cid] += n
+        # Rækker: sammenlagte debitorer står på hovedets række
+        heads = collections.OrderedDict()
+        for no in mem:
+            heads.setdefault(st.head(no), []).append(no)
+        rows = []
+        for h, nos in heads.items():
+            nos = sorted(nos, key=lambda n: (n != h, n))
+            l = st.links.get(h)
+            merged = []
+            for n in nos:
+                if n == h:
+                    continue
+                ml = st.links.get(n) or {}
+                merged.append({'no': n, 'name': st.name(n), 'by': ml.get('actor', ''), 'at': ml.get('added', ''), 'source': ml.get('source', '')})
+            debs = []
+            for n in nos:
+                d = st.reg[n]
+                e = st.errors.get(n)
+                debs.append({'no': n, 'name': d['name'], 'lookup_name': d['lookup_name'], 'blocked': d['blocked'], 'dublet': n in dub,
+                             'nav_error': e, 'lines': counts[n][0] if n in counts else 0, 'open': counts[n][1] if n in counts else 0,
+                             'owner': info[n]['owner'] if n in info else '', 'notes': info[n]['notes'] if n in info else '',
+                             'contacts': info[n]['contacts'] if n in info else [], 'aliases': aliases.get(n, [])})
+            accs = []
+            for cid, n in sorted(acc_rows.get(h, {}).items(), key=lambda x: (-x[1], x[0])):
+                others = [{'row': r, 'name': st.name(r), 'lines': k} for r, k in sorted(acc_all[cid].items()) if r != h]
+                accs.append({'customer_id': cid, 'name': accinfo.get(cid, {}).get('name', ''), 'gu': accinfo.get(cid, {}).get('gu', ''),
+                             'lines': n, 'others': others})
+            placed = [{'customer_id': cid, 'name': accinfo.get(cid, {}).get('name', '') or (no_deb.get(cid) or {}).get('name', ''),
+                       'by': p['actor'], 'at': p['added'], 'source': p['source']} for cid, p in sorted(places.items()) if p['no'] in nos]
+            lk = None
+            if l and l['kind'] == 'under':
+                lk = {'kind': 'under', 'target': l['target'], 'source': l['source'], 'by': l.get('actor', ''), 'at': l.get('added', ''), 'op': l.get('op', '')}
+            rows.append({'head': h, 'top': h == top, 'nos': nos, 'name': st.name(h), 'debitors': debs, 'merged': merged, 'link': lk,
+                         'lines': sum(x['lines'] for x in debs), 'open': sum(x['open'] for x in debs), 'accounts': accs, 'placed': placed,
+                         'gus': sorted({a['gu'] for a in accs if a['gu']})})
+        # Fanernes tal (Service · Licenser · Subscriptions): samme afgrænsning som fanerne (scope) – Ciscos linjer i seneste eksport
+        ccat = collections.defaultdict(collections.Counter)
+        try:
+            for no, cat, n in c.execute("SELECT r.deb_no,l.category,COUNT(*) FROM ccwr_lines l JOIN renewal_rows r ON r.line_key=l.line_key AND r.src='cisco' "
+                                        "WHERE l.in_latest=1 AND l.category IS NOT NULL AND r.deb_no IN (SELECT value FROM json_each(?)) GROUP BY r.deb_no,l.category",
+                                        (json.dumps(sorted(mem)),)):
+                ccat[st.head(no)][cat] += n
+        except sqlite3.OperationalError:
+            pass
+        for r in rows:
+            r['service'], r['license'] = ccat[r['head']].get('service', 0), ccat[r['head']].get('license', 0)
+        rows.sort(key=lambda r: (not r['top'], -r['lines'], r['name'].casefold(), r['head']))
+        # Forslag på kortet: forslag, der peger på koncernen, eller hvor en af kortets debitorer skal flyttes
+        mine = [_suggestion_view(st, s, gu_top) for s in sugs if s['target'] == top or s['subject'] in mset]
+        nav_all = [s for s in mine if s['action'] == 'under' and 'nav' in s['sources'] and s['target'] == top]
+        rejected = []
+        try:
+            for i, k, no, tg, kind, by, at in c.execute('SELECT id,sug_key,debitor_no,target_no,kind,actor,added FROM kk_rejects WHERE removed IS NULL ORDER BY id DESC'):
+                if no in mset or (st.known(tg) and st.top(tg) == top):
+                    rejected.append({'id': i, 'key': k, 'debitor': no, 'debitor_name': st.name(no), 'target': tg, 'target_name': st.name(tg),
+                                     'kind': kind, 'label': SUG_LABELS.get(kind, kind), 'by': by, 'at': at})
+        except sqlite3.OperationalError:
+            pass
+        # Linjer uden debitor foreslået her (afsnit 7)
+        usug = _uden_suggest(no_deb, with_deb, st)
+        uden = [{'customer_id': cid, 'name': no_deb[cid]['name'], 'gu': no_deb[cid]['gu'], 'lines': no_deb[cid]['n'], 'suggest': sug,
+                 'suggest_name': st.name(sug), 'suggest_lines': n} for cid, (sug, n) in sorted(usug.items()) if sug and st.top(sug) == top]
+        # Nøgletal for hele koncernen (uændrede kilder): linjer i overblikket og Subscriptions
+        stats = {'open': 0, 'overdue': 0, 'booked': 0, 'service': 0, 'license': 0, 'next_end': ''}
+        names = set()
+        try:
+            import pmc
+            import renewal
+            import statuses
+            c.row_factory = sqlite3.Row
+            rs = c.execute(f"SELECT ident,customer,category,customer_status,nav,pmc_id,instance,serial,end_iso,cisco_next,rule,minor FROM renewal_rows "
+                           f"WHERE src='cisco' AND card_key=?", (top,)).fetchall()
+            c.row_factory = None
+            work = set(r[0] for r in c.execute(f"SELECT ident FROM renewal_rows WHERE {renewal.work_where()} AND card_key=?", (top,)))
+            offers, links = renewal._offers(c, [r['pmc_id'] for r in rs]), pmc.quote_links_c(c)
+            today = datetime.date.today().isoformat()
+            for r in rs:
+                names.add(r['customer'] or '')
+                if r['minor']:
+                    continue
+                stats['service' if r['category'] == 'service' else 'license'] += r['category'] in ('service', 'license')
+                if r['ident'] not in work:
+                    continue
+                cat = renewal.classify_row(dict(r), offers, links)[0]
+                if cat == statuses.BOOKED_CAT:
+                    stats['booked'] += 1
+                elif cat in (statuses.NONE, statuses.IN_PROGRESS):
+                    stats['open'] += 1
+                    e = r['end_iso'] or ''
+                    if e and e < today:
+                        stats['overdue'] += 1
+                    elif e and (not stats['next_end'] or e < stats['next_end']):
+                        stats['next_end'] = e
+        except sqlite3.OperationalError:
+            pass
+        finally:
+            c.row_factory = None
+        sx = {k: v for k, v in subs(c, st).items() if v['koncern'] == top}
+        for r in rows:
+            r['subs'] = sum(1 for v in sx.values() if v['debitor'] and st.head(v['debitor']) == r['head'])
+        quotes = []
+        nm = sorted(n for n in names if n)
+        try:
+            if nm:
+                quotes = [dict(zip(('id', 'name', 'draft', 'version', 'status', 'owner', 'created'), r)) for r in c.execute(
+                    'SELECT id,name,draft,version,status,owner,created FROM quotes WHERE COALESCE(deleted,0)=0 AND name IN (%s) ORDER BY id DESC LIMIT 60'
+                    % ','.join('?' * len(nm)), nm)]
+        except sqlite3.OperationalError:
+            pass
+        topinfo = info[top] if top in info else {'owner': '', 'notes': '', 'contacts': []}
+        lookups = {name_key(st.reg[n].get('lookup_name')) for n in mem}
+        card_lookup = st.reg[top].get('lookup_name') if len(lookups) == 1 and '' not in lookups else ''
+    ea = None
+    try:
+        import ea_engine
+        gus = sorted(gu_top.get(top, set()))
+        if len(gus) == 1:
+            x = ea_engine.customer_detail(db, 'GU:' + gus[0])
+            has = [x['archs'][k]['label'] for k in ea_engine.ARCHS if x['archs'][k]['has_ea']] + (['Services'] if x['services']['has_ea'] else [])
+            best = sorted([(x['archs'][k]['label'] + ' EA', x['archs'][k]['score']) for k in ea_engine.ARCHS if not x['archs'][k]['has_ea']] +
+                          ([('Services EA', x['services']['score'])] if not x['services']['has_ea'] else []), key=lambda t: -t[1])
+            ea = {'has': has, 'best': [{'type': t, 'score': s} for t, s in best[:2] if s > 0], 'status': x.get('status', '')}
+    except Exception:
+        ea = None
+    return {'key': top, 'focus': key if key != top else '', 'name': st.name(top) or top, 'name_source': 'nav' if nav else 'qs',
+            'nav_columns': nav, 'lookup_name': card_lookup, 'n_debitors': len(mem), 'rows': rows, 'suggestions': mine, 'nav_all': len(nav_all),
+            'rejected': rejected, 'uden': uden, 'stats': stats, 'subs': sorted(sx.values(), key=lambda x: x['sub_id']), 'sub_total': len(sx),
+            'quotes': quotes, 'names': nm, 'ea': ea, 'gus': sorted(gu_top.get(top, set())),
+            'owner': topinfo['owner'], 'notes': topinfo['notes'], 'contacts': topinfo['contacts'],
+            'lines': sum(r['lines'] for r in rows), 'open': sum(r['open'] for r in rows),
+            'ccwr': {'service': sum(r['service'] for r in rows), 'license': sum(r['license'] for r in rows)}}
+
+
+def row_lines(db, no, limit=10):
+    """Linjerne på en debitorrække (＋ på kortet): højst `limit` + antal i alt. Uden Navision-data én liste (afsnit B er ikke
+    bygget). Kun læsning."""
+    import pmc
+    import renewal
+    import statuses
+    with sqlite3.connect(db) as c:
+        st = load(c)
+        no = clean(no)
+        if not st.known(no):
+            raise ValueError('Debitoren findes ikke')
+        h = st.head(no)
+        nos = sorted(n for n in st.reg if st.head(n) == h)
+        c.row_factory = sqlite3.Row
+        try:
+            rs = c.execute("SELECT ident,rid,customer,customer_id,category,product,serial,instance,end_iso,customer_status,owner,owner_src,nav,pmc_id,"
+                           "cisco_next,deb_no FROM renewal_rows WHERE src='cisco' AND minor=0 AND deb_no IN (SELECT value FROM json_each(?)) "
+                           "ORDER BY end_iso,rid", (json.dumps(nos),)).fetchall()
+        except sqlite3.OperationalError:
+            rs = []
+        c.row_factory = None
+        offers = renewal._offers(c, [r['pmc_id'] for r in rs[:limit]])
+        links = pmc.quote_links_c(c) if rs else None
+        out = []
+        for r in rs[:limit]:
+            cat, derived, _, _ = renewal.classify_row(dict(r), offers, links)
+            out.append({'rid': r['rid'], 'customer': r['customer'], 'customer_id': r['customer_id'], 'category': r['category'], 'product': r['product'],
+                        'serial': r['serial'], 'instance': r['instance'], 'end_iso': r['end_iso'], 'status': r['customer_status'] or derived or '',
+                        'category_label': statuses.LABELS.get(cat, ''), 'owner': r['owner'] or '', 'owner_src': r['owner_src'] or '', 'debitor': r['deb_no']})
+        return {'row': h, 'nos': nos, 'total': len(rs), 'lines': out, 'customers': sorted({r['customer'] for r in rs if r['customer']})}
+
+
+def scope(db, key, entity=''):
+    """Afgrænsning af kortets faner Service · Licenser · Subscriptions (server-side, aldrig fra URL'en): Cisco-linjerne med
+    debitor i koncernen (eller kun den valgte debitorrække) og aftalerne, der står på koncernen (E4)."""
+    with sqlite3.connect(db) as c:
+        st = load(c)
+        key, entity = clean(key), clean(entity)
+        if not st.known(key) or st.top(key) != key:
+            raise ValueError('Kundekortet blev ikke fundet')
+        mem = st.members().get(key, [key])
+        if entity:
+            if entity not in mem:
+                raise ValueError('Debitoren hører ikke til kundekortet')
+            h = st.head(entity)
+            nos = [n for n in mem if st.head(n) == h]
+        else:
+            nos = list(mem)
+        sx = subs(c, st)
+        if entity:
+            sids = {k for k, v in sx.items() if v['koncern'] == key and (v['debitor'] and st.head(v['debitor']) == st.head(entity))}
+        else:
+            sids = {k for k, v in sx.items() if v['koncern'] == key}
+    return {'group': key, 'entity': entity, 'debitors': sorted(nos), 'subs': sids}
+
+
+def save_info(db, d):
+    """E2: ansvarlig og note for én debitor ('DEB:<nr>' i cust_groups – det gamle kort bevares uændret)."""
+    no = _clean_no(d, 'debitor')
+    owner, notes = clean(d.get('owner'))[:100], str(d.get('notes') or '').strip()[:10000]
+    with sqlite3.connect(db) as c:
+        st = load(c)
+        _need(st, no)
+        old = c.execute('SELECT owner,notes FROM cust_groups WHERE key=?', ('DEB:' + no,)).fetchone()
+        c.execute("INSERT INTO cust_groups(key,name,owner,notes,manual,updated) VALUES(?,?,?,?,0,?) ON CONFLICT(key) DO UPDATE SET "
+                  "owner=excluded.owner,notes=excluded.notes,updated=excluded.updated", ('DEB:' + no, st.name(no), owner, notes, _now()))
+    return {'ok': True, 'debitor': no, 'name': st.name(no), 'old_owner': old[0] if old else ''}
+
+
+def save_contact(db, d):
+    """E2: kontaktperson på en debitor (customer_contacts.debitor_no). En kontakt kan kun rettes på den debitor, den hører til."""
+    no = _clean_no(d, 'debitor')
+    name = str(d.get('name') or '').strip()[:120]
+    if not name:
+        raise ValueError('Kontaktpersonens navn er påkrævet')
+    vals = {k: str(d.get(k) or '').strip()[:n] for k, n in (('email', 200), ('phone', 60), ('role', 100), ('product_area', 120),
+                                                             ('subscription_id', 100), ('notes', 2000))}
+    with sqlite3.connect(db) as c:
+        _setup(c)
+        st = load(c)
+        _need(st, no)
+        if d.get('id'):
+            r = c.execute("SELECT COALESCE(debitor_no,''),group_key FROM customer_contacts WHERE id=?", (int(d['id']),)).fetchone()
+            if not r or no not in (r[0], r[1][4:] if str(r[1]).startswith('DEB:') else ''):
+                raise ValueError('Kontaktpersonen findes ikke på debitoren')
+            c.execute('UPDATE customer_contacts SET name=?,email=?,phone=?,role=?,product_area=?,subscription_id=?,notes=?,debitor_no=? WHERE id=?',
+                      (name, vals['email'], vals['phone'], vals['role'], vals['product_area'], vals['subscription_id'], vals['notes'], no, int(d['id'])))
+        else:
+            c.execute('INSERT INTO customer_contacts(customer,group_key,entity_key,name,email,phone,role,product_area,subscription_id,notes,debitor_no) '
+                      "VALUES(?,?,'',?,?,?,?,?,?,?,?)", (st.name(no) or no, 'DEB:' + no, name, vals['email'], vals['phone'], vals['role'],
+                                                        vals['product_area'], vals['subscription_id'], vals['notes'], no))
+    return {'ok': True, 'debitor': no}
+
+
+def add_alias(db, d, actor=''):
+    """Tilføj alias på kundekortet (afsnit 3: "Navne", kun oplysning) – gemmes på koncernen ('DEB:<nr>'), kun tilføjelse."""
+    no = _clean_no(d, 'debitor')
+    alias = ' '.join(str(d.get('alias') or '').split())[:160]
+    if not alias:
+        raise ValueError('Skriv et navn')
+    with sqlite3.connect(db) as c:
+        st = load(c)
+        _need(st, no)
+        top = st.top(no)
+        c.execute("INSERT INTO cust_name_aliases(group_key,alias,source,note,added,actor) VALUES(?,?,'user','{}',?,?)", ('DEB:' + top, alias, _now(), actor or ''))
+    return {'ok': True, 'debitor': top, 'alias': alias}
+
+
+def debitor_options(db, q='', limit=40):
+    """Søgefelter i dialogerne (Læg under, Flyt, Vælg debitor, Knyt): debitorer med koncern, kun læsning."""
+    with sqlite3.connect(db) as c:
+        st = load(c)
+        counts = _deb_counts(c)
+    qk = name_key(q)
+    out = []
+    for no in sorted(st.reg, key=lambda n: (name_key(st.name(n)), n)):
+        d = st.reg[no]
+        if qk and qk not in f"{no} {d['name']} {d['lookup_name']}".casefold():
+            continue
+        t = st.top(no)
+        out.append({'no': no, 'name': d['name'], 'top': t, 'top_name': st.name(t), 'is_top': t == no, 'head': st.head(no),
+                    'lines': counts[no][0] if no in counts else 0, 'children': sum(1 for x in st.links.values() if x['kind'] == 'under' and x['target'] == no)})
+        if len(out) >= limit:
+            break
+    return {'options': out}

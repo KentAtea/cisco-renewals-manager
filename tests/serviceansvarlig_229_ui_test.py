@@ -3,7 +3,7 @@
 Designspec issuecomment-6639214565 med ejerens valg A (usikkert kundematch -> kun den ene Cisco-konto). Kontrollerer i browseren:
  1. Ansvarlig-cellen: navn, kilde, knappen Ret (Vælg uden ansvarlig) med beskrivende navn.
  2. Vinduet: kunde med debitor og antal Cisco-konti, "Nu", vælgeren har fokus, forhåndsvisning pr. konto med I alt, "Vis de N
-    linjer", "N af dem vises ikke i listen lige nu", info-linjen og "Gem for hele kunden (N linjer)".
+    linjer", "N af dem vises ikke i listen lige nu", info-linjen og "Gem for hele koncernen (N linjer)".
  3. Gem: alle kundens linjer – også på den anden Cisco-konto, som ikke vises i listen – får den nye ansvarlige ("sat manuelt"),
     beskeden over listen, fokus tilbage på knappen, aktivitetsloggen.
  4. Samme person igen: Gem er grå med teksten "… er allerede ansvarlig på alle N linjer".
@@ -155,7 +155,7 @@ with sync_playwright() as p:
     pg.click('#owLinesBtn'); pg.wait_for_timeout(200)
     check(pg.is_visible('#owLines') and pg.locator('#owLines tbody tr').count() == 5, '"Vis de 5 linjer" folder linjerne ud')
     check('også nye linjer ved senere import' in pg.inner_text('#owInfo') and 'Subscriptions ændres ikke' in pg.inner_text('#owInfo'), 'Info-linjen')
-    check(pg.inner_text('#owOk').strip() == 'Gem for hele kunden (5 linjer)' and not pg.is_disabled('#owOk'), '"Gem for hele kunden (5 linjer)"')
+    check(pg.inner_text('#owOk').strip() == 'Gem for hele koncernen (5 linjer)' and not pg.is_disabled('#owOk'), '"Gem for hele koncernen (5 linjer)"')
     pg.screenshot(path='shots/serviceansvarlig_229_dlg.png')
 
     print('3) Gem')
@@ -220,7 +220,7 @@ with sync_playwright() as p:
     open_dlg(pg, '229951')
     w = pg.inner_text('#owWarn')
     check('kun de 2 linjer på Cisco-konto 7951' in w and 'Andre konti – også med et lignende navn – ændres ikke.' in w, f'Gul advarsel ({w!r})')
-    check(pg.locator('#owKm').count() == 1 and pg.inner_text('#owKm') == 'Afgør kunden i Kundematch', 'Link til Kundematch (administratoren må afgøre)')
+    check(pg.locator('#owKm').count() == 1 and pg.inner_text('#owKm') == 'Placér kontoen på en debitor i Kundekartoteket', 'Link til Kundekartoteket (Uden debitor) – #295 afløser Kundematch')
     check('Cisco-konto 7951 · ikke koblet sikkert til en kunde' in pg.inner_text('#owWho'), 'Overskriften: "Cisco-konto 7951 · ikke koblet sikkert til en kunde"')
     pick(pg, 'Dorthe')
     check(pg.inner_text('#owOk').strip() == 'Gem for kontoen (2 linjer)', '"Gem for kontoen (2 linjer)"')

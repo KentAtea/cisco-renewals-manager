@@ -68,6 +68,12 @@ STD = {'service': ['Kunde', 'Produkt', 'Serienummer', 'Instans', 'Serviceniveau'
        'subscription': ['Kunde', 'Produkt', 'Subscription ID', 'Type', 'Start', 'Slut', 'Status', 'Antal']}
 NAV = {'service': '#ciscoServicePanel', 'license': '#ciscoLicensePanel', 'subscription': '#ciscoSubPanel'}
 os.makedirs('shots', exist_ok=True)
+# #295 PR A2: Kundekartoteket bygger på Navision-debitorer – koncernens Cisco-konto placeres på en opdigtet debitor (E7)
+sys.path.insert(0, os.path.abspath('tests'))
+import kk_seed
+kk_seed.place(os.path.abspath('renewals.db'), {'91000': ('TESTKONCERN OMEGA', ['9100']), '91001': ('TESTKONCERN SIGMA', ['9101'])})
+call('GET', '/api/renewal?limit=1', profile=ADMIN)
+
 with sync_playwright() as p:
     br = p.chromium.launch()
     def browser(width=1500, height=900):

@@ -174,15 +174,16 @@ def target(c, db, d):
             raise ValueError('Linjen har ingen Cisco-konto.')
         return {'scope': 'account', 'key': cid, 'name': cust, 'unsure': True, 'koncern': '', 'debitors': [], 'customer_id': cid}
     debs = [{'no': n, 'name': st.name(n), 'row': st.head(n)} for n in st.members().get(kon, [kon])]
+    line_row = st.head(no) if no and st.known(no) else ''   # #295 A2: linjens debitorrække ("Kun debitor <nr>" i vinduet)
     if scope == 'debitor':
         want = str(d.get('debitor') or '').strip() or st.head(no)
         if st.top(want) != kon:
             raise ValueError(f'Debitor {want} hører ikke til koncernen')
         key = st.head(want)
         return {'scope': 'debitor', 'key': key, 'name': st.name(key) or key, 'unsure': False, 'koncern': kon, 'koncern_name': st.name(kon),
-                'debitors': debs, 'customer_id': cid}
+                'debitors': debs, 'customer_id': cid, 'line_row': line_row}
     return {'scope': 'koncern', 'key': kon, 'name': st.name(kon) or kon, 'unsure': False, 'koncern': kon, 'koncern_name': st.name(kon),
-            'debitors': debs, 'customer_id': cid}
+            'debitors': debs, 'customer_id': cid, 'line_row': line_row}
 
 
 _RCOLS = ('rid', 'ident', 'customer', 'customer_id', 'card_key', 'deb_no', 'category', 'product', 'serial', 'instance', 'end_iso', 'minor',
@@ -287,7 +288,7 @@ def plan(c, db, d):
     elif rule:
         now_rules.append(_rule_view(rule))
     out = {'scope': t['scope'], 'scope_label': SCOPE_LABELS[t['scope']], 'key': t['key'], 'name': t['name'], 'unsure': t['unsure'],
-           'koncern': t['koncern'], 'koncern_name': t.get('koncern_name', ''), 'debitors': t['debitors'],
+           'koncern': t['koncern'], 'koncern_name': t.get('koncern_name', ''), 'debitors': t['debitors'], 'line_row': t.get('line_row', ''),
            'rule': _rule_view(rule), 'rules_now': now_rules,
            'account_rules': [{'account': r['key'], 'owner': r['owner'], 'set_by': r['set_by'], 'set_at': r['set_at'], 'active': True} for r in sub],
            'employees': employees, 'total': len(rows), 'now': _count([(r['owner'] or '', r['owner_src']) for r in rows]),
