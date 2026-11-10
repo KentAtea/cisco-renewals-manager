@@ -243,7 +243,8 @@ def set_cols(c, name, view, cols, allowed, reset=False):
 # adresse (+ tilbudstype for tilbudsskærmene) som i index.html. Indstillinger kan aldrig skjules. Serveren afgør profilen.
 MENU_KEYS = ('homePanel', 'renewalPanel', 'pmcPanel', 'ciscoServicePanel', 'ciscoLicensePanel', 'qsPanel', 'subPanel', 'subSheetPanel',
              'ciscoSubPanel', 'eaPanel', 'customerPanel', 'createPanel@renewal', 'servicePanel@renewal', 'managePanel@renewal',
-             'basketPanel', 'eaaPanel', 'createPanel@ea', 'servicePanel@ea', 'managePanel@ea')
+             'basketPanel', 'eaaPanel', 'createPanel@ea', 'servicePanel@ea', 'managePanel@ea',
+             'hwcalcPanel')   # #291: Beregning HW Support
 MENU_PREF = 'menu.hidden'
 
 

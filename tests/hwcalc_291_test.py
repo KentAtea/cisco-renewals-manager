@@ -1,0 +1,191 @@
+"""#291 (v1.57.0): Beregning HW Support – Step 1 (uden server).
+
+Kontrollerer på den opdigtede fil testdata/ib_assessment_291.xlsx (issuets eksempel) og varianter af den:
+* fanerne Beregning · <Ciscos fane> · Parameter i den rækkefølge; Ciscos fane med samme navn og uændret indhold
+  (værdier, typer, talformater, flettede celler);
+* fanen Beregning: Ciscos overskrifter i række 1 med filter og låst række, alle linjer med uændrede værdier og typer,
+  de tre gule kolonner med teamets navne lige efter Extended Net Price og rigtige Excel-formler med linjens egen rabat;
+* Parameter: den navngivne celle Uplift (Parameter!B3) = 10 %, datavalidering 0–99 % med beskeden, "Intern – indeholder kostpriser";
+* tallene (acceptkriterie 3–5): TEST-SW-24 = 30,00 / 33,33 / 2.000,00, TEST-SW-8 = 40 md / 133,33, pris 0 = 0 uden fejlværdi,
+  anden Price UOM og pris uden UOM = "kan ikke beregnes" (og antallet til siden);
+* kontrolsummen (acceptkriterie 6): kostpris for perioden − kreditter = Extended Net Price = IB Assessment Net Amount (3.220,00);
+* uplift 5 % i Excel: TEST-SW-24 = 31,58 / 1.894,74 – genberegnet med LibreOffice, når det findes (ellers springes kun dét over);
+* afvisninger uden fil: forkert filtype, flere faner, overskrifter ikke fundet, én/flere manglende kolonner (navngivet),
+  intet IB Assessment Number, ingen linjer; filnavnet med dagens dato og IB Assessment Number.
+Kun opdigtede data. Kør fra repo-roden: python tests/hwcalc_291_test.py"""
+import datetime
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.abspath('.'))
+sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
+sys.path.insert(0, os.path.abspath('tests'))
+import openpyxl   # noqa: E402
+import hwcalc   # noqa: E402
+from hwcalc_291_data import ib_file, EXAMPLE, HEAD, NET_AMOUNT, CREDITS   # noqa: E402
+
+fails = []
+def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
+TODAY = datetime.date(2026, 11, 10)
+RAW = open('testdata/ib_assessment_291.xlsx', 'rb').read()
+_cells = lambda raw: [[c.value for c in row] for row in openpyxl.load_workbook(io.BytesIO(raw)).worksheets[0].iter_rows()]
+check(_cells(RAW) == _cells(ib_file()), 'testdata/ib_assessment_291.xlsx er den opdigtede fil fra tests/hwcalc_291_data.py')
+
+print('1) Filen laves:')
+name, blob, info = hwcalc.build(RAW, TODAY)
+check(name == 'Beregning HW Support 10.11.2026_123456789.xlsx', f'Filnavn med dagens dato og IB Assessment Number ({name})')
+check(info == {'lines': 4, 'cannot': 0}, f'4 linjer, ingen "kan ikke beregnes" ({info})')
+wb = openpyxl.load_workbook(io.BytesIO(blob))
+wv = openpyxl.load_workbook(io.BytesIO(blob), data_only=True)
+src = openpyxl.load_workbook(io.BytesIO(RAW))
+check(wb.sheetnames == ['Beregning', '123456789', 'Parameter'], f'Fanerne i rækkefølgen Beregning · Ciscos fane · Parameter ({wb.sheetnames})')
+check(wb.active.title == 'Beregning', 'Filen åbner på Beregning')
+
+print('2) Ciscos originale fane er uændret:')
+so, co = src.worksheets[0], wb['123456789']
+same = all((so.cell(r, c).value, so.cell(r, c).data_type, so.cell(r, c).number_format) ==
+           (co.cell(r, c).value, co.cell(r, c).data_type, co.cell(r, c).number_format)
+           for r in range(1, so.max_row + 1) for c in range(1, so.max_column + 1))
+check(same and (so.max_row, so.max_column) == (co.max_row, co.max_column), 'Alle celler med samme værdi, type og talformat')
+check(sorted(map(str, so.merged_cells.ranges)) == sorted(map(str, co.merged_cells.ranges)) == ['B1:F1'], 'Flettede celler bevaret')
+check(co['B4'].font.bold and co['B4'].fill.fgColor.rgb.endswith('DDEBF7'), 'Ciscos skrift og fyldfarve bevaret i infoblokken')
+check(abs((co.column_dimensions['B'].width or 0) - 34) < 1, 'Kolonnebredde bevaret')
+
+print('3) Fanen Beregning:')
+ws, wvs = wb['Beregning'], wv['Beregning']
+heads = [ws.cell(1, c).value for c in range(1, ws.max_column + 1)]
+i = HEAD.index('Extended Net Price')
+check(heads == HEAD[:i + 1] + list(hwcalc.NEW_COLS) + HEAD[i + 1:], 'Ciscos overskrifter i række 1 og de tre nye lige efter Extended Net Price')
+check(all(ws.cell(1, c).font.bold for c in range(1, ws.max_column + 1)), 'Overskrifterne er fede')
+check(ws.auto_filter.ref == f'A1:{hwcalc.col_letter(ws.max_column - 1)}5', f'Filter på hele overskriftsrækken ({ws.auto_filter.ref})')
+check(ws.freeze_panes == 'A2', 'Første række er låst')
+K = i + 2   # 1-baseret kolonne for Kost pris pr måned
+check(all(ws.cell(1, K + k).fill.fgColor.rgb.endswith('F6BD18') for k in range(3)), 'De tre overskrifter er gule (Ateas gul)')
+check(all(ws.cell(r, K + k).fill.fgColor.rgb.endswith('FEF5DC') and ws.cell(r, K + k).number_format == '#,##0.00'
+          for r in range(2, 6) for k in range(3)), 'Cellerne er lysegule med talformat #,##0.00')
+hr = 30
+ok = True
+for r in range(2, 6):
+    for c, h in enumerate(HEAD, 1):
+        a, b = so.cell(hr + r - 1, c), ws.cell(r, c if c <= i + 1 else c + 3)
+        if (a.value, a.data_type) != (b.value, b.data_type) or (a.is_date != b.is_date):
+            ok = False
+            print('     forskel', r, h, a.value, b.value)
+check(ok and ws.max_row == 5, 'Alle 4 linjer med uændrede værdier og typer (også datoer som datoer)')
+f24 = [ws.cell(2, K + k).value for k in range(3)]
+L = lambda h: hwcalc.col_letter(HEAD.index(h) + (0 if HEAD.index(h) <= i else 3))
+check(f24[0] == f'=IF(IFERROR({L("Unit List Price")}2*1,0)=0,0,IF(TRIM({L("Price UOM")}2)="Annual",'
+      f'{L("Unit List Price")}2*(1-{L("Total Discounts")}2/100)/12,"kan ikke beregnes"))',
+      f'Kost pris pr måned er en formel med linjens egen rabat ({f24[0]})')
+check('Uplift' in f24[1] and f24[1].startswith('='), f'Salgspris pr. måned henviser til den navngivne celle Uplift ({f24[1]})')
+check(L('Prorated List Price') + '2' in f24[2] and L('Quantity') + '2' in f24[2], f'Salgspris for perioden bruger linjens periode og antal ({f24[2]})')
+vals = [[wvs.cell(r, K + k).value for k in range(3)] for r in range(2, 6)]
+R2 = lambda v: round(v, 2) if isinstance(v, float) else v
+check([R2(x) for x in vals[0]] == [30.0, 33.33, 2000.0], f'TEST-SW-24 = 30,00 · 33,33 · 2.000,00 ({vals[0]})')
+check([R2(x) for x in vals[1]] == [3.0, 3.33, 133.33], f'TEST-SW-8 (40 md) = 3,00 · 3,33 · 133,33 ({vals[1]})')
+check([R2(x) for x in vals[2]] == [30.0, 33.33, 2000.0], f'TEST-SW-48: kreditten trækkes ikke fra månedsprisen ({vals[2]})')
+check(vals[3] == [0, 0, 0], f'TEST-SW-0: pris 0 giver 0 uden fejlværdi ({vals[3]})')
+
+print('4) Kontrolsum (acceptkriterie 6):')
+cost_period, credits, net = 0.0, 0.0, 0.0
+for r in range(2, 6):
+    g = lambda h: ws.cell(r, HEAD.index(h) + 1 + (0 if HEAD.index(h) <= i else 3)).value or 0
+    months = g('Prorated List Price') / (g('Unit List Price') * g('Quantity')) * 12 if g('Unit List Price') else 0
+    cost_period += (wvs.cell(r, K).value or 0) * months * g('Quantity')
+    credits += sum(g(h) for h in CREDITS)
+    net += g('Extended Net Price')
+check(abs(cost_period - credits - net) < 0.005 and abs(net - NET_AMOUNT) < 0.005,
+      f'Kostpris for perioden − kreditter = Extended Net Price = IB Assessment Net Amount ({cost_period:.2f} − {credits:.2f} = {net:.2f} = {NET_AMOUNT:.2f})')
+
+print('5) Parameter:')
+wp = wb['Parameter']
+check(wp['A1'].value == 'Intern – indeholder kostpriser' and wp['A3'].value == 'Uplift (dækningsgrad) %' and wp['B3'].value == 0.1,
+      'Intern-mærket, etiketten og uplift-cellen = 10 %')
+dn = wb.defined_names.get('Uplift')
+check(dn is not None and dn.attr_text.replace("'", '') == 'Parameter!$B$3', 'Navngivet celle Uplift = Parameter!B3')
+dv = wp.data_validations.dataValidation
+check(len(dv) == 1 and str(dv[0].sqref) == 'B3' and dv[0].type == 'decimal' and dv[0].operator in (None, 'between')
+      and float(dv[0].formula1) == 0 and float(dv[0].formula2) == 0.99 and dv[0].error == 'Skriv en dækningsgrad mellem 0 og 99 %.',
+      'Uplift-cellen tager kun imod 0–99 % med Excels egen besked')
+check('kostpris ÷ (1 − dækningsgrad)' in (wp['A4'].value or ''), 'Kort forklaring står under cellen')
+
+print('6) Uplift ændres i Excel (genberegning):')
+soffice = shutil.which('soffice') or shutil.which('libreoffice')
+if not soffice:
+    print('  (springes over: LibreOffice findes ikke på denne maskine – formlernes tekst er kontrolleret i afsnit 3)')
+else:
+    tmp = tempfile.mkdtemp()
+    try:
+        for up, want24 in ((0.10, [30.0, 33.33, 2000.0]), (0.05, [30.0, 31.58, 1894.74])):
+            w2 = openpyxl.load_workbook(io.BytesIO(blob))
+            w2['Parameter']['B3'] = up
+            pin = os.path.join(tmp, f'in{int(up * 100)}.xlsx')
+            w2.save(pin)
+            subprocess.run([soffice, '--headless', '--calc', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir',
+                            os.path.join(tmp, 'out'), pin], capture_output=True, timeout=180)
+            res = openpyxl.load_workbook(os.path.join(tmp, 'out', os.path.basename(pin)), data_only=True)['Beregning']
+            got = [[R2(float(res.cell(r, K + k).value)) for k in range(3)] for r in range(2, 6)]
+            check(got[0] == want24, f'Uplift {int(up * 100)} %: TEST-SW-24 = {want24} ({got[0]})')
+            if up == 0.10:
+                check(got[1] == [3.0, 3.33, 133.33] and got[3] == [0.0, 0.0, 0.0], f'Uplift 10 %: TEST-SW-8 og TEST-SW-0 ({got[1]}, {got[3]})')
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+print('7) "kan ikke beregnes" og andre linjer:')
+lines = EXAMPLE + [('TEST-SW-M', 'Major', 'Monthly', 50.0, 10, 600.0, (0, 0, 0), 50.0, datetime.date(2028, 12, 31)),
+                   ('TEST-SW-U', 'Major', '', 100.0, 10, 100.0, (0, 0, 0), 90.0, datetime.date(2027, 12, 31)),
+                   ('TEST-SW-Z', 'Minor', '', 0.0, 0, 0.0, (0, 0, 0), 0.0, datetime.date(2027, 12, 31)),
+                   ('TEST-SW-MIN', 'Minor', 'annual', 240.0, 50, 240.0, (0, 0, 0), 120.0, datetime.date(2027, 12, 31))]
+n2, b2, info2 = hwcalc.build(ib_file(lines), TODAY)
+check(info2 == {'lines': 8, 'cannot': 2}, f'2 linjer kan ikke beregnes (Monthly og pris uden UOM) ({info2})')
+w2 = openpyxl.load_workbook(io.BytesIO(b2), data_only=True)['Beregning']
+check([w2.cell(6, K + k).value for k in range(3)] == [hwcalc.CANNOT] * 3, 'Monthly: "kan ikke beregnes" i alle tre kolonner')
+check([w2.cell(7, K + k).value for k in range(3)] == [hwcalc.CANNOT] * 3, 'Pris uden UOM: "kan ikke beregnes"')
+check([w2.cell(8, K + k).value for k in range(3)] == [0, 0, 0], 'Pris 0 uden UOM: 0 (ingen fejlværdi)')
+check([R2(w2.cell(9, K + k).value) for k in range(3)] == [10.0, 11.11, 133.33], 'Minor-linje med pris regnes med (rabat 50 %, 12 md)')
+n3, b3, _ = hwcalc.build(ib_file(EXAMPLE, qty=2, discount_text=True), TODAY)
+w3 = openpyxl.load_workbook(io.BytesIO(b3), data_only=True)['Beregning']
+check([R2(w3.cell(2, K + k).value) for k in range(3)] == [30.0, 33.33, 2000.0],
+      'Antal 2 og rabat som tekst: Prorated List Price gælder hele linjen (60 md, 2.000,00)')
+
+print('8) Afvisninger – ingen fil:')
+def rejects(raw, want, label):
+    try:
+        hwcalc.build(raw, TODAY)
+        check(False, f'{label}: blev ikke afvist')
+    except hwcalc.HwError as e:
+        check(str(e).startswith(want), f'{label}: "{e.title}"')
+rejects(b'Product Number;Extended Net Price\n', 'Filen kan ikke bruges.', 'CSV-fil')
+rejects(b'', 'Filen kan ikke bruges.', 'Tom fil')
+rejects(b'%PDF-1.4 opdigtet', 'Filen kan ikke bruges.', 'PDF-fil')
+rejects(ib_file(extra_sheet=True), 'Filen har flere faner.', 'Fil med flere faner')
+rejects(ib_file(head=[h if h != 'Extended Net Price' else 'Net' for h in HEAD]), 'Det ligner ikke en IB Assessment-fil fra Cisco.',
+        'Overskriftsrækken findes ikke')
+rejects(ib_file(head=[h for h in HEAD if h != 'Unit List Price']), 'Filen mangler kolonnen "Unit List Price".', 'Én manglende kolonne')
+rejects(ib_file(head=[h for h in HEAD if h not in ('Total Discounts', 'Price UOM')]),
+        'Filen mangler kolonnerne "Total Discounts" og "Price UOM".', 'To manglende kolonner')
+rejects(ib_file(ib=''), 'Filen mangler IB Assessment Number øverst.', 'Intet IB Assessment Number')
+rejects(ib_file([]), 'Filen har ingen linjer.', 'Ingen linjer')
+try:
+    hwcalc.build(ib_file(head=[h for h in HEAD if h != 'Quantity']), TODAY)
+except hwcalc.HwError as e:
+    check(e.hint.startswith('Den skal bruges til beregningen.'), 'Beskedens anden linje siger, hvad man gør')
+
+print('9) Andre placeringer og navne:')
+n4, b4, i4 = hwcalc.build(ib_file(header_row=12, sheet='987654321', ib='987654321',
+                                  head=['Product Number', 'Extended Net Price', 'Quantity', 'Unit List Price', 'Prorated List Price (USD)',
+                                        'Total Discounts', 'Price UOM']), TODAY)
+w4 = openpyxl.load_workbook(io.BytesIO(b4))
+check(n4.endswith('_987654321.xlsx') and w4.sheetnames == ['Beregning', '987654321', 'Parameter'] and i4['lines'] == 4,
+      'Overskrifter findes på navn (anden række og rækkefølge, "Prorated List Price (USD)")')
+check([w4['Beregning'].cell(1, c).value for c in range(2, 6)] == ['Extended Net Price', *hwcalc.NEW_COLS],
+      'De nye kolonner står lige efter Extended Net Price, også når den er kolonne B')
+
+print()
+if fails:
+    print(f'{len(fails)} FEJL'); sys.exit(1)
+print('Alle tests bestået')

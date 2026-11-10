@@ -78,6 +78,28 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.57.0 – Beregning HW Support: fra Ciscos IB Assessment til EA-teamets beregningsark (#291, 10-11-2026)
+**Nyt menupunkt under Cisco EA Team: "Beregning HW Support".** EA-teamet trækker Ciscos rå IB Assessment-fil ind og får straks
+teamets beregningsark tilbage som Excel. Krav og regler er ejerens beslutninger 09-11-2026; designet er godkendt 09-11-2026 og
+udviklingsstarten 10-11-2026.
+
+- **Én side, ét trækfelt.** Træk filen ind, eller klik og vælg den (også med Enter/mellemrum). Ingen valg før filen. Filen
+  "Beregning HW Support <dd.mm.åååå>_<IB Assessment Number>.xlsx" hentes med det samme, og "Hent filen igen" henter den igen.
+- **Fanen Beregning** er teamets ark: Ciscos overskrifter i række 1 (fed, med filter) og alle linjer med uændrede værdier. Lige
+  efter Extended Net Price står tre gule kolonner: **Kost pris pr måned**, **Salgspris pr. måned** og **Salgspris for perioden** –
+  som rigtige Excel-formler med linjens egen rabat og periode.
+- **Fanen Parameter** har cellen "Uplift (dækningsgrad) %" (starter på 10 %, kun 0–99 %). Ændres den i Excel, regnes alle linjer
+  om. Fanen er mærket "Intern – indeholder kostpriser". **Ciscos originale fane** står uændret med samme navn.
+- Pris 0 giver 0. En linje med anden prisenhed end Annual (eller uden prisenhed) får "kan ikke beregnes", og siden siger hvor
+  mange. Kreditter trækkes ikke fra månedsprisen. Kun USD.
+- Forkert fil giver en besked om hvorfor – fx manglende kolonne (med navnet), flere faner, intet IB Assessment Number eller ingen
+  linjer – og der laves ingen fil.
+- Til alle med adgang til EA-team-tilbud (også kun "se"). Med i Min menu og Hjælp (?). Intet gemmes i programmet; eksporten
+  skrives i aktivitetsloggen uden kundedata. EA-tilbuddets beregning og indlæsning af EA-tilbud er uændrede.
+- To fælles beskedtyper (advarsel og fejl) er tilføjet til stil B, så andre sider kan bruge dem.
+
+Tests: `tests/hwcalc_291_test.py` og `tests/hwcalc_291_ui_test.py` (nye); opdigtet testfil `testdata/ib_assessment_291.xlsx`.
+
 # v1.55.3 – Do Not Renew: linjer, der fornyes via EA eller en subscription, tæller ikke (#258) · kobling på instans + serviceniveau (#257 del 1) (09-11-2026)
 **Linjer, som Cisco selv har markeret "Do Not Renew", fordi de fornyes på anden vis, tæller ikke længere som åbne fornyelser.**
 Reglerne er ejerens beslutning 4 (#255) og tillægget om L0SPT (08-11-2026). Designet er godkendt 08-11-2026 og
