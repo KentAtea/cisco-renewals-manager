@@ -105,6 +105,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('ny_kontrakt_257_test', [], ()),   # #257 del 1 PR B: Booket (Cisco) på ny kontrakt (kun entydigt), sikkert periodeskift, genskabelse, genimport af identisk fil, co-term
     ('fornyelse_instans_257_test', [], ()),   # #257 del 2: Ciscos egen kobling til en ny instans (Renewed From/To) – entydighed, afviste koblinger, søgning, Kræver handling, Fravalgt vinder, periodeskift under den gamle instans, PMC via Ciscos kobling, gentagen import
     ('pmc_link_207_test', [], ()),   # #207: PMC-række lånes ikke via serienummer af en anden instans; egen rettelse bevares
+    ('to_filer_260_test', [], ()),   # #260 første skridt: Service som to filer (Active + Signed_Overdue) i begge rækkefølger – ingen markerer eller overskriver den andens linjer; samlet fil som før
     ('datakontrol_208_test', [], ()),   # #208 (v1.46.0): Datakontrol – kontrol 1, 2, 3, 4, 6 og CCW-R-forhåndsvisningens advarsler (tal = listen)
     ('kundekort_295_test', [], ()),   # #295 (v1.58.0, PR A1): kundekort på Navision-debitorer – import uden beslutninger, forslag, Læg under/sammen/Løsn/Del op/Flyt/Læg alle under, fortryd, ansvarlig (E5), #229 Kun debitor/Hele koncernen (E3), uden debitor (E7), Subscriptions (E4), opgradering og krav 22. Afløser kundematch_230_test, kundekort_259_test og ansvarlig_228_test
     ('serviceansvarlig_229_test', [], ()),   # #229 (v1.52.0): manuel serviceansvarlig pr. kunde/konto – forhåndsvisning = gem, andre kunder urørte, genimport, Brug automatisk, 409, log

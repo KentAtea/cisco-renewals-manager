@@ -115,6 +115,21 @@ def staged(c, token, iso):
     return _collect(rows)
 
 
+def after(c, token, iso, prots):
+    """#260: tilstanden efter en import – filens rækker + de gemte linjer i seneste eksport fra en anden fil (prots: kategori ->
+    beskyttede import-id'er, ccwr_lines.protected_imports), som filen ikke rører. Uden beskyttede linjer = staged()."""
+    def rows():
+        yield from ((cat, inst, ser, prod, iso(end), status, contract, raw, mm) for cat, inst, ser, prod, end, status, contract, raw, mm in
+                    c.execute('SELECT category,instance,serial,product,end_date,status,contract_id,raw,major_minor FROM ccwr_stage WHERE token=?', (token,)))
+        for cat, ids in prots.items():
+            if not ids:
+                continue
+            yield from c.execute('SELECT category,instance,serial,product,end_date_iso,status,contract_id,raw,major_minor FROM ccwr_lines '
+                                 'WHERE in_latest=1 AND category=? AND last_import_id IN (SELECT value FROM json_each(?)) '
+                                 'AND line_key NOT IN (SELECT line_key FROM ccwr_stage WHERE token=?)', (cat, json.dumps(list(ids)), token))
+    return _collect(rows())
+
+
 def record(c, import_id, stamp, old, new, full_cats):
     """Write differences; returns counts per field. 'gone' only for categories imported as a full export."""
     out = []
