@@ -78,6 +78,30 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.57.0 – Beregning HW Support: fra Ciscos IB Assessment til EA-teamets beregningsark (#291, 10-11-2026)
+**Nyt menupunkt under Cisco EA Team: "Beregning HW Support".** EA-teamet trækker Ciscos rå IB Assessment-fil ind og får straks
+teamets beregningsark tilbage som Excel. Krav og regler er ejerens beslutninger 09-11-2026; designet er godkendt 09-11-2026 og
+udviklingsstarten 10-11-2026.
+
+- **Én side, ét trækfelt.** Træk filen ind, eller klik og vælg den (også med Enter/mellemrum). Ingen valg før filen. Filen
+  "Beregning HW Support <dd.mm.åååå>_<IB Assessment Number>.xlsx" hentes med det samme, og "Hent filen igen" henter den igen.
+- **Fanen Beregning** er teamets ark: Ciscos overskrifter i række 1 (fed, med filter) og alle linjer med uændrede værdier. Lige
+  efter Extended Net Price står tre gule kolonner: **Kost pris pr måned**, **Salgspris pr. måned** og **Salgspris for perioden** –
+  som rigtige Excel-formler med linjens egen rabat og periode.
+- **Fanen Parameter** har cellen "Uplift (dækningsgrad) %" (starter på 10 %, kun 0–99 %). Ændres den i Excel, regnes alle linjer
+  om. Fanen er mærket "Intern – indeholder kostpriser". **Ciscos originale fane** står uændret med samme navn: den nye fil bygges
+  oven på Ciscos egen fil, så formler, datoer (også 1904-datosystemet), kanter, skjulte rækker og billeder bevares. Står der en
+  formel i Ciscos fil, henviser Beregning til den celle i stedet for at gemme et fast tal.
+- Pris 0 giver 0. En linje med anden prisenhed end Annual (eller uden prisenhed) får "kan ikke beregnes", og siden siger hvor
+  mange. Kreditter trækkes ikke fra månedsprisen. Kun USD.
+- Forkert fil giver en besked om hvorfor – fx manglende kolonne (med navnet, også Extended Net Price), flere faner, intet IB Assessment Number eller ingen
+  linjer – og der laves ingen fil.
+- Til alle med adgang til EA-team-tilbud (også kun "se"). Med i Min menu og Hjælp (?). Intet gemmes i programmet; eksporten
+  skrives i aktivitetsloggen uden kundedata. EA-tilbuddets beregning og indlæsning af EA-tilbud er uændrede.
+- To fælles beskedtyper (advarsel og fejl) er tilføjet til stil B, så andre sider kan bruge dem.
+
+Tests: `tests/hwcalc_291_test.py` og `tests/hwcalc_291_ui_test.py` (nye); opdigtet testfil `testdata/ib_assessment_291.xlsx`.
+
 # v1.56.0 – Booket (Cisco), når Cisco selv har fornyet til en ny instans (#257 del 2) (09-11-2026)
 **Når Cisco selv har fornyet en licens til et nyt instansnummer, tæller den gamle linje nu som Booket (Cisco) – på samme måde som
 når Cisco har en ny periode på samme instans.** Reglen er ejerens beslutning 3 (#253) og svaret 09-11-2026 (#257). Designet og

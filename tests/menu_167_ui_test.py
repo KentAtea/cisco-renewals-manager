@@ -23,7 +23,7 @@ def call(method, path, data=None, profile=''):
     except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b'{}')
 ADMIN, REN, OTHER = 'Anna', 'Bo', 'Carl'
 hidden = lambda prof: call('GET', '/api/me', profile=prof)[1].get('menu_hidden')
-EA = ['eaaPanel', 'createPanel@ea', 'servicePanel@ea', 'managePanel@ea']
+EA = ['eaaPanel', 'createPanel@ea', 'servicePanel@ea', 'managePanel@ea', 'hwcalcPanel']   # #291: Beregning HW Support
 
 print('0) Opdigtede data og serveren:')
 emps = {e['display_name']: e['id'] for e in call('GET', '/api/employees')[1]['employees']}

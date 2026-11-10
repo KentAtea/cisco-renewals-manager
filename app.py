@@ -29,6 +29,7 @@ import finder, recon, history, renewal
 import activity
 import auth   # #183 (v1.40.0): lokal login – konti, sessioner og administratorens skrivebeskyttede brugerskift
 import dktime   # v1.36.1 (#102): dansk dato til Ugens postmand ved deaktivering
+import hwcalc   # #291 (v1.57.0): Beregning HW Support – IB Assessment → EA-teamets beregningsark (intet gemmes)
 import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
 import basket_compare   # v1.37.0 (#74, PR 2): sammenhold med CCWR-eksport
@@ -36,7 +37,7 @@ import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import flere_ansvarlige   # #235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige, kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.56.0'
+VERSION='1.57.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -1725,7 +1726,7 @@ class Handler(BaseHTTPRequestHandler):
  AUTH_PUBLIC={'/api/auth/state','/api/auth/login','/api/auth/setup','/api/auth/password','/api/auth/logout'}
  # Under administratorens brugerskift ("Se som …") er alt skrivebeskyttet. Kun disse POST-kald ændrer intet og er tilladt
  # (beregning, Excel af det viste koblingsresultat, kundeportalens visning). Eksport er visning (ejerens beslutning 30-10-2026).
- VIEW_POST_OK={'/api/calculate','/api/link-report/xlsx','/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts',
+ VIEW_POST_OK={'/api/calculate','/api/link-report/xlsx','/api/hwcalc/xlsx','/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts',
                '/api/portal/login-preview','/api/auth/touch','/api/auth/view-as/stop'}
  def session(self,allow_temp=False):
   """Slå forespørgslens login-session op (cookie). Serveren afgør medarbejder, rolle og rettigheder ved HVERT kald;
@@ -2456,6 +2457,20 @@ class Handler(BaseHTTPRequestHandler):
     info=getattr(lines_all,'list_info',None) or {}
     if info:info=dict(info,lines=len(lines),with_price=sum(1 for x in lines if x.get('list_usd')))
     self.respond(200,dict(scope,lines=lines,list_price=info,version=VERSION));return
+   if p=='/api/hwcalc/xlsx':   # #291 (v1.57.0): Beregning HW Support – Se på EA-team-tilbud; eksport = visning; intet gemmes, kun log uden kundedata
+    try:self.need('quotes_ea','view')
+    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+    length=int(self.headers.get('Content-Length','0') or 0)
+    try:
+     if length>hwcalc.MAX_BYTES:raise hwcalc.HwError('Filen er for stor.','Filen må højst fylde 15 MB.')
+     name,payload,info=hwcalc.build(self.rfile.read(length) if length>0 else b'',dktime.today())
+    except hwcalc.HwError as e:self.respond(400,{'error':str(e),'title':e.title,'hint':e.hint});return
+    self.alog('export','export','beregning-hw-support',ref='Beregning HW Support (Excel)',details={'linjer':info['lines'],'kan ikke beregnes':info['cannot']})
+    from urllib.parse import quote
+    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    self.send_header('Content-Disposition',f"attachment; filename=\"{name.encode('ascii','replace').decode()}\"; filename*=UTF-8''{quote(name)}")
+    self.send_header('X-HW-Lines',str(info['lines']));self.send_header('X-HW-Cannot',str(info['cannot']))
+    self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
    if p=='/api/settings/proxy':
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<2000:raise ValueError('Ugyldig proxyindstilling')
