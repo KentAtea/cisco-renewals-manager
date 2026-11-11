@@ -81,6 +81,18 @@ def conflict(fn):
 def statuses_now(ns):
     R = rows(); return {n: (R[INST(n)]['customer_status'], R[INST(n)]['nav'] or '') for n in ns}
 
+
+def age_gone(inst):
+    """#260: en forsvundet linje bliver i overblikket i 12 måneder efter slutdatoen. Testen simulerer, at slutdatoen er over 12
+    måneder gammel, så linjen forlader overblikket (og kurven viser "Findes ikke længere i overblikket" som før #260)."""
+    old = (datetime.date.today() - datetime.timedelta(days=400)).isoformat()
+    renewal.rebuild(db)
+    with sqlite3.connect(db) as c:
+        gone = c.execute("SELECT COUNT(*) FROM renewal_rows WHERE instance=? AND COALESCE(gone,'')<>''", (inst,)).fetchone()[0]
+        c.execute('UPDATE ccwr_lines SET end_date_iso=? WHERE instance=? AND in_latest=0', (old, inst))
+    renewal.rebuild(db, force=True)
+    return gone
+
 print('1) Plan før afslutning – faktiske antal efter handlingen med hele statusforrangen (intet gemmes):')
 A = move([1, 2, 3, 5, 6, 8, 10], {'new': {'name': 'Kappa – afslut'}})['target']
 B = move([8], {'new': {'name': 'Kappa – anden åben kurv'}})['target']
@@ -228,6 +240,7 @@ print('9) Manglende linjer vises særskilt og kræver bekræftelse:')
 F = move([12, 15], {'new': {'name': 'Kappa – mangler'}})['target']
 E3 = dict(E2); del E3[12]; E3[15] = END[15]
 ccwr(E3)
+check(age_gone(INST(12)) == 1, '#260: den forsvundne linje står først som "Forsvundet hos Cisco" (slutdato inden for 12 mdr.)')
 pf = plan(F)
 check(pf['missing'] == 1 and pf['unfinished'] == 2, f"1 linje findes ikke længere – tælles særskilt og som uafsluttet ({pf['missing']}, {pf['unfinished']})")
 e = conflict(lambda: close(F, reason='Færdig', key=pf['key']))

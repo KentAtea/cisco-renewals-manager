@@ -19,6 +19,7 @@ The combined table renewal_rows is rebuilt when a source changes (new CCW-R or P
 """
 import collections
 import datetime
+import itertools
 import json
 import re
 import sqlite3
@@ -63,7 +64,8 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'via_sub TEXT',  # #258: Sub-ID'erne (kommasepareret, '-' = mangler), når linjen fornyes via en subscription
         'cisco_from TEXT', 'next_n TEXT',  # #257 del 2: se nedenfor
         'deb_no TEXT', 'deb_src TEXT', 'deb_row TEXT', 'owner_qp TEXT', 'owner_qp_src TEXT', 'start10 TEXT',  # #295: se nedenfor
-        'kon_label TEXT', 'deb_label TEXT']  # #295 A3 (E9): koncernens navn og "<nr> <navn>" for linjens debitor (kolonnerne Koncern/Debitor)
+        'kon_label TEXT', 'deb_label TEXT',  # #295 A3 (E9): koncernens navn og "<nr> <navn>" for linjens debitor (kolonnerne Koncern/Debitor)
+        'gone TEXT']  # #260: se nedenfor
 # cisco_next (#204): Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom.
 # cisco_next (#257 del 2): 'start|slut|kontrakt|instans' – fjerde felt = den nye instans, når Cisco selv har fornyet linjen til en
 # ny instans ("Renewed From/To Instance"). next_n = det nye instansnummer normaliseret (søgning på det nye nummer finder linjen).
@@ -72,6 +74,7 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
 # deb_no/deb_src (#295, E7): linjens debitor – 'qs' (QS-linjens Debitor Nummer) eller 'placed' (Cisco-kontoens placering); deb_row =
 # rækken (sammenlagte debitorer). owner_qp/owner_qp_src = ansvarlig efter QS/PMC-arket (før trin 4–7 og reglerne); start10 = startdato.
 # owner_auto/owner_auto_src (#229): den automatiske ansvarlige (uden manuel regel og uden tilbud) – til "Brug automatisk ansvarlig".
+# gone (#260): linjen er forsvundet fra Ciscos komplette eksport – 'sidst med (ÅÅÅÅ-MM-DD)|import-id, der registrerede det', ellers tom.
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
 CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', 'description': 'description', 'serial': 'serial',
@@ -120,7 +123,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v18|' + '|'.join(parts)  # v18 (#295 A3): kolonnerne kon_label/deb_label; v17 (#295): ansvarlig på debitor/Navision-koncern og kolonnerne deb_no/owner_qp; v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
+    return 'v19|' + '|'.join(parts)  # v19 (#260 efter #295 A3): forsvundne linjer i overblikket, kolonnen gone; v18 (#295 A3): kolonnerne kon_label/deb_label; v17 (#295): ansvarlig på debitor/Navision-koncern og kolonnerne deb_no/owner_qp; v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -954,6 +957,119 @@ def _renewed_pairs(rows, drop, superseded, signed):
             new['_link_from'] = old['instance'].strip()
 
 
+# #260 (ejerens beslutning 6 på #255 og svarene 10-11-2026): en Service-/Licenslinje, der er forsvundet fra Ciscos komplette eksport
+# (in_latest=0, ccwr_lines.confirm), bliver i overblikket som "Forsvundet hos Cisco", så længe slutdatoen ligger højst 12 måneder
+# tilbage (PYRR) – også med slutdato i fremtiden (FYRR). Den tæller med den fælles regel, til teamet sætter Booket eller Fravalgt.
+# Samme definition som Datakontrol kontrol 6 (#208): enheden (history.ident) findes ikke i Ciscos seneste eksport. Ikke forsvundet:
+# minor-linjer (også #200's nul-linjer), linjer med en efterfølger (samme enhed i seneste eksport – samme eller ny kontrakt, #204/#257
+# del 1 – eller Ciscos kobling til en ny instans, #257 del 2, KUN når den fælles regel godkender koblingen eller den er dokumenteret –
+# review AFL-299-2 fund 1) og takeover-linjer (#261). Pr. enhed bruges kun den seneste periode.
+GONE_MONTHS = 12
+
+
+def gone_cutoff(today=None):
+    """Den tidligste slutdato, en forsvundet linje vises med (12 måneder tilbage – samme grænse som PYRR)."""
+    return recon.add_months(today or datetime.date.today(), -GONE_MONTHS).isoformat()
+
+
+def _takeover_text(v):
+    return _takeover({'_takeover': v})
+
+
+GONE_SELECT = ('SELECT line_key,category,end_customer_name,end_customer_id,end_customer_gu,end_customer_gu_name,product,description,serial,'
+               'instance,parent_instance,parent_serial,major_minor,contract_id,status,end_date_iso,last_date_of_support_iso,service_level,quantity,'
+               "COALESCE(start_date_iso,'') AS start_date_iso,"
+               "COALESCE(json_extract(raw,'$.\"Reason for ineligibility\"'),'') AS inelig,"
+               "COALESCE(related_sub_id,'') AS related_sub,"
+               "COALESCE(json_extract(raw,'$.\"Renewed From Instance\"'),'') AS rfrom,"
+               "COALESCE(json_extract(raw,'$.\"Renewed To Instance\"'),'') AS rto,"
+               "COALESCE(json_extract(raw,'$.\"Potential Takeover\"'),'') AS takeover,"
+               "COALESCE(last_seen,'') AS last_seen,last_import_id ")
+
+
+def gone_lines(c, today=None):
+    """#260: de forsvundne linjer, der vises i overblikket – [dict med samme felter som Ciscos linjer + 'gone']. Kun aflæsning."""
+    lo = gone_cutoff(today)
+    try:
+        cand = [dict(r) for r in c.execute(GONE_SELECT + "FROM ccwr_lines WHERE in_latest=0 AND category IN ('service','license') "
+                                           "AND COALESCE(end_date_iso,'')>=? AND lower(trim(COALESCE(major_minor,''))) NOT LIKE 'minor%'", (lo,))]
+    except sqlite3.OperationalError:
+        return []
+    if not cand:
+        return []
+    live = {history.ident(inst, ser, prod) for inst, ser, prod in
+            c.execute("SELECT instance,serial,product FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')")}
+    best = {}
+    for r in cand:
+        ident = history.ident(r['instance'], r['serial'], r['product'])
+        if not ident or ident in live or _takeover_text(r['takeover']):
+            continue
+        # Ciscos kobling til en ny instans (#257 del 2) vurderes IKKE her på felterne alene (review AFL-299-2 fund 1): det sker i
+        # _rebuild med den fælles regel (_renewed_pairs via _gone_renewed) og den dokumenterede kobling (_cisco_links).
+        cur = best.get(ident)
+        if cur is None or (r['end_date_iso'] or '', r['last_seen'] or '') > (cur['end_date_iso'] or '', cur['last_seen'] or ''):
+            best[ident] = r
+    if not best:
+        return []
+    marks = {}
+    try:   # importen, der registrerede enheden som forsvundet (Datakontrol kontrol 6 bruger samme historik)
+        for cat, ident, iid in c.execute("SELECT category,ident,MAX(import_id) FROM ccwr_history WHERE field='gone' GROUP BY category,ident"):
+            marks[(cat, ident)] = iid
+    except sqlite3.OperationalError:
+        pass
+    out = []
+    for ident, r in best.items():
+        iid = marks.get((r['category'], ident))
+        if iid is None and r['last_import_id'] is not None:
+            row = c.execute('SELECT MIN(id) FROM ccwr_imports WHERE id>? AND counts LIKE ?', (r['last_import_id'], f'%"{r["category"]}"%')).fetchone()
+            iid = row[0] if row else None
+        r['gone'] = f"{str(r['last_seen'] or '')[:10]}|{iid if iid is not None else ''}"
+        out.append(r)
+    out.sort(key=lambda r: r['line_key'])
+    return out
+
+
+def _gone_renewed(gone_rows, live_rows):
+    """#260 (review AFL-299-2 fund 1): de forsvundne linjer, som Cisco har fornyet til en ny instans efter den FÆLLES regel
+    (_renewed_pairs, #257 del 2: entydige henvisninger uden modsigelser, samme kontrakt og kunde, ingen takeover, start dagen efter).
+    En henvisning i Ciscos felter alene er ikke nok. Reglen køres på kopier af de relevante rækker – intet på linjerne ændres.
+    live_rows skal være HELE det levende grundlag fra før _pair_periods (review AFL-299-4), også rækker, der siden er skjult.
+    Returnerer id'er på de forsvundne rækker (gone_rows), der er den gamle del af en godkendt kobling."""
+    gi = {history._norm(r['instance']) for r in gone_rows if history._norm(r['instance'])}
+    if not gi:
+        return set()
+    refs = lambda r: _all_inst(r.get('_rfrom')) | _all_inst(r.get('_rto'))
+    rel = set(gi)
+    for r in gone_rows:
+        rel |= _all_inst(r.get('_rto'))
+    live = [r for r in live_rows if r['src'] == 'cisco']
+    for r in live:
+        if refs(r) & gi:
+            rel.add(history._norm(r['instance']))
+    # alle rækker for de relevante instanser og alle rækker, der henviser til dem (til entydighedskontrollen)
+    cand = [r for r in live if history._norm(r['instance']) in rel or refs(r) & rel]
+    orig = list(gone_rows) + cand
+    # Kopierne får tilstanden fra før parringen: _pair_periods sætter cisco_next/_link_from/_linked på de levende rækker
+    copies = [dict(r) for r in gone_rows] + [{**{k: v for k, v in r.items() if k not in ('_link_from', '_linked')}, 'cisco_next': ''}
+                                             for r in cand]
+    drop, sup = set(), []
+    _renewed_pairs(copies, drop, sup, lambda r: str(r.get('cisco_status') or '').strip().upper() == CISCO_SIGNED)
+    olds = {id(o) for o, _ in sup}
+    return {id(o) for o, cp in zip(orig, copies)
+            if o.get('gone') and (id(cp) in olds or (cp.get('cisco_next') and not o.get('cisco_next')))}
+
+
+def gone_info(c, gone):
+    """#260: {'last_seen': ÅÅÅÅ-MM-DD, 'import': {'filename', 'imported'} eller None} for kolonnen gone. Kun aflæsning."""
+    seen, _, iid = str(gone or '').partition('|')
+    imp = None
+    if iid.strip().isdigit():
+        row = c.execute('SELECT filename,imported FROM ccwr_imports WHERE id=?', (int(iid),)).fetchone()
+        if row:
+            imp = {'filename': row[0] or '', 'imported': str(row[1] or '')[:10]}
+    return {'last_seen': seen, 'import': imp}
+
+
 def _cisco_links(c, shifted=None):
     """#257 del 2: Ciscos fornyelser til en ny instans, hvor periodeskiftet er gennemført – {ny instans (normaliseret): gammel
     instans}. Kilder: shifted (skiftet i denne ombygning, _link_shift), den forrige udgaves cisco_from på den nye linje (skiftet i en
@@ -1326,7 +1442,7 @@ def _rebuild(db, force):
         exists = c.execute("SELECT name FROM sqlite_master WHERE name='renewal_rows'").fetchone()
         # #257 del 2 (review AFL-293-2 fund 1): en tabel fra en ældre udgave uden de nye kolonner genbruges aldrig
         cols = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')} if exists else set()
-        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n', 'deb_no', 'owner_qp', 'kon_label'} <= cols:
+        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n', 'deb_no', 'owner_qp', 'kon_label', 'gone'} <= cols:
             return False
         started = _dirty_start(c)  # før data læses
         today = datetime.date.today()
@@ -1370,6 +1486,7 @@ def _rebuild(db, force):
                 "FROM ccwr_lines WHERE in_latest=1 AND category IN ('service','license')"))
         except sqlite3.OperationalError:
             lines = []
+        lines = itertools.chain(lines, gone_lines(c, today))   # #260: forsvundne linjer (Forsvundet hos Cisco)
         try:
             groups = {r[0]: r[1] for r in c.execute("SELECT key,owner FROM cust_groups WHERE owner<>''")}
         except sqlite3.OperationalError:
@@ -1421,6 +1538,7 @@ def _rebuild(db, force):
                          'cisco_next': '', '_start': ln['start_date_iso'] or '',
                          'via_sub': recon.via_sub(ln) if rule == 'viasub' else '',   # #258
                          'cisco_from': '', '_rfrom': ln['rfrom'], '_rto': ln['rto'], '_takeover': ln['takeover'],   # #257 del 2
+                         'gone': ln['gone'] if isinstance(ln, dict) else '',   # #260
                          '_p': p, '_ln': ln})
             r = rows[-1]
             if old_s or old_c:
@@ -1439,8 +1557,12 @@ def _rebuild(db, force):
                 r[k] = sys.intern(r[k])
         # #204: Ciscos SIGNED-række for næste periode lægges på linjens nuværende periode (cisco_next) og er ikke en linje for
         # sig selv. Efter periodeskiftet gemmes den gamle periode som Booket (Cisco) i periodehistorikken (_roll).
+        # #260: en forsvundet linje parres ikke (den har ingen efterfølger i seneste eksport – se gone_lines)
+        gone_rows = [r for r in rows if r.get('gone')]
+        rows = [r for r in rows if not r.get('gone')]
         all_rows = rows
         rows, cisco_roll, link_edits, shifted = _pair_periods(c, rows)
+        rows = rows + gone_rows
         roll_edit.update(link_edits)   # #257 del 2: den gamle instans' egne værdier for den gamle periode -> historikken
         kept = {id(r) for r in rows}   # #204 + #207: en SIGNED-række er ingen linje og overtager ingen PMC-række
         handover = {k: v for k, v in handover.items() if id(v[0]) in kept}
@@ -1449,12 +1571,23 @@ def _rebuild(db, force):
         # ikke selv er en linje i overblikket. PMC-rækken for den gamle instans følger linjen via Ciscos kobling – den går forud
         # for serienummeret (#207). Dens status/kommentar hører til den gamle periode (_roll); Servicetilstand følger #207 uændret.
         links = _cisco_links(c, shifted)
-        live = {history._norm(r['instance']) for r in rows if r['src'] == 'cisco' and not r['minor'] and r['instance']}
+        live = {history._norm(r['instance']) for r in rows if r['src'] == 'cisco' and not r['minor'] and r['instance'] and not r.get('gone')}
+        # #260: en forsvundet linje, Cisco har fornyet til en ny instans (dokumenteret kobling), er ikke forsvundet
+        # (review AFL-299-2 fund 1: kun en dokumenteret kobling eller en kobling, den fælles regel godkender – aldrig Ciscos felter alene)
+        renewed_old = {history._norm(v) for v in links.values()}
+        # Review AFL-299-4: hele det levende grundlag fra FØR parringen (all_rows) – også SIGNED-rækker, som _pair_periods har lagt
+        # under en anden periode – så entydighedskontrollen ser alle henvisninger.
+        renewed_ids = _gone_renewed(gone_rows, all_rows)
+        out = {id(r) for r in gone_rows if history._norm(r['instance']) in renewed_old or id(r) in renewed_ids}
+        if out:
+            rows = [r for r in rows if id(r) not in out]
+            kept = {id(r) for r in rows}
+            handover = {k: v for k, v in handover.items() if id(v[0]) in kept}
         holders = collections.Counter(r['pmc_id'] for r in rows if r.get('pmc_id') is not None)
-        dropped_p = {history._norm(r['instance']): r['_p'] for r in all_rows
+        dropped_p = {history._norm(r['instance']): r['_p'] for r in all_rows + gone_rows
                      if id(r) not in kept and r['src'] == 'cisco' and not r['minor'] and r.get('_p')}   # gammel linje, der ikke vises
         for r in rows:
-            if r['src'] != 'cisco' or r['minor']:
+            if r['src'] != 'cisco' or r['minor'] or r.get('gone'):
                 continue
             frm = r.get('_link_from') or links.get(history._norm(r['instance']), '')
             f = history._norm(frm)
@@ -1681,6 +1814,13 @@ VIEWS = {  # quick filters from the cards (beslutning: click a number -> the lis
     # valgt periodevindue. Samme afgrænsning som periodens målinger (period_status.LINE_SQL).
     'period': period_status.LINE_SQL,
 }
+# #260 (designspec afsnit 1): Kategori -> "Forsvundet hos Cisco" = forsvundne linjer, der tæller (FYRR/PYRR) og endnu ikke er afklaret
+# (ikke Booket eller Fravalgt). Samme regel som statuses.classify for Booket/Fravalgt: Servicetilstand (E) = Fravalgt, en Booket- eller
+# Fravalgt-status, Booket (Cisco). Tilbudsnr./tilbudsbehandling giver kun I gang, så de ændrer ikke, om linjen er afklaret.
+_SETTLED = ','.join("'" + x.replace("'", "''") + "'" for x in sorted(statuses.BOOKED | statuses.LOST))
+GONE_OPEN_SQL = ("COALESCE(gone,'')<>'' AND counts=1 AND lower(trim(COALESCE(nav,'')))<>'fravalgt' AND COALESCE(cisco_next,'')='' "
+                 f"AND trim(COALESCE(customer_status,'')) NOT IN ({_SETTLED})")
+VIEWS['gone'] = GONE_OPEN_SQL
 # #244 (ejerens krav 04-11-2026, designspec issuecomment-6638214378): boksen "Uden serviceansvarlig" på Min uge og dens klikliste.
 # Alle aktuelle Service- og Licenslinjer uden ansvarlig – samme gyldige fornyelser som periodens grundlag (period_status.LINE_RULES:
 # også linjer uden for de 12 måneder) + linjer uden slutdato (de skal også fordeles og vises for sig selv). Ingen periodehistorik,
@@ -1902,14 +2042,17 @@ def cisco_link_info(db, ident):
     """#257 del 2 (designspec afsnit 5): boksen "Fornyelse hos Cisco" i linjens historik (🕘) – kun aflæsning, intet gemmes.
     before: linjen er fornyet af Cisco til en ny instans (cisco_next med fjerde felt). after: linjen er den nye instans, og Ciscos
     kobling fra den gamle er dokumenteret (cisco_from) – med den gamle periodes slutdato fra periodehistorikken og om PMC-rækken
-    følger med fra den gamle instans. Ellers {}."""
+    følger med fra den gamle instans. #260: gone = linjen er forsvundet fra Ciscos komplette eksport (gone_info). Ellers {}."""
     ident = str(ident or '').strip()
     if not ident:
         return {}
     c = _connect(db)
     try:
-        rows = [dict(r) for r in c.execute("SELECT instance,contract,cisco_next,cisco_from,in_pmc FROM renewal_rows "
+        rows = [dict(r) for r in c.execute("SELECT instance,contract,cisco_next,cisco_from,in_pmc,COALESCE(gone,'') AS gone FROM renewal_rows "
                                            "WHERE ident=? AND src='cisco' AND minor=0 ORDER BY end_iso DESC", (ident,))]
+        gone = next((r['gone'] for r in rows if r['gone']), '')
+        if gone:   # #260 (designspec afsnit 1): boksen "Forsvundet hos Cisco"
+            return {'gone': gone_info(c, gone)}
         for r in rows:
             new = cisco_next_instance(r)
             if new:

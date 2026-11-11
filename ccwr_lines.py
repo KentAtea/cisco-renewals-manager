@@ -134,6 +134,9 @@ def setup(db):
         c.execute(f'CREATE TABLE IF NOT EXISTS ccwr_lines (line_key TEXT PRIMARY KEY, category TEXT NOT NULL, {cols}, raw TEXT, first_seen TEXT, last_seen TEXT, last_import_id INTEGER, in_latest INTEGER DEFAULT 1)')
         c.execute(f'CREATE TABLE IF NOT EXISTS ccwr_stage (token TEXT, line_key TEXT, category TEXT, {cols}, raw TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS ccwr_imports (id INTEGER PRIMARY KEY, filename TEXT, imported TEXT, report_date TEXT, row_count INTEGER, counts TEXT)')
+        # #260: filens statusser pr. kategori (se protected_imports) – kun tilføjelse
+        if 'scope' not in {x[1] for x in c.execute('PRAGMA table_info(ccwr_imports)')}:
+            c.execute('ALTER TABLE ccwr_imports ADD COLUMN scope TEXT')
         for idx, col in [('cat', 'category'), ('inst', 'instance'), ('serial', 'serial'), ('contract', 'contract_id'),
                          ('cust', 'end_customer_id'), ('gu', 'end_customer_gu'), ('end', 'end_date_iso'),
                          ('parent', 'parent_instance')]:  # v1.20.2: minor lines of one main line (＋ in Fornyelsesoverblik)
@@ -472,6 +475,7 @@ def preview(db, blob, filename):
     with sqlite3.connect(db) as c:
         partial = _partial(c, token)
         delete, protected = minor_plan(c)
+        cover = coverage(c, token)   # #260
     # #200: hvad en bekræftelse gør med minor-linjer uden Service SKU – pr. valg af Line Category. Intet er ændret endnu.
     minor = {'skip': {'auto': null_auto, 'service': null_service, 'license': 0, 'subscription': 0},
              'applies': {'auto': counts['service'] > 0, 'service': total > counts['uncovered'], 'license': False, 'subscription': False},
@@ -485,16 +489,248 @@ def preview(db, blob, filename):
     return {'suggested': suggested, 'diagnostics': diag_rows, 'token': token, 'filename': filename, 'rows': total, 'counts': counts,
             'labels': LABELS, 'statuses': statuses, 'report_date': meta.get('date', ''),
             'columns': len(header), 'missing_columns': missing,
-            'standard_report': len(header) < 20, 'partial': partial, 'minor_no_sku': minor}
+            'standard_report': len(header) < 20, 'partial': partial, 'minor_no_sku': minor, 'coverage': cover}
 
 
-def _partial(c, token):
-    """{category: number of customers in the file} for categories that only get a per-customer update."""
+# #260 (første skridt): Ciscos Service-data kan komme som flere filer, fx én med status ACTIVE og én med SIGNED/OVERDUE
+# ("Active" og "Signed_Overdue"). Hver import husker filens statusser pr. kategori (ccwr_imports.scope). En gemt linje, der
+# sidst kom fra en fil med helt andre statusser end den nye fil (ingen fælles statusgruppe, STATUS_GROUPS), hører til en anden fil ("beskyttet"):
+# * komplet/delvis afgøres af de kendte kunder blandt de øvrige gemte linjer (_partial),
+# * en komplet fil markerer kun de øvrige gemte linjer "ikke i seneste eksport" (confirm),
+# * en række i filen overskriver aldrig en beskyttet linje, selv om nøglen er den samme (samme kontrakt + instans) – den får
+#   sin egen nøgle (rekey_plan). Har Cisco skiftet linjens status (fx SIGNED -> ACTIVE), genkendes den på startdatoen.
+# Med én samlet fil (eller to filer med fælles statusser) er resultatet som før.
+STATUS_SQL = "upper(trim(COALESCE(status,'')))"
+
+
+def norm_status(value):
+    return str(value or '').strip().upper()
+
+
+def scope(c, token, where='1', params=()):
+    """{kategori: [statusser i filen]} for forhåndsvisningens rækker (ccwr_stage). Kun aflæsning."""
+    out = {}
+    for cat, st in c.execute(f'SELECT DISTINCT category,{STATUS_SQL} FROM ccwr_stage WHERE token=? AND ({where})', (token, *params)):
+        out.setdefault(cat, set()).add(st)
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def _import_scopes(c, cat, ids):
+    """{import_id: {statusser}} for kategorien. Importer fra før #260 har ingen gemte statusser – så bruges statusserne på de
+    gemte linjer, der sidst kom fra importen."""
+    out = {}
+    for iid, raw in c.execute('SELECT id,scope FROM ccwr_imports WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(list(ids)),)):
+        try:
+            sc = json.loads(raw or 'null')
+        except ValueError:
+            sc = None
+        if isinstance(sc, dict) and isinstance(sc.get(cat), list):
+            out[iid] = {norm_status(x) for x in sc[cat]}
+    for iid in [i for i in ids if i not in out]:
+        out[iid] = {r[0] for r in c.execute(f'SELECT DISTINCT {STATUS_SQL} FROM ccwr_lines WHERE category=? AND in_latest=1 '
+                                            'AND last_import_id=?', (cat, iid))}
+    return out
+
+
+# Review AFL-299-2 fund 2: statusser, der hører til samme eksport, sammenlignes som én gruppe. En Signed_Overdue-eksport kan i
+# én udgave kun have SIGNED og i den næste kun OVERDUE – det er stadig samme eksport, og dens gamle rækker må gerne markeres.
+# Active (ACTIVE) og Signed_Overdue (SIGNED/OVERDUE) har ingen fælles gruppe og beskytter hinanden. Øvrige statusser er hver sin gruppe.
+STATUS_GROUPS = {'SIGNED': 'SIGNED/OVERDUE', 'OVERDUE': 'SIGNED/OVERDUE'}
+SPLIT_GROUP = 'SIGNED/OVERDUE'
+# Review AFL-299-7: beskyttelsen gælder KUN den kendte opdeling – Signed_Overdue-eksporten (kun SIGNED/OVERDUE) over for en anden
+# fil uden SIGNED/OVERDUE (fx Active). To filer, hvor ingen af dem er en ren Signed_Overdue-fil, behandles som før #260 (den nye
+# fil er seneste eksport for alle gemte linjer), også når deres statusser er helt forskellige.
+
+
+def status_groups(statuses):
+    return {STATUS_GROUPS.get(norm_status(x), norm_status(x)) for x in statuses}
+
+
+def protected_imports(c, cat, file_scope):
+    """Importer, hvis gemte linjer (kategorien, seneste eksport) en fil med disse statusser ikke rører: filens og importens
+    statusgrupper (STATUS_GROUPS) har intet til fælles, og den ene er en ren Signed_Overdue-fil (SPLIT_GROUP, review AFL-299-7).
+    Kun aflæsning."""
+    mine = status_groups(file_scope)
+    ids = [r[0] for r in c.execute('SELECT DISTINCT last_import_id FROM ccwr_lines WHERE category=? AND in_latest=1 '
+                                   'AND last_import_id IS NOT NULL', (cat,))]
+    out = []
+    for i, sc in _import_scopes(c, cat, ids).items():
+        theirs = status_groups(sc)
+        if theirs and not (theirs & mine) and (theirs == {SPLIT_GROUP} or mine == {SPLIT_GROUP}):
+            out.append(i)
+    return sorted(out)
+
+
+PROT_SQL = 'last_import_id IN (SELECT value FROM json_each(?))'
+
+
+def base_key(key):
+    """Nøglen uden filens løbenummer ('…#2' -> '…')."""
+    key = str(key or '')
+    b, sep, n = key.rpartition('#')
+    return b if sep and b and n.isdigit() else key
+
+
+def _suffix(key):
+    b, sep, n = str(key or '').rpartition('#')
+    return int(n) if sep and b and n.isdigit() else 1
+
+
+def register(c):
+    c.create_function('CCWR_BASE', 1, base_key, deterministic=True)
+
+
+def rekey_plan(c, token, prot, where, params=(), prefix=''):
+    """{stage-rowid: ny nøgle} for filens rækker, hvis nøgle ellers ville overskrive en gemt linje fra en anden fil (#260).
+    Gælder kun nøgler, hvor en gemt linje i seneste eksport kom fra en beskyttet import (prot, protected_imports). For dem:
+    1) en række får den gemte linje med samme startdato (samme linje – Cisco har skiftet status),
+    2) ellers en gemt linje, der ikke er beskyttet (den opdateres som før),
+    3) ellers sin egen nøgle, hvis ingen gemt linje bruger den, eller et nyt løbenummer.
+    En reserveret linje, der ikke vælges, bliver stående urørt. Kun aflæsning. prefix = kategorien, når forhåndsvisningens
+    nøgler endnu ikke har den (datakontrol.preview)."""
+    if not prot:
+        return {}
+    register(c)
+    pj = json.dumps(list(prot))
+    cand = c.execute(
+        f"SELECT DISTINCT CCWR_BASE(?||s.line_key) FROM ccwr_stage s WHERE s.token=? AND ({where}) AND EXISTS ("
+        f"SELECT 1 FROM ccwr_lines l WHERE l.in_latest=1 AND l.last_import_id IN (SELECT value FROM json_each(?)) AND "
+        f"(l.line_key=CCWR_BASE(?||s.line_key) OR (l.line_key>CCWR_BASE(?||s.line_key)||'#' AND l.line_key<CCWR_BASE(?||s.line_key)||'$')))",
+        (prefix, token, *params, pj, prefix, prefix, prefix)).fetchall()
+    bases = [r[0] for r in cand]
+    if not bases:
+        return {}
+    blist = json.dumps(bases)
+    staged = {}
+    for rid, key, start in c.execute(f"SELECT rowid,?||line_key,start_date FROM ccwr_stage WHERE token=? AND ({where}) "
+                                     "AND CCWR_BASE(?||line_key) IN (SELECT value FROM json_each(?)) ORDER BY rowid",
+                                     (prefix, token, *params, prefix, blist)):
+        staged.setdefault(base_key(key), []).append((rid, key, iso_date(start)))
+    stored = {}
+    for key, st, start, latest in c.execute(
+            "WITH b(v) AS (SELECT value FROM json_each(?)) "
+            "SELECT l.line_key,l.last_import_id,COALESCE(l.start_date_iso,''),l.in_latest FROM b JOIN ccwr_lines l ON l.line_key=b.v "
+            "UNION ALL SELECT l.line_key,l.last_import_id,COALESCE(l.start_date_iso,''),l.in_latest FROM b JOIN ccwr_lines l "
+            "ON l.line_key>b.v||'#' AND l.line_key<b.v||'$'", (blist,)):
+        if base_key(key) in staged:
+            stored.setdefault(base_key(key), []).append((key, st not in set(prot), start, latest))
+    out = {}
+    for b, rows in staged.items():
+        have = sorted(stored.get(b, []), key=lambda x: _suffix(x[0]))
+        live = [x for x in have if x[3]]
+        used_keys = {x[0] for x in have}
+        top = max([_suffix(x[0]) for x in have] + [_suffix(r[1]) for r in rows])
+        taken, final = set(), {}
+        for rid, key, start in rows:   # 1) samme startdato = samme linje
+            hit = next((x for x in live if start and x[2] == start and x[0] not in taken), None)
+            if hit:
+                taken.add(hit[0])
+                final[rid] = hit[0]
+        for rid, key, start in rows:   # 2) en gemt linje med en status i filen
+            if rid in final:
+                continue
+            hit = next((x for x in live if x[1] and x[0] not in taken), None)
+            if hit:
+                taken.add(hit[0])
+                final[rid] = hit[0]
+        for rid, key, start in rows:   # 3) egen nøgle eller nyt løbenummer
+            if rid in final:
+                continue
+            if key not in used_keys and key not in taken:
+                new = key
+            else:
+                top += 1
+                new = f'{b}#{top}'
+            taken.add(new)
+            final[rid] = new
+        for rid, key, start in rows:
+            if final[rid] != key:
+                out[rid] = final[rid][len(prefix):] if prefix and final[rid].startswith(prefix) else final[rid]
+    return out
+
+
+def _partial(c, token, prots=None):
+    """{category: number of customers in the file} for categories that only get a per-customer update.
+    #260: de kendte kunder tælles uden de gemte linjer fra en anden fil (protected_imports) – en Signed_Overdue-fil
+    sammenlignes ikke med kunderne i Active-filen."""
+    if prots is None:
+        sc = scope(c, token)
+        prots = {cat: protected_imports(c, cat, v) for cat, v in sc.items()}
     out = {}
     for cat, n in c.execute("SELECT category,COUNT(DISTINCT end_customer_id) FROM ccwr_stage WHERE token=? GROUP BY category", (token,)).fetchall():
-        known = c.execute('SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category=? AND in_latest=1', (cat,)).fetchone()[0]
+        known = c.execute(f'SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category=? AND in_latest=1 '
+                          f'AND NOT {PROT_SQL}', (cat, json.dumps(prots.get(cat) or []))).fetchone()[0]
         if cat == 'uncovered' or (known and n < 0.5 * known):
             out[cat] = n
+    return out
+
+
+# #260 (krav 4, designspec afsnit 3, ejerens svar 10-11-2026): forhåndsvisningen viser filens slutdatoer pr. kategori og advarer, når
+# Service/Licenser ikke går 12 måneder tilbage (PYRR) – med 31 dages tolerance. Importen standses aldrig.
+COVER_MONTHS = 12
+COVER_TOLERANCE = 31
+COVER_CATS = ('service', 'license')
+
+
+def cover_need(today=None):
+    """Datoen, en fil skal gå tilbage til (12 måneder – samme grænse som PYRR og forsvundne linjer)."""
+    import recon
+    return recon.add_months(today or datetime.date.today(), -COVER_MONTHS).isoformat()
+
+
+def cover_ok(earliest, today=None):
+    """Dækker en tidligste slutdato de seneste 12 måneder (med tolerancen)?"""
+    if not earliest:
+        return True
+    need = datetime.date.fromisoformat(cover_need(today))
+    return earliest <= (need + datetime.timedelta(days=COVER_TOLERANCE)).isoformat()
+
+
+def _cover_choices(stage_cats):
+    """{valg: {kategori: filens kategorier, der lander dér}} – som confirm() med brugerens Line Category (datakontrol._choices)."""
+    out = {'auto': {cat: (cat,) for cat in ('service', 'license', 'subscription') if cat in stage_cats}}
+    real = tuple(sorted(k for k in stage_cats if k != 'uncovered'))
+    for forced in ('service', 'license', 'subscription'):
+        out[forced] = {forced: real} if real else {}
+    return out
+
+
+def coverage(c, token):
+    """{valg: [{cat, label, min, max, need, short, missing}]} for forhåndsvisningen. missing = gemte hovedlinjer i kategorien med
+    slutdato fra grænsen til før filens første, hvis enhed ikke er i filen (de bliver "Forsvundet hos Cisco") – None ved en delvis
+    fil (der markeres intet). Kun aflæsning."""
+    import history as _h
+    c.create_function('CCWR_ISO', 1, iso_date, deterministic=True)
+    c.create_function('CCWR_IDENT', 3, _h.ident, deterministic=True)
+    need = cover_need()
+    stage_cats = {r[0] for r in c.execute('SELECT DISTINCT category FROM ccwr_stage WHERE token=?', (token,))}
+    memo, out = {}, {}
+    for choice, targets in _cover_choices(stage_cats).items():
+        res = []
+        for cat, incl in targets.items():
+            key = (cat, incl)
+            if key not in memo:
+                marks = ','.join('?' * len(incl))
+                keep = f"token=? AND category IN ({marks})" + (f" AND NOT ({NULL_MINOR_SQL})" if cat == 'service' else '')
+                kp = [token, *incl]
+                lo, hi, n_cust = c.execute(f"SELECT MIN(NULLIF(CCWR_ISO(end_date),'')),MAX(NULLIF(CCWR_ISO(end_date),'')),"
+                                           f"COUNT(DISTINCT end_customer_id) FROM ccwr_stage WHERE {keep}", kp).fetchone()
+                short = cat in COVER_CATS and bool(lo) and not cover_ok(lo)
+                missing = None
+                if short:
+                    sc = sorted({st for v in scope(c, token, keep[len('token=? AND '):], incl).values() for st in v})
+                    pj = json.dumps(protected_imports(c, cat, sc))
+                    known = c.execute(f'SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category=? AND in_latest=1 AND NOT {PROT_SQL}',
+                                      (cat, pj)).fetchone()[0]
+                    if not (known and n_cust < 0.5 * known):
+                        missing = c.execute(
+                            f"SELECT COUNT(*) FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1 AND NOT {PROT_SQL} "
+                            "AND lower(trim(COALESCE(major_minor,''))) NOT LIKE 'minor%' AND end_date_iso>=? AND end_date_iso<? "
+                            f"AND CCWR_IDENT(instance,serial,product) NOT IN (SELECT CCWR_IDENT(instance,serial,product) FROM ccwr_stage WHERE {keep})",
+                            (cat, pj, need, lo, *kp)).fetchone()[0]
+                memo[key] = {'cat': cat, 'label': LABELS[cat], 'min': lo or '', 'max': hi or '', 'need': need, 'short': short, 'missing': missing}
+            res.append(memo[key])
+        out[choice] = res
     return out
 
 
@@ -545,19 +781,28 @@ def confirm(db, token, filename='', report_date='', force_category=''):
                             (str(filename)[:160], stamp, str(report_date or '')[:40], 0, '{}')).lastrowid
             return {'ok': True, 'import_id': iid, 'rows': 0, 'counts': {}, 'not_in_latest': {}, 'subscriptions_synced': None,
                     'partial': {}, 'history': {}, 'minor_no_sku': minor}
-        partial = _partial(c, token)
+        scopes = scope(c, token)
+        prots = {cat: ([] if cat == 'uncovered' else protected_imports(c, cat, v)) for cat, v in scopes.items()}
+        partial = _partial(c, token, prots)
         counts = {cat: cnt for cat, cnt in c.execute('SELECT category,COUNT(*) FROM ccwr_stage WHERE token=? GROUP BY category', (token,))}
+        # #260: en række overskriver aldrig en gemt linje fra en anden fil – se rekey_plan
+        for cat in [k for k in counts if k != 'uncovered']:
+            moves = rekey_plan(c, token, prots.get(cat), 'category=?', (cat,))
+            c.executemany('UPDATE ccwr_stage SET line_key=? WHERE rowid=?', [(k, rid) for rid, k in moves.items()])
         meta_date = str(report_date or '')[:40]
-        cur = c.execute('INSERT INTO ccwr_imports(filename,imported,report_date,row_count,counts) VALUES(?,?,?,?,?)',
-                        (str(filename)[:160], stamp, meta_date, n, json.dumps(counts)))
+        cur = c.execute('INSERT INTO ccwr_imports(filename,imported,report_date,row_count,counts,scope) VALUES(?,?,?,?,?,?)',
+                        (str(filename)[:160], stamp, meta_date, n, json.dumps(counts), json.dumps(scopes)))
         iid = cur.lastrowid
         cats = [k for k in counts if k not in partial]
         # v1.18.0: remember what changed since the previous export (end date, status, contract, renewed to).
         history.setup(c)
-        hist = history.record(c, iid, stamp, history.before(c, list(counts)), history.staged(c, token, iso_date), cats)
+        # #260: tilstanden efter importen = filens rækker + gemte linjer fra en anden fil (status uden for filen), som bliver stående.
+        # Så registreres en enhed kun som forsvundet ('gone'), når den heller ikke findes i den anden fil.
+        hist = history.record(c, iid, stamp, history.before(c, list(counts)), history.after(c, token, iso_date, prots), cats)
         # Lines of the imported categories that are not in this file stay, but are flagged.
-        if cats:
-            c.execute(f'UPDATE ccwr_lines SET in_latest=0 WHERE category IN ({",".join("?" for _ in cats)})', cats)
+        # #260: ikke gemte linjer fra en anden fil (fx Signed_Overdue) – de røres ikke.
+        for cat in cats:
+            c.execute(f'UPDATE ccwr_lines SET in_latest=0 WHERE category=? AND NOT {PROT_SQL}', (cat, json.dumps(prots.get(cat) or [])))
         # Per-customer export: covered lines are only added/updated (an Assets export may not hold every
         # service line of a customer). Uncovered devices are refreshed for the customers in the file.
         for cat in [k for k in partial if k == 'uncovered']:
@@ -1018,9 +1263,31 @@ def sources(db):
 
     with sqlite3.connect(db) as c:
         for cat in ('service', 'license', 'subscription'):
-            row = c.execute("SELECT imported,filename FROM ccwr_imports WHERE counts LIKE ? ORDER BY id DESC LIMIT 1", (f'%"{cat}"%',)).fetchone()
-            n = c.execute('SELECT COUNT(*) FROM ccwr_lines WHERE category=? AND in_latest=1', (cat,)).fetchone()[0]
-            add('CCW-R · ' + LABELS[cat], row[0] if row else '', f'{n} linjer' + (f' · {row[1]}' if row else ''))
+            # #260 (krav 5, designspec afsnit 4): alle filer, de nuværende linjer kommer fra (fx Active + Signed_Overdue) – antal og
+            # slutdatoer pr. fil. "Sidst opdateret" = den nyeste fil; alderen følger den ældste (8-dagesreglen gælder pr. fil).
+            files = [{'import_id': iid, 'filename': fn or '', 'imported': imp or '', 'lines': n, 'min': lo or '', 'max': hi or ''}
+                     for iid, fn, imp, n, lo, hi in c.execute(
+                         "SELECT l.last_import_id,i.filename,i.imported,COUNT(*),MIN(NULLIF(l.end_date_iso,'')),MAX(NULLIF(l.end_date_iso,'')) "
+                         'FROM ccwr_lines l LEFT JOIN ccwr_imports i ON i.id=l.last_import_id WHERE l.category=? AND l.in_latest=1 '
+                         'GROUP BY l.last_import_id ORDER BY l.last_import_id DESC', (cat,))]
+            n = sum(f['lines'] for f in files)
+            if files:
+                newest = max(f['imported'] for f in files)
+                oldest = min(f['imported'] for f in files)
+                add('CCW-R · ' + LABELS[cat], newest, f'{n} linjer fra {len(files)} fil{"er" if len(files) != 1 else ""}')
+                if oldest and oldest != newest:
+                    try:
+                        age = (today - datetime.date.fromisoformat(oldest[:10])).days
+                        out[-1].update(age_days=age, stale=age > 8)
+                    except ValueError:
+                        pass
+            else:
+                row = c.execute("SELECT imported,filename FROM ccwr_imports WHERE counts LIKE ? ORDER BY id DESC LIMIT 1", (f'%"{cat}"%',)).fetchone()
+                add('CCW-R · ' + LABELS[cat], row[0] if row else '', f'{n} linjer' + (f' · {row[1]}' if row else ''))
+            out[-1].update(files=files, lines=n, category=cat)
+            if cat in COVER_CATS and files:
+                earliest = min((f['min'] for f in files if f['min']), default='')
+                out[-1]['coverage'] = {'ok': cover_ok(earliest), 'earliest': earliest}
         try:
             for label, sources in (('Workbench (Cisco subscriptions)', ('Cisco Line Level', 'Cisco Line Level CSV', 'Cisco Header CSV')),
                                    ('Internt Subscriptions-ark', ('Atea Header',))):

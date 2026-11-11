@@ -11,9 +11,10 @@ Kontrollerne (første version: 1, 2, 3, 4 og 6 – kontrol 5 er udsat):
 1. Samme instans flere gange i Ciscos seneste eksport (pr. visning: Service, Licenser, Subscriptions).
 2. Samme serienummer/PAK med flere instansnumre i Ciscos seneste eksport (Service, Licenser).
 3. Én PMC-række koblet til flere Cisco-linjer i Fornyelsesoverblikket.
-4. Linjer "Ikke i seneste eksport" (Service, Licenser) og PMC-rækker "Kun i PMC".
+4. Linjer "Forsvundet hos Cisco" (før #260: "Ikke i seneste eksport") (Service, Licenser), heraf dem, der skal afklares i
+   Fornyelsesoverblikket (#260), og PMC-rækker "Kun i PMC".
 6. Den seneste import blev brugt som komplet eksport, men kunder fra den forrige import mangler: deres linjer er nu markeret
-   "Ikke i seneste eksport".
+   "Forsvundet hos Cisco".
 Minor-linjer er ikke med i kontrol 1 og 2: de er ikke linjer i overblikket og tælles ikke selv (beslutning 14).
 
 Et tal på siden er altid antallet i listen, man klikker sig ind til: listen afgrænses med `restriction()`, som bruger præcis
@@ -240,6 +241,14 @@ def _data(db, refresh=False):
         return value
 
 
+def _gone_open(db):
+    """#260: antal linjer i Fornyelsesoverblikket med Kategori "Forsvundet hos Cisco" (renewal.VIEWS['gone'], hovedlinjer)."""
+    with sqlite3.connect(db) as c:
+        if not _table(c, 'renewal_rows') or 'gone' not in {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}:
+            return 0
+        return c.execute(f"SELECT COUNT(*) FROM renewal_rows WHERE minor=0 AND ({renewal.VIEWS['gone']})").fetchone()[0]
+
+
 def _link(view, n, **extra):
     return {'view': view, 'label': VIEW_LABEL.get(view, view), 'count': n, **extra}
 
@@ -264,9 +273,12 @@ def report(db, allow, refresh=False):
                        'links': [{'view': 'pmc', 'label': 'PMC-arket', 'count': len(p.get('k3', []))}] if p.get('k3') else []})
         stale = [_link(cat, cis[cat]['k4'], part='stale') for cat in ('service', 'license') if cat in cis]
         only = {'view': 'renewal', 'label': 'Fornyelsesoverblik · Kun i PMC', 'count': p.get('pmc_only', 0), 'part': 'pmc_only'}
+        # #260 (designspec afsnit 5): de forsvundne linjer, der skal afklares i Fornyelsesoverblikket (Kategori "Forsvundet hos
+        # Cisco"). Tælles ved hvert kald (ikke gemt), fordi en status kan ændres uden en ny ombygning – tallet = listen.
+        gone = {'view': 'renewal', 'label': 'Fornyelsesoverblik · Forsvundet hos Cisco – afklar', 'count': _gone_open(db), 'part': 'gone'}
         checks.append({'id': 4, 'count': sum(x['count'] for x in stale) + only['count'], 'stale': sum(x['count'] for x in stale),
-                       'pmc_only': only['count'], 'has_pmc': bool(p.get('has_pmc')),
-                       'links': [x for x in stale + [only] if x['count']]})
+                       'pmc_only': only['count'], 'has_pmc': bool(p.get('has_pmc')), 'gone': gone['count'],
+                       'links': [x for x in stale + [gone, only] if x['count']]})
     if cats:
         links = [_link(cat, cis[cat]['k6']) for cat in cats if cat in cis]
         latest = [{'view': cat, 'label': CAT_SHORT[cat], 'imported': d['imports'].get(cat, '')} for cat in cats if d['imports'].get(cat)]
@@ -360,20 +372,34 @@ def _preview_cat(c, token, cat, incl):
     if cat == 'service':
         staged_keys = {r[0] for r in c.execute(f"SELECT '{cat}|'||line_key FROM ccwr_stage WHERE {keep}", [token, *incl])}
         gone_keys = [k for k in ccwr_lines.minor_plan(c)[0] if k not in staged_keys]
-    known = c.execute('SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category=? AND in_latest=1 '
-                      'AND line_key NOT IN (SELECT value FROM json_each(?))', (cat, json.dumps(gone_keys))).fetchone()[0]
+    # #260: gemte linjer fra en anden fil (ingen fælles status med filen, ccwr_lines.protected_imports) røres ikke af importen:
+    # de tæller ikke med i de kendte kunder, markeres ikke og bliver stående (som ccwr_lines.confirm).
+    sc = sorted({st for v in ccwr_lines.scope(c, token, keep[len('token=? AND '):], incl).values() for st in v})
+    prot = ccwr_lines.protected_imports(c, cat, sc)
+    pj = json.dumps(prot)
+    in_scope = f"NOT {ccwr_lines.PROT_SQL}"
+    known = c.execute(f'SELECT COUNT(DISTINCT end_customer_id) FROM ccwr_lines WHERE category=? AND in_latest=1 AND {in_scope} '
+                      'AND line_key NOT IN (SELECT value FROM json_each(?))', (cat, pj, json.dumps(gone_keys))).fetchone()[0]
     partial = bool(known and n_cust < 0.5 * known)   # samme grænse som ccwr_lines._partial
+    # De gemte linjer, filen overskriver: filens nøgler efter ccwr_lines.rekey_plan (samme regel som confirm)
+    moves = ccwr_lines.rekey_plan(c, token, prot, keep[len('token=? AND '):], incl, prefix=f'{cat}|')
+    moved_to = sorted({f'{cat}|{k}' for k in moves.values()})
+    moved_from = sorted({f'{cat}|{k}' for (k,) in c.execute(
+        'SELECT line_key FROM ccwr_stage WHERE rowid IN (SELECT value FROM json_each(?))', (json.dumps(list(moves)),))} - set(moved_to))
+    not_written = (f"((line_key NOT IN (SELECT '{cat}|'||line_key FROM ccwr_stage WHERE {keep}) OR line_key IN (SELECT value FROM json_each(?))) "
+                   "AND line_key NOT IN (SELECT value FROM json_each(?)))")
+    nw_params = [token, *incl, json.dumps(moved_from), json.dumps(moved_to)]
     staged = (f"SELECT -rowid AS rid,'{cat}|'||line_key AS line_key,instance,serial,product,contract_id AS contract,status,"
               f"CCWR_ISO(end_date) AS end,CCWR_ISO(start_date) AS start,end_customer_name AS customer,"
               f"COALESCE(service_level,'') AS service_level FROM ccwr_stage "
               f"WHERE {staged_where} AND {INST}<>''")
     sp = [token, *incl]
-    if partial:   # de gemte linjer, som filen ikke opdaterer, bliver stående i visningen
-        src, lp = _lines_src(cat)
-        kept = f"SELECT * FROM {src} WHERE line_key NOT IN (SELECT '{cat}|'||line_key FROM ccwr_stage WHERE {keep})"
-        src_sql, params = f'({staged} UNION ALL {kept})', sp + lp + [token, *incl]
-    else:
-        src_sql, params = f'({staged})', sp
+    # de gemte linjer, som filen ikke opdaterer, bliver stående i visningen: ved en partiel fil alle, ved en komplet fil dem fra en
+    # anden fil (#260)
+    src, lp = _lines_src(cat)
+    kept = f"SELECT * FROM {src} WHERE {not_written}" + ('' if partial else
+                                                         f" AND line_key IN (SELECT line_key FROM ccwr_lines WHERE category=? AND {ccwr_lines.PROT_SQL})")
+    src_sql, params = f'({staged} UNION ALL {kept})', sp + lp + nw_params + ([] if partial else [cat, pj])
     rows, groups = _check12(c, src_sql, params, cat, 1)
     rows.sort(key=lambda r: (r['k'], str(r['serial'] or ''), r['end'] or ''))
     k1 = {'cat': cat, 'label': VIEW_LABEL[cat], 'lines': len(rows), 'instances': groups,
@@ -386,11 +412,18 @@ def _preview_cat(c, token, cat, incl):
     # Kontrol 6 efter importen (_k6_sql): kategoriens nuværende hovedlinjer, hvis identitet (history.ident) ikke er i filen og
     # derfor bliver registreret som forsvundet ('gone'), og hvis kunde slet ikke er med i filen. Uanset hvilken import der sidst
     # så linjen (også én, der blev bevaret ved en partiel import).
-    miss = (f"FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1 AND {NOT_MINOR} "
+    # #260: gemte linjer fra en anden fil markeres ikke, og en enhed, der stadig findes i en anden fil (beskyttet linje, som
+    # bliver stående), er ikke forsvundet (history.after)
+    miss = (f"FROM ccwr_lines WHERE category IS NOT NULL AND category=? AND in_latest=1 AND {NOT_MINOR} AND {in_scope} "
             "AND CCWR_IDENT(instance,serial,product)<>'' "
             f"AND COALESCE(end_customer_id,'') NOT IN (SELECT COALESCE(end_customer_id,'') FROM ccwr_stage WHERE {keep}) "
-            f"AND CCWR_IDENT(instance,serial,product) NOT IN (SELECT CCWR_IDENT(instance,serial,product) FROM ccwr_stage WHERE {keep})")
-    mp = [cat, token, *incl, token, *incl]
+            f"AND CCWR_IDENT(instance,serial,product) NOT IN (SELECT CCWR_IDENT(instance,serial,product) FROM ccwr_stage WHERE {keep}) "
+            f"AND CCWR_IDENT(instance,serial,product) NOT IN (SELECT CCWR_IDENT(instance,serial,product) FROM ccwr_lines WHERE "
+            f"category IS NOT NULL AND category=? AND in_latest=1 AND NOT ({in_scope}) AND {not_written}) "
+            # review AFL-299-2 (R6): en kunde med linjer fra en anden fil (beskyttet) er stadig i seneste eksport (som _k6_sql)
+            f"AND COALESCE(end_customer_id,'') NOT IN (SELECT COALESCE(end_customer_id,'') FROM ccwr_lines WHERE "
+            f"category IS NOT NULL AND category=? AND in_latest=1 AND NOT ({in_scope}) AND {not_written})")
+    mp = [cat, pj, token, *incl, token, *incl, cat, pj, *nw_params, cat, pj, *nw_params]
     lines = c.execute(f'SELECT COUNT(*) {miss}', mp).fetchone()[0]
     custs = c.execute(f"SELECT COALESCE(end_customer_name,''),COUNT(*) {miss} GROUP BY COALESCE(end_customer_id,'') "
                       "ORDER BY 1 COLLATE NOCASE", mp).fetchall()
