@@ -1207,12 +1207,21 @@ def make_pdf(quote):
  doc.build(story,onFirstPage=footer,onLaterPages=footer)
  return out.getvalue()
 
-def scoped_args(args):
+def scoped_args(args,owner=None):
  """v1.15.0: Kundekartotek → Service/Licenser/Subscriptions for én koncern (group) eller ét selskab (entity).
- Interne nøgler (_scope/_subs) kan aldrig sættes fra URL'en."""
+ Interne nøgler (_scope/_subs) kan aldrig sættes fra URL'en.
+ #295 (A2, review AFL-300-3): kundekortet på Navision-debitorer afgrænses KUN med nøglen 'kk' fra /api/kundekort/card – bundet
+ til login-sessionen (owner) og kortets koncern. En koncern i URL'en (group=DEB:…) bruges aldrig; entity skal være kortets egen."""
  import koncern
  args={k:v for k,v in args.items() if not str(k).startswith('_')}
- if args.get('group'):
+ if args.get('kk'):
+  import kundekort
+  ent=str(args.get('entity',''))
+  sc=kundekort.scope_from_key(DB,owner,args['kk'],ent[4:] if ent.startswith('DEB:') else '')
+  args['_scope']=sc;args['_subs']=sc['subs']
+ elif str(args.get('group','')).startswith('DEB:'):
+  raise ValueError('Kundekortet kan ikke afgrænses fra adressen. Åbn kundekortet igen.')
+ elif args.get('group'):
   sc=koncern.scope(DB,args['group'],args.get('entity',''))
   args['_scope']=sc;args['_subs']=sc['subs']
  return args
@@ -1408,13 +1417,31 @@ class Handler(BaseHTTPRequestHandler):
      self.respond(200,res)
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
-  elif p in ('/api/kundekort','/api/kundekort/uden','/api/kundekort/struktur','/api/kundekort/subs'):   # #295: Se på Kundekartotek; kun aflæsning
+  elif p in ('/api/kundekort','/api/kundekort/uden','/api/kundekort/struktur','/api/kundekort/subs','/api/kundekort/list','/api/kundekort/card',
+             '/api/kundekort/lines','/api/kundekort/options'):   # #295: Se på Kundekartotek; kun aflæsning (A2: liste, kort, linjer, søgefelter)
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
    with sqlite3.connect(DB) as c:
     nm=self.profile_name()
     if not users.can(c,nm,'customers','view'):self.respond(403,{'error':'Kundekortet kræver Se-adgang til Kundekartotek.','forbidden':True});return
     can_edit=users.can(c,nm,'koncern','edit') and not (self._sess and self._sess.get('view'))
+   try:
+    if p=='/api/kundekort/list':
+     try:offset=max(0,int(args.get('offset') or 0))
+     except ValueError:offset=0
+     res=kundekort.list_cards(DB,args.get('q','')[:200],args.get('sug')=='1',offset,colfilter.page_limit(args,100))
+    elif p=='/api/kundekort/card':
+     res=kundekort.card_detail(DB,args.get('key','')[:40])
+     res['scope_key']=kundekort.open_scope(auth.cookie_sid(self.headers),res['key'])   # review AFL-300-3: fanernes afgrænsning kun via denne nøgle
+    elif p=='/api/kundekort/lines':res=kundekort.row_lines(DB,args.get('no','')[:40],10 if args.get('all')!='1' else 100000)
+    elif p=='/api/kundekort/options':res=kundekort.debitor_options(DB,args.get('q','')[:200])
+    else:res=None
+   except ValueError as e:self.respond(400,{'error':str(e)});return
+   if res is not None:
+    with sqlite3.connect(DB) as c:
+     res['can_contacts']=users.can(c,nm,'customers','edit') and not (self._sess and self._sess.get('view'))
+     res['can_subs']=users.can(c,nm,'subs','view');res['can_renewal']=users.can(c,nm,'renewal','view')
+    res['can_edit']=bool(can_edit);self.respond(200,res);return
    if p=='/api/kundekort':res=kundekort.cards(DB,args.get('q','')[:200])
    elif p=='/api/kundekort/uden':res=kundekort.uden_debitor(DB)
    elif p=='/api/kundekort/struktur':res=kundekort.struktur(DB)
@@ -1563,14 +1590,14 @@ class Handler(BaseHTTPRequestHandler):
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
    args['me']=self.profile_name() or ''   # v1.39.4 (#146 Del B): "Mine aftaler" – profilen sættes af serveren, ikke browseren
-   try:self.respond(200,subscriptions.search(DB,scoped_args(args)))
+   try:self.respond(200,subscriptions.search(DB,scoped_args(args,auth.cookie_sid(self.headers))))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
   elif p in ('/api/ccwr/values','/api/subscriptions/values'):
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
    if p=='/api/subscriptions/values':args['me']=self.profile_name() or ''   # v1.39.4: samme afgrænsning som listen
-   try:args=scoped_args(args);self.respond(200,ccwr_lines.column_values(DB,self.dk_args(args)) if p=='/api/ccwr/values' else subscriptions.column_values(DB,args))
+   try:args=scoped_args(args,auth.cookie_sid(self.headers));self.respond(200,ccwr_lines.column_values(DB,self.dk_args(args)) if p=='/api/ccwr/values' else subscriptions.column_values(DB,args))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
   elif p=='/api/datakontrol':   # #208: kun aflæsning; kun kontroller og tal fra moduler, profilen må se
@@ -1582,7 +1609,7 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/ccwr':
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
-   try:self.respond(200,ccwr_lines.search(DB,self.dk_args(scoped_args(args))))
+   try:self.respond(200,ccwr_lines.search(DB,self.dk_args(scoped_args(args,auth.cookie_sid(self.headers)))))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
   elif p in ('/api/ea2/kam','/api/ea2/kam-mail'):
@@ -1735,6 +1762,7 @@ class Handler(BaseHTTPRequestHandler):
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
             '/api/koncern/move':'koncern','/api/kundematch/decide':'koncern','/api/kundematch/card':'koncern',   # #230: spec-svar 2
             '/api/kundekort/preview':'koncern','/api/kundekort/act':'koncern',   # #295 (krav 9, 25): Koncernstruktur – rette
+            '/api/kundekort/info':'customers','/api/kundekort/contact':'customers','/api/kundekort/alias':'koncern',   # #295 A2 (E2): som /api/koncern/save og /contact
             '/api/eaa/customer/create':'ea_accounts','/api/eaa/customer/update':'ea_accounts','/api/eaa/activity':'ea_accounts',
             '/api/eaa/task':'ea_accounts','/api/eaa/opp':'ea_accounts'}
  # ------------------------------------------------------------------------------------------------ #183 lokal login
@@ -2291,6 +2319,24 @@ class Handler(BaseHTTPRequestHandler):
      self.respond(200,res);return
     try:res=kundekort.act(DB,data,self.profile_name())
     except kundekort.Conflict as e:self.respond(409,{'error':str(e),'stale':True});return
+    self.respond(200,res);return
+   if p in ('/api/kundekort/info','/api/kundekort/contact','/api/kundekort/alias'):   # #295 A2 (E2): ansvarlig, note og kontakter pr. debitor; alias på kortet
+    length=int(self.headers.get('Content-Length','0'))
+    if length<=0 or length>20000:raise ValueError('Ugyldig forespørgsel')
+    data=json.loads(self.rfile.read(length))
+    if not isinstance(data,dict):raise ValueError('Ugyldig forespørgsel')
+    if p.endswith('/info'):
+     res=kundekort.save_info(DB,data)
+     self.alog('koncern_saved','koncern','DEB:'+res['debitor'],details={'debitor':res['debitor'],'ansvarlig':str(data.get('owner') or '')[:100]})
+    elif p.endswith('/contact'):
+     res=kundekort.save_contact(DB,data)
+     self.alog('koncern_contact','koncern','DEB:'+res['debitor'],details={'debitor':res['debitor'],'role':str(data.get('role') or '')[:80]})   # navn/e-mail logges ikke
+    else:
+     res=kundekort.add_alias(DB,data,self.profile_name())
+     self.alog('alias_saved','customer','DEB:'+res['debitor'],new=res['alias'])
+    if p.endswith('/info'):
+     try:renewal.rebuild(DB)   # trin 7 (Kundekartotek) bruger den øverste debitors ansvarlige (cust_groups indgår i kontrolnøglen)
+     except Exception:pass
     self.respond(200,res);return
    if p in ('/api/koncern/save','/api/koncern/link','/api/koncern/move','/api/koncern/contact'):
     length=int(self.headers.get('Content-Length','0'))
