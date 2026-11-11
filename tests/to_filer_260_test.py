@@ -21,6 +21,8 @@ Derefter:
   R5 én samlet fil med alle statusser (som før #260)       -> en manglende linje markeres som før
   R6 (review AFL-299-2 fund 2) samme Signed_Overdue-eksport i to udgaver uden fælles status (SIGNED-only -> OVERDUE-only og
      omvendt) -> den gamle række markeres (samme statusgruppe), Active urørt, ingen falsk Booket (Cisco)
+  R7 (review AFL-299-7) to filer uden fælles status, hvor ingen er en ren Signed_Overdue-fil (ACTIVE -> EXPIRED) -> som før #260:
+     den nye fil er seneste eksport for alle gemte linjer
 Kør fra repo-roden: python tests/to_filer_260_test.py
 """
 import os, sys, io, sqlite3, datetime
@@ -172,6 +174,16 @@ for first, second, label, gone_n, booked in (
     check(gone == gone_n, f'historikken: {gone_n} enhed(er) forsvundet ({gone})')
     check(k6(dk) == 0, f'forhåndsvisningens kontrol 6 = 0 – kunden har stadig linjer fra Active-filen ({k6(dk)})')
     check({k for k, v in nxt.items() if v} == booked, f'Booket (Cisco) kun ved en SIGNED-række i nyeste udgave ({ {k: v for k, v in nxt.items() if v} })')
+
+print('\n== R7 (review AFL-299-7): to filer uden fælles status, hvor ingen er en Signed_Overdue-fil, behandles som før #260')
+db = fresh('r7')
+imp(db, ACTIVE, 'CCWR_Service_A.xlsx')
+expired = [svc(k, k + '01', Status='EXPIRED') for k in list(CUST)[:4]]   # samme 4 enheder med en ny status, EPSILON mangler
+p, dk, res = imp(db, expired, 'CCWR_Service_B.xlsx')
+latest, stale, gone, rows, nxt = state(db)
+check((latest, stale, gone) == (4, 1, 1), f'den nye fil er seneste eksport for alle: EPSILON markeres, ingen beskyttes ({latest}, {stale}, {gone})')
+check(len(rows) == 5 and {v[0] for v in rows.values() if v[2]} == {'EXPIRED'}, f'de 4 enheder er opdateret på samme nøgle (ingen dubletter) ({rows})')
+check(k6(dk) == 1, f'forhåndsvisningen viste EPSILON i kontrol 6 ({k6(dk)})')
 
 print('\n== R5: én samlet fil med alle statusser (som før #260)')
 db = fresh('samlet')

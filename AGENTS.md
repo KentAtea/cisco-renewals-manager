@@ -798,8 +798,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   periodereglen (fx ændret slutdato), gemmes intet, og den gamle linje bliver stående med sine værdier.
 - **Forsvundet hos Cisco (#260, ejerens beslutning 6 på #255 og svarene 10-11-2026, designspec issuecomment-6760626609):**
   (1) Flere filer: hver CCW-R-import gemmer filens statusser pr. kategori (`ccwr_imports.scope`). En gemt linje, der sidst kom fra
-  en import uden fælles statusgruppe med den nye fil (`ccwr_lines.protected_imports`; SIGNED og OVERDUE er én gruppe,
-  `STATUS_GROUPS`, review AFL-299-2), røres ikke: den tæller ikke i komplet/delvis
+  en import uden fælles statusgruppe med den nye fil, hvor den ene er en ren Signed_Overdue-fil (`ccwr_lines.protected_imports`;
+  SIGNED og OVERDUE er én gruppe, `STATUS_GROUPS`/`SPLIT_GROUP`, review AFL-299-2 og AFL-299-7 – andre filer behandles som før #260), røres ikke: den tæller ikke i komplet/delvis
   (`_partial`), markeres ikke `in_latest=0`, registreres ikke som 'gone' (`history.after`) og overskrives ikke – en række med samme
   nøgle får sin egen nøgle (`ccwr_lines.rekey_plan`; samme startdato = samme linje). Datakontrollens forhåndsvisning bruger samme
   regel. Importer fra før #260 får statusserne fra deres gemte linjer. (2) Overblikket: `renewal.gone_lines` tager hovedlinjer fra

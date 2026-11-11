@@ -536,6 +536,10 @@ def _import_scopes(c, cat, ids):
 # én udgave kun have SIGNED og i den næste kun OVERDUE – det er stadig samme eksport, og dens gamle rækker må gerne markeres.
 # Active (ACTIVE) og Signed_Overdue (SIGNED/OVERDUE) har ingen fælles gruppe og beskytter hinanden. Øvrige statusser er hver sin gruppe.
 STATUS_GROUPS = {'SIGNED': 'SIGNED/OVERDUE', 'OVERDUE': 'SIGNED/OVERDUE'}
+SPLIT_GROUP = 'SIGNED/OVERDUE'
+# Review AFL-299-7: beskyttelsen gælder KUN den kendte opdeling – Signed_Overdue-eksporten (kun SIGNED/OVERDUE) over for en anden
+# fil uden SIGNED/OVERDUE (fx Active). To filer, hvor ingen af dem er en ren Signed_Overdue-fil, behandles som før #260 (den nye
+# fil er seneste eksport for alle gemte linjer), også når deres statusser er helt forskellige.
 
 
 def status_groups(statuses):
@@ -544,11 +548,17 @@ def status_groups(statuses):
 
 def protected_imports(c, cat, file_scope):
     """Importer, hvis gemte linjer (kategorien, seneste eksport) en fil med disse statusser ikke rører: filens og importens
-    statusgrupper (STATUS_GROUPS) har intet til fælles (#260). Kun aflæsning."""
+    statusgrupper (STATUS_GROUPS) har intet til fælles, og den ene er en ren Signed_Overdue-fil (SPLIT_GROUP, review AFL-299-7).
+    Kun aflæsning."""
     mine = status_groups(file_scope)
     ids = [r[0] for r in c.execute('SELECT DISTINCT last_import_id FROM ccwr_lines WHERE category=? AND in_latest=1 '
                                    'AND last_import_id IS NOT NULL', (cat,))]
-    return sorted(i for i, sc in _import_scopes(c, cat, ids).items() if sc and not (status_groups(sc) & mine))
+    out = []
+    for i, sc in _import_scopes(c, cat, ids).items():
+        theirs = status_groups(sc)
+        if theirs and not (theirs & mine) and (theirs == {SPLIT_GROUP} or mine == {SPLIT_GROUP}):
+            out.append(i)
+    return sorted(out)
 
 
 PROT_SQL = 'last_import_id IN (SELECT value FROM json_each(?))'

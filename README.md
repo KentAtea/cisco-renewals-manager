@@ -85,8 +85,9 @@ Den bliver i Fornyelsesoverblikket som "Forsvundet hos Cisco – afklar", til te
 
 - **Service som to filer (Active + Signed_Overdue):** før kunne den sidst importerede fil markere den førstes linjer som
   forsvundet, og en SIGNED-række kunne overskrive ACTIVE-rækken med samme kontrakt og instans. Nu husker hver import filens
-  statusser. Linjer fra en fil med helt andre statusser røres ikke, uanset rækkefølgen (SIGNED og OVERDUE regnes som samme
-  eksport, også når en udgave kun har den ene). Én samlet fil virker som før.
+  statusser. En Signed_Overdue-fil (kun SIGNED/OVERDUE) og en fil uden SIGNED/OVERDUE (fx Active) rører ikke hinandens linjer,
+  uanset rækkefølgen (SIGNED og OVERDUE regnes som samme eksport, også når en udgave kun har den ene). Alle andre filer – også
+  én samlet fil – virker som før.
 - **Mærket:** orange "Forsvundet hos Cisco – afklar" i "Status på kunden" med "Sidst med i Ciscos eksport <dato>. Sæt Booket eller
   Fravalgt." Når linjen er Booket eller Fravalgt, står kun en grå linje "Forsvundet hos Cisco · sidst med <dato>". Kommer linjen
   igen i en eksport, forsvinder mærket af sig selv – status og kommentar er urørte. Kolonnen Cisco-status viser "sidst set <dato>".
