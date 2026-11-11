@@ -17,7 +17,9 @@ Import 2 (Service, komplet – 5 af 6 kunder): kun K, E på NY kontrakt 92752 (s
   Facit: Forsvundet hos Cisco = A (PYRR), B (FYRR), C2 (grænsen). Ikke: C (> 12 mdr.), D (takeover), E (efterfølger på ny kontrakt),
   F (Ciscos gyldige kobling til ny instans – samme kontrakt og kunde, start dagen efter), M (#200).
 Review AFL-299-2 fund 1: en henvisning i Ciscos felter alene fjerner ikke en forsvundet linje – flere numre (From/To), anden kunde,
-  anden kontrakt, forkert datoafstand, to nye mod samme gamle og modstridende henvisninger står som "Forsvundet hos Cisco". Kategori "Forsvundet hos Cisco" (view=gone) = 3 – alle tæller (counts=1).
+  anden kontrakt, forkert datoafstand, to nye mod samme gamle og modstridende henvisninger står som "Forsvundet hos Cisco".
+Review AFL-299-4 (gennem rebuild): en SIGNED-række, som #204 lægger under en anden linje, tæller stadig som henvisning – to nye mod
+  samme gamle = "Forsvundet hos Cisco"; når kun én peger på den, er koblingen gyldig. Kategori "Forsvundet hos Cisco" (view=gone) = 3 – alle tæller (counts=1).
   A: rule expired, B: rule active. Status i kvartalet (period_status.line_items) har A og B som åbne.
   gone = "sidst med|import" – sidst med = import 1's dato, import = import 2 (cisco_link_info -> filnavn).
 Teamet sætter Booket på A -> view=gone = 2, A har stadig gone (grå linje), A tæller som Booket.
@@ -236,6 +238,32 @@ for inst, why in (('270602', 'flere numre i "Renewed From"'), ('270603', 'anden 
                   ('270605', 'forkert datoafstand'), ('270606', 'to nye peger på samme gamle'), ('270607', 'modstridende henvisninger'),
                   ('270608', 'flere numre i "Renewed To"')):
     check(inst in gone, f'{why}: linjen står som "Forsvundet hos Cisco" ({inst} in {sorted(gone)})')
+
+print('== Review AFL-299-4: en konkurrerende henvisning, som parringen skjuler, tæller med (gennem rebuild)')
+amb = os.path.abspath('tdb/forsvundet_260_parret.db')
+for ext in ('', '-wal', '-shm'):
+    if os.path.exists(amb + ext):
+        os.remove(amb + ext)
+app.DB = Path(amb); app.init()
+DB = amb
+K900 = '927900'
+A9 = svc('270610', '2026-11-30', contract=K900)                                                     # forsvinder
+C9 = svc('270620', '2026-11-30', contract=K900)                                                     # ACTIVE på instans 200
+B9 = svc('270620', '2027-11-30', contract=K900, Status='SIGNED',
+         **{'Start Date': F(iso('2026-12-01')), 'Renewed From Instance': '270610'})                  # SIGNED på 200 – parres med C (#204)
+D9 = svc('270630', '2027-11-30', contract=K900, Status='SIGNED',
+         **{'Start Date': F(iso('2026-12-01')), 'Renewed From Instance': '270610'})                  # SIGNED på 300 – peger også på A
+KEEP9 = [svc(k + '50', '2027-06-01') for k in CUST]
+imp([A9, C9] + KEEP9, 'CCWR_Service_foer.xlsx')
+imp([C9, B9, D9] + KEEP9, 'CCWR_Service_efter.xlsx')
+R = rows()
+check(bool(R.get('270620', {}).get('cisco_next')), f'#204: B (SIGNED) er lagt under C som næste periode ({R.get("270620", {}).get("cisco_next")!r})')
+check(bool(R.get('270610', {}).get('gone')),
+      f'to nye instanser peger på A (den ene skjult af parringen) -> flertydigt: A står som "Forsvundet hos Cisco" ({sorted(k for k, v in R.items() if v["gone"])})')
+imp([C9, D9] + KEEP9, 'CCWR_Service_efter2.xlsx')
+R = rows()
+check(not R.get('270610') or not R['270610']['gone'],
+      f'kun D peger på A (samme kontrakt og kunde, start dagen efter) -> gyldig kobling: A er ikke forsvundet ({sorted(k for k, v in R.items() if v["gone"])})')
 
 print('== Datakilder (krav 5)')
 two = os.path.abspath('tdb/forsvundet_260_kilder.db')

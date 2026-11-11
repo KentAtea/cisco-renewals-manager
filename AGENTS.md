@@ -805,7 +805,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   regel. Importer fra før #260 får statusserne fra deres gemte linjer. (2) Overblikket: `renewal.gone_lines` tager hovedlinjer fra
   Service/Licenser med `in_latest=0`, hvis enhed (`history.ident`) ikke er i Ciscos seneste eksport (samme definition som Datakontrol
   kontrol 6), med slutdato fra `renewal.gone_cutoff` (12 måneder tilbage, `recon.add_months`) – også i fremtiden. Ikke: takeover,
-  Ciscos kobling til en ny instans – kun når den fælles regel godkender den (`renewal._gone_renewed` = `_renewed_pairs` på kopier)
+  Ciscos kobling til en ny instans – kun når den fælles regel godkender den (`renewal._gone_renewed` = `_renewed_pairs` på kopier
+  af HELE det levende grundlag fra før `_pair_periods`, review AFL-299-4)
   eller den er dokumenteret (`_cisco_links`); Ciscos felter alene er aldrig nok (review AFL-299-2) – og minor-linjer. Pr. enhed kun den
   seneste periode. De parres ikke (`_pair_periods`) og tæller med den fælles regel. `renewal_rows.gone` = 'sidst med|import-id';
   `VIEWS['gone']` (`GONE_OPEN_SQL`) = tæller og er ikke Booket/Fravalgt (samme regel som `statuses.classify`). Regelversion `v18`.

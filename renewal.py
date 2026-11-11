@@ -1026,6 +1026,7 @@ def _gone_renewed(gone_rows, live_rows):
     """#260 (review AFL-299-2 fund 1): de forsvundne linjer, som Cisco har fornyet til en ny instans efter den FÆLLES regel
     (_renewed_pairs, #257 del 2: entydige henvisninger uden modsigelser, samme kontrakt og kunde, ingen takeover, start dagen efter).
     En henvisning i Ciscos felter alene er ikke nok. Reglen køres på kopier af de relevante rækker – intet på linjerne ændres.
+    live_rows skal være HELE det levende grundlag fra før _pair_periods (review AFL-299-4), også rækker, der siden er skjult.
     Returnerer id'er på de forsvundne rækker (gone_rows), der er den gamle del af en godkendt kobling."""
     gi = {history._norm(r['instance']) for r in gone_rows if history._norm(r['instance'])}
     if not gi:
@@ -1041,7 +1042,9 @@ def _gone_renewed(gone_rows, live_rows):
     # alle rækker for de relevante instanser og alle rækker, der henviser til dem (til entydighedskontrollen)
     cand = [r for r in live if history._norm(r['instance']) in rel or refs(r) & rel]
     orig = list(gone_rows) + cand
-    copies = [dict(r) for r in orig]
+    # Kopierne får tilstanden fra før parringen: _pair_periods sætter cisco_next/_link_from/_linked på de levende rækker
+    copies = [dict(r) for r in gone_rows] + [{**{k: v for k, v in r.items() if k not in ('_link_from', '_linked')}, 'cisco_next': ''}
+                                             for r in cand]
     drop, sup = set(), []
     _renewed_pairs(copies, drop, sup, lambda r: str(r.get('cisco_status') or '').strip().upper() == CISCO_SIGNED)
     olds = {id(o) for o, _ in sup}
@@ -1565,7 +1568,9 @@ def _rebuild(db, force):
         # #260: en forsvundet linje, Cisco har fornyet til en ny instans (dokumenteret kobling), er ikke forsvundet
         # (review AFL-299-2 fund 1: kun en dokumenteret kobling eller en kobling, den fælles regel godkender – aldrig Ciscos felter alene)
         renewed_old = {history._norm(v) for v in links.values()}
-        renewed_ids = _gone_renewed(gone_rows, [r for r in rows if not r.get('gone')])
+        # Review AFL-299-4: hele det levende grundlag fra FØR parringen (all_rows) – også SIGNED-rækker, som _pair_periods har lagt
+        # under en anden periode – så entydighedskontrollen ser alle henvisninger.
+        renewed_ids = _gone_renewed(gone_rows, all_rows)
         out = {id(r) for r in gone_rows if history._norm(r['instance']) in renewed_old or id(r) in renewed_ids}
         if out:
             rows = [r for r in rows if id(r) not in out]
