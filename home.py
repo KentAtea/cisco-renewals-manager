@@ -89,6 +89,16 @@ def _sort_key(g):
     return (-(g['overdue'] > 0), g['first'], -g['value'])
 
 
+def _overview_has_koncern(db):
+    """#295 A3 (review AFL-303-4): har mindst én linje i det byggede Fornyelsesoverblik en koncern (card_key)? Hele tabellen
+    renewal_rows – alle regler og datoer – uafhængigt af arbejdslisten og af, hvem der er ansvarlig. Kun læsning."""
+    try:
+        with sqlite3.connect(db) as c:
+            return c.execute("SELECT 1 FROM renewal_rows WHERE COALESCE(card_key,'')<>'' LIMIT 1").fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
+
+
 def _act_grouped(base, today):
     """#295 A3 (krav 28–30, spec afsnit 11): "Kunder at tage fat i · Fornyelser" pr. koncern (den øverste debitor). Samme grundlag,
     statusvalg og sortering som før (_act); koncernens tal = summen af dens debitorer (en linje har netop én debitor – ingen
@@ -347,10 +357,12 @@ def overview(db, args, allow=None, _basis=None):
     for x in all_lines:
         x.setdefault('kind', 'service')
     lines = [x for x in all_lines if not me or x['owner'] == me]
-    # #295 A3 (review AFL-303-2 fund 3): om Min uge samles pr. koncern, afgøres af HELE overblikket (findes der kundekort), ikke af
-    # medarbejderens eget udsnit – så Mine tal og Teamets tal altid vises på samme måde, og egne linjer uden debitor står under
-    # "Uden debitor" (aldrig som Cisco-kunder i top-5). Den gamle PMC-tilstand grupperes aldrig.
-    kk_grouped = bool(use_new) and _grouped(all_lines)
+    # #295 A3 (review AFL-303-2 fund 3 og AFL-303-4): om Min uge samles pr. koncern, afgøres af HELE det aktuelle overblik – før
+    # arbejdslistens regel-/datoafgrænsning (fx linjer langt ude eller under EA) og før medarbejderfilteret – ikke af det udsnit, der
+    # tælles. Har blot én linje en koncern, står linjer uden debitor under "Uden debitor" (aldrig som Cisco-kunder i top-5) for både
+    # Mine tal og Teamets tal. Kun et overblik helt uden debitorer vises pr. kunde som før (ejerens beslutning 11-11-2026). Den gamle
+    # PMC-tilstand grupperes aldrig. Tallene ændres ikke.
+    kk_grouped = bool(use_new) and _overview_has_koncern(db)
     # v1.22.0: subscriptions i tidsvinduet tæller med i prognose, kvartaler og konkurrence (som antal – intet beløb).
     # Kortene øverst og "Kunder at tage fat i" åbner Fornyelsesoverblikket og bygger derfor kun på service og licenser.
     sub_all = []
