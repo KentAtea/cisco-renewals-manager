@@ -177,10 +177,12 @@ with sync_playwright() as p:
     pg.screenshot(path='shots/kk295a3_renewal.png', full_page=False)
     pg.click('a.nav-item[href="#customerPanel"]'); pg.wait_for_selector('#kcList .kk-item', timeout=15000); pg.wait_for_timeout(600)
     pg.click('#kcList .kk-item[data-key="10001"]'); pg.wait_for_selector('#kkH', timeout=8000); pg.wait_for_timeout(500)
-    pg.click('[data-kk-plus="10002"]'); pg.wait_for_selector('[data-kk-rn]', timeout=8000)
-    t = pg.inner_text('[data-kk-rn]')
+    if pg.get_attribute('[data-kk-plus="10002"]', 'aria-expanded') != 'true':
+        pg.click('[data-kk-plus="10002"]')
+    pg.wait_for_selector('#kkx-10002 [data-kk-rn]', timeout=8000)
+    t = pg.inner_text('#kkx-10002 [data-kk-rn]')
     check(t == 'Vis alle 3 i Fornyelsesoverblikket', f'＋ på en debitor: "Vis alle n i Fornyelsesoverblikket" ({t!r})')
-    pg.click('[data-kk-rn]'); wait_list(pg)
+    pg.click('#kkx-10002 [data-kk-rn]'); wait_list(pg)
     ids = shown(pg)
     want = {str(r['rid']) for r in ROWS.values() if r.get('deb_no') == '10002'}
     bar = pg.inner_text('#rnColFilterBar')
@@ -259,17 +261,19 @@ with sync_playwright() as p:
     check(pg.get_attribute('#debWarn', 'role') == 'note', 'Advarslen har role="note"')
     pg.evaluate("""async()=>{source=[{instance:'295001',serial:'KK01'}];await qDebCheck()}"""); pg.wait_for_timeout(200)
     check(not pg.is_visible('#debWarn'), 'Én debitor: ingen advarsel')
+    pg.evaluate("async()=>{source=[];await qDebCheck()}")   # tomt tilbud, så skiftet ikke spørger om at forlade det
     pg.click('a.nav-item[href="#createPanel"][data-qkind="ea"]'); pg.wait_for_timeout(800)
     pg.evaluate("""async()=>{source=[{instance:'295001',serial:'KK01'},{instance:'295004',serial:'KK04'}];await qDebCheck()}"""); pg.wait_for_timeout(200)
     check(not pg.is_visible('#debWarn'), 'EA-tilbud: ingen advarsel')
 
     print('8) 375 px')
     m = page(375, 800)
-    m.goto(B + '/#homePanel'); m.wait_for_selector('#homeCustomers .home-kon', timeout=20000); m.wait_for_timeout(600)
+    m.goto(B + '/#homePanel'); m.wait_for_selector('#homeCustomers .home-kon', state='attached', timeout=20000); m.wait_for_timeout(600)
     check(no_hscroll(m), 'Min uge: ingen vandret rulning')
     bb = m.eval_on_selector('#homeCustomers [data-act-exp="10001"]', 'e=>{const r=e.getBoundingClientRect();return [r.width,r.height]}')
     check(bb[0] >= 44 and bb[1] >= 44, f'＋ er mindst 44 px ({bb})')
-    m.goto(B + '/#renewalPanel'); m.wait_for_selector('#rnRows tr[data-rid]', timeout=20000); m.wait_for_timeout(800)
+    m = page(375, 800)   # ny side: et skift af kun #-delen åbner ikke en anden side
+    m.goto(B + '/#renewalPanel'); m.wait_for_selector('#rnRows tr[data-rid]', state='attached', timeout=20000); m.wait_for_timeout(800)
     check(no_hscroll(m), 'Fornyelsesoverblikket: ingen vandret rulning på siden')
     m.screenshot(path='shots/kk295a3_375.png', full_page=False)
     br.close()
