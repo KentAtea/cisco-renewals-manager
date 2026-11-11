@@ -1,0 +1,287 @@
+"""#292: CCW-R-forhåndsvisningen må ikke låse databasen. Kun opdigtede data (TESTKUNDE …).
+
+Kør fra repo-roden:
+  python tests/laast_db_292_test.py                 standard: fil med 8.000 linjer (ca. 1 minut)
+  python tests/laast_db_292_test.py 800000          teamets størrelse (tager længere tid – testfilen skrives først)
+  python tests/laast_db_292_test.py 800000 --speeddb 800000
+                                                    som ovenfor, men mod en database med 800.000 gemte Cisco-linjer
+                                                    (tests/ccwr_speed_data.py – samme data som ccwr_speed_test.py 800000)
+Kontrollerer:
+ 1) kort lås: en anden, der gemmer (som status, kolonnevalg, login-hændelser), venter højst kort under hele forhåndsvisningen
+ 2) Annullér rydder i små bidder (kort lås)
+ 3) kun én forhåndsvisning ad gangen – en ny afvises med en dansk besked, mens browseren bag den første venter
+ 4) en opgivet forhåndsvisning stopper på serveren, og det, den nåede at skrive, fjernes
+ 5) en ny forhåndsvisning overtager, når den forrige er opgivet (ny fil i samme fane)
+ 6) de lange aflæsninger afbrydes, når forhåndsvisningen er opgivet
+ 7) fejl i filen frigiver pladsen og efterlader intet i mellemlageret
+ 8) resultatet og importen er som før
+ 9) "database is locked" oversættes til en dansk besked
+"""
+import os, sys, io, time, json, sqlite3, threading, argparse, shutil
+sys.path.insert(0, os.path.abspath('.'))
+sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
+import openpyxl, xlsxwriter
+import ccwr_lines, datakontrol
+
+ap = argparse.ArgumentParser()
+ap.add_argument('n', nargs='?', type=int, default=8000)
+ap.add_argument('--speeddb', type=int, default=0)
+ap.add_argument('--limit', type=float, default=3.0, help='længste tilladte ventetid for en anden skrivning (sek.)')
+a = ap.parse_args()
+N = a.n
+fails = []
+def check(ok, msg): print(('  OK   ' if ok else '  FEJL ') + msg, flush=True); fails.append(msg) if not ok else None
+
+os.makedirs('tdb', exist_ok=True)
+db = os.path.abspath('tdb/laast_db_292.db')
+for x in (db, db + '-wal', db + '-shm', db + '-journal'):
+    if os.path.exists(x): os.remove(x)
+if a.speeddb:
+    import ccwr_speed_data
+    sys.path.insert(0, os.path.abspath('tests'))
+    t = time.time(); ccwr_speed_data.build(db, a.speeddb); print(f'     database med {a.speeddb:,}'.replace(',', '.') + f' gemte Cisco-linjer bygget på {time.time() - t:.0f} s')
+ccwr_lines.setup(db)
+with sqlite3.connect(db) as c:   # som programmet (app.db_wal): læsning og skrivning blokerer ikke hinanden
+    c.execute('PRAGMA journal_mode=WAL')
+    c.execute('CREATE TABLE IF NOT EXISTS gem_292 (id INTEGER PRIMARY KEY, status TEXT, t REAL)')
+
+HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_ccwr_services.xlsx', read_only=True).active.iter_rows(values_only=True)
+                       if r and 'Product /Offer Name' in r) if h]
+
+KEYCOLS = {'Product /Offer Name', 'Subscription ID/Contract Number', 'Status', 'End Date', 'Start Date', 'PAK/Serial Number', 'Instance Number',
+           'Service SKU', 'Service Level/Offer Type', 'End Customer ID', 'End Customer GU', 'End Customer Name', 'Item Type', 'Major/Minor',
+           'Quantity', 'Renewed From Instance', 'Renewed To Instance', 'Potential Takeover', 'Parent Instance Number', 'Parent Serial Number',
+           'Line Cancelled', 'Termination Date'}
+# Alle Ciscos øvrige kolonner udfyldt med opdigtede værdier – samme bredde som en Custom Report med alle kolonner
+FILL = [h for h in HDR if h not in KEYCOLS and 'Date' not in h]
+
+def line(i, **kw):
+    d = {h: 'TESTVÆRDI %d' % (i % 997) for h in FILL}
+    d.update({'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': str(90_000_000 + i // 40), 'Status': 'ACTIVE',
+         'End Date': '15-Jun-2027', 'Start Date': '16-Jun-2026', 'PAK/Serial Number': 'FOCX%08d' % i, 'Instance Number': str(10_000_000 + i),
+         'Service SKU': 'CON-SNT-C9300', 'Service Level/Offer Type': 'SNT', 'End Customer ID': str(1000 + i % 700),
+         'End Customer GU': str(500 + i % 200), 'End Customer Name': 'TESTKUNDE %d A/S' % (i % 700), 'Item Type': 'CHASSIS',
+         'Major/Minor': 'Major', 'Quantity': '1'})
+    d.update(kw)
+    return d
+
+def xlsx(rows, path=None):
+    target = path or io.BytesIO()
+    wb = xlsxwriter.Workbook(target, {'constant_memory': True, 'in_memory': path is None})
+    if path:
+        wb.use_zip64()   # en meget stor fil (som teamets eksport) fylder over 4 GB uden komprimering
+    ws = wb.add_worksheet('LineDetails')
+    ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', '20-Oct-2026']); ws.write_row(4, 0, HDR)
+    for n, r in enumerate(rows):
+        ws.write_row(5 + n, 0, [r.get(h, '') for h in HDR])
+    wb.close()
+    return path if path else target.getvalue()
+
+def q(sql, *args):
+    with sqlite3.connect(db) as c:
+        return c.execute(sql, args).fetchall()
+
+def stage_tokens():
+    return dict(q('SELECT token,COUNT(*) FROM ccwr_stage GROUP BY token'))
+
+class Saver:
+    """En anden, der gemmer imens (som en status, et kolonnevalg eller en login-hændelse): én lille skrivning hvert 50. ms
+    med programmets ventetid (30 sek.). Måler den længste ventetid og fejl som "database is locked"."""
+    def __init__(self):
+        self.stop = threading.Event(); self.waits = []; self.errors = []
+        self.t = threading.Thread(target=self.run, daemon=True)
+    def run(self):
+        c = sqlite3.connect(db, timeout=30)
+        while not self.stop.is_set():
+            t0 = time.monotonic()
+            try:
+                with c:
+                    c.execute('INSERT INTO gem_292(status,t) VALUES(?,?)', ('I gang', time.time()))
+            except sqlite3.Error as e:
+                self.errors.append(str(e))
+            self.waits.append(time.monotonic() - t0)
+            time.sleep(0.05)
+        c.close()
+    def __enter__(self): self.t.start(); return self
+    def __exit__(self, *exc): self.stop.set(); self.t.join()
+    @property
+    def worst(self): return max(self.waits or [0])
+
+class Run(threading.Thread):
+    """En forhåndsvisning i sin egen tråd (som en forespørgsel i programmet) med sin egen "browser" (alive)."""
+    def __init__(self, blob, name, alive=True, wait=None):
+        super().__init__(daemon=True)
+        self.blob, self.name, self.alive, self.wait = blob, name, alive, wait
+        self.result = self.error = None; self.started = threading.Event(); self.t = None
+    def run(self):
+        t0 = time.monotonic()
+        try:
+            with ccwr_lines.preview_slot(self.name, lambda: self.alive, self.wait) as slot:
+                self.started.set()
+                self.result = ccwr_lines.preview(db, self.blob, self.name, slot=slot)
+                self.result['datakontrol'] = datakontrol.preview(db, self.result['token'], slot=slot)
+        except BaseException as e:
+            self.error = e
+        finally:
+            self.started.set(); self.t = time.monotonic() - t0
+
+def wait_rows(minimum, timeout=120):
+    end = time.time() + timeout
+    while time.time() < end:
+        if sum(stage_tokens().values()) >= minimum:
+            return True
+        time.sleep(0.05)
+    return False
+
+big = os.path.abspath(f'tdb/laast_db_292_{N}.xlsx')
+t = time.time(); xlsx((line(i) for i in range(N)), big)
+print(f'     testfil: {N:,}'.replace(',', '.') + f' linjer, {os.path.getsize(big) / 1e6:.0f} MB, skrevet på {time.time() - t:.0f} s')
+# Afsnit 2–4 og 6 behøver kun en forhåndsvisning, der tager nogle sekunder – ved en stor kørsel bruges en mindre fil dér
+M = min(N, 8000)
+mid = big if M == N else os.path.abspath(f'tdb/laast_db_292_{M}.xlsx')
+if mid != big:
+    xlsx((line(i) for i in range(M)), mid)
+
+# ------------------------------------------------------------------ 1) kort lås
+print('1) Kort lås – en anden gemmer hvert 50. ms under hele forhåndsvisningen:')
+with Saver() as s:
+    time.sleep(0.2)
+    t = time.time(); r = Run(big, 'stor.xlsx'); r.start(); r.join(); tp = time.time() - t
+check(r.error is None and r.result and r.result['rows'] == N, f'Forhåndsvisningen lykkes: {N} linjer ({tp:.1f} s)' + (f' – {r.error!r}' if r.error else ''))
+check(not s.errors, 'Ingen fejl hos den, der gemmer imens (ingen "database is locked")' + (f': {s.errors[:2]}' if s.errors else ''))
+check(len(s.waits) > 10 and s.worst < a.limit, f'Længste ventetid for en anden skrivning: {s.worst:.2f} s (grænse {a.limit} s, {len(s.waits)} skrivninger)')
+check(stage_tokens() == {r.result['token']: N}, 'Mellemlageret har præcis forhåndsvisningens linjer')
+tok1 = r.result['token']
+
+# ------------------------------------------------------------------ 2) Annullér i små bidder
+print('2) Annullér rydder i små bidder (kort lås):')
+with Saver() as s:
+    time.sleep(0.2); t = time.time(); ccwr_lines.cancel(db, tok1); tc = time.time() - t; time.sleep(0.2)
+check(stage_tokens() == {}, f'Mellemlageret er tomt efter Annullér ({tc:.1f} s)')
+check(not s.errors and s.worst < a.limit, f'Længste ventetid for en anden skrivning under Annullér: {s.worst:.2f} s')
+
+
+# ------------------------------------------------------------------ 3) én ad gangen
+print('3) Kun én forhåndsvisning ad gangen:')
+A = Run(mid, 'første.xlsx'); A.start(); A.started.wait(); wait_rows(ccwr_lines.STAGE_BATCH)
+check(ccwr_lines.running() and ccwr_lines.running()['filename'] == 'første.xlsx', 'Den igangværende kan ses (filnavn og starttid)')
+t = time.monotonic()
+try:
+    with ccwr_lines.preview_slot('anden.xlsx', lambda: True):
+        busy = None
+except ccwr_lines.Busy as e:
+    busy = str(e)
+check(busy and busy.startswith('En anden forhåndsvisning af en CCW-R-fil er i gang (startet kl. ') and 'Vent' in busy and 'annullér' in busy
+      and 'Intet er ændret' in busy and 'locked' not in busy, f'En ny afvises med en dansk besked: "{busy}"')
+check(time.monotonic() - t < 1.5, 'Afvisningen kommer med det samme (venter ikke på den første)')
+try:
+    ccwr_lines.preview(db, mid, 'uden-plads.xlsx'); busy2 = None
+except ccwr_lines.Busy as e:
+    busy2 = str(e)
+check(busy2 and busy2.startswith('En anden forhåndsvisning'), 'Også et direkte kald uden plads afvises')
+check(isinstance(ccwr_lines.Busy('x'), ValueError), 'Afvisningen er en almindelig brugerbesked (ValueError) – ingen teknisk fejl')
+A.join()
+check(A.error is None and A.result['rows'] == M, 'Den første fortsætter uforstyrret og bliver færdig')
+check(stage_tokens() == {A.result['token']: M}, 'Mellemlageret har kun den første (afviste har intet skrevet; ældre forhåndsvisning fjernet)')
+check(ccwr_lines.running() is None, 'Pladsen er fri bagefter')
+
+# ------------------------------------------------------------------ 4) opgivet forhåndsvisning stopper
+print('4) En opgivet forhåndsvisning (annulleret eller browseren lukket) stopper på serveren:')
+with Saver() as s:
+    A = Run(mid, 'opgivet.xlsx'); A.start(); A.started.wait(); wait_rows(ccwr_lines.STAGE_BATCH)
+    t = time.monotonic(); A.alive = False; A.join(30); stop_s = time.monotonic() - t
+check(not A.is_alive() and isinstance(A.error, ccwr_lines.Stopped), f'Den stopper ({stop_s:.2f} s efter, at browseren opgav)')
+check(stop_s < 3, 'Den stopper hurtigt (under 3 s)')
+check(stage_tokens() == {}, 'Det, den nåede at skrive, er fjernet fra mellemlageret')
+check(not s.errors and s.worst < a.limit, f'Ingen låsefejl imens (længste ventetid {s.worst:.2f} s)')
+check(ccwr_lines.running() is None, 'Pladsen er fri')
+
+# ------------------------------------------------------------------ 5) ny fil i samme fane overtager
+print('5) En ny forhåndsvisning overtager, når den forrige er opgivet:')
+A = Run(mid, 'gammel.xlsx'); A.start(); A.started.wait(); wait_rows(ccwr_lines.STAGE_BATCH)
+A.alive = False   # browseren afbryder den gamle (ny fil valgt) …
+B = Run(mid, 'ny.xlsx'); B.start(); B.join(); A.join()   # … og sender den nye med det samme
+check(isinstance(A.error, ccwr_lines.Stopped), 'Den gamle stopper')
+check(B.error is None and B.result and B.result['rows'] == M, 'Den nye venter kort og lykkes' + (f' – {B.error!r}' if B.error else ''))
+check(stage_tokens() == {B.result['token']: M}, 'Mellemlageret har kun den nye')
+A = Run(mid, 'gammel2.xlsx'); A.start(); A.started.wait(); wait_rows(ccwr_lines.STAGE_BATCH)
+A.alive = False
+try:
+    with ccwr_lines.preview_slot('for-tidlig.xlsx', lambda: True, wait=0):
+        msg = None
+except ccwr_lines.Busy as e:
+    msg = str(e)
+A.join()
+check(msg == ccwr_lines.STOPPING_TEXT, f'Når den gamle ikke er nået at stoppe inden for ventetiden: "{msg}"')
+
+# ------------------------------------------------------------------ 6) lange aflæsninger afbrydes
+print('6) De lange aflæsninger afbrydes, når forhåndsvisningen er opgivet:')
+slot = {'stop': threading.Event(), 'alive': lambda: False, 'asked': 0}
+c = sqlite3.connect(db); ccwr_lines.watch(c, slot); t = time.monotonic()
+try:
+    c.execute('WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<50000000) SELECT COUNT(*) FROM n').fetchone(); err = None
+except sqlite3.OperationalError as e:
+    err = str(e)
+c.close()
+check(err == 'interrupted' and time.monotonic() - t < 2, f'En lang forespørgsel afbrydes ({err})')
+slot = {'stop': threading.Event(), 'alive': lambda: True, 'asked': 0}
+c = sqlite3.connect(db); ccwr_lines.watch(c, slot)
+n = c.execute('WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<300000) SELECT COUNT(*) FROM n').fetchone()[0]; c.close()
+check(n == 300000, 'Mens browseren venter, kører den færdig')
+calls = []
+slot = {'stop': threading.Event(), 'alive': lambda: calls.append(1) or True, 'asked': 0}
+for _ in range(2000):
+    ccwr_lines.check(slot)
+check(len(calls) <= 2, f'Browseren spørges højst hvert {ccwr_lines.ALIVE_SECONDS} sekund ({len(calls)} gange ved 2.000 kontroller)')
+slot = {'stop': threading.Event(), 'alive': lambda: 1 / 0, 'asked': 0}
+check(ccwr_lines.abandoned(slot) and slot['stop'].is_set(), 'En fejl i spørgsmålet til browseren tæller som "opgivet"')
+check(not ccwr_lines.abandoned(None) and ccwr_lines.check(None) is None, 'Uden plads (fx et direkte kald) stoppes intet')
+
+# ------------------------------------------------------------------ 7) fejl i filen
+print('7) Fejl i filen frigiver pladsen og efterlader intet:')
+small = xlsx(line(i) for i in range(30))
+bad_hdr = io.BytesIO(); wb = xlsxwriter.Workbook(bad_hdr, {'in_memory': True}); ws = wb.add_worksheet('LineDetails'); ws.write_row(0, 0, ['Noget', 'Andet']); ws.write_row(1, 0, ['a', 'b']); wb.close()
+empty = xlsx([])
+saved = ccwr_lines.MAX_ROWS
+for label, blob, cap, want in (('ukendt format', bad_hdr.getvalue(), None, 'Ukendt CCW-R-format'), ('ingen linjer', empty, None, 'Ingen linjer'),
+                               ('for mange linjer (efter flere skrivninger)', mid, ccwr_lines.STAGE_BATCH * 2 + 7, 'for mange rækker')):
+    if cap: ccwr_lines.MAX_ROWS = cap
+    try:
+        ccwr_lines.preview(db, blob, 'fejl.xlsx'); err = ''
+    except ValueError as e:
+        err = str(e)
+    finally:
+        ccwr_lines.MAX_ROWS = saved
+    check(want in err and stage_tokens() == {} and ccwr_lines.running() is None, f'{label}: "{err[:60]}" – intet i mellemlageret, pladsen fri')
+p = ccwr_lines.preview(db, small, 'efter-fejl.xlsx')
+check(p['rows'] == 30, 'En ny forhåndsvisning virker bagefter')
+
+# ------------------------------------------------------------------ 8) resultat og import som før
+print('8) Resultat og import er som før:')
+p = ccwr_lines.preview(db, big, 'import.xlsx')
+check(p['rows'] == N and p['counts']['service'] == N and p['statuses'] == {'ACTIVE': N} and p['suggested'] == 'service',
+      'Forhåndsvisningens tal: linjer, kategori, status, forslag')
+check(set(p) >= {'token', 'partial', 'minor_no_sku', 'coverage', 'diagnostics', 'missing_columns', 'report_date'}, 'Alle felter i svaret')
+before = q("SELECT COUNT(*) FROM ccwr_lines WHERE category='service' AND in_latest=1")[0][0]
+res = ccwr_lines.confirm(db, p['token'], 'import.xlsx', p['report_date'], 'service')
+n_latest = q("SELECT COUNT(*) FROM ccwr_lines WHERE category='service' AND in_latest=1 AND last_import_id=?", res['import_id'])[0][0]
+check(res['rows'] == N and n_latest == N, f'Importen af forhåndsvisningen giver alle {N} linjer')
+check(stage_tokens() == {}, 'Mellemlageret er tomt efter importen')
+if N == M:   # (ved en stor kørsel springes denne over – den tager lige så lang tid som den første)
+    p2 = ccwr_lines.preview(db, big, 'igen.xlsx')
+    check(p2['partial'] == {} and p2['rows'] == N, 'Samme fil igen: komplet fil (som før)')
+    ccwr_lines.cancel(db, p2['token'])
+
+# ------------------------------------------------------------------ 9) "database is locked" på dansk
+print('9) "database is locked" vises aldrig rå:')
+import app
+check(app.db_busy(sqlite3.OperationalError('database is locked')) and app.db_busy(sqlite3.OperationalError('database table is locked'))
+      and not app.db_busy(sqlite3.OperationalError('no such table: x')) and not app.db_busy(ValueError('database is locked')),
+      'Genkender en optaget database (kun sqlite-fejlen)')
+check('locked' not in app.DB_BUSY_TEXT and 'Intet er gemt' in app.DB_BUSY_TEXT and 'prøv igen' in app.DB_BUSY_TEXT, f'Beskeden: "{app.DB_BUSY_TEXT}"')
+src = open('app.py', encoding='utf-8').read()
+check("if db_busy(e):self.respond(503,{'error':DB_BUSY_TEXT,'busy':True})" in src, 'Serverens fælles fejlbehandling bruger beskeden (503)')
+
+print()
+print('ALLE TESTS BESTÅET' if not fails else f'{len(fails)} FEJL')
+sys.exit(1 if fails else 0)

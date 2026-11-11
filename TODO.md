@@ -32,6 +32,21 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## CCW-R-forhåndsvisningen låser ikke databasen – #292 (ejerens godkendelse 11-11-2026, v1.59.1)
+
+- **Besluttet (de 5 acceptkriterier):** kort lås under forhåndsvisningen, kun én forhåndsvisning ad gangen med en dansk besked,
+  en opgivet forhåndsvisning stopper på serveren, "database is locked" vises aldrig rå, og testene (to samtidige, gem af status
+  imens, stor fil).
+- **Bygget sådan (v1.59.1):** mellemlageret skrives i bidder à 2.000 rækker (én kort skrivning pr. bid) og ryddes i bidder;
+  en ny forhåndsvisning afvises (409), mens browseren bag den igangværende venter – er den browser væk, stopper den gamle, og den
+  nye venter højst 20 sekunder; serveren ser, at browseren har opgivet, ved at forbindelsen er lukket; en låst database giver
+  en dansk besked (503).
+- **Ikke med (hører til #29):** den generelle importlås, "Ændret af en anden" og selve importen (Bekræft), som stadig er én
+  lang skrivning ved en stor fil. Heller ikke aktivitetslog (#287) og kvitteringstekst (#294).
+- **Til #29:** en efterladt forhåndsvisning (hverken bekræftet eller annulleret) fjernes stadig i én skrivning, når den næste
+  starter (ca. 3 sek. ved 800.000 rækker). I bidder kræver det, at Bekræft og forhåndsvisning ikke kan køre samtidig (importlåsen).
+- **Ikke bygget:** en knap "Annullér" mens filen læses (kræver design først). Annullering sker ved at lukke fanen eller vælge en ny fil.
+
 ## Ciscos egen kobling til en ny instans – #257 del 2 (ejerens beslutning 3 på #253 og svaret 09-11-2026)
 
 - **Beslutninger:** beslutning 3 (#253 issuecomment-6672009867), AFL-I253-6 afsnit 1–3, svaret på afsnit 7 (#257

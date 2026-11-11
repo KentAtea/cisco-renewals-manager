@@ -31,7 +31,7 @@ only added/updated, never flagged – other customers and lines are left untouch
 import activity
 import colfilter
 import history
-import sqlite3, zipfile, io, re, json, datetime, posixpath, uuid, os, threading
+import sqlite3, zipfile, io, re, json, datetime, posixpath, uuid, os, threading, time, contextlib, logging
 import xml.etree.ElementTree as ET
 
 NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
@@ -407,9 +407,152 @@ def _line_key(row, category, seen):
     return base if seen[base] == 1 else f'{base}#{seen[base]}'
 
 
-def preview(db, blob, filename):
-    """Parse into staging. Existing data is untouched until confirm()."""
+# #292: forhåndsvisningen af en stor fil må ikke låse databasen. Tre regler (ejerens krav 11-11-2026):
+# 1) Rækkerne skrives i mellemlageret i små, korte skrivninger (STAGE_BATCH rækker pr. transaktion) – andre, der gemmer imens
+#    (status, kolonnevalg, login-hændelser …), venter højst på én skrivning. Mellemlageret ryddes i små bidder (_drop_stage).
+# 2) Kun én forhåndsvisning ad gangen (preview_slot). En ny afvises med en dansk besked (Busy), mens browseren bag den
+#    igangværende stadig venter. Er den browser væk (annulleret, ny fil i samme fane, fanen lukket), stopper den gamle, og den
+#    nye venter højst PREVIEW_WAIT sekunder på det.
+# 3) En opgivet forhåndsvisning stopper på serveren (Stopped): den, der kalder, giver en funktion, der svarer, om browseren
+#    stadig venter (alive). Den kontrolleres for hver ALIVE_EVERY rækker og under de lange aflæsninger (watch). Det, den
+#    nåede at skrive, fjernes igen. Data ændres aldrig af en forhåndsvisning.
+STAGE_BATCH = 2000
+DROP_BATCH = 5000
+ALIVE_EVERY = 500
+ALIVE_SECONDS = 0.5
+PREVIEW_WAIT = 20
+BUSY_TEXT = ('En anden forhåndsvisning af en CCW-R-fil er i gang (startet kl. {kl}). Vent, til den er færdig, og prøv igen – eller '
+             'annullér den ved at lukke den fane eller det vindue, hvor den kører. Intet er ændret.')
+STOPPING_TEXT = 'Den forrige forhåndsvisning af en CCW-R-fil er ved at stoppe. Vent et øjeblik, og prøv igen. Intet er ændret.'
+
+
+class Busy(ValueError):
+    """En anden forhåndsvisning er i gang (#292). Beskeden er til brugeren."""
+
+
+class Stopped(Exception):
+    """Forhåndsvisningen er opgivet af browseren og stoppet på serveren (#292)."""
+
+
+_slot_lock = threading.Lock()
+_slot = None
+
+
+def _gone(slot):
+    """Er forhåndsvisningen opgivet? (stop er sat, eller browseren venter ikke længere). Browseren spørges højst hvert
+    ALIVE_SECONDS sekund. En fejl i spørgsmålet tælles som "væk"."""
+    if slot is None:
+        return False
+    if slot['stop'].is_set():
+        return True
+    alive = slot.get('alive')
+    if alive is None:
+        return False
+    now = time.monotonic()
+    if now - slot.get('asked', 0) < ALIVE_SECONDS:
+        return False
+    slot['asked'] = now
+    try:
+        ok = bool(alive())
+    except Exception:
+        ok = False
+    if not ok:
+        slot['stop'].set()
+    return not ok
+
+
+def check(slot):
+    """Stop forhåndsvisningen, hvis den er opgivet (#292)."""
+    if _gone(slot):
+        raise Stopped()
+
+
+def abandoned(slot):
+    """Er forhåndsvisningen opgivet? Spørger browseren nu (#292)."""
+    if slot is None:
+        return False
+    slot['asked'] = 0
+    return _gone(slot)
+
+
+def watch(c, slot):
+    """Afbryd en lang aflæsning på forbindelsen, når forhåndsvisningen er opgivet (#292). sqlite giver så 'interrupted'."""
+    if slot is not None:
+        c.set_progress_handler(lambda: 1 if _gone(slot) else 0, 20000)
+
+
+def running():
+    """Den igangværende forhåndsvisning (startet, filnavn) eller None. Kun til visning og test."""
+    with _slot_lock:
+        cur = _slot
+    return None if cur is None else {'started': cur['started'].isoformat(timespec='seconds'), 'filename': cur['filename']}
+
+
+@contextlib.contextmanager
+def preview_slot(filename='', alive=None, wait=None):
+    """Pladsen til den ene forhåndsvisning (#292). alive() svarer, om browseren stadig venter (None = ukendt, regnes som ja).
+    Optaget: venter, hvis den igangværende er opgivet (højst wait sekunder), ellers Busy med det samme."""
+    global _slot
+    wait = PREVIEW_WAIT if wait is None else wait
+    deadline = time.monotonic() + wait
+    me = {'started': datetime.datetime.now(), 'filename': str(filename or '')[:160], 'alive': alive,
+          'stop': threading.Event(), 'done': threading.Event(), 'asked': 0}
+    while True:
+        with _slot_lock:
+            cur = _slot
+            if cur is None:
+                _slot = me
+                break
+        cur['asked'] = 0   # spørg browseren nu – ikke kun hvert halve sekund
+        if not _gone(cur):
+            raise Busy(BUSY_TEXT.format(kl=cur['started'].strftime('%H:%M')))
+        if time.monotonic() >= deadline:
+            raise Busy(STOPPING_TEXT)
+        cur['done'].wait(0.1)
+    try:
+        yield me
+    finally:
+        with _slot_lock:
+            if _slot is me:
+                _slot = None
+        me['done'].set()
+
+
+def _drop_stage(db, token, slot=None):
+    """Fjern én forhåndsvisnings rækker fra mellemlageret i små bidder (#292) – låsen holdes kun kort ad gangen."""
+    c = sqlite3.connect(db)
+    try:
+        while True:
+            with c:
+                n = c.execute('DELETE FROM ccwr_stage WHERE rowid IN (SELECT rowid FROM ccwr_stage WHERE token=? LIMIT ?)',
+                              (str(token), DROP_BATCH)).rowcount
+            if n < DROP_BATCH:
+                break
+    finally:
+        c.close()
+
+
+def preview(db, blob, filename, slot=None):
+    """Parse into staging. Existing data is untouched until confirm().
+    #292: kun én ad gangen (preview_slot) – uden slot tages pladsen her (uden kontrol af en browser)."""
+    if slot is None:
+        with preview_slot(filename) as own:
+            return preview(db, blob, filename, own)
     token = uuid.uuid4().hex
+    try:
+        return _preview(db, blob, filename, slot, token)
+    except BaseException as exc:
+        stopped = isinstance(exc, Stopped) or (isinstance(exc, sqlite3.OperationalError) and slot['stop'].is_set())
+        try:
+            _drop_stage(db, token)
+        except sqlite3.Error as e2:   # ryddes ved næste forhåndsvisning (den tømmer mellemlageret)
+            logging.warning('Mellemlageret for en stoppet CCW-R-forhåndsvisning kunne ikke ryddes nu: %s', e2)
+        if stopped and not isinstance(exc, Stopped):
+            raise Stopped() from exc
+        raise
+
+
+def _preview(db, blob, filename, slot, token):
     header = None
     meta = {}
     counts = {k: 0 for k in CATEGORIES}
@@ -421,9 +564,16 @@ def preview(db, blob, filename):
     total = 0
     stage_cols = ['token', 'line_key', 'category'] + COLS + ['raw']
     sql = f'INSERT INTO ccwr_stage({",".join(stage_cols)}) VALUES({",".join("?" for _ in stage_cols)})'
-    with sqlite3.connect(db) as c:
-        c.execute('DELETE FROM ccwr_stage')  # only one pending preview at a time
-        for rowno, values in _rows(blob):
+    c = sqlite3.connect(db)
+    try:
+        watch(c, slot)
+        # #292: kun én forhåndsvisning ad gangen – en tidligere, der aldrig blev bekræftet eller annulleret, fjernes i ÉN skrivning
+        # (som før): så kan en samtidig Bekræft af den ældre aldrig se et halvt mellemlager. At gøre det i bidder kræver importlåsen (#29).
+        with c:
+            c.execute('DELETE FROM ccwr_stage')
+        for n_read, (rowno, values) in enumerate(_rows(blob), 1):
+            if n_read % ALIVE_EVERY == 0:
+                check(slot)
             if header is None:
                 labels = {v.strip(): k for k, v in values.items()}
                 if all(r in labels for r in REQUIRED):
@@ -462,20 +612,27 @@ def preview(db, blob, filename):
                 diag[d] = diag.get(d, 0) + 1
             key = _line_key(row, cat, seen)
             batch.append((token, key, cat, *[row[k] for k in COLS], json.dumps(raw, ensure_ascii=False)))
-            if len(batch) >= 5000:
-                c.executemany(sql, batch)
+            if len(batch) >= STAGE_BATCH:
+                check(slot)
+                with c:   # #292: én kort skrivning pr. bid – andre, der gemmer imens, venter højst på den
+                    c.executemany(sql, batch)
                 batch = []
         if header is None:
             raise ValueError('Ukendt CCW-R-format: kolonnerne "Product /Offer Name" og "Subscription ID/Contract Number" blev ikke fundet. Brug CCW-R → Assets → Export → Custom Report.')
         if batch:
-            c.executemany(sql, batch)
-        if not total:
-            c.execute('DELETE FROM ccwr_stage WHERE token=?', (token,))
+            check(slot)
+            with c:
+                c.executemany(sql, batch)
+        if not total:   # mellemlageret ryddes af preview()
             raise ValueError('Ingen linjer fundet i filen')
-    with sqlite3.connect(db) as c:
+        check(slot)
+        # Kun aflæsning herfra – ingen skrivelås. watch() afbryder de lange forespørgsler, hvis browseren opgiver.
         partial = _partial(c, token)
         delete, protected = minor_plan(c)
         cover = coverage(c, token)   # #260
+        check(slot)
+    finally:
+        c.close()
     # #200: hvad en bekræftelse gør med minor-linjer uden Service SKU – pr. valg af Line Category. Intet er ændret endnu.
     minor = {'skip': {'auto': null_auto, 'service': null_service, 'license': 0, 'subscription': 0},
              'applies': {'auto': counts['service'] > 0, 'service': total > counts['uncovered'], 'license': False, 'subscription': False},
@@ -735,8 +892,7 @@ def coverage(c, token):
 
 
 def cancel(db, token):
-    with sqlite3.connect(db) as c:
-        c.execute('DELETE FROM ccwr_stage WHERE token=?', (str(token),))
+    _drop_stage(db, token)   # #292: i små bidder – låsen holdes kun kort ad gangen
     return {'ok': True}
 
 

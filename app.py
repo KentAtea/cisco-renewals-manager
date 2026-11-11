@@ -38,7 +38,7 @@ import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import flere_ansvarlige   # #235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige, kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.59.0'
+VERSION='1.59.1'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -51,6 +51,12 @@ def _connect_wait(*args, **kwargs):
  kwargs.setdefault('timeout', 30)
  return _sqlite_connect(*args, **kwargs)
 sqlite3.connect = _connect_wait
+# #292: "database is locked" vises aldrig rå. Venter en skrivning forgæves (30 sek.) på en anden, får brugeren denne besked.
+DB_BUSY_TEXT='Programmet er optaget af en anden handling, der gemmer i databasen (fx import af en stor fil). Intet er gemt. Vent et øjeblik, og prøv igen.'
+def db_busy(exc):
+ """#292: er fejlen, at databasen er optaget (låst) af en anden skrivning?"""
+ if not isinstance(exc,sqlite3.OperationalError):return False
+ m=str(exc).lower();return 'locked' in m or 'busy' in m
 
 def db_wal(db):
  """v1.21.3: WAL – søgninger (læsning) og gem (skrivning) blokerer ikke hinanden. Indstillingen gemmes i databasefilen."""
@@ -1234,6 +1240,15 @@ class Handler(BaseHTTPRequestHandler):
   # (passer aldrig). "Alle" sammenligner det for hver bid og henter listen forfra, hvis databasen er ændret imellem.
   if self._rev0 is not None:r=data_rev();self.send_header('X-CRM-Rev',str(self._rev0) if r==self._rev0 else 'x')
   self.end_headers();self.wfile.write(b)
+ def client_alive(self):
+  """#292: venter browseren stadig på svaret? Når hele forespørgslen er læst, sender browseren intet, før svaret kommer –
+  kan forbindelsen læses, og giver den ingen data, er den lukket (annulleret, ny fil, fanen lukket)."""
+  import select,socket
+  try:
+   r,_,_=select.select([self.connection],[],[],0)
+   if not r:return True
+   return bool(self.connection.recv(1,socket.MSG_PEEK))
+  except (OSError,ValueError):return False
  def guard(self,need_token):
   """Reject requests that do not come from the program's own page (v1.11.6)."""
   host=(self.headers.get('Host') or '').strip().lower()
@@ -1254,7 +1269,7 @@ class Handler(BaseHTTPRequestHandler):
   try:self._get()
   except Exception as exc:
    log_failure(urlparse(self.path).path,exc)
-   try:self.respond(500,{'error':'Der opstod en fejl. Detaljer er skrevet i Systemloggen.'})
+   try:self.respond(503,{'error':DB_BUSY_TEXT,'busy':True}) if db_busy(exc) else self.respond(500,{'error':'Der opstod en fejl. Detaljer er skrevet i Systemloggen.'})
    except Exception:pass
  def _get(self):
   p=urlparse(self.path).path
@@ -1700,7 +1715,7 @@ class Handler(BaseHTTPRequestHandler):
    except Exception as exc:
     log_failure(p,exc)
     # v1.24.2: tippet om PDF-installation vises kun ved PDF-eksport
-    self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+str(exc),'hint':f'Kør {PDF_INSTALLER} ved manglende reportlab, og genstart programmet.' if kind=='pdf' else ''})
+    self.respond(500 if not isinstance(exc,ValueError) else 400,{'error':'Eksport fejlede: '+(DB_BUSY_TEXT if db_busy(exc) else str(exc)),'hint':f'Kør {PDF_INSTALLER} ved manglende reportlab, og genstart programmet.' if kind=='pdf' else ''})
     return
    self.alog('export','quote',f"{(row['kind'] if 'kind' in row.keys() else '') or 'renewal'}:{row['draft']}",ref=f"{row['draft']} v{row['version']}",customer=row['name'] or '',
              details={'eksport':{'pdf':'Kundetilbud (PDF)','customer':'Kundetilbud (Excel)','journal':'Navision-journal'}[kind],'quote_id':int(qid),
@@ -2256,14 +2271,23 @@ class Handler(BaseHTTPRequestHandler):
        if not chunk:raise ValueError('Filen blev ikke modtaget helt – prøv igen')
        out.write(chunk);left-=len(chunk)
      self.connection.settimeout(None)
-     result=ccwr_lines.preview(DB,tmp,filename)
+     # #292: kun én forhåndsvisning ad gangen (ellers en dansk besked, 409), korte skrivninger, og opgiver browseren, stopper den her
+     with ccwr_lines.preview_slot(filename,self.client_alive) as slot:
+      result=ccwr_lines.preview(DB,tmp,filename,slot=slot)
+      # #208: advarsler for kontrol 1 og 6 (samme beregning som Datakontrol). Kun aflæsning – en fejl her standser ikke importen.
+      try:result['datakontrol']=datakontrol.preview(DB,result['token'],slot=slot)
+      except Exception as exc:
+       if not slot['stop'].is_set():log_failure('datakontrol-forhåndsvisning',exc)
+       result['datakontrol']=None
+      if ccwr_lines.abandoned(slot):
+       ccwr_lines.cancel(DB,result['token']);raise ccwr_lines.Stopped()
+    except ccwr_lines.Busy as e:self.respond(409,{'error':str(e),'busy':True});return
+    except ccwr_lines.Stopped:   # browseren venter ikke længere – intet svar; det, der nåede at blive skrevet, er fjernet
+     logging.warning('CCW-R-forhåndsvisning stoppet: browseren venter ikke længere (#292)');self.close_connection=True;return
     except OSError:raise ValueError('Upload af filen blev afbrudt – prøv igen')
     finally:
      try:os.remove(tmp)
      except OSError:pass
-    # #208: advarsler for kontrol 1 og 6 (samme beregning som Datakontrol). Kun aflæsning – en fejl her standser ikke importen.
-    try:result['datakontrol']=datakontrol.preview(DB,result['token'])
-    except Exception as exc:log_failure('datakontrol-forhåndsvisning',exc);result['datakontrol']=None
     self.respond(200,result);return
    if p in ('/api/ccwr/confirm','/api/ccwr/cancel'):
     length=int(self.headers.get('Content-Length','0'))
@@ -2711,6 +2735,7 @@ class Handler(BaseHTTPRequestHandler):
    self.respond(409,{'error':str(e),**getattr(e,'data',{})})
   except Exception as e:
    log_failure(p,e)
+   if db_busy(e):self.respond(503,{'error':DB_BUSY_TEXT,'busy':True});return   # #292: aldrig "database is locked" rå
    self.respond(400,{'error':str(e)})
 
 if __name__=='__main__':
