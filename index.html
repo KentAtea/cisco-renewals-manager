@@ -1448,8 +1448,8 @@ async function bookQuote(id){if(qBusy.has(id))return;qBusy.add(id);document.quer
   // #75 PR A: tilvalgt ny dækning (NEW) kan bookes – også uden fornyelseslinjer – men får ingen status i Fornyelsesoverblikket
   if((p.new_coverage||[]).length)msg+=`\n${p.new_coverage.length} linjer er ny dækning (NEW): de indgår i tilbuddet og Navision-udtrækket, men får ingen status i Fornyelsesoverblikket.`;
   if(!p.to_book.length&&!p.already.length&&!(p.new_coverage||[]).length){if(lrOpts.sections.length)await linkReport(Object.assign(lrOpts,{title:'Ingen linjer kan bookes',intro:msg}));else alert('Ingen linjer kan bookes.\n\n'+msg);return}
-  if(lrOpts.sections.length){if(!await linkReport(Object.assign(lrOpts,{title:'Book tilbuddet',intro:msg+(qDebText(true)?'\n\n⚠ '+qDebText(true):''),confirmLabel:'Book tilbuddet'})))return}
-  else if(!confirm(msg+(qDebText(true)?'\n\n⚠ '+qDebText(true):'')+'\n\nVil du booke tilbuddet?'))return;let ack=false;   // #295 A3 (E6): advarslen blokerer ikke
+  if(lrOpts.sections.length){if(!await linkReport(Object.assign(lrOpts,{title:'Book tilbuddet',intro:msg+(p.debitor_warning?'\n\n⚠ '+p.debitor_warning:''),confirmLabel:'Book tilbuddet'})))return}
+  else if(!confirm(msg+(p.debitor_warning?'\n\n⚠ '+p.debitor_warning:'')+'\n\nVil du booke tilbuddet?'))return;let ack=false;   // #295 A3 (E6): serverens advarsel for netop det tilbud, der bookes (review AFL-303-2) – blokerer ikke
   if(p.overlaps.length){if(!confirm('⚠ Linjer i tilbuddet findes også i andre tilbud:\n'+lst(p.overlaps,o=>'• '+o.line+': '+o.draft+' v'+o.version+(o.excluded?' (fravalgt dér)':'')+(o.booked?' (booket)':''))+'\n\nDe andre tilbud ændres ikke. Tryk OK for at bekræfte, at du har set overlappet, og booke alligevel.'))return;ack=true}
   r=await qPost({id,action:'book',confirm:true,ack_overlap:ack});if(!r.ok){alert((r.x.error||'Kunne ikke booke')+((r.x.locked||[]).length?'\n\n'+lst(r.x.locked,b=>'• '+b.line+': '+b.label):''));return}
   const d=r.x;setTimeout(()=>suggestBasketClose(d.suggest_close),0);alert(`✓ Tilbuddet er booket. ${d.booked_now} linjer er sat til Booket.`+(d.new_booked?` ${d.new_booked} linjer med ny dækning (NEW) indgår i bookingen uden status i Fornyelsesoverblikket.`:'')+(d.declined_now?` ${d.declined_now} fravalgte linjer er sat til "Kunden har fravalgt".`:'')+(d.already.length?` ${d.already.length} var allerede booket.`:'')+(d.blocked.length?` ${d.blocked.length} linjer er ikke ændret (se listen før bekræftelsen).`:''))}
@@ -2776,7 +2776,7 @@ function actBoxGrouped(d,A,cats,list,foot){const R=A[cats.length===2?'both':cats
  if(U.n){const accs=U.accounts||[],open=ACT_EXP.has('__uden');
   h+=`<tr class="home-uden-row"><td class="c-cust"><div class="home-kon-cell">${accs.length?plus('__uden','Cisco-konti uden debitor',open):'<span class="home-kon-plus-ph" aria-hidden="true"></span>'}<span class="home-kon-name"><button type="button" class="home-act-cust" data-act-uden="1" aria-label="${esc(say({...U,customer:'Uden debitor'},num(accs.length)+' Cisco-konti')+' – åbn Fornyelsesoverblikket')}">Uden debitor<span class="home-act-arr" aria-hidden="true">›</span></button><span class="home-kon-sub">${num(accs.length)} ${accs.length===1?'Cisco-konto':'Cisco-konti'} · placér dem i Kundekartoteket</span></span></div></td>${cells({...U,first:U.first})}</tr>`;
   if(open)h+=accs.map(a=>`<tr class="home-deb-row"><td class="c-cust">${esc(a.name)}<span class="home-kon-sub">Cisco-konto ${esc(a.customer_id)}</span></td><td class="num c-n">${num(a.n)}</td><td class="c-stat">${st(a)}</td><td></td><td></td></tr>`).join('')}
- list.innerHTML=(!R.total&&U.n?'<p class="hint" role="note">Kunderne samles pr. koncern, når QS-filen er indlæst.</p>':'')+
+ list.innerHTML=(!R.total&&U.n?'<p class="hint" role="note">Ingen af linjerne har en debitor endnu. Placér Cisco-kontiene på en debitor i Kundekartoteket.</p>':'')+
   `<table class="home-list home-kon"><thead><tr><th>Koncern / debitor</th><th class="num">Linjer</th><th>Status</th><th>Første udløb</th><th class="num">Værdi*</th></tr></thead><tbody>${h}</tbody></table>`;
  foot.textContent=`Viser ${num(rows.length)} af ${num(R.total)} koncerner${U.n?' + uden debitor':''} · koncernens tal = summen af debitorerne`}
 const ACT_LIMIT_N=d=>(d.act&&d.act.limit)||12;
@@ -3381,7 +3381,7 @@ function subPlaceDlg(o){const s=o.sub;let to=o.to||'';
 window.kkSubLink=subLinkDlg;
 document.addEventListener('click',e=>{const g=e.target.closest&&e.target.closest('[data-kk-rn]');if(!g)return;e.preventDefault();let o={};try{o=JSON.parse(g.dataset.kkRn)}catch(x){}
  const v=o.labels||[];if(!v.length||!window.rnGoKoncern)return;if(typeof window.setAppView==='function')window.setAppView('renewal','#renewalPanel');history.replaceState(null,'','#renewalPanel');
- window.rnGoKoncern({col:'debitor',value:v[0],values:v,label:'debitor '+(o.no||v[0])})});   // #295 A3 (spec afsnit 10): ＋ på en debitorrække → mærket "Debitor: …"
+ window.rnGoKoncern({col:'debitor',value:v[0],values:v,label:'debitor '+(o.no||v[0]),all:true})});   // #295 A3 (spec afsnit 10): ＋ på en debitorrække → mærket "Debitor: …"
 document.addEventListener('click',e=>{const g=e.target.closest&&e.target.closest('[data-kk-go]');if(!g)return;e.preventDefault();window.kkOpen(g.dataset.kkGo);history.replaceState(null,'','#customerPanel');window.scrollTo(0,0)});
 
 /* ---------------------------------------------------------------- Uden debitor (afsnit 7 + tillæg 3 afsnit 4 B) */
@@ -4251,7 +4251,9 @@ function rnN222(){const o=S.n222;if(!window.n222Bar)return;if(!o){window.n222Bar
  if(o.noowner&&window.no244Info){const t=o.noowner.type==='license'?'Licens':'Service';window.no244Info('renewalPanel','<b>Alle aktuelle '+t+'-linjer uden ansvarlig</b> – også dem med udløb mere end 12 måneder ude. Derfor kan tallet være større end Mangler ansvarlig under Skal rettes, som kun tæller linjer i 12-månedersvinduet (FYRR + PYRR).')}}
 window.rnN222Clear=()=>{if(!S.n222)return;S.n222=null;S.go=null;S.goLabel='';clearFilters();if(S.loaded)load();else rnN222()};
 // #295 A3 (spec afsnit 3/10): "Vis fornyelser" på kundekortet – Teamets arbejdsliste, Udløb Alle og mærket "Koncern: <navn>" (eller "Debitor: …")
-window.rnGoKoncern=kf=>{S.go=null;S.goFirm=null;S.goLabel='';S.dk=null;S.n222=null;clearFilters();S.tab='team';S.goKf=Object.assign({home:false},kf);
+// kf.all (review AFL-303-2 fund 4): "Vis alle n i Fornyelsesoverblikket" fra en debitorrække lover ALLE debitorens n hovedlinjer
+// (også uden for arbejdsvinduet, EA og fravalgte) – fanen Alle linjer med "Vis fravalgte", så listen viser netop de n linjer.
+window.rnGoKoncern=kf=>{S.go=null;S.goFirm=null;S.goLabel='';S.dk=null;S.n222=null;clearFilters();S.tab=kf.all?'all':'team';if(kf.all)E('rnShowDeclined').checked=true;S.goKf=Object.assign({home:false},kf);
  S.cf.f[kf.col]={in:kf.values&&kf.values.length?kf.values:[kf.value]};S.cf.refresh();S.after=d=>U.announce('Viser '+N(d.n)+' linjer for '+kf.label+'.');load();E('rnMain').focus()};
 window.rnSearch=q=>{S.go=null;S.goFirm=null;S.goLabel='';S.dk=null;S.n222=null;clearFilters();E('rnQ').value=q;load()};
 // #235 (designspec afsnit 7): "Vis i Fornyelsesoverblik" fra kassen Flere serviceansvarlige – Teamets arbejdsliste, Udløb Alle og
@@ -5108,8 +5110,16 @@ function render(){const b=cur.basket,ed=canEdit()&&b.state==='open',c=cur.counts
  if($('bkCancel'))$('bkCancel').onclick=()=>closeDialog('cancel');
  if($('bkReopen'))$('bkReopen').onclick=reopenDialog;
  if($('bkExtend'))$('bkExtend').onclick=extendDialog;
- $('bkDetail').querySelectorAll('input[name=bkBill]').forEach(r=>r.onchange=()=>{BKF.mode=r.value;render()});   // #295 A3 (E6): valget huskes ikke (#297)
- if($('bkBillDeb'))$('bkBillDeb').onchange=e=>{BKF.deb=e.target.value;render()};
+ // #295 A3 (E6): faktureringsvalget gentegner KUN boksen (review AFL-303-2 fund 2) – ugemte felter (Navn, Ansvarlig, Note) og
+ // markerede linjer i resten af kladden bevares. Valget huskes ikke (#297).
+ let markDebRef=null;
+ const bindDeb=()=>{const box=$('bkDetail').querySelector('.bk-debbox');if(!box)return;
+  box.querySelectorAll('input[name=bkBill]').forEach(r=>r.onchange=()=>{BKF.mode=r.value;repaintDeb('input[name=bkBill][value="'+r.value+'"]')});
+  const sd=box.querySelector('#bkBillDeb');if(sd)sd.onchange=e=>{BKF.deb=e.target.value;repaintDeb('#bkBillDeb')};
+  box.querySelectorAll('[data-bk-markdeb]').forEach(b=>b.onclick=()=>{if(markDebRef)markDebRef(b.dataset.bkMarkdeb)})};
+ const repaintDeb=focusSel=>{const old=$('bkDetail').querySelector('.bk-debbox');if(!old)return;old.outerHTML=debBox(ed);bindDeb();
+  const f=focusSel&&$('bkDetail').querySelector('.bk-debbox '+focusSel);if(f)f.focus()};
+ bindDeb();
  if(!ed)return;
  const upd=()=>{$('bkSel').textContent=N(sel.size)+' valgt';$('bkRemove').disabled=$('bkMove').disabled=!sel.size};
  $('bkDetail').querySelectorAll('[data-bkm]').forEach(x=>x.onchange=()=>{x.checked?sel.add(+x.dataset.bkm):sel.delete(+x.dataset.bkm);upd()});
@@ -5117,7 +5127,7 @@ function render(){const b=cur.basket,ed=canEdit()&&b.state==='open',c=cur.counts
  const markDeb=no=>{const ids=new Set(cur.lines.filter(x=>x.state!=='history'&&(x.debitor||'')===no).map(x=>x.id));sel=ids;$('bkDetail').querySelectorAll('[data-bkm]').forEach(x=>x.checked=ids.has(+x.dataset.bkm));upd();
   const lb=(debList().debs.find(x=>x.no===no)||{}).label||no;$('bkMsg').textContent=N(ids.size)+' linjer fra debitor '+lb+' er markeret – brug “Flyt til anden gentegningskladde…” for at give dem deres egen gentegningskladde.';CRM_UI.announce($('bkMsg').textContent)};
  if($('bkDebSel'))$('bkDebSel').onchange=e=>{if(e.target.value)markDeb(e.target.value)};   // #295 A3 (E6)
- $('bkDetail').querySelectorAll('[data-bk-markdeb]').forEach(b=>b.onclick=()=>markDeb(b.dataset.bkMarkdeb));
+ markDebRef=markDeb;   // knapperne i faktureringsboksen (bindDeb) bruger den samme markering
  if($('bkAcct'))$('bkAcct').onchange=e=>{const v=e.target.value;if(!v)return;const ids=new Set(cur.lines.filter(x=>x.customer_id===v&&x.state!=='history').map(x=>x.id));sel=ids;$('bkDetail').querySelectorAll('[data-bkm]').forEach(x=>x.checked=ids.has(+x.dataset.bkm));upd();$('bkMsg').textContent=N(ids.size)+' linjer fra kundekonto '+v+' er markeret – brug “Flyt til anden gentegningskladde…” for at give dem deres egen gentegningskladde.'};
  $('bkSave').onclick=async()=>{try{const r=await api('/api/baskets/update',{id:cur.basket.id,name:$('bkName').value,owner:$('bkOwner').value,note:$('bkNote').value});$('bkSaveMsg').textContent=r.changed?'Gemt.':'Ingen ændringer.';cur=await api('/api/baskets/detail?id='+cur.basket.id);render();loadList()}catch(e){$('bkSaveMsg').textContent=e.message}};
  $('bkRemove').onclick=async()=>{if(!sel.size||busy)return;if(!confirm('Fjern '+sel.size+' '+(sel.size===1?'linje':'linjer')+' fra '+cur.basket.number+'?\n\nDet er ikke et kundefravalg – ingen status ændres. Linjerne bliver i andre gentegningskladder, de ligger i.'))return;busy=true;

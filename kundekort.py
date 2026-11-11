@@ -1954,3 +1954,39 @@ def quote_debitors(db, lines):
     debs = [{'no': no, 'label': f"{no} {st.name(no)}".strip(), 'n': n, 'top': st.top(no) if st.known(no) else no}
             for no, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
     return {'debitors': debs, 'none': none, 'lines': len(keys)}
+
+
+def warning_text(info, debtor_number):
+    """#295 A3 (E6): advarslens tekst – samme ordlyd som under Debitor nr. (Navision) i tilbuddet. Tom tekst ved under to debitorer."""
+    debs = info.get('debitors') or []
+    if len(debs) < 2:
+        return ''
+    L = lambda n: f"{n} {'linje' if n == 1 else 'linjer'}"
+    none = info.get('none') or 0
+    f = str(debtor_number or '').strip()
+    if f:
+        others = [x for x in debs if x['no'] != f]
+        tail = ''
+        if others:
+            tail = ' – også ' + (' og ' if len(others) > 1 else '').join(f"{x['n']} fra {x['no']}" for x in others) + (f' og {none} uden debitor' if none else '')
+        return (f"Tilbuddet har linjer fra {len(debs)} debitorer. Når I booker i Navision, overtager {f} alle {L(info.get('lines') or 0)}{tail}. "
+                'Kun oplysning. Skal hver debitor have sin egen regning, så del gentegningskladden op.')
+    return (f"Linjerne ligger på {len(debs)} debitorer: " + ', '.join(f"{x['no']} ({x['n']})" for x in debs) + (f' og {none} uden debitor' if none else '')
+            + '. Skriv debitornummeret, kladden oprettes på.')
+
+
+def quote_warning(db, quote_id):
+    """#295 A3 (E6, review AFL-303-2 fund 1): advarslen før booking regnes af NETOP det gemte tilbud, der bookes – dets linjer, type og
+    debitornummer – ikke af det tilbud, der tilfældigvis er åbent i editoren. Kun Renewal-tilbud. Kun læsning."""
+    with sqlite3.connect(db) as c:
+        r = c.execute("SELECT COALESCE(kind,'renewal'),COALESCE(lines,'[]'),COALESCE(debtor_number,'') FROM quotes WHERE id=?", (int(quote_id),)).fetchone()
+    if not r or r[0] != 'renewal':
+        return {'debitors': [], 'none': 0, 'lines': 0, 'text': ''}
+    try:
+        src = json.loads(r[1] or '[]')
+    except ValueError:
+        src = []
+    info = quote_debitors(db, [{'instance': x.get('instance', ''), 'serial': x.get('serial', '')} for x in src if isinstance(x, dict)])
+    info['debtor_number'] = r[2]
+    info['text'] = warning_text(info, r[2])
+    return info

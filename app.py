@@ -2669,6 +2669,9 @@ class Handler(BaseHTTPRequestHandler):
     if action=='book':
      self.need('renewal')   # booking ændrer status i Fornyelsesoverblikket
      res=quote_sync.book(DB,qid,self.profile_name(),bool(data.get('confirm')),bool(data.get('ack_overlap')))
+     if not data.get('confirm') and isinstance(res.get('plan'),dict):   # #295 A3 (E6, review AFL-303-2): advarslen for netop dette tilbud
+      try:res['plan']['debitor_warning']=kundekort.quote_warning(DB,qid).get('text','')
+      except Exception:res['plan']['debitor_warning']=''
      if data.get('confirm') and not res.get('dry_run'):   # #75 PR B: forslag om at afslutte gentegningskladden (brugeren vælger selv)
       with sqlite3.connect(DB) as c:
        bid=c.execute('SELECT basket_id FROM quotes WHERE id=?',(qid,)).fetchone()

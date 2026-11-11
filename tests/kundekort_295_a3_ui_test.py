@@ -46,14 +46,19 @@ CISCO = [('295001', 'KK01', '900100', '7001', 'TESTKUNDE ALFA DK', '10002', 'Bo'
          ('295031', 'KK31', '900100', '7004', 'TESTKUNDE ALFA FINLAND', '10005', ''), ('295041', 'KK41', '900200', '7005', 'TESTKUNDE ALFA NORGE', '10006', ''),
          ('295051', 'KK51', '900500', '7051', 'TESTKONTO EPSILON', '10021', 'Anna'), ('295052', 'KK52', '900500', '7051', 'TESTKONTO EPSILON', '', ''),
          ('295053', 'KK53', '900500', '7051', 'TESTKONTO EPSILON', '', ''), ('295061', 'KK61', '900600', '7061', GAM, '', ''),
-         ('295062', 'KK62', '900600', '7061', GAM, '', '')]
+         ('295062', 'KK62', '900600', '7061', GAM, '', ''),
+         # Review AFL-303-2 fund 4: debitor 10002 har også en linje langt ude (rule later) og en EA-linje (rule ea)
+         ('295007', 'KK07', '900100', '7001', 'TESTKUNDE ALFA DK', '10002', ''), ('295008', 'KK08', '900100', '7001', 'TESTKUNDE ALFA DK', '10002', '')]
+DAYS = {'295007': 500}                                    # udløb ca. 1½ år ude – uden for arbejdsvinduet
+REASON = {'295008': 'Do Not Renew - migrated to CXEA'}    # Ciscos tekst -> Under EA (#258)
+def end_of(inst, i): return END + datetime.timedelta(days=DAYS.get(inst, i))
 
 
 def ccwr_file():
     b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
     ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
     for i, (inst, ser, gu, ec, ecn, *_) in enumerate(CISCO):
-        row = {'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': '9295%03d' % i, 'Status': 'ACTIVE', 'End Date': F(END + datetime.timedelta(days=i)),
+        row = {'Product /Offer Name': 'C9300-48P', 'Subscription ID/Contract Number': '9295%03d' % i, 'Status': 'ACTIVE', 'End Date': F(end_of(inst, i)), 'Reason for ineligibility': REASON.get(inst, ''),
                'Start Date': F(END - datetime.timedelta(days=364)), 'PAK/Serial Number': ser, 'Instance Number': inst, 'Service SKU': 'CON-SNT-C9300',
                'Service Level/Offer Type': 'SNT', 'End Customer ID': ec, 'End Customer Name': ecn, 'End Customer GU': gu, 'End Customer GU Name': ecn,
                'Item Type': 'CHASSIS', 'Major/Minor': 'Major', 'Quantity': '1'}
@@ -70,7 +75,7 @@ def qs_file():
         d = {h: '' for h in H}
         d.update({'TableName': 'Service', '[D Item Name]': 'C9300-48P', 'D Service Level': 'SNT', 'Debitor Navn': name, 'Debitor Nummer': no,
                   'KoncernRelation': rel, 'Spærret': blocked, 'Look-Up Customer Name': lookup, 'Quantity': 1, 'InstansId': inst, 'SerieNummer': ser,
-                  '[D Item End Date]': (END + datetime.timedelta(days=CISCO.index((inst, ser, gu, ec, ecn, no, owner))) - datetime.date(1899, 12, 30)).days,
+                  '[D Item End Date]': (end_of(inst, CISCO.index((inst, ser, gu, ec, ecn, no, owner))) - datetime.date(1899, 12, 30)).days,
                   'Service Ansvarlig': owner, 'KAM': '', 'Servicetilstand': 'Tilvalgt'})
         for j, h in enumerate(H):
             v = d.get(h, '')
@@ -113,13 +118,21 @@ check(st == 200 and st2 == 200, f'QS-filen er indlæst ({st} {st2})')
 for no in ('10002', '10003', '10013', '10005'):
     st, r = L.call('POST', '/api/kundekort/act', {'action': 'under', 'debitor': no, 'target': '10001'})
     check(st == 200, f'{no} lagt under 10001 ({st} {r.get("error", "")})')
-st, ov = L.call('GET', '/api/renewal?tab=team&limit=100')
+st, ov = L.call('GET', '/api/renewal?view=all&limit=100')
 ROWS = {r['instance']: r for r in ov.get('rows', [])}
+st, _ = L.call('POST', '/api/renewal/edit', {'rids': [ROWS['295003']['rid']], 'field': 'customer_status', 'value': 'Kunden har fravalgt', 'build': ov['build']})
+check(st == 200, f'Linje 295003 (debitor 10002) er fravalgt ({st})')
+st, ov = L.call('GET', '/api/renewal?view=all&limit=100')
+ROWS = {r['instance']: r for r in ov.get('rows', [])}
+check(ROWS['295007'].get('rule') == 'later' and ROWS['295008'].get('rule') == 'ea' and ROWS['295007'].get('deb_no') == ROWS['295008'].get('deb_no') == '10002',
+      f"Debitor 10002 har også en linje uden for arbejdsvinduet og en EA-linje ({ROWS['295007'].get('rule')}, {ROWS['295008'].get('rule')})")
+st, tv = L.call('GET', '/api/renewal?view=counts&declined=hide&limit=100')
+TEAM_KON = {str(r['rid']) for r in tv.get('rows', []) if r.get('card_key') == '10001'}
 KON = HOLD + ' (10001)'
 check(ROWS['295001'].get('kon_label') == HOLD and ROWS['295001'].get('deb_label') == '10002 ' + DK, f"Linjen kender koncern og debitor ({ROWS['295001'].get('kon_label')!r}, {ROWS['295001'].get('deb_label')!r})")
 check(not ROWS['295061'].get('deb_no') and not ROWS['295061'].get('card_key'), 'Linje uden QS-linje og uden placeret konto har ingen debitor')
 HOLD_N = sum(1 for r in ROWS.values() if r.get('card_key') == '10001')
-check(HOLD_N == 9, f'Koncernen 10001 har 9 linjer ({HOLD_N})')
+check(HOLD_N == 11 and len(TEAM_KON) == 8, f'Koncernen 10001 har 11 linjer i alt, 8 i arbejdslisten ({HOLD_N}, {len(TEAM_KON)})')
 st, H = L.call('GET', '/api/home?me=&focus=')
 A = (H.get('act') or {}).get('renewal') or {}
 check(A.get('grouped') is True, 'Min uge: "Kunder at tage fat i" er grupperet pr. koncern')
@@ -132,6 +145,43 @@ st, q = L.call('POST', '/api/kundekort/quote-debitors', {'lines': [{'instance': 
                                                                   {'instance': '295004', 'serial': 'KK04'}, {'instance': '', 'serial': 'KK61'}]})
 D = {x['no']: x['n'] for x in q.get('debitors', [])}
 check(st == 200 and D == {'10002': 2, '10003': 1} and q.get('none') == 1 and q.get('lines') == 4, f'Tilbuddets debitorer: instans, ellers serie; ukendt = uden debitor ({q})')
+
+print('0b) Review AFL-303-2 fund 3: grupperingen følger hele overblikket – også under Mine tal')
+# Carl får kun linjer uden debitor: koncernen 10001 (hvor Carl er ansvarlig via QS) får en fast ansvarlig Bo, og Cisco-kontoen
+# GAMMA (uden debitor) får Carl. Før rettelsen viste Mine tal for Carl kunderne pr. Cisco-kunde og GAMMA i top-5.
+st, r = L.call('POST', '/api/users/access', {'id': EMP['Carl'], 'teams': ['renewal'], 'is_admin': False, 'perms': {'home': 'view', 'renewal': 'view'}})
+check(st == 200, f'Carl: Se på Min uge og Fornyelsesoverblik ({st})')
+for body in ({'rid': ROWS['295011']['rid'], 'scope': 'koncern', 'action': 'set', 'owner': 'Bo'}, {'customer_id': '7061', 'action': 'set', 'owner': 'Carl'}):
+    st, pv = L.call('POST', '/api/renewal/owner/preview', body)
+    st2, _ = L.call('POST', '/api/renewal/owner/save', dict(body, key_check=pv.get('key_check')))
+    check(st == 200 and st2 == 200, f'Fast ansvarlig {body.get("owner")} ({st} {st2} {pv.get("error", "")})')
+st, HC = L.call('GET', '/api/home?me=Carl&focus=', profile='Carl')   # Mine tal (serveren bruger den indloggede profil)
+AC, OC = HC['act']['renewal'], HC['open_cards']['renewal']
+check(AC.get('grouped') is True and AC['both']['customers'] == [] and AC['both']['uden']['n'] == 2 and [a['customer_id'] for a in AC['both']['uden']['accounts']] == ['7061'],
+      f"Mine tal (Carl, kun linjer uden debitor): grupperet, ingen koncerner, GAMMA under Uden debitor ({AC.get('grouped')}, {AC['both'].get('customers')}, {AC['both'].get('uden')})")
+check(OC.get('grouped') is True and OC.get('top') == [], f"Mine største åbne kunder (Carl): ingen Cisco-kunde uden debitor i top-5 ({OC.get('top')})")
+st, HT = L.call('GET', '/api/home?focus=')
+check(HT['act']['renewal'].get('grouped') is True and HT['open_cards']['renewal'].get('grouped') is True, 'Teamets/Annas tal: også grupperet')
+st, ov = L.call('GET', '/api/renewal?view=all&limit=100')
+ROWS = {r['instance']: r for r in ov.get('rows', [])}
+
+print('0c) Review AFL-303-2 fund 1: bookingadvarslen regnes af det tilbud, der bookes')
+def qline(inst, ser):
+    return {'product': 'C9300-48P', 'serial': ser, 'instance': inst, 'qty': '1', 'net_usd': '100', 'service': 'SNT', 'major_minor': 'Major',
+            'start': '46000', 'end': '46365', 'excluded': False}
+def save(draft, lines, debtor=''):
+    return L.call('POST', '/api/save', {'kind': 'renewal', 'save_mode': 'new_version', 'lines': lines, 'name': HOLD, 'draft': draft, 'owner': 'Anna',
+                                         'status': 'Kladde', 'dg': '20', 'fx': '6.9', 'fx_date': T.isoformat(), 'fx_meta': {'mode': 'manual', 'reason': 'Test'},
+                                         'currency': 'DKK', 'language': 'da', 'debtor_number': debtor})
+st, qa = save('KL-A3-A', [qline('295001', 'KK01'), qline('295004', 'KK04')], '10002')
+st2, qb = save('KL-A3-B', [qline('295011', 'KK11'), qline('295031', 'KK31')], '')
+check(st == 200 and st2 == 200, f'To gemte Renewal-tilbud med hver sine debitorer ({st} {st2})')
+QA, QB = qa.get('id'), qb.get('id')
+st, pa = L.call('POST', '/api/quote-action', {'id': QA, 'action': 'book'})
+st2, pb = L.call('POST', '/api/quote-action', {'id': QB, 'action': 'book'})
+wa, wb = (pa.get('plan') or {}).get('debitor_warning', ''), (pb.get('plan') or {}).get('debitor_warning', '')
+check('overtager 10002 alle 2 linjer – også 1 fra 10003' in wa, f'Tilbud A: advarslen med A\'s debitornummer og linjer ({wa!r})')
+check('Linjerne ligger på 2 debitorer: 10003 (1), 10005 (1)' in wb and '10002' not in wb, f'Tilbud B: advarslen med B\'s egne linjer ({wb!r})')
 
 errors = []
 with sync_playwright() as p:
@@ -170,8 +220,7 @@ with sync_playwright() as p:
     print('2) Kundekortets "Vis fornyelser"')
     pg.click('#kcToPmc'); wait_list(pg)
     ids = shown(pg)
-    want = {str(r['rid']) for r in ROWS.values() if r.get('card_key') == '10001'}
-    check(set(ids) == want, f'Kun koncernens linjer ({len(ids)} af {len(want)})')
+    check(set(ids) == TEAM_KON, f'Kun koncernens linjer i Teamets arbejdsliste ({len(ids)} af {len(TEAM_KON)})')
     bar = pg.inner_text('#rnColFilterBar') if pg.locator('#rnColFilterBar').count() else ''
     check('Koncern' in bar and HOLD in bar, f'Mærket for koncernen ({bar[:120]!r})')
     pg.screenshot(path='shots/kk295a3_renewal.png', full_page=False)
@@ -181,10 +230,10 @@ with sync_playwright() as p:
         pg.click('[data-kk-plus="10002"]')
     pg.wait_for_selector('#kkx-10002 [data-kk-rn]', timeout=8000)
     t = pg.inner_text('#kkx-10002 [data-kk-rn]')
-    check(t == 'Vis alle 3 i Fornyelsesoverblikket', f'＋ på en debitor: "Vis alle n i Fornyelsesoverblikket" ({t!r})')
+    want = {str(r['rid']) for r in ROWS.values() if r.get('deb_no') == '10002'}
+    check(len(want) == 5 and t == 'Vis alle 5 i Fornyelsesoverblikket', f'＋ på en debitor: "Vis alle 5 i Fornyelsesoverblikket" – også fravalgt, EA og uden for arbejdsvinduet ({t!r})')
     pg.click('#kkx-10002 [data-kk-rn]'); wait_list(pg)
     ids = shown(pg)
-    want = {str(r['rid']) for r in ROWS.values() if r.get('deb_no') == '10002'}
     bar = pg.inner_text('#rnColFilterBar')
     check(set(ids) == want and 'Debitor: 10002 ' + DK in bar, f'Lander med mærket "Debitor: …" og debitorens linjer ({len(ids)}, {bar[-80:]!r})')
 
@@ -244,7 +293,18 @@ with sync_playwright() as p:
     check(n == 2, f'"Markér debitor 10002" markerer debitorens 2 linjer ({n})')
     pg.select_option('#bkDebSel', '10003'); pg.wait_for_timeout(300)
     check(pg.eval_on_selector_all('#bkDetail [data-bkm]:checked', 'x=>x.length') == 1, '"Markér debitor…" vælger debitorens linjer')
+    # Review AFL-303-2 fund 2: faktureringsvalget må ikke fjerne ugemte felter eller markeringer
+    pg.fill('#bkName', 'Ugemt navn (test)'); pg.fill('#bkNote', 'Ugemt note (test)')
+    marked = sorted(pg.eval_on_selector_all('#bkDetail [data-bkm]:checked', 'x=>x.map(e=>e.dataset.bkm)'))
     pg.check('#bkDetail input[name=bkBill][value=one]'); pg.wait_for_timeout(300)
+    kept = (pg.input_value('#bkName'), pg.input_value('#bkNote'), sorted(pg.eval_on_selector_all('#bkDetail [data-bkm]:checked', 'x=>x.map(e=>e.dataset.bkm)')))
+    check(kept == ('Ugemt navn (test)', 'Ugemt note (test)', marked), f'"Saml alt på én debitor": ugemt navn, note og markering bevares ({kept})')
+    check(pg.evaluate("document.activeElement&&document.activeElement.matches('input[name=bkBill][value=one]')"), 'Fokus står på det valgte faktureringsvalg')
+    pg.select_option('#bkBillDeb', '10003'); pg.wait_for_timeout(300)
+    kept = (pg.input_value('#bkName'), pg.input_value('#bkNote'), sorted(pg.eval_on_selector_all('#bkDetail [data-bkm]:checked', 'x=>x.map(e=>e.dataset.bkm)')))
+    check(kept == ('Ugemt navn (test)', 'Ugemt note (test)', marked) and 'overtager 10003 alle 4 linjer' in pg.inner_text('#bkDetail .bk-debbox'),
+          f'Skift af debitor i "Saml alt": ugemte felter bevares, og teksten følger valget ({kept})')
+    pg.select_option('#bkBillDeb', '10001'); pg.wait_for_timeout(300)
     box = pg.inner_text('#bkDetail .bk-debbox')
     check('overtager 10001 alle 4 linjer' in box, f'"Saml alt på én debitor" nævner den øverste debitor og alle linjer ({box[-260:]!r})')
     pg.screenshot(path='shots/kk295a3_basket.png', full_page=False)
@@ -261,10 +321,31 @@ with sync_playwright() as p:
     check(pg.get_attribute('#debWarn', 'role') == 'note', 'Advarslen har role="note"')
     pg.evaluate("""async()=>{source=[{instance:'295001',serial:'KK01'}];await qDebCheck()}"""); pg.wait_for_timeout(200)
     check(not pg.is_visible('#debWarn'), 'Én debitor: ingen advarsel')
+
+    # Review AFL-303-2 fund 1: booking fra listen af tilbud B, mens et andet tilbud (eller EA) står i editoren
+    def book_text(qid):
+        msgs = []
+        def on_dialog(d): msgs.append(d.message); d.dismiss()
+        pg.on('dialog', on_dialog)
+        pg.evaluate('id=>{bookQuote(id)}', qid); pg.wait_for_timeout(2500)
+        txt = msgs[0] if msgs else ''
+        if not txt and pg.locator('#lrDlg[open]').count():
+            txt = pg.inner_text('#lrDlg'); pg.click('#lrX'); pg.wait_for_timeout(300)
+        pg.remove_listener('dialog', on_dialog)
+        return txt
+    pg.fill('#debtor_number', '10002')
+    pg.evaluate("""async()=>{source=[{instance:'295001',serial:'KK01'},{instance:'295004',serial:'KK04'}];await qDebCheck()}"""); pg.wait_for_timeout(200)
+    t = book_text(QB)
+    check('Linjerne ligger på 2 debitorer: 10003 (1), 10005 (1)' in t and '10002' not in t, f'Booking af B med A i editoren: B\'s debitorer ({t[-220:]!r})')
+    pg.evaluate("async()=>{source=[];await qDebCheck()}"); pg.fill('#debtor_number', '')
+    t = book_text(QB)
+    check('Linjerne ligger på 2 debitorer: 10003 (1), 10005 (1)' in t, f'Booking af B uden åbent tilbud: B\'s debitorer ({t[-160:]!r})')
     pg.evaluate("async()=>{source=[];await qDebCheck()}")   # tomt tilbud, så skiftet ikke spørger om at forlade det
     pg.click('a.nav-item[href="#createPanel"][data-qkind="ea"]'); pg.wait_for_timeout(800)
     pg.evaluate("""async()=>{source=[{instance:'295001',serial:'KK01'},{instance:'295004',serial:'KK04'}];await qDebCheck()}"""); pg.wait_for_timeout(200)
     check(not pg.is_visible('#debWarn'), 'EA-tilbud: ingen advarsel')
+    t = book_text(QB)
+    check('Linjerne ligger på 2 debitorer: 10003 (1), 10005 (1)' in t, f'Booking af Renewal-tilbud B fra listen med EA i editoren: advarslen vises ({t[-160:]!r})')
 
     print('8) 375 px')
     m = page(375, 800)

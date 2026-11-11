@@ -25,7 +25,7 @@ ACT_LIMIT = 12
 ACT_PICKS = {'none': ('none',), 'in_progress': ('in_progress',), 'both': ('none', 'in_progress')}
 
 
-def _act(items, today, unit):
+def _act(items, today, unit, grouped=None):
     """{valg: {'customers': højst 12 kunder, 'total': antal kunder[, 'rest': de øvrige kunder]}} for åbne fornyelser (Ikke behandlet / I gang), der er
     udløbet eller udløber inden 90 dage. unit='lines' (Fornyelsesoverblikket: linjer og værdi) eller 'subs' (Subscriptions:
     aftaler pr. subscription-ID – samme aftale tælles kun én gang, intet beløb). Sortering som før: udløbne først, så
@@ -36,7 +36,7 @@ def _act(items, today, unit):
     limit = today + datetime.timedelta(days=ACT_DAYS)
     base = sorted((x for x in items if x['state'] == 'open' and _cat(x) in ('none', 'in_progress') and x['date'] and x['date'] <= limit),
                   key=lambda x: x['date'])
-    if unit == 'lines' and _grouped(items):
+    if unit == 'lines' and (_grouped(items) if grouped is None else grouped):
         return _act_grouped(base, today)
     out = {}
     for pick, cats in ACT_PICKS.items():
@@ -183,13 +183,13 @@ def _act_all(base, today):
 TOP_N = 5
 
 
-def _open_cards(items, today, unit):
+def _open_cards(items, today, unit, grouped=None):
     limit = today + datetime.timedelta(days=ACT_DAYS)
     base = sorted((x for x in items if x['state'] == 'open' and _cat(x) in ('none', 'in_progress') and x['date'] and x['date'] <= limit),
                   key=lambda x: x['date'])
     buckets = {k: {'none': 0, 'in_progress': 0} for k in ('overdue', 'd30', 'd90')}
     groups, seen = collections.OrderedDict(), set()
-    grouped = unit == 'lines' and _grouped(items)
+    grouped = unit == 'lines' and (_grouped(items) if grouped is None else grouped)
     for x in base:
         if unit == 'subs':
             key = str(x.get('sub_id') or '').strip().upper()
@@ -347,6 +347,10 @@ def overview(db, args, allow=None, _basis=None):
     for x in all_lines:
         x.setdefault('kind', 'service')
     lines = [x for x in all_lines if not me or x['owner'] == me]
+    # #295 A3 (review AFL-303-2 fund 3): om Min uge samles pr. koncern, afgøres af HELE overblikket (findes der kundekort), ikke af
+    # medarbejderens eget udsnit – så Mine tal og Teamets tal altid vises på samme måde, og egne linjer uden debitor står under
+    # "Uden debitor" (aldrig som Cisco-kunder i top-5). Den gamle PMC-tilstand grupperes aldrig.
+    kk_grouped = bool(use_new) and _grouped(all_lines)
     # v1.22.0: subscriptions i tidsvinduet tæller med i prognose, kvartaler og konkurrence (som antal – intet beløb).
     # Kortene øverst og "Kunder at tage fat i" åbner Fornyelsesoverblikket og bygger derfor kun på service og licenser.
     sub_all = []
@@ -389,12 +393,12 @@ def overview(db, args, allow=None, _basis=None):
     # #178: pr. statusvalg (Ikke behandlet / I gang / begge) – tallene følger valget, før gruppering og top-12.
     # 'customers' (begge valgt) bevares til ældre kald; samme liste som act['renewal']['both'].
     act = {'to': (today + datetime.timedelta(days=ACT_DAYS)).isoformat(), 'days': ACT_DAYS, 'limit': ACT_LIMIT,
-           'renewal': _act(lines, today, 'lines'), 'subs': _act([x for x in sub_box if not me or x['owner'] == me], today, 'subs')}
+           'renewal': _act(lines, today, 'lines', kk_grouped), 'subs': _act([x for x in sub_box if not me or x['owner'] == me], today, 'subs')}
     customers = act['renewal']['both']['customers']
     # #222 del 4: tal til kortene "Hvad mangler jeg?" og "Mine største åbne kunder" (samme grundlag og afgrænsning som act)
     open_cards = {'today': today.isoformat(), 'overdue_to': (today - datetime.timedelta(days=1)).isoformat(),
                   'd30_to': (today + datetime.timedelta(days=30)).isoformat(), 'd90_from': (today + datetime.timedelta(days=31)).isoformat(),
-                  'to': act['to'], 'renewal': _open_cards(lines, today, 'lines'),
+                  'to': act['to'], 'renewal': _open_cards(lines, today, 'lines', kk_grouped),
                   'subs': _open_cards([x for x in sub_box if not me or x['owner'] == me], today, 'subs')}
 
     # ---- Forecast per month: 2 months back, 12 ahead ----
