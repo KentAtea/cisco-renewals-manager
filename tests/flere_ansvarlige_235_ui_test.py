@@ -163,7 +163,7 @@ with sync_playwright() as p:
     pg.wait_for_function("!document.querySelector('#owSel').disabled", timeout=10000)
     pg.select_option('#owSel', 'Carl')
     pg.wait_for_function("document.querySelector('#owPrev h4')", timeout=10000)
-    check(pg.inner_text('#owOk').strip() == 'Gem for hele kunden (5 linjer)', f'Gem-knappen ({pg.inner_text("#owOk")!r})')
+    check(pg.inner_text('#owOk').strip() == 'Gem for hele koncernen (5 linjer)', f'Gem-knappen ({pg.inner_text("#owOk")!r})')
     pg.click('#owOk')
     pg.wait_for_function("!document.querySelector('#owDlg').open", timeout=10000)
     pg.wait_for_selector('#msBlock .ow-msg', timeout=10000); pg.wait_for_timeout(400)

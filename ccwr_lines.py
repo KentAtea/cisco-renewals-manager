@@ -958,6 +958,9 @@ def _scope_sql(args):
     if not isinstance(sc, dict):
         return '', []
     parts, params = [], []
+    if 'debitors' in sc:   # #295 (A2): kundekortet på Navision-debitorer – Cisco-linjerne med debitor i koncernen (eller den valgte række)
+        return ("line_key IN (SELECT line_key FROM renewal_rows WHERE src='cisco' AND deb_no IN (SELECT value FROM json_each(?)))",
+                [json.dumps(sorted(sc['debitors']))])
     if sc.get('ids'):
         parts.append('TRIM(COALESCE(end_customer_id,\'\')) IN (%s)' % ','.join('?' * len(sc['ids'])))
         params += list(sc['ids'])

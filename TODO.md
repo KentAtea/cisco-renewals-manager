@@ -443,6 +443,25 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
   - Samme Look-Up Customer Name: forslaget lægger de øvrige koncerner under den koncern, der har flest debitorer (ved lige mange det
     laveste nummer); brugeren vælger selv, hvem der er øverst (A2).
   - Kundematchs afgørelsesruter svarer 410 i A1; kassen afløses af Kundestruktur i A2.
+- Implementeringsvalg i PR A2 (forelægges i PR'en):
+  - "Linjer" og "Åbne" på kortet tæller Ciscos hovedlinjer (ikke minor-linjer); Åbne = Ikke behandlet + I gang efter den fælles regel i
+    arbejdsvinduet. Fanen Uden debitor og Kundestruktur tæller også hovedlinjer.
+  - "Vis fornyelser" brugte i A2 kolonnefilteret Kunde; fra A3 mærket "Koncern: …" (og pr. debitor "Debitor: …").
+  - Søgefeltet nævner ikke hovedkontrakt, fordi afsnit B ikke er bygget.
+  - Fanen Uden debitor viser alle konti/aftaler på én side (filtreret af søgefeltet) – uden "Linjer pr. side".
+  - Har en koncern Cisco-konti under flere Cisco-koncerner (GU), vælges GU'en i fanen Kundeportal (tillæg 1 H6); "Vis i EA Finder" og EA-tallet
+    bruger kun GU'en, når der er netop én.
+- Implementeringsvalg i PR A3 (forelægges i PR'en):
+  - Min uge samles pr. koncern, når overblikket har mindst én linje med debitor – afgjort af hele overblikket, ikke af den enkeltes linjer
+    (review AFL-303-2), så Mine tal og Teamets tal altid vises ens.
+  - **Ejerens beslutning 11-11-2026 ("ja, som nu"):** et overblik helt uden debitorer (ingen QS-fil) vises pr. Cisco-kunde som før i stedet
+    for én stor række "Uden debitor". Gælder kun, indtil QS-filen er indlæst; derefter samles altid pr. koncern.
+  - Koncernens række tæller linjer på koncernens debitorer (Ciscos hovedlinjer, samme grundlag som før). Top-12 og "Vis alle koncerner" gælder
+    koncernerne; "Uden debitor" står altid nederst og tæller ikke med i de 12.
+  - "Mine største åbne kunder" viser kun koncerner (top 5); linjer uden debitor står i "Kunder at tage fat i" under "Uden debitor".
+  - Kolonnefilteret Koncern viser "navn (debitornummer)", så to koncerner med samme navn kan skelnes.
+  - Tilbuddets advarsel finder linjens debitor på instans, ellers serienummer; en linje, der kan høre til flere debitorer, tæller som uden debitor.
+  - Afsnit B (hovedkontrakt) er ikke med.
 
 ## Kundematch – #230 (ejerens beslutninger 03-11-2026, v1.50.0)
 

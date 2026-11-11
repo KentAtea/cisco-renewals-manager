@@ -25,7 +25,7 @@ ACT_LIMIT = 12
 ACT_PICKS = {'none': ('none',), 'in_progress': ('in_progress',), 'both': ('none', 'in_progress')}
 
 
-def _act(items, today, unit):
+def _act(items, today, unit, grouped=None):
     """{valg: {'customers': højst 12 kunder, 'total': antal kunder[, 'rest': de øvrige kunder]}} for åbne fornyelser (Ikke behandlet / I gang), der er
     udløbet eller udløber inden 90 dage. unit='lines' (Fornyelsesoverblikket: linjer og værdi) eller 'subs' (Subscriptions:
     aftaler pr. subscription-ID – samme aftale tælles kun én gang, intet beløb). Sortering som før: udløbne først, så
@@ -36,6 +36,8 @@ def _act(items, today, unit):
     limit = today + datetime.timedelta(days=ACT_DAYS)
     base = sorted((x for x in items if x['state'] == 'open' and _cat(x) in ('none', 'in_progress') and x['date'] and x['date'] <= limit),
                   key=lambda x: x['date'])
+    if unit == 'lines' and (_grouped(items) if grouped is None else grouped):
+        return _act_grouped(base, today)
     out = {}
     for pick, cats in ACT_PICKS.items():
         groups, seen = collections.OrderedDict(), set()
@@ -76,6 +78,100 @@ ACT_ALL_FIELDS = ('customer', 'none', 'in_progress', 'first_none', 'first_in_pro
 # anden rækkefølge, når værdierne ligger meget tæt).
 
 
+def _grouped(items):
+    """#295 A3: linjerne kommer fra Fornyelsesoverblikket og kender deres koncern (card_key) – så samles kunderne pr. koncern.
+    Den gamle PMC-tilstand (ingen card_key) og et overblik helt uden debitorer (ingen QS-fil og ingen placerede Cisco-konti –
+    så findes der ingen kundekort) grupperes som før pr. kundenavn."""
+    return any(x.get('card_key') for x in items)
+
+
+def _sort_key(g):
+    return (-(g['overdue'] > 0), g['first'], -g['value'])
+
+
+def _overview_has_koncern(db):
+    """#295 A3 (review AFL-303-4): har mindst én linje i det byggede Fornyelsesoverblik en koncern (card_key)? Hele tabellen
+    renewal_rows – alle regler og datoer – uafhængigt af arbejdslisten og af, hvem der er ansvarlig. Kun læsning."""
+    try:
+        with sqlite3.connect(db) as c:
+            return c.execute("SELECT 1 FROM renewal_rows WHERE COALESCE(card_key,'')<>'' LIMIT 1").fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+def _act_grouped(base, today):
+    """#295 A3 (krav 28–30, spec afsnit 11): "Kunder at tage fat i · Fornyelser" pr. koncern (den øverste debitor). Samme grundlag,
+    statusvalg og sortering som før (_act); koncernens tal = summen af dens debitorer (en linje har netop én debitor – ingen
+    dobbelttælling). Top-12 og "Vis alle" regnes pr. koncern. Linjer uden debitor står i 'uden' (pr. Cisco-konto) – aldrig i
+    top-12. 'all' er én kompakt række pr. koncern (som #222 del A) med debitorerne i 'debs', så siden kan folde ud uden nyt kald."""
+    out = {'grouped': True}
+    for pick, cats in ACT_PICKS.items():
+        groups, uden = collections.OrderedDict(), {'n': 0, 'none': 0, 'in_progress': 0, 'overdue': 0, 'value': 0.0, 'first': '', 'accounts': collections.OrderedDict()}
+        for x in base:
+            cat = _cat(x)
+            if cat not in cats:
+                continue
+            key = x.get('card_key') or ''
+            if not key:
+                g = uden
+                a = g['accounts'].setdefault(x.get('customer_id') or x['customer'], {'customer_id': x.get('customer_id') or '', 'name': x['customer'], 'n': 0,
+                                                                                       'none': 0, 'in_progress': 0, 'overdue': 0})
+                a['n'] += 1
+                a[cat] += 1
+                a['overdue'] += x['date'] < today
+            else:
+                g = groups.setdefault(key, {'key': key, 'customer': x.get('kon_label') or key, 'kind': 'koncern', 'n': 0, 'none': 0, 'in_progress': 0,
+                                            'overdue': 0, 'value': 0.0, 'first': x['date'].isoformat(), 'debs': set()})
+                g['debs'].add(x.get('deb_no') or '')
+            g['first'] = g['first'] or x['date'].isoformat()
+            g['n'] += 1
+            g[cat] += 1
+            g['overdue'] += x['date'] < today
+            g['value'] += x.get('value') or 0.0
+        rows = sorted(groups.values(), key=_sort_key)
+        for g in rows:
+            g['value'] = round(g['value'])
+            g['n_debs'] = len(g.pop('debs'))
+        uden['value'] = round(uden['value'])
+        uden['accounts'] = sorted(uden['accounts'].values(), key=lambda a: (-a['n'], a['name'].casefold()))
+        out[pick] = {'customers': rows[:ACT_LIMIT], 'total': len(rows), 'uden': uden}
+    out['all'] = _act_all_grouped(base, today)
+    return out
+
+
+ACT_DEB_FIELDS = ('no', 'name', 'none', 'in_progress', 'first_none', 'first_in_progress', 'overdue_none', 'overdue_in_progress',
+                  'value_none', 'value_in_progress', 'value_both')
+
+
+def _act_all_grouped(base, today):
+    groups, debs = collections.OrderedDict(), {}
+    for i, x in enumerate(base):
+        key = x.get('card_key') or ''
+        if not key:
+            continue
+        cat = _cat(x)
+        k = 0 if cat == 'none' else 1
+        g = groups.setdefault(key, [x.get('kon_label') or key, 0, 0, '', '', 0, 0, 0.0, 0.0, -1, -1, 0.0, key, []])
+        if not g[1 + k]:
+            g[3 + k], g[9 + k] = x['date'].isoformat(), i
+        g[1 + k] += 1
+        g[5 + k] += x['date'] < today
+        g[7 + k] += x.get('value') or 0.0
+        g[11] += x.get('value') or 0.0
+        dn = x.get('deb_no') or ''
+        d = debs.get((key, dn))
+        if d is None:
+            d = debs[(key, dn)] = [dn, x.get('deb_label') or dn, 0, 0, '', '', 0, 0, 0.0, 0.0, 0.0]
+            g[13].append(d)
+        if not d[2 + k]:
+            d[4 + k] = x['date'].isoformat()
+        d[2 + k] += 1
+        d[6 + k] += x['date'] < today
+        d[8 + k] += x.get('value') or 0.0
+        d[10] += x.get('value') or 0.0
+    return {'fields': ACT_ALL_FIELDS + ('key', 'debs'), 'deb_fields': ACT_DEB_FIELDS, 'rows': list(groups.values())}
+
+
 def _act_all(base, today):
     groups = collections.OrderedDict()
     for i, x in enumerate(base):
@@ -97,12 +193,13 @@ def _act_all(base, today):
 TOP_N = 5
 
 
-def _open_cards(items, today, unit):
+def _open_cards(items, today, unit, grouped=None):
     limit = today + datetime.timedelta(days=ACT_DAYS)
     base = sorted((x for x in items if x['state'] == 'open' and _cat(x) in ('none', 'in_progress') and x['date'] and x['date'] <= limit),
                   key=lambda x: x['date'])
     buckets = {k: {'none': 0, 'in_progress': 0} for k in ('overdue', 'd30', 'd90')}
     groups, seen = collections.OrderedDict(), set()
+    grouped = unit == 'lines' and (_grouped(items) if grouped is None else grouped)
     for x in base:
         if unit == 'subs':
             key = str(x.get('sub_id') or '').strip().upper()
@@ -111,14 +208,29 @@ def _open_cards(items, today, unit):
             seen.add(key)
         cat, days = _cat(x), (x['date'] - today).days
         buckets['overdue' if days < 0 else 'd30' if days <= 30 else 'd90'][cat] += 1
-        g = groups.setdefault(x['customer'], {'customer': x['customer'], 'n': 0, 'none': 0, 'in_progress': 0, 'overdue': 0, 'first': x['date'].isoformat()})
+        if grouped:   # #295 A3 (krav 30): pr. koncern med debitorerne under; linjer uden debitor er ikke én kunde og er ikke med i top 5
+            key = x.get('card_key') or ''
+            if not key:
+                continue
+            g = groups.setdefault(key, {'key': key, 'customer': x.get('kon_label') or key, 'kind': 'koncern', 'n': 0, 'none': 0, 'in_progress': 0,
+                                        'overdue': 0, 'first': x['date'].isoformat(), 'debs': collections.OrderedDict()})
+            d = g['debs'].setdefault(x.get('deb_no') or '', {'no': x.get('deb_no') or '', 'name': x.get('deb_label') or '', 'n': 0, 'none': 0,
+                                                             'in_progress': 0, 'overdue': 0})
+            d['n'] += 1
+            d[cat] += 1
+            d['overdue'] += x['date'] < today
+        else:
+            g = groups.setdefault(x['customer'], {'customer': x['customer'], 'n': 0, 'none': 0, 'in_progress': 0, 'overdue': 0, 'first': x['date'].isoformat()})
         g['n'] += 1
         g[cat] += 1
         g['overdue'] += x['date'] < today
     # Rangering efter antal åbne (ingen beløb); lige mange: tidligste udløb, derefter navn
     top = sorted(groups.values(), key=lambda g: (-g['n'], g['first'], g['customer'].casefold()))[:TOP_N]
+    for g in top:
+        if grouped:
+            g['debs'] = sorted(g['debs'].values(), key=lambda d: (-d['n'], d['name'].casefold()))
     total = sum(sum(b.values()) for b in buckets.values())
-    return {'buckets': buckets, 'total': total, 'top': top, 'top_n': sum(g['n'] for g in top), 'customers': len(groups)}
+    return {'buckets': buckets, 'total': total, 'top': top, 'top_n': sum(g['n'] for g in top), 'customers': len(groups), 'grouped': grouped}
 
 
 def setup(db):
@@ -245,6 +357,12 @@ def overview(db, args, allow=None, _basis=None):
     for x in all_lines:
         x.setdefault('kind', 'service')
     lines = [x for x in all_lines if not me or x['owner'] == me]
+    # #295 A3 (review AFL-303-2 fund 3 og AFL-303-4): om Min uge samles pr. koncern, afgøres af HELE det aktuelle overblik – før
+    # arbejdslistens regel-/datoafgrænsning (fx linjer langt ude eller under EA) og før medarbejderfilteret – ikke af det udsnit, der
+    # tælles. Har blot én linje en koncern, står linjer uden debitor under "Uden debitor" (aldrig som Cisco-kunder i top-5) for både
+    # Mine tal og Teamets tal. Kun et overblik helt uden debitorer vises pr. kunde som før (ejerens beslutning 11-11-2026). Den gamle
+    # PMC-tilstand grupperes aldrig. Tallene ændres ikke.
+    kk_grouped = bool(use_new) and _overview_has_koncern(db)
     # v1.22.0: subscriptions i tidsvinduet tæller med i prognose, kvartaler og konkurrence (som antal – intet beløb).
     # Kortene øverst og "Kunder at tage fat i" åbner Fornyelsesoverblikket og bygger derfor kun på service og licenser.
     sub_all = []
@@ -287,12 +405,12 @@ def overview(db, args, allow=None, _basis=None):
     # #178: pr. statusvalg (Ikke behandlet / I gang / begge) – tallene følger valget, før gruppering og top-12.
     # 'customers' (begge valgt) bevares til ældre kald; samme liste som act['renewal']['both'].
     act = {'to': (today + datetime.timedelta(days=ACT_DAYS)).isoformat(), 'days': ACT_DAYS, 'limit': ACT_LIMIT,
-           'renewal': _act(lines, today, 'lines'), 'subs': _act([x for x in sub_box if not me or x['owner'] == me], today, 'subs')}
+           'renewal': _act(lines, today, 'lines', kk_grouped), 'subs': _act([x for x in sub_box if not me or x['owner'] == me], today, 'subs')}
     customers = act['renewal']['both']['customers']
     # #222 del 4: tal til kortene "Hvad mangler jeg?" og "Mine største åbne kunder" (samme grundlag og afgrænsning som act)
     open_cards = {'today': today.isoformat(), 'overdue_to': (today - datetime.timedelta(days=1)).isoformat(),
                   'd30_to': (today + datetime.timedelta(days=30)).isoformat(), 'd90_from': (today + datetime.timedelta(days=31)).isoformat(),
-                  'to': act['to'], 'renewal': _open_cards(lines, today, 'lines'),
+                  'to': act['to'], 'renewal': _open_cards(lines, today, 'lines', kk_grouped),
                   'subs': _open_cards([x for x in sub_box if not me or x['owner'] == me], today, 'subs')}
 
     # ---- Forecast per month: 2 months back, 12 ahead ----

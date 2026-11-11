@@ -384,7 +384,7 @@ def _auto_renew_label(v):
 CF_GET={'customer':lambda x:x.get('customer'),'sub_id':lambda x:x.get('sub_id'),'offer':lambda x:x.get('offer'),'agent':lambda x:x.get('agent'),'renewal':lambda x:iso_date(x.get('renewal')) or str(x.get('renewal') or ''),'end':lambda x:iso_date(x.get('end')) or str(x.get('end') or ''),'auto_renew':lambda x:_auto_renew_label(x.get('auto_renew_term')),'monthly':lambda x:x.get('monthly'),'currency':lambda x:x.get('currency'),'status':lambda x:x.get('status'),'notice':lambda x:x.get('notice'),'po':lambda x:x.get('po')}
 CF_NUMERIC={'monthly'}
 # #161: kolonnerne i Subscriptions' kolonnevalg (nøglerne i index.html). Kun disse kan gemmes på en profil.
-VIEW_COLS=('sel','customer','sub_id','offer','agent','status','notice','renewal','end','monthly','currency','po','auto_renew','deadline','sources')
+VIEW_COLS=('sel','customer','sub_id','offer','agent','status','notice','renewal','end','monthly','currency','po','auto_renew','deadline','sources','debitor')   # #295 A2: Debitor (kan vælges til)
 # #165: kolonnerne i Subscriptions-arkets kolonnevalg (data-sort i index.html). Kun disse kan gemmes på en profil.
 SHEET_COLS=('customer','sub_id','offer','agent','status','notice','renewal','end','monthly','currency','po')
 WINDOWS=('all','counts','fyrr','pyrr','pyrr_done','later','history','nodate')
@@ -654,6 +654,20 @@ def search(db,args,_skip=None,_raw=False):
   period=period_status.window(db,rs,'sub',ok,show_declined=show_declined or card in ('declined','p_declined','p_done'),only=only_set,cats=pcats) if rs else None   # review AFL-156-2: samme kundeafgrænsning
  # v1.39.6 (PR B): antal ved hvert Cisco-kvartal = periodens grundlag (samme tal som kortene) – ét opslag for alle ni kvartaler.
  # Kun når siden beder om det (qcounts=1), så andre kald (fx Min side) ikke betaler for opslaget.
+ # #295 A2 (E4, tillæg 3 afsnit 4 D): aftalens debitor (knyttet af teamet) og kundekortet (koncernen) – kun på den viste side
+ if page and not _raw:
+  try:
+   import kundekort
+   with sqlite3.connect(db) as c:
+    st=kundekort.load(c);kk=kundekort.subs(c,st)
+   for x in page:
+    k=kk.get(str(x.get('sub_id') or '').strip())
+    if not k:continue
+    x['debitor']=k['debitor'];x['debitor_name']=st.name(k['debitor']) if k['debitor'] else ''
+    x['kk_koncern']=k['koncern'];x['kk_koncern_name']=st.name(k['koncern']) if k['koncern'] else ''
+    x['kk_how']=k['how'];x['kk_by']=k.get('by','');x['kk_at']=k.get('at','')
+  except Exception:
+   pass
  opts=period_status.quarter_options()
  if str(args.get('qcounts',''))=='1':
   qitems=period_status.sub_items(db,[(opts[0]['from'],opts[-1]['to'])],ok,only_set)

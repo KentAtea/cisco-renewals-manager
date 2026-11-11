@@ -108,6 +108,40 @@ Den bliver i Fornyelsesoverblikket som "Forsvundet hos Cisco – afklar", til te
 
 Tests: `tests/to_filer_260_test.py`, `tests/forsvundet_260_test.py` og `tests/forsvundet_260_ui_test.py` (nye).
 
+# v1.58.0 – Kundekort på Navision-debitorer (#295 afsnit A, 11-11-2026)
+**Kundekartoteket bygger nu på debitorerne fra Navision i stedet for Ciscos koncerner (GU).** Ét debitornummer er én kunde, og
+koncernen er den øverste debitor. Krav 1–30 og E1–E9 er ejerens beslutninger 10-11-2026; designet er godkendt 10-11-2026. Udviklet i
+tre dele: A1 model, import og opgradering (PR #298), A2 kundekortet (PR #300) og A3 Min uge, Fornyelsesoverblik og kladde (PR #303).
+
+- **QS-importen træffer ingen beslutninger.** Den registrerer kun debitornavn, Look-Up Customer Name, Navisions koncernrelation og
+  Spærret. Hver debitor bliver sit eget kundekort, indtil teamet samler dem.
+- **Teamet samler og flytter på kortet:** Læg under, Læg sammen, Del op, Løsn, Flyt og "Læg alle n under denne koncern…" (kun
+  Navisions forslag). Hver handling viser først, hvad der sker – også "n linjer får en anden ansvarlig" – og kan fortrydes. Intet
+  slettes, og hver ændring står i aktivitetsloggen.
+- **Forslag** kommer fra Navisions koncernrelation, samme Look-Up Customer Name og mulige dubletter. Et forslag ændrer intet, og
+  "Ikke samme koncern" kan fortrydes. Ciscos konti, adresser og Party ID giver aldrig et forslag.
+- **Uden debitor:** Cisco-konti og aftaler uden sikker kunde står på egen fane og placeres med ét klik.
+- **Ansvarlig, noter og kontakter hører til debitoren.** Den faste serviceansvarlige (#229) gælder "Hele koncernen" eller "Kun
+  debitor". Rækkefølgen for ansvarlig følger debitoren og koncernen – Ciscos GU bruges ikke.
+- **Kundestruktur** i Data og import afløser Kundematch. Gamle kundekort med debitornumre omsættes automatisk én gang ved første
+  opstart; intet slettes.
+- **Fornyelsesoverblikket** har to nye standardkolonner efter Kunde: **Koncern** (link til kundekortet) og **Debitor** ("uden
+  debitor", når linjen ingen har). "Vis fornyelser" på kortet viser præcis koncernens linjer med mærket "Koncern: …", og ＋ på en
+  debitor har "Vis alle n i Fornyelsesoverblikket".
+- **Min uge** samler "Kunder at tage fat i" og "Mine største åbne kunder" pr. koncern med ＋ for debitorerne og rækken "Uden
+  debitor". Klik giver samme antal linjer som tallet. Uden QS-fil (ingen debitorer) vises kunderne som før (ejerens beslutning
+  11-11-2026).
+- **Gentegningskladden** har kolonnen Debitor, "Markér debitor…" og en boks om fakturering, når linjerne ligger på flere debitorer.
+  **Renewal-tilbuddet** viser en gul advarsel under Debitor nr. og før booking. Begge er kun oplysninger – intet gemmes, intet
+  blokeres, og Navision-udtrækket er uændret.
+- Status, kommentarer, bookinger, periodehistorik og tal er uændrede. Afsnit B (hovedkontrakt) er ikke med.
+
+**Efter opdateringen:** indlæs QS-filen samme dag som de andre filer. Så oprettes kundekortene, og Navisions forslag kan godkendes på
+kortene.
+
+Tests: `tests/kundekort_295_test.py`, `tests/kundekort_295_http_test.py`, `tests/kundekort_295_ui_test.py`, `tests/kundekort_295_a3_test.py`
+og `tests/kundekort_295_a3_ui_test.py` (nye); testhjælperen `tests/kk_seed.py`. Afløser testene for #228, #230, #259 og #270.
+
 # v1.57.0 – Beregning HW Support: fra Ciscos IB Assessment til EA-teamets beregningsark (#291, 10-11-2026)
 **Nyt menupunkt under Cisco EA Team: "Beregning HW Support".** EA-teamet trækker Ciscos rå IB Assessment-fil ind og får straks
 teamets beregningsark tilbage som Excel. Krav og regler er ejerens beslutninger 09-11-2026; designet er godkendt 09-11-2026 og

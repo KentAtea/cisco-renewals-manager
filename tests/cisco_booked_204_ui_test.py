@@ -87,10 +87,10 @@ with sync_playwright() as p:
     ctx, pg = browser()
     tr1 = f'#rnRows tr[data-rid="{rid[INST(1)]}"]'
     print('1) Booket (Cisco) på hovedlinjen:')
-    status = pg.inner_text(tr1 + ' td:nth-child(14)')
+    status = pg.inner_text(tr1 + ' td:nth-child(16)')
     check('Booket (Cisco)' in status and f'Fornyet til {DK(NEXT[1])} – ses i Ciscos eksport' in status, f'Statusmærke og hjælpetekst ({status!r})')
-    check(pg.locator(tr1 + ' td:nth-child(14) .crm-status.status--booked').count() == 1, 'Mærket er det grønne Booket-mærke (.status--booked)')
-    cat = pg.inner_text(tr1 + ' td:nth-child(16)')
+    check(pg.locator(tr1 + ' td:nth-child(16) .crm-status.status--booked').count() == 1, 'Mærket er det grønne Booket-mærke (.status--booked)')
+    cat = pg.inner_text(tr1 + ' td:nth-child(18)')
     check(cat.strip() == 'Booket', f'Kategori-kolonnen viser kun "Booket" – "(Cisco)" står kun i statuscellen ({cat!r})')
     check(pg.locator(tr1 + ' select.rn-status').count() == 1 and pg.eval_on_selector(tr1 + ' select.rn-status', 'e=>e.value') == '',
           'Rullelisten Status på kunden står uændret (tom) – den overskrives ikke')
@@ -119,15 +119,15 @@ with sync_playwright() as p:
           'Med lukket ＋ står SIGNED-rækken der stadig')
     print('4) Fravalgt vinder:')
     tr2 = f'#rnRows tr[data-rid="{rid[INST(2)]}"]'
-    s2 = pg.inner_text(tr2 + ' td:nth-child(14)')
+    s2 = pg.inner_text(tr2 + ' td:nth-child(16)')
     check('Fravalgt' in s2 and f'Cisco: fornyet til {DK(NEXT[2])}' in s2 and 'Linjen er Fravalgt, men Cisco har en ny periode. Tjek, om fravalget eller Ciscos ordre er forkert.' in s2,
           f'Fravalgt + orange mærke og tekst ({s2!r})')
-    check(pg.locator(tr2 + ' td:nth-child(14) .status--risk').count() == 1 and pg.locator(tr2 + ' td:nth-child(14) .status--lost').count() == 1,
+    check(pg.locator(tr2 + ' td:nth-child(16) .status--risk').count() == 1 and pg.locator(tr2 + ' td:nth-child(16) .status--lost').count() == 1,
           'Fravalgt er rødt (.status--lost), Cisco-mærket orange (.status--risk)')
     print('5) Brugeren vælger Booket på en Booket (Cisco)-linje:')
     pg.select_option(tr1 + ' select.rn-status', 'Booket'); pg.wait_for_timeout(1800)
     pg.fill('#rnQ', ''); pg.wait_for_timeout(800); pg.fill('#rnQ', NAME); pg.wait_for_timeout(1500)   # listen hentes igen
-    s1 = pg.inner_text(tr1 + ' td:nth-child(14)')
+    s1 = pg.inner_text(tr1 + ' td:nth-child(16)')
     check('Booket (Cisco)' not in s1 and 'Booket' in s1, f'"(Cisco)" forsvinder, når brugeren vælger Booket ({s1[:80]!r})')
     print('6) Sådan regnes tallene:')
     pg.click('#rnTabs [data-tab=dash]'); pg.wait_for_timeout(1500)
