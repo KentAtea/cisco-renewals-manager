@@ -343,7 +343,8 @@ with sync_playwright() as p:
     print('13c) Nøgletallene tæller pr. linje i arbejdsvinduet (review af PR #300, Codex P2)')
     with sqlite3.connect(DB, timeout=30) as c:
         cols = [r[1] for r in c.execute('PRAGMA table_info(renewal_rows)') if r[1] != 'rid']
-        c.execute(f"INSERT INTO renewal_rows({','.join(cols)}) SELECT {','.join("'later'" if k == 'rule' else k for k in cols)} FROM renewal_rows "
+        sel = ','.join("'later'" if k == 'rule' else k for k in cols)   # uden for f-strengen: Python 3.10 (GitHub) tillader ikke anførselstegn i udtrykket
+        c.execute(f"INSERT INTO renewal_rows({','.join(cols)}) SELECT {sel} FROM renewal_rows "
                   "WHERE src='cisco' AND instance='295021' AND minor=0 LIMIT 1")   # samme ident, anden periode uden for arbejdsvinduet
     st, card = L.call('GET', '/api/kundekort/card?key=10001', profile='Carl')
     check(st == 200 and card['stats']['open'] == sum(r['open'] for r in card['rows']), f'Kortets "Åbne fornyelser" = debitortabellens Åbne ({card["stats"]["open"]} / {sum(r["open"] for r in card["rows"])})')
