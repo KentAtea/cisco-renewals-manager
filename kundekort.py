@@ -35,8 +35,12 @@ aldrig); #228's "Knyt til" for en Cisco-konto → kontoens placering. Gamle kort
 """
 import collections
 import datetime
+import hashlib
 import json
+import secrets
 import sqlite3
+import threading
+import time
 import uuid
 
 import activity
@@ -1682,10 +1686,11 @@ def card_detail(db, key):
             import renewal
             import statuses
             c.row_factory = sqlite3.Row
-            rs = c.execute(f"SELECT ident,customer,category,customer_status,nav,pmc_id,instance,serial,end_iso,cisco_next,rule,minor FROM renewal_rows "
+            rs = c.execute(f"SELECT rid,ident,customer,category,customer_status,nav,pmc_id,instance,serial,end_iso,cisco_next,rule,minor FROM renewal_rows "
                            f"WHERE src='cisco' AND card_key=?", (top,)).fetchall()
             c.row_factory = None
-            work = set(r[0] for r in c.execute(f"SELECT ident FROM renewal_rows WHERE {renewal.work_where()} AND card_key=?", (top,)))
+            # Review af PR #300 (Codex P2): arbejdsvinduet afgøres pr. linje (rid) – flere linjer kan dele ident (samme instans, anden periode)
+            work = set(r[0] for r in c.execute(f"SELECT rid FROM renewal_rows WHERE {renewal.work_where()} AND card_key=?", (top,)))
             offers, links = renewal._offers(c, [r['pmc_id'] for r in rs]), pmc.quote_links_c(c)
             today = datetime.date.today().isoformat()
             for r in rs:
@@ -1693,7 +1698,7 @@ def card_detail(db, key):
                 if r['minor']:
                     continue
                 stats['service' if r['category'] == 'service' else 'license'] += r['category'] in ('service', 'license')
-                if r['ident'] not in work:
+                if r['rid'] not in work:
                     continue
                 cat = renewal.classify_row(dict(r), offers, links)[0]
                 if cat == statuses.BOOKED_CAT:
@@ -1777,14 +1782,55 @@ def row_lines(db, no, limit=10):
         return {'row': h, 'nos': nos, 'total': len(rs), 'lines': out, 'customers': sorted({r['customer'] for r in rs if r['customer']})}
 
 
+# Review AFL-300-3 (P2): kortets faner (Service · Licenser · Subscriptions) må ikke kunne afgrænses fra URL'en. Når kortet hentes
+# (/api/kundekort/card), giver serveren en nøgle, der kun gælder for den samme login-session og kun for netop det kundekort
+# (koncern). Fanerne sender kun nøglen (og evt. en af kortets egne debitorrækker); koncernen kommer KUN fra nøglen. En ukendt,
+# udløbet eller andens nøgle, en koncern i forespørgslen eller en debitor fra et andet kort afvises. Nøglerne ligger kun i hukommelsen.
+SCOPE_TTL = 8 * 3600          # som den længste login-session (#183)
+SCOPE_MAX_PER_OWNER = 50
+_scopes = {}
+_scopes_lock = threading.Lock()
+
+
+def _owner_key(owner):
+    return hashlib.sha256(str(owner or '').encode()).hexdigest()
+
+
+def open_scope(owner, top):
+    """Nøglen til kortets faner for koncernen top i denne login-session."""
+    if not owner:
+        return ''
+    now, ok = time.time(), _owner_key(owner)
+    with _scopes_lock:
+        for k in [k for k, r in _scopes.items() if now - r['ts'] > SCOPE_TTL]:
+            _scopes.pop(k, None)
+        mine = sorted((r['ts'], k) for k, r in _scopes.items() if r['owner'] == ok)
+        for _, k in mine[:max(0, len(mine) - SCOPE_MAX_PER_OWNER + 1)]:
+            _scopes.pop(k, None)
+        token = secrets.token_urlsafe(18)
+        _scopes[token] = {'owner': ok, 'top': top, 'ts': now}
+    return token
+
+
+def scope_from_key(db, owner, token, entity=''):
+    """Afgrænsningen for en nøgle fra open_scope. Koncernen kommer kun fra nøglen; entity skal være en af kortets debitorrækker."""
+    now = time.time()
+    with _scopes_lock:
+        r = _scopes.get(str(token or '')[:100])
+        if not r or not owner or r['owner'] != _owner_key(owner) or now - r['ts'] > SCOPE_TTL:
+            raise ValueError('Kundekortet er udløbet. Åbn kundekortet igen.')
+        top = r['top']
+    return scope(db, top, entity)
+
+
 def scope(db, key, entity=''):
-    """Afgrænsning af kortets faner Service · Licenser · Subscriptions (server-side, aldrig fra URL'en): Cisco-linjerne med
-    debitor i koncernen (eller kun den valgte debitorrække) og aftalerne, der står på koncernen (E4)."""
+    """Afgrænsning af kortets faner Service · Licenser · Subscriptions (kun server-side – kaldes med koncernen fra nøglen):
+    Cisco-linjerne med debitor i koncernen (eller kun den valgte debitorrække) og aftalerne, der står på koncernen (E4)."""
     with sqlite3.connect(db) as c:
         st = load(c)
         key, entity = clean(key), clean(entity)
         if not st.known(key) or st.top(key) != key:
-            raise ValueError('Kundekortet blev ikke fundet')
+            raise ValueError('Kundekortet blev ikke fundet. Åbn kundekortet igen.')
         mem = st.members().get(key, [key])
         if entity:
             if entity not in mem:

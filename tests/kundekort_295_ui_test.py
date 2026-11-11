@@ -312,6 +312,54 @@ with sync_playwright() as p:
     check(pg.get_attribute('#customerPanel .kc-tabs [data-tab="uden"]', 'aria-pressed') == 'true', 'Linket åbner Kundekartoteket på fanen Uden debitor')
     pg.close()
 
+    print('13b) Kortets faner kan ikke afgrænses fra adressen (review AFL-300-3)')
+    from urllib.parse import urlencode
+    def ccwr(profile, **a):
+        st, d = L.call('GET', '/api/ccwr?' + urlencode(dict(category='service', limit='500', **a)), profile=profile)
+        return st, {x.get('instance') for x in d.get('rows', [])} if st == 200 else d
+    st, card = L.call('GET', '/api/kundekort/card?key=10001', profile='Carl')
+    KEY = card.get('scope_key', '')
+    NOS = {no for row in card.get('rows', []) for no in row['nos']}
+    MINE = {c[0] for c in CISCO if c[5] in NOS}
+    st, got = ccwr('Carl', kk=KEY)
+    check(st == 200 and KEY and got == MINE, f'Med kortets nøgle: præcis koncernens Cisco-linjer ({st}, {sorted(got) if st == 200 else got})')
+    st, got2 = ccwr('Carl', kk=KEY, group='DEB:10021')
+    check(st == 200 and got2 == MINE, f'En koncern i adressen ignoreres, når nøglen er med ({st})')
+    st, r = ccwr('Carl', group='DEB:10021')
+    check(st == 400, f'Koncern i adressen uden nøgle afvises ({st})')
+    st, r = ccwr('Carl', kk=KEY, entity='DEB:10021')
+    check(st == 400, f'En debitor fra et andet kundekort afvises ({st})')
+    st, got3 = ccwr('Carl', kk=KEY, entity='DEB:10002')
+    check(st == 200 and got3 == {c[0] for c in CISCO if c[5] == '10002'}, f'En af kortets egne debitorer giver kun dens linjer ({st})')
+    st, r = ccwr('Carl', kk='opdigtet-noegle')
+    check(st == 400, f'En ukendt nøgle afvises ({st})')
+    st, r = ccwr('Bo', kk=KEY)
+    check(st == 400, f'En anden login-sessions nøgle afvises ({st})')
+    st, r = L.call('GET', '/api/subscriptions?' + urlencode({'group': 'DEB:10001'}), profile='Carl')
+    check(st == 400, f'Subscriptions: koncern i adressen afvises ({st})')
+    st, r = L.call('GET', '/api/ccwr/values?' + urlencode({'category': 'service', 'col': 'customer', 'group': 'DEB:10001'}), profile='Carl')
+    check(st == 400, f'Kolonnefiltrets værdier: koncern i adressen afvises ({st})')
+
+    print('13c) Nøgletallene tæller pr. linje i arbejdsvinduet (review af PR #300, Codex P2)')
+    with sqlite3.connect(DB, timeout=30) as c:
+        cols = [r[1] for r in c.execute('PRAGMA table_info(renewal_rows)') if r[1] != 'rid']
+        c.execute(f"INSERT INTO renewal_rows({','.join(cols)}) SELECT {','.join("'later'" if k == 'rule' else k for k in cols)} FROM renewal_rows "
+                  "WHERE src='cisco' AND instance='295021' AND minor=0 LIMIT 1")   # samme ident, anden periode uden for arbejdsvinduet
+    st, card = L.call('GET', '/api/kundekort/card?key=10001', profile='Carl')
+    check(st == 200 and card['stats']['open'] == sum(r['open'] for r in card['rows']), f'Kortets "Åbne fornyelser" = debitortabellens Åbne ({card["stats"]["open"]} / {sum(r["open"] for r in card["rows"])})')
+    with sqlite3.connect(DB, timeout=30) as c:
+        c.execute("DELETE FROM renewal_rows WHERE rule='later' AND instance='295021'")
+
+    print('13d) Del op på koncernens øverste række (review af PR #300, Codex P2)')
+    st, r = L.call('POST', '/api/kundekort/act', {'action': 'merge', 'debitor': '10013', 'target': '10001'}, profile='Carl')
+    check(st == 200 and links().get('10013') == ('merge', '10001'), f'10013 er lagt sammen med koncernens øverste debitor ({st} {r.get("error", "")})')
+    pd = page('Carl'); go(pd); open_card(pd, '10001')
+    b = pd.locator('#kcDetail tr.kk-row[data-row="10001"] [data-kk-act="split"][data-no="10013"]')
+    check(b.count() == 1 and pd.locator('#kcDetail tr.kk-row[data-row="10001"] [data-kk-act="release"]').count() == 0, '"Del op 10013…" står på den øverste række (uden Løsn/Flyt)')
+    b.click(); pd.wait_for_selector('#kkDlg[open]'); pd.wait_for_timeout(800); pd.click('#kkOk'); pd.wait_for_timeout(1800)
+    check(links().get('10013') == ('under', '10001'), 'Del op: 10013 står på sin egen række igen i koncernen')
+    pd.close()
+
     print('14) Rettigheder og "Se som …"')
     pb = page('Bo'); go(pb); open_card(pb, '10001')
     check('Ændringer kræver retten Koncernstruktur' in pb.inner_text('#kkNote'), 'Bo: info-beskeden om retten')

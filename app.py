@@ -1207,16 +1207,20 @@ def make_pdf(quote):
  doc.build(story,onFirstPage=footer,onLaterPages=footer)
  return out.getvalue()
 
-def scoped_args(args):
+def scoped_args(args,owner=None):
  """v1.15.0: Kundekartotek → Service/Licenser/Subscriptions for én koncern (group) eller ét selskab (entity).
- Interne nøgler (_scope/_subs) kan aldrig sættes fra URL'en."""
+ Interne nøgler (_scope/_subs) kan aldrig sættes fra URL'en.
+ #295 (A2, review AFL-300-3): kundekortet på Navision-debitorer afgrænses KUN med nøglen 'kk' fra /api/kundekort/card – bundet
+ til login-sessionen (owner) og kortets koncern. En koncern i URL'en (group=DEB:…) bruges aldrig; entity skal være kortets egen."""
  import koncern
  args={k:v for k,v in args.items() if not str(k).startswith('_')}
- if str(args.get('group','')).startswith('DEB:'):   # #295 (A2): kundekortet på Navision-debitorer – afgrænset på linjernes debitor
+ if args.get('kk'):
   import kundekort
   ent=str(args.get('entity',''))
-  sc=kundekort.scope(DB,args['group'][4:],ent[4:] if ent.startswith('DEB:') else '')
+  sc=kundekort.scope_from_key(DB,owner,args['kk'],ent[4:] if ent.startswith('DEB:') else '')
   args['_scope']=sc;args['_subs']=sc['subs']
+ elif str(args.get('group','')).startswith('DEB:'):
+  raise ValueError('Kundekortet kan ikke afgrænses fra adressen. Åbn kundekortet igen.')
  elif args.get('group'):
   sc=koncern.scope(DB,args['group'],args.get('entity',''))
   args['_scope']=sc;args['_subs']=sc['subs']
@@ -1426,7 +1430,9 @@ class Handler(BaseHTTPRequestHandler):
      try:offset=max(0,int(args.get('offset') or 0))
      except ValueError:offset=0
      res=kundekort.list_cards(DB,args.get('q','')[:200],args.get('sug')=='1',offset,colfilter.page_limit(args,100))
-    elif p=='/api/kundekort/card':res=kundekort.card_detail(DB,args.get('key','')[:40])
+    elif p=='/api/kundekort/card':
+     res=kundekort.card_detail(DB,args.get('key','')[:40])
+     res['scope_key']=kundekort.open_scope(auth.cookie_sid(self.headers),res['key'])   # review AFL-300-3: fanernes afgrænsning kun via denne nøgle
     elif p=='/api/kundekort/lines':res=kundekort.row_lines(DB,args.get('no','')[:40],10 if args.get('all')!='1' else 100000)
     elif p=='/api/kundekort/options':res=kundekort.debitor_options(DB,args.get('q','')[:200])
     else:res=None
@@ -1584,14 +1590,14 @@ class Handler(BaseHTTPRequestHandler):
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
    args['me']=self.profile_name() or ''   # v1.39.4 (#146 Del B): "Mine aftaler" – profilen sættes af serveren, ikke browseren
-   try:self.respond(200,subscriptions.search(DB,scoped_args(args)))
+   try:self.respond(200,subscriptions.search(DB,scoped_args(args,auth.cookie_sid(self.headers))))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
   elif p in ('/api/ccwr/values','/api/subscriptions/values'):
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
    if p=='/api/subscriptions/values':args['me']=self.profile_name() or ''   # v1.39.4: samme afgrænsning som listen
-   try:args=scoped_args(args);self.respond(200,ccwr_lines.column_values(DB,self.dk_args(args)) if p=='/api/ccwr/values' else subscriptions.column_values(DB,args))
+   try:args=scoped_args(args,auth.cookie_sid(self.headers));self.respond(200,ccwr_lines.column_values(DB,self.dk_args(args)) if p=='/api/ccwr/values' else subscriptions.column_values(DB,args))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
   elif p=='/api/datakontrol':   # #208: kun aflæsning; kun kontroller og tal fra moduler, profilen må se
@@ -1603,7 +1609,7 @@ class Handler(BaseHTTPRequestHandler):
   elif p=='/api/ccwr':
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
-   try:self.respond(200,ccwr_lines.search(DB,self.dk_args(scoped_args(args))))
+   try:self.respond(200,ccwr_lines.search(DB,self.dk_args(scoped_args(args,auth.cookie_sid(self.headers)))))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
   elif p in ('/api/ea2/kam','/api/ea2/kam-mail'):

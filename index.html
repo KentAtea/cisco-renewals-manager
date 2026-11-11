@@ -3102,7 +3102,9 @@ function rowHtml(r,d){const x=r.debitors[0],merged=r.merged.length;const nm=r.de
  const why=merged?'Debitor '+esc(nm)+(r.merged[0].by?' · lagt sammen af '+esc(r.merged[0].by)+(r.merged[0].at?' '+dk(r.merged[0].at):''):' · lagt sammen'):'Debitor '+esc(r.head)+(whyText(r,d)?' · '+esc(whyText(r,d)):'');
  const tags=[].concat(...r.debitors.map(tagsFor));if(r.debitors.length&&!d.lookup_name){const lk=[...new Set(r.debitors.map(z=>z.lookup_name).filter(Boolean))];lk.forEach(v=>tags.push('<span class="crm-status status--info">Samlet i QS som: '+esc(v)+'</span>'))}
  const c=r.debitors.map(cnt).filter(Boolean).join(' · ');let acts='';
- if(canEdit()&&!r.top){const n=esc(r.name);
+ if(canEdit()&&r.top&&r.merged.length){const n=esc(r.name);   // review af PR #300 (Codex P2): sammenlagte debitorer på den øverste række kan stadig deles op
+  acts='<div class="kk-acts">'+r.merged.map(m=>'<button type="button" class="linkbtn" data-kk-act="split" data-no="'+esc(m.no)+'" aria-label="Del '+esc(m.no)+' '+esc(m.name)+' op fra '+n+'">Del op '+esc(m.no)+'…</button>').join('')+'</div>'}
+ else if(canEdit()&&!r.top){const n=esc(r.name);
   acts='<div class="kk-acts">'+(r.link?'<button type="button" class="linkbtn" data-kk-act="release" data-no="'+esc(r.head)+'" aria-label="Løsn '+n+' fra koncernen">Løsn…</button><button type="button" class="linkbtn" data-kk-act="move" data-no="'+esc(r.head)+'" aria-label="Flyt '+n+' til en anden koncern">Flyt til anden koncern…</button>':'')+
    r.merged.map(m=>'<button type="button" class="linkbtn" data-kk-act="split" data-no="'+esc(m.no)+'" aria-label="Del '+esc(m.no)+' '+esc(m.name)+' op fra '+n+'">Del op '+esc(m.no)+'…</button>').join('')+
    '<button type="button" class="linkbtn" data-kk-act="merge" data-no="'+esc(r.head)+'" aria-label="Læg '+n+' sammen med en anden debitor">Læg sammen…</button></div>'}
@@ -3418,7 +3420,8 @@ function tabs(d){
 function paintCounts(){const c=counts();document.querySelectorAll('#kcDetail .kc360-n').forEach(s=>{s.textContent='('+num(c[s.dataset.n])+')'})}
 function layout(){const L=document.querySelector('#customerPanel .kc-layout');if(L)L.classList.toggle('kc-wide',K.tab!=='overview'&&K.wide);
  const P=document.getElementById('customerPanel');if(P)P.classList.toggle('kc-wide-p',!!(L&&L.classList.contains('kc-wide')))}   // #295 A2: søgning og faner følger kundelisten (☰ Kundeliste)
-function scope(){return{group:K.d.key,...(K.entity?{entity:K.entity}:{})}}
+function scope(){if(K.d.kk)return{kk:K.d.scope_key||'',...(K.entity?{entity:K.entity}:{})};   // #295 (review AFL-300-3): kundekortet afgrænses kun med serverens nøgle
+ return{group:K.d.key,...(K.entity?{entity:K.entity}:{})}}
 function show(tab){
  const d=K.d;if(!d)return;if(tab==='portal'&&!portalTab(d))tab='overview';K.tab=tab;
  document.querySelectorAll('#kcDetail [data-kctab]').forEach(b=>{if(b.closest('.kc360-tabs'))b.setAttribute('aria-pressed',String(b.dataset.kctab===tab))});
