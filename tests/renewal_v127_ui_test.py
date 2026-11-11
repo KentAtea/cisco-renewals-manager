@@ -58,10 +58,10 @@ with sync_playwright() as p:
         pg.click('#rnPrev'); pg.wait_for_timeout(1500)
     pg.click('#rnSelMore summary'); pg.click('#rnCopyInstance'); pg.wait_for_timeout(800)   # v1.39.3: under Mere ▾ i handlingsbjælken
     copied = (pg.evaluate('window.__rnCopied') or '').split('\n')
-    page_inst = [x for x in pg.eval_on_selector_all('#rnRows tr[data-rid]', 'x=>x.map(r=>r.children[4].textContent.trim())') if x]
+    page_inst = [x for x in pg.eval_on_selector_all('#rnRows tr[data-rid]', 'x=>x.map(r=>r.children[6].textContent.trim())') if x]
     check(sorted(set(copied)) == sorted(set(page_inst)), f'Kopiér instansnumre: præcis de markerede ({len(set(copied))})')
     pg.click('#rnCopySerial'); pg.wait_for_timeout(800)
-    page_ser = [x for x in pg.eval_on_selector_all('#rnRows tr[data-rid]', 'x=>x.map(r=>r.children[3].textContent.trim())') if x]
+    page_ser = [x for x in pg.eval_on_selector_all('#rnRows tr[data-rid]', 'x=>x.map(r=>r.children[5].textContent.trim())') if x]
     check(sorted(set((pg.evaluate('window.__rnCopied') or '').split('\n'))) == sorted(set(page_ser)), 'Kopiér serienumre: præcis de markerede')
     pg.click('#rnListMore summary'); pg.click('#rnCopyFiltered'); pg.wait_for_timeout(1200)   # v1.39.3: under Mere ▾ ved Eksportér
     allc = [x for x in (pg.evaluate('window.__rnCopied') or '').split('\n') if x]

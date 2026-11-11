@@ -87,9 +87,9 @@ with sync_playwright() as p:
     ctx, pg = browser()
     tr = lambda n: f'#rnRows tr[data-rid="{rid[INST(n)]}"]'
     print('1) Booket (Cisco) på ny kontrakt:')
-    s1 = pg.inner_text(tr(1) + ' td:nth-child(14)')
+    s1 = pg.inner_text(tr(1) + ' td:nth-child(16)')
     check('Booket (Cisco)' in s1 and f'Ny kontrakt · fornyet til {DK(NEXT[1])} – ses i Ciscos eksport' in s1, f'Samme mærke + "Ny kontrakt ·" i hjælpeteksten ({s1!r})')
-    check(pg.locator(tr(1) + ' td:nth-child(14) .crm-status.status--booked').count() == 1, 'Det grønne Booket-mærke (.status--booked)')
+    check(pg.locator(tr(1) + ' td:nth-child(16) .crm-status.status--booked').count() == 1, 'Det grønne Booket-mærke (.status--booked)')
     nxt = pg.eval_on_selector(tr(1), "e=>{const t=e.nextElementSibling;return t?{cls:t.className,text:t.innerText,aria:t.getAttribute('aria-label'),"
                               "inputs:t.querySelectorAll('input,select,button,textarea,[tabindex]').length}:null}")
     want = f'Ny periode hos Cisco {DK(END[1] + D(1))} – {DK(NEXT[1])} · ny kontrakt {NEWK(1)} · SIGNED · tæller ikke for sig selv'
@@ -98,12 +98,12 @@ with sync_playwright() as p:
           f'aria-label ({nxt and nxt["aria"]!r})')
     check(nxt and nxt['inputs'] == 0, 'Ingen nye fokuspladser på SIGNED-rækken')
     print('2) Fravalgt vinder:')
-    s2 = pg.inner_text(tr(2) + ' td:nth-child(14)')
+    s2 = pg.inner_text(tr(2) + ' td:nth-child(16)')
     check('Fravalgt' in s2 and f'Cisco: fornyet til {DK(NEXT[2])}' in s2
           and 'Linjen er Fravalgt, men Cisco har en ny periode på en ny kontrakt. Tjek, om fravalget eller Ciscos ordre er forkert.' in s2,
           f'Orange mærke og teksten "på en ny kontrakt" ({s2!r})')
     print('3) Samme kontrakt (#204) er uændret:')
-    s3 = pg.inner_text(tr(3) + ' td:nth-child(14)')
+    s3 = pg.inner_text(tr(3) + ' td:nth-child(16)')
     t3 = pg.eval_on_selector(tr(3), 'e=>e.nextElementSibling.innerText')
     check(f'Fornyet til {DK(NEXT[3])}' in s3 and 'Ny kontrakt' not in s3 and 'ny kontrakt' not in t3, f'Ingen "Ny kontrakt" ({s3!r} / {t3[:120]!r})')
     print('4) "↺ Tidligere" for samme periode vises ikke (designspec afsnit 3):')

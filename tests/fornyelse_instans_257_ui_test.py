@@ -107,10 +107,10 @@ with sync_playwright() as p:
     ctx, pg = browser()
     tr = lambda n: f'#rnRows tr[data-rid="{rid[INST(n)]}"]'
     print('1) Booket (Cisco) · ny instans:')
-    s1 = pg.inner_text(tr(1) + ' td:nth-child(14)')
+    s1 = pg.inner_text(tr(1) + ' td:nth-child(16)')
     check('Booket (Cisco)' in s1 and f'Ny instans · fornyet til {DK(NEXT)} – ses i Ciscos eksport' in s1 and 'Ny kontrakt' not in s1,
           f'Samme mærke + "Ny instans ·" i hjælpeteksten ({s1!r})')
-    check(pg.locator(tr(1) + ' td:nth-child(14) .crm-status.status--booked').count() == 1, 'Det grønne Booket-mærke (.status--booked)')
+    check(pg.locator(tr(1) + ' td:nth-child(16) .crm-status.status--booked').count() == 1, 'Det grønne Booket-mærke (.status--booked)')
     nxt = pg.eval_on_selector(tr(1), "e=>{const t=e.nextElementSibling;return t?{cls:t.className,text:t.innerText,aria:t.getAttribute('aria-label'),"
                               "inputs:t.querySelectorAll('input,select,button,textarea,[tabindex]').length}:null}")
     want = f'Ny periode hos Cisco {DK(END + D(1))} – {DK(NEXT)} · ny instans {INST(2)} · SIGNED · tæller ikke for sig selv'
@@ -120,7 +120,7 @@ with sync_playwright() as p:
     check(nxt and nxt['inputs'] == 0, 'Ingen nye fokuspladser på Ciscos række')
     check('Cisco viser fornyet' not in pg.inner_text(tr(1)), 'Intet "Cisco viser fornyet" på den koblede linje')
     print('2) Fravalgt vinder:')
-    s3 = pg.inner_text(tr(3) + ' td:nth-child(14)')
+    s3 = pg.inner_text(tr(3) + ' td:nth-child(16)')
     check('Fravalgt' in s3 and f'Cisco: fornyet til {DK(NEXT)}' in s3
           and 'Linjen er Fravalgt, men Cisco har en ny periode på en ny instans. Tjek, om fravalget eller Ciscos ordre er forkert.' in s3,
           f'Orange mærke og teksten "på en ny instans" ({s3!r})')
@@ -152,7 +152,7 @@ with sync_playwright() as p:
     rid = {i: r['rid'] for i, r in by.items()}
     check(ok2 and INST(6) in by and INST(5) not in by and by[INST(6)]['in_pmc'] == 'renewed', f'Den nye instans er en linje med PMC-rækken via den gamle ({sorted(by)})')
     ctx, pg = browser()
-    s6 = pg.inner_text(tr(6) + ' td:nth-child(14)')
+    s6 = pg.inner_text(tr(6) + ' td:nth-child(16)')
     check(f'↺ Tidligere ({DK(END)} · instans {INST(5)}): Booket (Cisco) · fra Ciscos eksport' in s6,
           f'"↺ Tidligere" med det gamle instansnummer ({s6!r})')
     tip = pg.get_attribute(tr(6) + ' .prev-tag', 'title') or ''
@@ -161,8 +161,8 @@ with sync_playwright() as p:
     sel = pg.eval_on_selector(tr(6) + ' select', 'e=>e.value')
     com = pg.eval_on_selector(tr(6) + ' .rn-comment', 'e=>e.value')
     check(sel == '' and com == '', f'Status og kommentar starter tomme ({sel!r}, {com!r})')
-    pm = pg.inner_text(tr(6) + ' td:nth-child(11)')
-    via = pg.eval_on_selector(tr(6) + ' td:nth-child(11) .rn-cisco-help', 'e=>{const c=getComputedStyle(e);return [c.fontSize,c.color]}')
+    pm = pg.inner_text(tr(6) + ' td:nth-child(13)')
+    via = pg.eval_on_selector(tr(6) + ' td:nth-child(13) .rn-cisco-help', 'e=>{const c=getComputedStyle(e);return [c.fontSize,c.color]}')
     gray = pg.evaluate("()=>{const s=document.createElement('span');s.style.color=getComputedStyle(document.documentElement).getPropertyValue('--color-grey-600').trim();document.body.append(s);const c=getComputedStyle(s).color;s.remove();return c}")
     check('Ja' in pm and f'via {INST(5)}' in pm and via == ['12px', gray], f'I PMC: "Ja" + "via {INST(5)}" i 12 px grå 600 ({pm!r}, {via})')
     pg.evaluate("k=>window.crmHistoryOpen('line',k,'','Test')", 'I:' + INST(6)); pg.wait_for_selector('#histCisco', timeout=15000)

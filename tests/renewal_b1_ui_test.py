@@ -137,7 +137,7 @@ with sync_playwright() as p:
 
     print('4) Tabel, kolonnevalg og "x dage":')
     heads = pg.eval_on_selector_all('#rnTable thead th', 'x=>x.filter(e=>getComputedStyle(e).display!=="none").map(e=>e.textContent.replace("▾","").trim())')
-    check(heads == ['', 'Kunde', 'Produkt', 'Serienummer', 'Instansnummer', 'Service', 'Startdato', 'Slutdato', 'Ansvarlig', 'KAM', 'Status på kunden',
+    check(heads == ['', 'Kunde', 'Koncern', 'Debitor', 'Produkt', 'Serienummer', 'Instansnummer', 'Service', 'Startdato', 'Slutdato', 'Ansvarlig', 'KAM', 'Status på kunden',
                    'Tilbudsbehandling', 'Kommentar', 'Tilbudsnr.'], f'Standardkolonner (#158: de 13 aftalte) ({heads})')
     pg.fill('#rnQ', 'FOCD0001'); wait_rows(1)
     d1 = pg.inner_text('#rnRows .crm-days'); cls = pg.get_attribute('#rnRows .crm-days', 'class')
@@ -146,13 +146,13 @@ with sync_playwright() as p:
     check(pg.inner_text('#rnRows .crm-days') == '200 dage' and 'soon' not in pg.get_attribute('#rnRows .crm-days', 'class'), 'Over 60 dage: gråt mærke')
     pg.fill('#rnQ', ''); wait_rows(6)
     pg.click('#rnCols'); pg.check('#rnColsMenu input[data-col=value]'); pg.wait_for_timeout(400)
-    check(pg.is_visible('#rnTable thead th:nth-child(18)'), 'Kolonnen Listepris (PMC) kan vælges')
+    check(pg.is_visible('#rnTable thead th:nth-child(20)'), 'Kolonnen Listepris (PMC) kan vælges')
     pg.reload(); pg.click('a.nav-item[href="#renewalPanel"]'); pg.wait_for_function("document.querySelectorAll('#rnRows tr[data-rid]').length>0", timeout=30000); pg.wait_for_timeout(800)
-    check(pg.is_visible('#rnTable thead th:nth-child(18)') and 'value' in (call('GET', '/api/me/cols?view=renewal', profile=ADMIN)[1].get('cols') or []),
+    check(pg.is_visible('#rnTable thead th:nth-child(20)') and 'value' in (call('GET', '/api/me/cols?view=renewal', profile=ADMIN)[1].get('cols') or []),
           'Kolonnevalget huskes på profilen efter genindlæsning (#158)')
     check(pg.get_attribute('#rnTabs [aria-selected=true]', 'data-tab') == 'team', 'Den valgte fane huskes i browseren')
     pg.click('#rnCols'); pg.click('#rnColsMenu [data-cols-reset]'); pg.wait_for_timeout(200)
-    check(not pg.is_visible('#rnTable thead th:nth-child(18)'), 'Gendan standard nulstiller valget')
+    check(not pg.is_visible('#rnTable thead th:nth-child(20)'), 'Gendan standard nulstiller valget')
     pg.keyboard.press('Escape')
 
     print('5) Handlingsbjælke:')

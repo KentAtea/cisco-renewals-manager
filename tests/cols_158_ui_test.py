@@ -36,7 +36,7 @@ INST = lambda n: str(881580 + n)
 LINES = {1: (T - D(300), T + D(65), 'Anna', 'Carl', ''), 2: (T - D(200), T + D(70), 'Bo', 'Anna', 'Afventer kunden'),
          3: (None, T + D(80), 'Bo', '', ''), 4: (T - D(100), T + D(75), 'Anna', 'Bo', 'Booket')}
 NEW4 = LINES[4][1] + D(365)
-STANDARD = ['', 'Kunde', 'Produkt', 'Serienummer', 'Instansnummer', 'Service', 'Startdato', 'Slutdato', 'Ansvarlig', 'KAM',
+STANDARD = ['', 'Kunde', 'Koncern', 'Debitor', 'Produkt', 'Serienummer', 'Instansnummer', 'Service', 'Startdato', 'Slutdato', 'Ansvarlig', 'KAM',
             'Status på kunden', 'Tilbudsbehandling', 'Kommentar', 'Tilbudsnr.']
 HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_ccwr_services.xlsx', read_only=True).active.iter_rows(values_only=True)
                        if r and 'Product /Offer Name' in r) if h]
@@ -125,15 +125,15 @@ with sync_playwright() as p:
     print('2) Standardudvalg ved første åbning (Anna, intet gemt):')
     ctxA, pg = browser(ADMIN, old=['sel', 'customer', 'value', 'tags'])   # gammelt fælles browservalg fra før #158
     h = heads(pg)
-    check(h == STANDARD, f'Præcis de 13 standardkolonner i aftalt rækkefølge efter markeringsfeltet ({h})')
+    check(h == STANDARD, f'Præcis de 15 standardkolonner (#158 + Koncern/Debitor fra #295 A3) i aftalt rækkefølge efter markeringsfeltet ({h})')
     check(pg.evaluate("localStorage.getItem('crm.cols.renewal')") is None and cols(ADMIN)[1]['saved'] is False,
           'Et gammelt browservalg bruges ikke, overføres ikke til profilen og fjernes')
     pg.fill('#rnQ', 'FOCK0001'); pg.wait_for_timeout(1200)
     cells = pg.eval_on_selector_all('#rnRows tr[data-rid] td', 'x=>x.filter(e=>getComputedStyle(e).display!=="none").map(e=>e.innerText.trim())')
-    check(cells[1].startswith('TESTKUNDE KOLONNE') and cells[5] == 'SNTP' and cells[6] == DK(LINES[1][0]) and cells[7].startswith(DK(LINES[1][1]))
-          and cells[8].startswith('Anna') and cells[9] == 'Carl', f'Cellerne følger overskrifterne: Service, Startdato, Slutdato, Ansvarlig, KAM ({cells[:10]})')
+    check(cells[1].startswith('TESTKUNDE KOLONNE') and cells[2] == '–' and cells[3] == 'uden debitor' and cells[7] == 'SNTP' and cells[8] == DK(LINES[1][0]) and cells[9].startswith(DK(LINES[1][1]))
+          and cells[10].startswith('Anna') and cells[11] == 'Carl', f'Cellerne følger overskrifterne: Koncern, Debitor, Service, Startdato, Slutdato, Ansvarlig, KAM ({cells[:12]})')
     pg.fill('#rnQ', 'FOCK0003'); pg.wait_for_timeout(1200)
-    check('ukendt' in pg.inner_text('#rnRows tr[data-rid] td:nth-child(7)'), 'Mangler Ciscos startdato: "ukendt" (ingen opfundet dato)')
+    check('ukendt' in pg.inner_text('#rnRows tr[data-rid] td:nth-child(9)'), 'Mangler Ciscos startdato: "ukendt" (ingen opfundet dato)')
     pg.fill('#rnQ', ''); pg.wait_for_timeout(1200)
     check(pg.locator('#rnRows tr[data-rid] input[data-sel]').count() >= 3, 'Markeringsfeltet er bevaret')
     pg.click('#rnCols'); pg.wait_for_timeout(200)
@@ -185,9 +185,9 @@ with sync_playwright() as p:
         n_head = pg.locator('#rnTable thead th').count()
         n_prev = pg.evaluate("document.querySelector('#rnRows tr.crm-prev-row').children.length")
         n_row = pg.evaluate("document.querySelector('#rnRows tr[data-rid]').children.length")
-        check(n_head == n_prev == n_row == 21, f'Samme antal celler i overskrift, linje og tidligere periode ({n_head}/{n_row}/{n_prev})')
+        check(n_head == n_prev == n_row == 23, f'Samme antal celler i overskrift, linje og tidligere periode ({n_head}/{n_row}/{n_prev})')
         pr = pg.eval_on_selector_all('#rnRows tr.crm-prev-row td', 'x=>x.filter(e=>getComputedStyle(e).display!=="none").map(e=>e.innerText.trim())')
-        check(pr[3] == 'FOCK0004' and 'ikke registreret' in pr[6] and pr[7].startswith(DK(LINES[4][1])), f'Tidligere periode: oprindelig slutdato; startdato "ikke registreret" ({pr[:8]})')
+        check(pr[5] == 'FOCK0004' and 'ikke registreret' in pr[8] and pr[9].startswith(DK(LINES[4][1])), f'Tidligere periode: oprindelig slutdato; startdato "ikke registreret" ({pr[:10]})')
         check(pg.locator('#rnRows tr.crm-prev-row input, #rnRows tr.crm-prev-row select').count() == 0, 'Rækken kan ikke markeres eller rettes')
 
     print('6b) Kapløb (AFL-159-3): profilskift, mens en gemning venter, og Gendan standard under indlæsning:')
@@ -216,7 +216,7 @@ with sync_playwright() as p:
     print('7) 375 px:')
     ctxM, pm = browser(VIEWER, width=375)
     over = pm.evaluate("document.documentElement.scrollWidth>innerWidth+1")
-    check(heads(pm)[:3] == ['', 'Kunde', 'Produkt'], 'Tabellen vises med standardkolonnerne på 375 px')
+    check(heads(pm)[:5] == ['', 'Kunde', 'Koncern', 'Debitor', 'Produkt'], 'Tabellen vises med standardkolonnerne på 375 px')
     pm.click('#rnCols'); pm.wait_for_timeout(300)
     box = pm.locator('#rnColsMenu').bounding_box()
     check(not over and box and box['x'] >= 0 and box['x'] + box['width'] <= 376, f'Ingen vandret rulning af siden; kolonnemenuen er inden for skærmen ({box})')
