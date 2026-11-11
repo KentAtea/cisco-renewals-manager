@@ -454,8 +454,8 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Implementeringsvalg i PR A3 (forelægges i PR'en):
   - Min uge samles pr. koncern, når overblikket har mindst én linje med debitor – afgjort af hele overblikket, ikke af den enkeltes linjer
     (review AFL-303-2), så Mine tal og Teamets tal altid vises ens.
-  - **Forelagt ejeren (ikke besluttet):** et overblik helt uden debitorer (ingen QS-fil) vises indtil videre pr. Cisco-kunde som før i stedet
-    for én stor række "Uden debitor". Ejeren afgør, om det skal blive sådan.
+  - **Ejerens beslutning 11-11-2026 ("ja, som nu"):** et overblik helt uden debitorer (ingen QS-fil) vises pr. Cisco-kunde som før i stedet
+    for én stor række "Uden debitor". Gælder kun, indtil QS-filen er indlæst; derefter samles altid pr. koncern.
   - Koncernens række tæller linjer på koncernens debitorer (Ciscos hovedlinjer, samme grundlag som før). Top-12 og "Vis alle koncerner" gælder
     koncernerne; "Uden debitor" står altid nederst og tæller ikke med i de 12.
   - "Mine største åbne kunder" viser kun koncerner (top 5); linjer uden debitor står i "Kunder at tage fat i" under "Uden debitor".

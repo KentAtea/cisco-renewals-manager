@@ -1395,8 +1395,8 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   pr. koncern – koncernens tal = summen af debitorerne (samme grundlag og regler som #178/#222), ＋ viser debitorerne, og rækken "Uden debitor"
   (med Cisco-konti under ＋) samler linjerne uden debitor; de står aldrig i top-5. Om der samles, afgøres af HELE overblikket (`kk_grouped` i
   `home.overview` = Fornyelsesoverblikket som kilde og mindst én linje med koncern), aldrig af medarbejderens eget udsnit, så Mine tal og Teamets
-  tal vises ens (review AFL-303-2). Den gamle PMC-tilstand samles ikke. Et overblik helt uden debitorer (ingen QS-fil) vises indtil videre pr.
-  kunde som før – forelagt ejeren, ikke besluttet. Et klik lander med mærket + Udløb + statusvalget og "fra Min uge" – samme linjer som tallet.
+  tal vises ens (review AFL-303-2). Den gamle PMC-tilstand samles ikke. Et overblik helt uden debitorer (ingen QS-fil) vises pr. kunde som før
+  (ejerens beslutning 11-11-2026). Et klik lander med mærket + Udløb + statusvalget og "fra Min uge" – samme linjer som tallet.
   ＋ "Vis alle n i Fornyelsesoverblikket" på en debitorrække lander i fanen Alle linjer med "Vis fravalgte" (`rnGoKoncern` med `all`), så
   listen viser alle debitorens n hovedlinjer – også uden for arbejdsvinduet, EA og fravalgte.
   Gentegningskladden (`baskets.detail` giver `debitor`/`koncern` pr. linje): kolonnen Debitor, "Markér debitor…" og boksen "Linjerne ligger på
