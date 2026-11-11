@@ -124,6 +124,7 @@ Fotogrenen `assets/ugens-postmand` (kollegers billeder) slettes først efter eje
 | #261 | Takeover-muligheder på egen liste; maskerede kunde-ID'er bruges aldrig. Berøres af #295 | Besluttet. Milestone v1.56.0 er forældet – nyt nummer skal foreslås |
 | #262 | Forhåndsvisning og sikkerhedskopi ved import af PMC-ark og Subscriptions + rækkefølge i Data og import. Berøres af #295 | Besluttet. Milestone v1.56.0 er forældet – nyt nummer skal foreslås |
 | #295 afsnit B | Hovedkontrakt pr. linje og forslaget "Opret Navision-kladden på hovedkontrakt …" (krav 15–17) | Besluttet. Venter på kolonnerne fra Navision-holdet |
+| [#301](https://github.com/KentAtea/cisco-renewals-manager/issues/301) | Cisco IQ: observationer til fornyelse og dækning + Atea Lifecycle & Renewal Readiness (analyse på #95, AFL-I95-22). Kun observationer – ændrer aldrig status, kommentar, booking eller tal. Afhænger af #295, #31 og #134 C7 | Afklaring. Ikke prioriteret (ejerens beslutning 11-11-2026) |
 
 ## Før fælles pilot (stabilisering, foreslået rækkefølge)
 - **Rettigheder ved al relevant visning, søgning og eksport** (#27). v1.25.0 dækker handlinger, der ændrer data, og Min side.
