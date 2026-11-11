@@ -124,7 +124,7 @@ page = L.fetch('GET', '/')[1].decode()
 check('"view_as": {"id"' in page, 'Siden får skiftet fra serveren')
 blocked = []
 for r in ROUTES:
-    if r.startswith('/api/auth/') or r in ('/api/calculate', '/api/link-report/xlsx', '/api/hwcalc/xlsx') or r.startswith('/api/portal/'):
+    if r.startswith('/api/auth/') or r in ('/api/calculate', '/api/link-report/xlsx', '/api/hwcalc/xlsx', '/api/kundekort/quote-debitors') or r.startswith('/api/portal/'):
         continue
     st, js = L.call('POST', r, {})
     if st != 403 or not js.get('read_only'):

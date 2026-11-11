@@ -844,7 +844,10 @@ def detail(db, bid):
                 counts['missing'] += 1
             else:
                 cur = str(r.get('end_iso') or '')[:10]
-                item.update(current_end=cur, owner=r.get('owner') or '', customer=r.get('customer') or m['customer'])
+                item.update(current_end=cur, owner=r.get('owner') or '', customer=r.get('customer') or m['customer'],
+                            # #295 A3 (E6): linjens debitor og koncern (kun visning – "Markér debitor" og hvem der overtager linjerne)
+                            debitor=r.get('deb_no') or '', debitor_label=r.get('deb_label') or '', koncern=r.get('card_key') or '',
+                            koncern_label=r.get('kon_label') or '')
                 ref = ref_period(m['ident'], cur, bmap)
                 if ref and m['period'] and periods.is_new(m['period'], ref):
                     hr = _history_result(c, m['ident'], m['period'])

@@ -446,12 +446,20 @@ Programmet skal kunne vise både **fornyelsespipeline** og **faktiske bookinger*
 - Implementeringsvalg i PR A2 (forelægges i PR'en):
   - "Linjer" og "Åbne" på kortet tæller Ciscos hovedlinjer (ikke minor-linjer); Åbne = Ikke behandlet + I gang efter den fælles regel i
     arbejdsvinduet. Fanen Uden debitor og Kundestruktur tæller også hovedlinjer.
-  - "Vis fornyelser" på kortet bruger indtil PR A3 kolonnefilteret Kunde med Ciscos kontonavne på kortets linjer (#235's `rnGoCustomers`).
-    Mærket "Koncern: …" og "Vis alle n i Fornyelsesoverblikket" pr. debitor kommer med kolonnerne Koncern/Debitor i A3.
+  - "Vis fornyelser" brugte i A2 kolonnefilteret Kunde; fra A3 mærket "Koncern: …" (og pr. debitor "Debitor: …").
   - Søgefeltet nævner ikke hovedkontrakt, fordi afsnit B ikke er bygget.
   - Fanen Uden debitor viser alle konti/aftaler på én side (filtreret af søgefeltet) – uden "Linjer pr. side".
   - Har en koncern Cisco-konti under flere Cisco-koncerner (GU), vælges GU'en i fanen Kundeportal (tillæg 1 H6); "Vis i EA Finder" og EA-tallet
     bruger kun GU'en, når der er netop én.
+- Implementeringsvalg i PR A3 (forelægges i PR'en):
+  - Min uge samles pr. koncern, så snart mindst én linje har en debitor. Uden nogen debitor (ingen QS-fil) vises kunderne som før pr.
+    Cisco-kunde i stedet for én stor række "Uden debitor".
+  - Koncernens række tæller linjer på koncernens debitorer (Ciscos hovedlinjer, samme grundlag som før). Top-12 og "Vis alle koncerner" gælder
+    koncernerne; "Uden debitor" står altid nederst og tæller ikke med i de 12.
+  - "Mine største åbne kunder" viser kun koncerner (top 5); linjer uden debitor står i "Kunder at tage fat i" under "Uden debitor".
+  - Kolonnefilteret Koncern viser "navn (debitornummer)", så to koncerner med samme navn kan skelnes.
+  - Tilbuddets advarsel finder linjens debitor på instans, ellers serienummer; en linje, der kan høre til flere debitorer, tæller som uden debitor.
+  - Afsnit B (hovedkontrakt) er ikke med.
 
 ## Kundematch – #230 (ejerens beslutninger 03-11-2026, v1.50.0)
 

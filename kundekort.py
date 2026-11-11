@@ -1779,7 +1779,9 @@ def row_lines(db, no, limit=10):
             out.append({'rid': r['rid'], 'customer': r['customer'], 'customer_id': r['customer_id'], 'category': r['category'], 'product': r['product'],
                         'serial': r['serial'], 'instance': r['instance'], 'end_iso': r['end_iso'], 'status': r['customer_status'] or derived or '',
                         'category_label': statuses.LABELS.get(cat, ''), 'owner': r['owner'] or '', 'owner_src': r['owner_src'] or '', 'debitor': r['deb_no']})
-        return {'row': h, 'nos': nos, 'total': len(rs), 'lines': out, 'customers': sorted({r['customer'] for r in rs if r['customer']})}
+        # #295 A3: værdierne i Fornyelsesoverblikkets kolonne Debitor (renewal_rows.deb_label – samme navneopslag) til "Vis alle n i Fornyelsesoverblikket"
+        labels = [f"{n} {st.name(n)}".strip() for n in nos]
+        return {'row': h, 'nos': nos, 'labels': labels, 'total': len(rs), 'lines': out, 'customers': sorted({r['customer'] for r in rs if r['customer']})}
 
 
 # Review AFL-300-3 (P2): kortets faner (Service · Licenser · Subscriptions) må ikke kunne afgrænses fra URL'en. Når kortet hentes
@@ -1916,3 +1918,39 @@ def debitor_options(db, q='', limit=40):
         if len(out) >= limit:
             break
     return {'options': out}
+
+
+def quote_debitors(db, lines):
+    """#295 A3 (E6, tillæg 3 afsnit 6): hvilke debitorer tilbuddets linjer ligger på (kun oplysning – advarslen i tilbuddet og før
+    booking). Linjen findes i Fornyelsesoverblikket på instansnummer, ellers serienummer (aldrig kundenavn); en linje, der ikke
+    findes, eller som ingen debitor har, tæller som "uden debitor". Kun læsning."""
+    import renewal
+    keys = []
+    for x in (lines or [])[:5000]:
+        if not isinstance(x, dict):
+            continue
+        keys.append((renewal.num_key(x.get('instance')), renewal.num_key(x.get('serial'))))
+    with sqlite3.connect(db) as c:
+        st = load(c)
+        by_i, by_s = {}, {}
+        try:
+            for i_n, s_n, no in c.execute("SELECT instance_n,serial_n,COALESCE(deb_no,'') FROM renewal_rows WHERE src='cisco' AND minor=0"):
+                if i_n:
+                    by_i.setdefault(i_n, set()).add(no)
+                if s_n:
+                    by_s.setdefault(s_n, set()).add(no)
+        except sqlite3.OperationalError:
+            pass
+    counts, none = collections.Counter(), 0
+    for i_n, s_n in keys:
+        hit = by_i.get(i_n) if i_n else None
+        if not hit and s_n:
+            hit = by_s.get(s_n)
+        nos = {n for n in (hit or ()) if n}
+        if len(nos) == 1:
+            counts[next(iter(nos))] += 1
+        else:
+            none += 1          # ingen eller flertydig debitor: intet gættes
+    debs = [{'no': no, 'label': f"{no} {st.name(no)}".strip(), 'n': n, 'top': st.top(no) if st.known(no) else no}
+            for no, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
+    return {'debitors': debs, 'none': none, 'lines': len(keys)}

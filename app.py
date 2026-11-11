@@ -1772,7 +1772,8 @@ class Handler(BaseHTTPRequestHandler):
  # Under administratorens brugerskift ("Se som …") er alt skrivebeskyttet. Kun disse POST-kald ændrer intet og er tilladt
  # (beregning, Excel af det viste koblingsresultat, kundeportalens visning). Eksport er visning (ejerens beslutning 30-10-2026).
  VIEW_POST_OK={'/api/calculate','/api/link-report/xlsx','/api/hwcalc/xlsx','/api/portal/view','/api/portal/device','/api/portal/users','/api/portal/accounts',
-               '/api/portal/login-preview','/api/auth/touch','/api/auth/view-as/stop'}
+               '/api/portal/login-preview','/api/auth/touch','/api/auth/view-as/stop',
+               '/api/kundekort/quote-debitors'}   # #295 A3: kun læsning (advarslen om flere debitorer i tilbuddet)
  def session(self,allow_temp=False):
   """Slå forespørgslens login-session op (cookie). Serveren afgør medarbejder, rolle og rettigheder ved HVERT kald;
   profilnavnet fra browseren bruges ikke."""
@@ -2554,6 +2555,11 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(200,{'ok':True,'name':t.name,**backup_list()});return
    data=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))))
    if p=='/api/calculate':self.respond(200,{'lines':calculate(data['lines'],data['dg'],data['fx'],data.get('currency','DKK'),data.get('currency_rate'))});return
+   if p=='/api/kundekort/quote-debitors':   # #295 A3 (E6): kun læsning – hvilke debitorer tilbuddets linjer ligger på (Se på et tilbudsmodul)
+    with sqlite3.connect(DB) as c:
+     nm=self.profile_name()
+     if not (users.can(c,nm,'quotes_renewal','view') or users.can(c,nm,'quotes_ea','view')):self.respond(403,{'error':'Kræver Se-adgang til tilbud.','forbidden':True});return
+    self.respond(200,kundekort.quote_debitors(DB,data.get('lines') if isinstance(data,dict) else []));return
    if p=='/api/autosave':
     payload=data.get('payload')
     with sqlite3.connect(DB) as c:
