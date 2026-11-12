@@ -81,6 +81,14 @@ HEADERS = collections.OrderedDict([
     ('cancelled', 'Line Cancelled'),
 ])
 FIELDS = list(HEADERS)
+# #295 (v1.59.3): Navision-holdets QS-fil kalder de to kolonner SP_KoncernRelation og SP_Spærret (ejerens fil 12-11-2026).
+# Begge navne genkendes; står begge i filen, bruges navnet i HEADERS. Kun disse to felter har et andet navn.
+ALT_HEADERS = {'koncern_rel': ('SP_KoncernRelation',), 'blocked': ('SP_Spærret',)}
+
+
+def header_names(k):
+    """Feltets navne i filen: navnet i HEADERS først, derefter et andet navn (ALT_HEADERS)."""
+    return (HEADERS[k],) + ALT_HEADERS.get(k, ())
 # Kendetegn for en QS-fane: disse overskrifter skal alle findes i række 1 …
 REQUIRED = ('selection', 'product', 'serial', 'instance', 'd_item_end', 'owner', 'kam', 'offer')
 # … og ingen af PMC-arkets egne kolonner må findes (så er det et PMC-ark, som læses som i dag).
@@ -138,7 +146,7 @@ STALE_MSG = ('Data er ændret, siden forhåndsvisningen blev lavet (fx en ny CCW
 # forhåndsvisning, der er regnet med PRÆCIS de samme regler (grupper, sum, Excel-rest kun for talceller via `_xnum`).
 # En forhåndsvisning uden markøren eller med en anden markør (lavet af en ældre udgave af programmet) afvises – intet gemmes.
 # Tæl CALC op, hver gang en regel ændres, der kan give andre tal i forhåndsvisningen end ved Gem.
-CALC = 'qs-groups-7'   # #295: forhåndsvisningens kundetal (debitorer, nye, forslag, linjer der skifter debitor) og de nye kolonner; #257: QS-match på instans + serviceniveau (+ slutdato) kan give andre tal; v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
+CALC = 'qs-groups-8'   # v1.59.3: SP_KoncernRelation/SP_Spærret genkendes og "Nej" = ikke spærret (andre kundetal); #295: forhåndsvisningens kundetal (debitorer, nye, forslag, linjer der skifter debitor) og de nye kolonner; #257: QS-match på instans + serviceniveau (+ slutdato) kan give andre tal; v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
 OLD_CALC_MSG = ('Forhåndsvisningen er lavet med en ældre udgave af programmet og kan derfor give andre tal end dem, der blev vist. '
                 'Intet er gemt. Indlæs QS-filen igen for at få en ny forhåndsvisning.')
 
@@ -324,8 +332,9 @@ def parse(blob, sheet=None):
             if rowno == 1:
                 headers = cells
                 by_h = {_hn(h): col for col, h in cells.items() if str(h or '').strip()}
-                for k, h in HEADERS.items():
-                    if _hn(h) in by_h:
+                for k in FIELDS:
+                    h = next((h for h in header_names(k) if _hn(h) in by_h), None)
+                    if h is not None:
                         mapping[k] = by_h[_hn(h)]
                 missing = [HEADERS[k] for k in REQUIRED if k not in mapping]
                 if missing:
@@ -348,7 +357,7 @@ def parse(blob, sheet=None):
                 raise ValueError(f'QS-filen har flere end {MAX_ROWS:,} linjer'.replace(',', '.'))
     if not records:
         raise ValueError('QS-filen indeholder ingen datalinjer (kun overskrifter). Intet er gemt.')
-    known = {_hn(h) for h in HEADERS.values()}
+    known = {_hn(h) for k in FIELDS for h in header_names(k)}
     extra = [h for h in headers.values() if str(h or '').strip() and _hn(h) not in known]
     absent = [HEADERS[k] for k in FIELDS if k not in mapping]
     return records, {'sheet': s['name'], 'sheet_state': s['state'], 'rows': len(records), 'columns': list(headers.values()),
@@ -754,7 +763,7 @@ def group_counts(gs):
 def _colpos(columns):
     """Feltets plads i filens kolonnerækkefølge (kolonner kan være flyttet); ukendt -> efter de kendte, i HEADERS' orden."""
     pos = {_hn(h): i for i, h in enumerate(columns or [])}
-    return {f: pos.get(_hn(HEADERS[f]), 1000 + j) for j, f in enumerate(FIELDS)}
+    return {f: next((pos[_hn(h)] for h in header_names(f) if _hn(h) in pos), 1000 + j) for j, f in enumerate(FIELDS)}
 
 
 def _card(g, colpos):
