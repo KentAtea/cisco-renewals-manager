@@ -430,7 +430,39 @@ STOPPING_TEXT = 'Den forrige forhåndsvisning af en CCW-R-fil er ved at stoppe. 
 # Review AFL-306-2: Annullér og Importér må aldrig overlappe for samme forhåndsvisning (ellers kan en halv fil blive importeret)
 CANCELLED_TEXT = 'Forhåndsvisningen er annulleret og kan ikke importeres. Intet er ændret. Træk filen ind igen.'
 CONFIRMING_TEXT = 'Importen af denne fil er allerede i gang og kan ikke annulleres. Vent, til den er færdig.'
-_confirming = set()
+IMPORTING_TEXT = 'Importen af denne fil er allerede i gang. Vent, til den er færdig.'
+GONE_TEXT = 'Forhåndsvisningen findes ikke længere – den er allerede importeret eller udløbet. Intet er annulleret.'
+# Review AFL-306-5: én handling ad gangen pr. forhåndsvisning – kontrol og registrering sker under samme lås (atomisk). Databasen
+# afgør desuden rækkefølgen (_drop_stage og _confirm tager begge skrivelåsen med BEGIN IMMEDIATE), også mellem flere programmer.
+_ops_lock = threading.Lock()
+_ops = {}
+
+
+def operation(token):
+    """Den handling, der kører på forhåndsvisningen lige nu ('confirm' / 'cancel'), eller None. Kun til visning og test."""
+    with _ops_lock:
+        return _ops.get(str(token or ''))
+
+
+def _claim(token, op):
+    """Registrér handlingen atomisk (review AFL-306-5). Importér mod Annullér (og omvendt) afvises; en anden Importér afvises;
+    en anden Annullér giver False (den første gør arbejdet)."""
+    with _ops_lock:
+        cur = _ops.get(token)
+        if cur is None:
+            _ops[token] = op
+            return True
+    if op == 'confirm':
+        raise ValueError(CANCELLED_TEXT if cur == 'cancel' else IMPORTING_TEXT)
+    if cur == 'confirm':
+        raise ValueError(CONFIRMING_TEXT)
+    return False
+
+
+def _release(token, op):
+    with _ops_lock:
+        if _ops.get(token) == op:
+            del _ops[token]
 
 
 class Busy(ValueError):
@@ -525,15 +557,26 @@ def preview_slot(filename='', alive=None, wait=None):
         me['done'].set()
 
 
-def _drop_stage(db, token, slot=None):
+def _drop_stage(db, token, slot=None, must_exist=False):
     """Fjern én forhåndsvisnings rækker fra mellemlageret i små bidder (#292) – låsen holdes kun kort ad gangen.
     Først markeres forhåndsvisningen som annulleret i én skrivning (review AFL-306-2), så confirm() aldrig kan importere en
-    delvist ryddet forhåndsvisning – heller ikke, hvis den kører samtidig eller programmet stopper midt i rydningen."""
-    c = sqlite3.connect(db)
+    delvist ryddet forhåndsvisning – heller ikke, hvis den kører samtidig eller programmet stopper midt i rydningen.
+    must_exist (Annullér, review AFL-306-5): markeringen tages under skrivelåsen og kun, hvis forhåndsvisningen stadig har rækker
+    (eller allerede er markeret). Er den importeret (eller udløbet) først, afvises annulleringen med GONE_TEXT – aldrig "annulleret"."""
+    c = sqlite3.connect(db, isolation_level=None)
     try:
-        with c:
+        c.execute('BEGIN IMMEDIATE')
+        try:
+            if must_exist and not c.execute('SELECT 1 FROM ccwr_stage_void WHERE token=?', (str(token),)).fetchone() \
+                    and not c.execute('SELECT 1 FROM ccwr_stage WHERE token=? LIMIT 1', (str(token),)).fetchone():
+                raise ValueError(GONE_TEXT)
             c.execute('INSERT OR REPLACE INTO ccwr_stage_void(token,at) VALUES(?,?)',
                       (str(token), datetime.datetime.now().isoformat(timespec='seconds')))
+            c.execute('COMMIT')
+        except BaseException:
+            c.execute('ROLLBACK')
+            raise
+        c.isolation_level = ''   # bidderne nedenfor: én kort transaktion pr. bid (with c)
         while True:
             with c:
                 n = c.execute('DELETE FROM ccwr_stage WHERE rowid IN (SELECT rowid FROM ccwr_stage WHERE token=? LIMIT ?)',
@@ -906,19 +949,23 @@ def coverage(c, token):
 
 def cancel(db, token):
     token = str(token or '')
-    if token in _confirming:   # review AFL-306-2: en import i gang kan ikke annulleres (den rydder selv mellemlageret)
-        raise ValueError(CONFIRMING_TEXT)
-    _drop_stage(db, token)   # #292: i små bidder – låsen holdes kun kort ad gangen
+    # Review AFL-306-2/-5: en import i gang kan ikke annulleres – kontrol og registrering er atomisk (_claim)
+    if not _claim(token, 'cancel'):
+        return {'ok': True}   # en anden Annullér af samme forhåndsvisning kører allerede
+    try:
+        _drop_stage(db, token, must_exist=True)   # #292: i små bidder – låsen holdes kun kort ad gangen
+    finally:
+        _release(token, 'cancel')
     return {'ok': True}
 
 
 def confirm(db, token, filename='', report_date='', force_category=''):
     token = str(token or '')
-    _confirming.add(token)   # review AFL-306-2: Annullér afvises, mens importen kører
+    _claim(token, 'confirm')   # review AFL-306-2/-5: Annullér (og en anden Importér) afvises, mens importen kører
     try:
         return _confirm(db, token, filename, report_date, force_category)
     finally:
-        _confirming.discard(token)
+        _release(token, 'confirm')
 
 
 def _confirm(db, token, filename, report_date, force_category):

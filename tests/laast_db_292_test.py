@@ -15,7 +15,8 @@ Kontrollerer:
  6) de lange aflæsninger afbrydes, når forhåndsvisningen er opgivet
  7) fejl i filen frigiver pladsen og efterlader intet i mellemlageret
  8) resultatet og importen er som før
- 9) Annullér og Importér af samme forhåndsvisning overlapper aldrig (review AFL-306-2) – ingen delmængde importeres
+ 9) Annullér og Importér af samme forhåndsvisning overlapper aldrig (review AFL-306-2) – ingen delmængde importeres; kapløbet
+    mellem Annullérs kontrol og Importérs registrering har altid præcis én vinder (review AFL-306-5)
 10) "database is locked" oversættes til en dansk besked
 """
 import os, sys, io, time, json, sqlite3, threading, argparse, shutil
@@ -289,6 +290,7 @@ class Hooked:
         class Conn:
             deleted = False
             def __getattr__(self, k): return getattr(real, k)
+            def __setattr__(self, k, v): setattr(real, k, v)
             def execute(self, sql, *args):
                 cur = real.execute(sql, *args)
                 if sql.startswith('DELETE FROM ccwr_stage WHERE rowid IN'): Conn.deleted = True
@@ -345,7 +347,7 @@ box = {}
 T = threading.Thread(target=lambda: box.update(res=ccwr_lines.confirm(db, pv['token'], 'import_først.xlsx', pv['report_date'], 'service')))
 T.start()
 end = time.time() + 30
-while pv['token'] not in ccwr_lines._confirming and T.is_alive() and time.time() < end: time.sleep(0.001)
+while ccwr_lines.operation(pv['token']) != 'confirm' and T.is_alive() and time.time() < end: time.sleep(0.001)
 try:
     ccwr_lines.cancel(db, pv['token']); err = None
 except ValueError as e:
@@ -353,12 +355,95 @@ except ValueError as e:
 T.join()
 check(err == ccwr_lines.CONFIRMING_TEXT, f'Annullér under importen afvises: "{err}"')
 check(box.get('res', {}).get('rows') == M and stage_tokens() == {}, f'Importen gør hele filen færdig ({box.get("res", {}).get("rows")} af {M} linjer)')
-check(not ccwr_lines._confirming, 'Ingen import står som i gang bagefter')
+check(ccwr_lines.operation(pv['token']) is None and not ccwr_lines._ops, 'Ingen import står som i gang bagefter')
 try:
     ccwr_lines.confirm(db, 'findes-ikke'); err = ''
 except ValueError as e:
     err = str(e)
-check('udløbet' in err and not ccwr_lines._confirming, 'Ukendt forhåndsvisning: "udløbet" som før')
+check('udløbet' in err and not ccwr_lines._ops, 'Ukendt forhåndsvisning: "udløbet" som før')
+
+# ---- review AFL-306-5: kapløbet mellem Annullérs kontrol og Importérs registrering
+print('9b) Kapløbet mellem Annullér og Importér – kun én af dem lykkes (review AFL-306-5):')
+def imports(): return q('SELECT COUNT(*) FROM ccwr_imports')[0][0]
+def attempt(fn, *a):
+    try: return ('ok', fn(*a))
+    except ValueError as e: return ('afvist', str(e))
+
+# a) Annullér er registreret, men har endnu ikke rørt databasen – Importér kommer ind i netop det vindue
+pv = ccwr_lines.preview(db, xlsx(line(i) for i in range(60)), 'vindue_a.xlsx'); n0 = imports(); seen = {}
+real_drop = ccwr_lines._drop_stage
+def drop_after_confirm(*a, **kw):
+    seen['confirm'] = attempt(ccwr_lines.confirm, db, pv['token'], 'vindue_a.xlsx', pv['report_date'], 'service')
+    return real_drop(*a, **kw)
+ccwr_lines._drop_stage = drop_after_confirm
+try: res = attempt(ccwr_lines.cancel, db, pv['token'])
+finally: ccwr_lines._drop_stage = real_drop
+check(seen['confirm'] == ('afvist', ccwr_lines.CANCELLED_TEXT) and res[0] == 'ok' and imports() == n0 and stage_tokens() == {},
+      f'Annullér først: Importér afvises straks, Annullér lykkes, intet importeret ({seen["confirm"][0]}, {res[0]})')
+
+# b) Importér er registreret, men har endnu ikke taget skrivelåsen – Annullér kommer ind i netop det vindue
+pv = ccwr_lines.preview(db, xlsx(line(i) for i in range(60)), 'vindue_b.xlsx'); n0 = imports(); seen = {}
+real_confirm = ccwr_lines._confirm
+def confirm_after_cancel(*a, **kw):
+    seen['cancel'] = attempt(ccwr_lines.cancel, db, pv['token'])
+    return real_confirm(*a, **kw)
+ccwr_lines._confirm = confirm_after_cancel
+try: res = attempt(ccwr_lines.confirm, db, pv['token'], 'vindue_b.xlsx', pv['report_date'], 'service')
+finally: ccwr_lines._confirm = real_confirm
+check(seen['cancel'] == ('afvist', ccwr_lines.CONFIRMING_TEXT) and res[0] == 'ok' and res[1]['rows'] == 60 and imports() == n0 + 1,
+      f'Importér først: Annullér afvises straks, importen gennemføres med alle 60 linjer ({seen["cancel"][0]}, {res[0]})')
+check(attempt(ccwr_lines.confirm, db, 'x', '', '', '')[0] == 'afvist' and not ccwr_lines._ops, 'Ingen handling hænger efter')
+
+# c) Databasen afgør også alene (fx et andet program uden fælles hukommelse): Importér har skrivelåsen, Annullér venter og må
+#    bagefter IKKE sige "annulleret"
+pv = ccwr_lines.preview(db, mid, 'db_vinder.xlsx'); n0 = imports()
+locked, box = threading.Event(), {}
+class LockSpy:
+    def connect(self, *a, **kw):
+        real = sqlite3.connect(*a, **kw); me = threading.current_thread()
+        class C:
+            def __getattr__(self, k): return getattr(real, k)
+            def __setattr__(self, k, v): setattr(real, k, v)
+            def execute(self, sql, *args):
+                cur = real.execute(sql, *args)
+                if sql == 'BEGIN IMMEDIATE' and me is Tc: locked.set()
+                return cur
+            def __enter__(self): real.__enter__(); return self
+            def __exit__(self, *exc): return real.__exit__(*exc)
+        return C()
+    def __getattr__(self, k): return getattr(sqlite3, k)
+ccwr_lines.sqlite3 = LockSpy()
+try:
+    Tc = threading.Thread(target=lambda: box.update(r=attempt(ccwr_lines._confirm, db, pv['token'], 'db_vinder.xlsx', pv['report_date'], 'service')))
+    Tc.start(); locked.wait(30)
+    res = attempt(ccwr_lines._drop_stage, db, pv['token'], None, True)   # uden om registret – kun databasen afgør
+    Tc.join()
+finally:
+    ccwr_lines.sqlite3 = real_sqlite
+check(box['r'][0] == 'ok' and box['r'][1]['rows'] == M and imports() == n0 + 1, f'Importen havde skrivelåsen og gennemføres ({M} linjer)')
+check(res == ('afvist', ccwr_lines.GONE_TEXT), f'Annullér bagefter afvises: "{res[1] if res[0] == "afvist" else "lykkedes"}"')
+check(attempt(ccwr_lines.cancel, db, pv['token']) == ('afvist', ccwr_lines.GONE_TEXT), 'Også en senere/gentaget Annullér af en importeret forhåndsvisning afvises')
+
+# d) samtidige forsøg: kun én lykkes, og resultatet passer altid til svaret
+outcomes = []
+for i in range(25):
+    pv = ccwr_lines.preview(db, xlsx(line(j) for j in range(40)), f'samtidig_{i}.xlsx'); n0 = imports()
+    bar, got = threading.Barrier(2), {}
+    def go(name, fn, *a):
+        bar.wait(); got[name] = attempt(fn, *a)
+    ts = [threading.Thread(target=go, args=('cancel', ccwr_lines.cancel, db, pv['token'])),
+          threading.Thread(target=go, args=('confirm', ccwr_lines.confirm, db, pv['token'], f'samtidig_{i}.xlsx', pv['report_date'], 'service'))]
+    if i % 2: ts.reverse()
+    [t.start() for t in ts]; [t.join() for t in ts]
+    oks = [k for k, v in got.items() if v[0] == 'ok']
+    imported = imports() - n0
+    good = len(oks) == 1 and stage_tokens() == {} and (
+        (oks == ['confirm'] and imported == 1 and got['confirm'][1]['rows'] == 40 and got['cancel'][1] in (ccwr_lines.CONFIRMING_TEXT, ccwr_lines.GONE_TEXT)) or
+        (oks == ['cancel'] and imported == 0 and got['confirm'][1] == ccwr_lines.CANCELLED_TEXT))
+    outcomes.append((oks[0] if len(oks) == 1 else '+'.join(oks) or 'ingen', good))
+bad = [o for o in outcomes if not o[1]]
+check(not bad, f'25 samtidige Annullér + Importér: altid præcis én, der lykkes, og intet importeret ved annullering ({sum(o[0] == "confirm" for o in outcomes)} Importér, {sum(o[0] == "cancel" for o in outcomes)} Annullér)' + (f' – fejl: {bad[:3]}' if bad else ''))
+check(not ccwr_lines._ops, 'Ingen handling hænger efter')
 
 # ------------------------------------------------------------------ 10) "database is locked" på dansk
 print('10) "database is locked" vises aldrig rå:')
