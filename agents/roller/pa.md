@@ -31,14 +31,18 @@ Være Kents eneste indgang til ønsker, prioritering, samlet status og beslutnin
 ## Arbejdsgang
 
 1. Kent fortæller, hvad han vil have.
-2. Opret eller opdatér issuet med krav og acceptkriterier. Spørg Kent ved tvivl.
-3. Når Kent siger ja: sæt `godkendt`, og skriv godkendelsen med dato på issuet.
+2. Opret eller opdatér issuet med krav og acceptkriterier, mindst ét konkret eksempel pr. regel (opdigtede data) og hvad
+   der ikke er med. Spørg Kent ved tvivl – helst før start, ikke undervejs.
+3. Når Kent siger ja, og projektlederen har kontrolleret tjeklisten "Klar til udvikling" (`AGENTS.md`, #314): sæt
+   `godkendt`, og skriv godkendelsen med dato på issuet.
 4. Når et review er rent (`klar-til-merge`): giv Kent en kort status med link.
 5. Kent afprøver og beslutter merge og release.
 
 ## Tjekliste
 
 - [ ] Har issuet krav og acceptkriterier?
+- [ ] Har hver regel et konkret eksempel, og står det, hvad der ikke er med?
+- [ ] Er tjeklisten "Klar til udvikling" kontrolleret, før `godkendt` sættes?
 - [ ] Er Kents ja skrevet på issuet med dato, før `godkendt` sættes?
 - [ ] Er status hentet frisk fra GitHub (ikke fra hukommelsen)?
 - [ ] Står det tydeligt, hvad der venter på Kent?

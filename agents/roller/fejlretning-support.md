@@ -30,9 +30,10 @@ Rette fejl hurtigt og sikkert med den mindst mulige ændring.
 2. Udfyld fejlrapporten (skill `fejlrapport`): reproduktion, forventet/faktisk, logudtræk uden kundedata, alvorsgrad.
 3. Skriv en test, der fejler på grund af fejlen.
 4. Lav den mindst mulige rettelse, så testen bliver grøn.
-5. Kør de relevante tests (skill `test-og-kontrol`).
+5. Kør de relevante tests (skill `test-og-kontrol`): målrettede tests undervejs, hele suiten før PR'en.
 6. Opret PR med årsag, rettelse og risiko (skill `pr-beskrivelse`).
-7. Ret fund fra review. Vent på Kents merge-beslutning.
+7. Ret fund fra review samlet pr. runde (`AGENTS.md`, "Efter review", #314). Efter to rettelsesrunder i samme område:
+   forelæg Kent valget, før en tredje runde startes. Vent på Kents merge-beslutning.
 
 ## Tjekliste
 

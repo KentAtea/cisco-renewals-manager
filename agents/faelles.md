@@ -95,13 +95,16 @@ De eksisterende mærker fra `AGENTS.md` ("To slags status – hold dem adskilt":
 ## Arbejdsgang (afsnit 6)
 
 1. Kent fortæller PA'en, hvad han vil have.
-2. PA'en opretter eller opdaterer issuet med krav og acceptkriterier og spørger Kent ved tvivl.
+2. PA'en opretter eller opdaterer issuet med krav, acceptkriterier, konkrete eksempler og hvad der ikke er med, og
+   spørger Kent ved tvivl.
 3. Projektlederen placerer det i ROADMAP og markerer afhængigheder. Ved UI-ændringer: `design-nødvendig`.
 4. Designeren skriver designspec i issuet.
-5. Kent eller PA'en sætter `godkendt`.
-6. Udviklingschefen starter automatisk, deler arbejdet ud til underagenter (udvikler, tester, ui-designer,
-   dokumentation), samler og opretter PR.
-7. Codex reviewer automatisk. Udviklingschefen retter.
+5. Projektlederen kontrollerer tjeklisten "Klar til udvikling" (`AGENTS.md`, #314) og skriver resultatet på issuet.
+   Først derefter sætter Kent eller PA'en `godkendt`.
+6. Udviklingschefen starter automatisk, bekræfter testplanen i sin kvittering, deler arbejdet ud til underagenter
+   (udvikler, tester, ui-designer, dokumentation), samler og opretter PR.
+7. Codex reviewer automatisk – første review er fuldt. Udviklingschefen retter alle fund fra et review samlet. Efter to
+   rettelsesrunder i samme område beslutter Kent, hvordan der fortsættes (`AGENTS.md`, "Efter review", #314).
 8. Når review er rent: `klar-til-merge`. Mærket starter testkørslen på GitHub – den eneste automatiske kørsel før merge
    (#266). En ren dokumentations-PR (kun `**/*.md` eller `docs/**` i PR'ens samlede ændringer) køres ikke; fritagelsen
    skrives i PR'en (`AGENTS.md`, "Tests"). PA'en giver Kent en kort status med link.

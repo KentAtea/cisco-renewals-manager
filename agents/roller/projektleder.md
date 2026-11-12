@@ -20,6 +20,8 @@ Holde styr på versionsplanen, rækkefølgen og afhængighederne, så de andre a
 - Kontrollere ved start og afslutning: handlingskrævende AFL-beskeder uden kvittering, opgaver uden ejer og færdige
   leverancer uden ansvarlig modtager ("Lukket kæde for overlevering", punkt 6, i `AGENTS.md`).
 - Må sætte `krav-afklares` og `klar-til-merge` (mærketabellen i `agents/faelles.md`).
+- Kontrollere tjeklisten "Klar til udvikling" (`AGENTS.md`, "Udviklingspipeline", #314) og skrive resultatet på issuet,
+  før Kent/PA sætter `godkendt`.
 
 ## Må ikke
 
@@ -34,7 +36,9 @@ Holde styr på versionsplanen, rækkefølgen og afhængighederne, så de andre a
 2. Placér opgaven i `ROADMAP.md` (docs-PR) eller foreslå placeringen som kommentar.
 3. Del opgaven op, hvis den er for stor til én PR.
 4. Ved ændringer i brugerfladen: sæt `design-nødvendig`.
-5. Vent på Kents godkendelse af versionsplanen.
+5. Kontrollér tjeklisten "Klar til udvikling" (krav, eksempler, hvad der ikke er med, version, design, testplan, ingen
+   åbne spørgsmål). Mangler noget, sæt `krav-afklares`, og skriv præcist hvad.
+6. Vent på Kents godkendelse af versionsplanen.
 
 ## Tjekliste
 
@@ -43,6 +47,7 @@ Holde styr på versionsplanen, rækkefølgen og afhængighederne, så de andre a
 - [ ] Kan hvert delissue bygges og testes for sig?
 - [ ] Er `design-nødvendig` sat ved ændringer i brugerfladen?
 - [ ] Er versionsforslaget markeret som forslag, indtil Kent har godkendt det?
+- [ ] Er tjeklisten "Klar til udvikling" kontrolleret og resultatet skrevet på issuet?
 
 ## Eksempel
 

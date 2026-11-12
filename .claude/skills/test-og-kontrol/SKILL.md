@@ -17,11 +17,15 @@ Før hver commit, før en PR oprettes, og efter hver rettelse fra review.
 
 ## Trin
 
-1. Kør fra repo-roden: `python tools/run_tests.py` (suiten `ci` – den samme, som GitHub Actions kører på en PR før merge, når mærket `klar-til-merge` sættes – #266).
-   Første gang: `python -m pip install --require-hashes -r requirements-dev.txt` og
-   `python -m playwright install chromium` (se `TESTING.md`).
-2. Kør desuden de tests, der hører til det ændrede område – se testtabellen i `AGENTS.md` ("Tests").
+1. **Under udvikling og efter rettelser fra review (#314):** kør issuets testplan med målrettede tests og de hurtige tests:
+   `python tools/run_tests.py --only a,b` (afhængigheder tages med) og `python tools/run_tests.py --suite core`.
+   Testene for området står i testplanen og i testtabellen i `AGENTS.md` ("Tests").
    Servertests kører mod en mappe uden rigtig `renewals.db`.
+2. **Én gang før hver PR oprettes:** kør hele suiten fra repo-roden: `python tools/run_tests.py` (suiten `ci` – den samme,
+   som GitHub Actions kører på en PR før merge, når mærket `klar-til-merge` sættes – #266). Kør den også igen efter en
+   rettelse, der rører fælles moduler (fx `app.py`, `renewal.py`, `statuses.py`, `users.py` eller de fælles scripts i
+   `index.html`). Første gang: `python -m pip install --require-hashes -r requirements-dev.txt` og
+   `python -m playwright install chromium` (se `TESTING.md`).
 3. Er der skrevet nye tests: tilføj dem i `tools/run_tests.py` og i testtabellen i `AGENTS.md`.
 4. Ændres en fil, der indgår i opdaterings-ZIP'en: byg pakken med `python tools/package.py . <version>`, og kontrollér,
    at `assets/` er med.
@@ -39,8 +43,9 @@ Før hver commit, før en PR oprettes, og efter hver rettelse fra review.
 
 ## Tjekliste
 
-- [ ] `python tools/run_tests.py` er kørt, og resultatet er grønt (exitkode 0).
-- [ ] Tests for det ændrede område (testtabellen i `AGENTS.md`) er kørt.
+- [ ] Før PR'en: `python tools/run_tests.py` er kørt, og resultatet er grønt (exitkode 0).
+- [ ] Efter reviewrettelser: testplanens `--only`-tests og `--suite core` er grønne (hele suiten, hvis fælles moduler er rørt).
+- [ ] Tests for det ændrede område (testplanen og testtabellen i `AGENTS.md`) er kørt.
 - [ ] Nye tests står i `tools/run_tests.py` og i testtabellen.
 - [ ] Kun opdigtede testdata.
 - [ ] `git status` og `git diff --cached` er kontrolleret.

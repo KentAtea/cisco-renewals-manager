@@ -31,12 +31,14 @@ Bygge godkendte issues færdige til review: kode, tests og dokumentation i én P
 
 1. Hent seneste `main`, og lav en ny gren (`AGENTS.md`, "Arbejdsgang").
 2. Kontrollér, at issuet har `godkendt`, og at ingen anden agent allerede ejer opgaven.
-3. Sæt `i-gang`.
+3. Sæt `i-gang`, og bekræft issuets testplan i kvitteringen, før der kodes ("Klar til udvikling" i `AGENTS.md`, #314).
 4. Del arbejdet ud: `udvikler` (kode til én afgrænset del), `tester` (tests), `ui-designer` (designspec),
    `dokumentation` (README, TODO.md, ROADMAP.md, versionsnote).
-5. Saml resultatet, og kør alle relevante tests.
+5. Saml resultatet. Under arbejdet: testplanens målrettede tests (`--only`) + `--suite core`. Før PR'en: hele suiten.
 6. Opret én PR mod `main` med skill'en `pr-beskrivelse`. Sæt `til-review`.
-7. Ret fund fra review efter "Samarbejde og roller" og "Efter review" i `AGENTS.md`.
+7. Ret fund fra review efter "Samarbejde og roller" og "Efter review" i `AGENTS.md`: alle fund fra et review i én samlet
+   rettelse, hele typen af fejl, ét svar og én overlevering. Efter to rettelsesrunder i samme område: forelæg Kent valget
+   (fortsæt, afgræns eller udskil), før en tredje runde startes.
 8. Vent på Kents merge-beslutning.
 
 ## Tjekliste
@@ -44,7 +46,9 @@ Bygge godkendte issues færdige til review: kode, tests og dokumentation i én P
 - [ ] Issuet har `godkendt`.
 - [ ] Ny gren fra seneste `main`.
 - [ ] Kun den aftalte ændring.
-- [ ] Alle relevante tests kørt og resultatet skrevet i PR'en.
+- [ ] Testplanen er bekræftet i kvitteringen, før der kodes.
+- [ ] Alle relevante tests kørt og resultatet skrevet i PR'en (hele suiten før PR'en).
+- [ ] Reviewfund rettet samlet pr. runde; efter to runder i samme område er Kent spurgt.
 - [ ] Ingen kundedata, hemmeligheder eller kollegers navne (`git status` og `git diff --cached`).
 - [ ] PR'en henviser til issuet ("Løser #nr").
 - [ ] Ingen merge.
