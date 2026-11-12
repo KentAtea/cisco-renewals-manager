@@ -300,17 +300,20 @@ def plan(c, db, d):
             import kundekort
             only = kundekort.takeover_only(c, tk)
             dead = [rs['account'][k] for k in tk if k in only]
-    elif t.get('takeover_only'):
-        dead = [rule] if rule else []
-        rule = None
-        if action != 'auto':
-            raise ValueError(TAKEOVER_TEXT)
+        # Review AFL-312-2 (P1): fjernes en kontoregel fra et koncern-/debitorområde, regnes kontoens øvrige linjer med, så
+        # forhåndsvisningens antal, linjeliste og kontrolnøgle dækker alt, gem ændrer (apply_table genberegner hele kontoen).
+        # Døde regler (kun takeover-rækker) har ingen linjer, den kan ramme (acc_id er tom for takeover-rækker).
         if sub and action == 'auto':
             have = {r['rid'] for r in rows}
             for a in sub:
                 extra = _scope_rows(c, {'scope': 'account', 'key': a['key'], 'koncern': ''})
                 rows += [r for r in extra if r['rid'] not in have]
                 have |= {r['rid'] for r in extra}
+    elif t.get('takeover_only'):
+        dead = [rule] if rule else []
+        rule = None
+        if action != 'auto':
+            raise ValueError(TAKEOVER_TEXT)
     employees = _employees(c)
     owner = str(d.get('owner') or '').strip()
     accounts = collections.OrderedDict()

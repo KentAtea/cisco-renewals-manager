@@ -294,6 +294,38 @@ check(pk['scope'] == 'koncern' and pk['change']['n'] == 1 and any(a.get('takeove
       'Takeover-linje med debitor: Hele koncernen virker, og den døde kontoregel vises "Gælder ikke"')
 renewal.rebuild(DB, force=True)
 
+
+print('7b Review AFL-312-2: "Brug automatisk" fjerner en kontoregel fra et koncernområde – kontoens øvrige linjer regnes med')
+# Konto 2611 står på to koncerner: L1 under D300 og L2 under D400 (simuleret debitor fra QS). En kontoregel (Carl) gælder begge.
+kk_seed.place(DB, {'D300': ('TESTKUNDE ALFA ØST A/S', []), 'D400': ('TESTKUNDE ALFA VEST A/S', [])})
+renewal.rebuild(DB, force=True)
+by = rows_by()
+with sqlite3.connect(DB) as c:
+    c.execute("UPDATE renewal_rows SET deb_no='D300',card_key='D300',deb_row='D300' WHERE rid=?", (by['L1']['rid'],))
+    c.execute("UPDATE renewal_rows SET deb_no='D400',card_key='D400',deb_row='D400' WHERE rid=?", (by['L2']['rid'],))
+    c.execute("INSERT INTO owner_rules(scope,key,owner,name,set_at,set_by) VALUES('account','2611','Carl','TESTKUNDE ALFA A/S',?,'Anna')", (now,))
+    owner_rules.apply_table(c)
+by = rows_by()
+check(by['L1']['owner'] == 'Carl' and by['L2']['owner'] == 'Carl' and by['L1']['owner_src'] == owner_rules.SRC,
+      'Kontoreglen gælder linjerne under begge koncerner')
+check(by['T4']['owner'] == 'Bo' and by['T5']['owner'] == 'Bo', 'Kontoreglen gælder ikke takeover-rækkerne på samme konto')
+with sqlite3.connect(DB) as c:
+    pr = owner_rules.plan(c, DB, {'rid': by['L1']['rid'], 'scope': 'koncern', 'action': 'auto'})
+check(pr['scope'] == 'koncern' and [a['account'] for a in pr['account_rules'] if a['active']] == ['2611'],
+      'Vinduet for koncernen D300 viser kontoreglen som aktiv og kan fjerne den')
+check(pr['total'] == 2 and sorted(pr['change']['rids']) == sorted([by['L1']['rid'], by['L2']['rid']]) and pr['change']['n'] == 2,
+      f'Forhåndsvisningen medtager kontoens linje under den anden koncern (D400) ({pr["total"]}, {pr["change"]["n"]})')
+check(sorted(x['rid'] for x in pr['lines']) == sorted([by['L1']['rid'], by['L2']['rid']]), 'Linjelisten = begge linjer')
+res = owner_rules.save(DB, {'rid': by['L1']['rid'], 'scope': 'koncern', 'action': 'auto', 'key_check': pr['key_check']}, 'Anna')
+check(sorted(res['rids']) == sorted(pr['change']['rids']) and res['changed'] == pr['change']['n'], 'Gem ændrer præcis de linjer, forhåndsvisningen viste')
+by = rows_by()
+check(by['L1']['owner_src'] != owner_rules.SRC and by['L2']['owner_src'] != owner_rules.SRC,
+      f'Efter gem er ingen af linjerne "Sat manuelt" ({by["L1"]["owner_src"]}, {by["L2"]["owner_src"]})')
+with sqlite3.connect(DB) as c:
+    ev = c.execute("SELECT details FROM activity_log WHERE action='owner_rule_removed' ORDER BY id DESC LIMIT 1").fetchone()[0]
+check(json.loads(ev)['lines'] == 2, 'Aktivitetsloggen registrerer 2 ændrede linjer')
+renewal.rebuild(DB, force=True)
+
 print('8  Kundeportalen (krav 3)')
 with sqlite3.connect(DB) as c:
     portal.setup(c)
