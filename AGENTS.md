@@ -220,6 +220,42 @@ rollenavne; denne beslutning kræver ingen nye sessioner til dem.
   Arkivering af en session lukker ikke i sig selv issuet og stopper ikke automatiseringer. Genåbnes sagen, kontrollér
   den registrerede ejer og aftal genbrug eller erstatning; undgå to aktive ejere.
 
+**Entydig rolletildeling ved sessionsstart (ejerens præcisering 25-10-2026):**
+
+Chatnavn og AFL-modtager er ikke alene en tilstrækkelig startinstruktion. Når en aktiveringsbesked også skal kunne
+starte en ny session, skal den efter opsætningsfelterne udtrykkeligt sige:
+
+> Du er modtageren af denne overlevering: [platform · fuldt sessionsnavn].
+> Dette er din startinstruktion til rollen [rolle]. Udfør selv den konkrete opgave inden for godkendelserne.
+> Videresend ikke startbeskeden til endnu en session med samme rolle.
+
+- Afsenderen skriver dette i den kopierbare blok, ikke kun i forklaringen udenfor. Bevar AFL-linjen først,
+  opsætningsfelterne, GitHub-linket, ejerskabskontrollen og kvittering før udførelse.
+- En ny session må ikke udlede sin egen rolle af AFL-afsenderen, en citeret besked eller projektets navn.
+  Den må ikke hævde "du har indsat dette i Project Manager-chatten", medmindre den faktisk kan verificere det.
+  Hvis ejeren udtrykkeligt siger, at dette er en ny session, skal agenten tage det som kontekst frem for at gætte
+  en anden chatidentitet.
+- Før udførelse: læs AGENTS.md og opgaven, kontrollér nødvendig adgang, godkendelser og registreret ejer. Er en
+  anden session allerede i gang, fortsættes ikke parallelt; oplys den konkrete registrering. En ny rolle giver
+  ingen tilladelse til at overtage arbejde eller udvide opgaven.
+- Hvis gældende instruktioner fastlåser sessionen i en anden rolle, oplys den konkrete modstridende instruktion
+  og dens kendte kilde. Kan kilden ikke læses, sig det. Skeln mellem rolleproblem og manglende kode-/GitHub-adgang;
+  gentag ikke blot "opret en ny session", når ejeren allerede har gjort det. Tilsidesæt ikke højere prioriterede
+  instruktioner, og påstå ikke at kunne ændre projektindstillinger.
+- Fælles projektinstruktioner, der bruges til flere roller, bør være rolleneutrale og henvise til AGENTS.md.
+  Rolle og sag tildeles i den enkelte sessions startinstruktion. En særskilt projektopsætning til kun én rolle kan
+  fortsat have denne faste rolle, men må ikke bruges som generel skabelon til andre roller.
+- AGENTS.md opdaterer ikke i sig selv Claude-/ChatGPT-projektets eksterne instruktioner. Undersøg dem kun gennem
+  faktisk tilgængelig adgang eller tekst fra ejeren; en mulig arvet rolleinstruktion må ikke præsenteres som en
+  verificeret årsag. Afsenderen giver nødvendig rettelsesvejledning uden at opfinde adgang til indstillingerne.
+
+**Afslutning efter tekniske kontroller:**
+En lokal hook-, push- eller grenkontrol er ikke opgavens samlede status. Hvis der ikke kræves mere lokalt arbejde,
+men et review eller en anden handling stadig venter, skal afslutningen angive dette og den præcise næste ansvarlige.
+Skriv ikke blot "der er intet at gøre", når en handlingskrævende overlevering stadig afventer modtagelse.
+Skeln mellem verificeret GitHub-head, lokal tilstand og hookens ukendte årsag. Rene orienteringer skaber fortsat
+ingen ekstra AFL- eller kvitteringskæde.
+
 **Fordeling (ejerens beslutning 24-10-2026):**
 - Claude · CRM · Project Manager fordeler nye udviklingsopgaver.
 - Rettelser efter review går direkte til den agent, der ejer PR'en – ikke gennem Project Manager.
