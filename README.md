@@ -78,6 +78,36 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.59.1 – Forhåndsvisning af en stor CCW-R-fil låser ikke længere programmet (#292, 11-11-2026)
+**Fejlrettelse.** Forhåndsvisningen af en stor CCW-R-fil (fx teamets Services-eksport med ca. 827.000 rækker) holdt databasen
+låst, mens hele filen blev læst – flere minutter. Imens fejlede alt andet, der skulle gemmes (status, kolonnevalg, login …),
+med den engelske tekst "database is locked", og en forhåndsvisning, browseren havde opgivet, fortsatte på serveren. Kravene er
+de 5 acceptkriterier i #292; version og udviklingsstart er godkendt af ejeren 11-11-2026.
+
+- **Kort lås:** rækkerne gemmes i mellemlageret i små bidder (2.000 ad gangen), hver i sin egen korte skrivning. Andre, der
+  gemmer imens, venter højst et øjeblik. "Annullér" rydder også i små bidder.
+- **Kun én forhåndsvisning ad gangen:** starter man en ny, mens en anden er i gang (fx i en anden fane), får man beskeden "En
+  anden forhåndsvisning af en CCW-R-fil er i gang (startet kl. …). Vent, til den er færdig, og prøv igen – eller annullér den
+  ved at lukke den fane eller det vindue, hvor den kører. Intet er ændret." Den første fortsætter uforstyrret.
+- **En opgivet forhåndsvisning stopper:** lukker man fanen, genindlæser siden eller vælger en ny fil i samme fane, stopper
+  serveren den igangværende forhåndsvisning inden for et sekund, og det, den nåede at gemme i mellemlageret, fjernes. En ny fil i
+  samme fane overtager uden fejlbesked.
+- **Annullér og Importér kan ikke overlappe** (review): trykker man Importér, mens en forhåndsvisning annulleres, afvises importen
+  ("Forhåndsvisningen er annulleret og kan ikke importeres. Intet er ændret. Træk filen ind igen."), og intet importeres – heller ikke
+  hvis programmet stopper midt i en annullering. Annullér, mens importen kører, afvises med en besked, og knappen er slået fra, når
+  Importér er trykket. Kommer de to helt samtidig, lykkes præcis den ene; er filen allerede importeret, svarer Annullér "Forhåndsvisningen
+  findes ikke længere – den er allerede importeret eller udløbet. Intet er annulleret." (aldrig "annulleret").
+- **Aldrig "database is locked":** venter en skrivning forgæves på en anden (30 sek.), får brugeren "Programmet er optaget af
+  en anden handling, der gemmer i databasen (fx import af en stor fil). Intet er gemt. Vent et øjeblik, og prøv igen."
+- **Uændret:** forhåndsvisningens tal, advarsler (#200, #208, #260) og selve importen (Bekræft). Ingen nye knapper eller skærme.
+  Selve importen af en stor fil (Bekræft) holder fortsat låsen, mens den kører – det hører til #29.
+- **Kendt begrænsning:** er en tidligere forhåndsvisning af en stor fil hverken bekræftet eller annulleret (fx fanen lukket
+  bagefter), fjernes den i ét hug, når den næste starter – ca. 3 sekunder ved 800.000 rækker på testmaskinen. Andre venter så
+  de sekunder, men får ingen fejl.
+
+Tests: `tests/laast_db_292_test.py` (ny, stor kørsel: `python tests/laast_db_292_test.py 800000 --speeddb 800000`) ·
+med server (tom database): `tests/laast_db_292_ui_test.py` (ny).
+
 # v1.59.0 – Forsvundet hos Cisco: forsvundne linjer bliver i tallene, og forhåndsvisningen viser filens datointerval (#260, 10-11-2026)
 **En linje, der forsvinder fra Ciscos komplette eksport uden at være Booket eller Fravalgt, falder ikke længere ud af tallene.**
 Den bliver i Fornyelsesoverblikket som "Forsvundet hos Cisco – afklar", til teamet har afklaret den. Kravene er ejerens beslutning 6

@@ -2292,14 +2292,18 @@ window.ccwrSources=async function(){
   box.innerHTML='<table><thead><tr><th>Kilde</th><th>Sidst opdateret</th><th>Alder</th><th>Detaljer</th></tr></thead><tbody>'+d.sources.map(s=>'<tr><td>'+esc(s.source)+'</td><td>'+(s.imported?esc(s.imported.replace('T',' ').slice(0,16)):'—')+'</td><td>'+(s.age_days===null?tag('Ikke importeret','warn'):s.stale?tag(s.age_days+' dage','warn'):tag(s.age_days+' dage','ok'))+'</td><td><small>'+esc(s.detail)+'</small>'+files(s)+'</td></tr>').join('')+'</tbody></table>';
  }catch(err){box.textContent='Kunne ikke hente datakilder: '+err.message}
 };
-let pending=null;
+let pending=null,previewCtl=null,previewSeq=0;
 async function previewFile(file){
  const status=$c('ccwrStatus'),box=$c('ccwrPreview');
  if(!/\.xlsx$/i.test(file.name)){alert('Vælg CCW-R-eksporten som .xlsx-fil');return}
+ // #292: en ny fil afbryder fanens egen igangværende forhåndsvisning – serveren stopper den, og den nye overtager
+ const my=++previewSeq;if(previewCtl){previewCtl.abort();previewCtl=null}
  if(pending){try{await fetch('/api/ccwr/cancel',{method:'POST',body:JSON.stringify({token:pending.token})})}catch(e){}pending=null}
+ if(my!==previewSeq)return;
  if(file.size>600e6){status.textContent='Fejl: Filen fylder '+Math.round(file.size/1e6)+' MB – maks. 600 MB. Del eksporten i to i CCW-R, fx efter slutdato.';box.innerHTML='';return}
  status.textContent='Læser '+file.name+' ('+Math.round(file.size/1e6)+' MB) … store filer kan tage flere minutter. Luk ikke siden. Intet gemmes endnu.';box.innerHTML='';
- try{const r=await fetch('/api/ccwr/preview',{method:'POST',headers:{'X-Filename':encodeURIComponent(file.name)},body:file});const d=await r.json();if(!r.ok)throw Error(d.error||'Læsning fejlede');
+ const ctl=previewCtl=new AbortController();
+ try{const r=await fetch('/api/ccwr/preview',{method:'POST',headers:{'X-Filename':encodeURIComponent(file.name)},body:file,signal:ctl.signal});const d=await r.json();if(my!==previewSeq)return;if(previewCtl===ctl)previewCtl=null;if(!r.ok)throw Error(d.error||'Læsning fejlede');
   pending=d;status.textContent='Forhåndsvisning af '+file.name+(d.report_date?' (rapportdato '+d.report_date+')':'');
   const warn=[];
   if(d.standard_report)warn.push('Filen har kun '+d.columns+' kolonner. Brug Custom Report med alle kolonner gemt (Save) i CCW-R, ellers mangler bl.a. serienummer og kundedata.');
@@ -2343,15 +2347,19 @@ async function previewFile(file){
     (x.missing!=null?'<p>'+num(x.missing)+(x.missing===1?' gemt linje':' gemte linjer')+' med slutdato mellem '+esc(dkd(x.need))+' og '+esc(dkd(new Date(Date.parse(x.min)-864e5).toISOString().slice(0,10)))+' er ikke i filen. De bliver vist som "Forsvundet hos Cisco – afklar" i Fornyelsesoverblikket.</p>':'')+
     '<p>Hent helst eksporten i CCW-R med Custom Date for de seneste 12 måneder. Du kan godt importere filen alligevel.</p></div>').join('')};
   box.querySelectorAll('input[name="ccwrCat"]').forEach(r=>{r.addEventListener('change',showMinor);r.addEventListener('change',showDk);r.addEventListener('change',showCover)});showMinor();showDk();showCover();
-  $c('ccwrCancel').onclick=async()=>{await fetch('/api/ccwr/cancel',{method:'POST',body:JSON.stringify({token:pending.token})});pending=null;box.innerHTML='';status.textContent='Import annulleret. Intet er ændret.'};
-  $c('ccwrConfirm').onclick=async e=>{e.target.disabled=true;e.target.textContent='Importerer…';
+  // #292 (review AFL-306-2): Annullér og Importér kan ikke bruges samtidig – serveren afviser det også
+  $c('ccwrCancel').onclick=async e=>{const ok=$c('ccwrConfirm');e.target.disabled=true;if(ok)ok.disabled=true;
+   try{const r=await fetch('/api/ccwr/cancel',{method:'POST',body:JSON.stringify({token:pending.token})});const x=await r.json().catch(()=>({}));if(!r.ok)throw Error(x.error||'Annullering fejlede');
+    pending=null;box.innerHTML='';status.textContent='Import annulleret. Intet er ændret.'}
+   catch(err){e.target.disabled=false;if(ok)ok.disabled=false;status.textContent='Fejl: '+err.message}};
+  $c('ccwrConfirm').onclick=async e=>{e.target.disabled=true;e.target.textContent='Importerer…';const cb=$c('ccwrCancel');if(cb)cb.disabled=true;
    try{const r2=await fetch('/api/ccwr/confirm',{method:'POST',body:JSON.stringify({token:pending.token,filename:pending.filename,report_date:pending.report_date,force_category:((document.querySelector('input[name="ccwrCat"]:checked')||{}).value||'auto').replace('auto','')})});const x=await r2.json();if(!r2.ok)throw Error(x.error||'Import fejlede');
     pending=null;box.innerHTML='';const stale=Object.values(x.not_in_latest||{}).reduce((a,b)=>a+b,0);
     status.textContent=(x.subscriptions_synced?num(x.subscriptions_synced)+' subscriptions vises nu under Subscriptions · ':'')+'Importeret: '+Object.entries(x.counts).map(([k,v])=>(k==='uncovered'?'Udækkede enheder':CFG[k]?k==='license'?'Licenser':'Service':k==='subscription'?'Subscriptions':'Ukendt')+' '+num(v)).join(' · ')+(stale?' · '+num(stale)+' ældre linjer markeret "Forsvundet hos Cisco"':'')+
      (x.minor_no_sku&&(x.minor_no_sku.skipped||x.minor_no_sku.deleted||x.minor_no_sku.protected_count)?' · Minor-linjer uden Service SKU: '+num(x.minor_no_sku.skipped)+' frasorteret, '+num(x.minor_no_sku.deleted)+' slettet'+(x.minor_no_sku.protected_count?', '+num(x.minor_no_sku.protected_count)+' beholdt (brugerdata)':''):'');
     ccwrSources();state.license.offset=0;state.service.offset=0;
-   }catch(err){e.target.disabled=false;e.target.textContent='Prøv igen';status.textContent='Fejl: '+err.message}};
- }catch(err){status.textContent='Fejl: '+err.message}
+   }catch(err){e.target.disabled=false;e.target.textContent='Prøv igen';if(cb)cb.disabled=false;status.textContent='Fejl: '+err.message}};
+ }catch(err){if(my!==previewSeq||(err&&err.name==='AbortError'))return;if(previewCtl===ctl)previewCtl=null;status.textContent='Fejl: '+err.message}
 }
 const zone=$c('ccwrDrop'),input=$c('ccwrFile');
 if(zone&&input){
@@ -4666,7 +4674,7 @@ E('dearSave').onclick=async()=>{const st=E('dearStatus');try{const r=await fetch
      cancel(reason){fin(null);return rd.cancel(reason)}});
     return new Response(body,{status:r.status,statusText:r.statusText,headers:r.headers})}
    end(j,null);return r}
-  catch(e){end(j,'Ingen forbindelse til programmet. Kontrollér, at det kører (START_WINDOWS.bat), og prøv igen.');throw e}};
+  catch(e){end(j,e&&e.name==='AbortError'?null:'Ingen forbindelse til programmet. Kontrollér, at det kører (START_WINDOWS.bat), og prøv igen.');throw e}};   // #292: afbrudt med vilje = ingen fejl
  // eksport: hent filen først, så indikator og fejlbesked virker (i stedet for en rå fejlside)
  window.crmDownload=async function(url){let r,b;try{r=await window.fetch(url);if(!r.ok)return false;b=await r.blob()}catch(e){return false}   // fejl vises af indikatoren
   const cd=r.headers.get('Content-Disposition')||'',fn=decodeURIComponent((/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd)||[])[1]||'udtraek.xlsx');

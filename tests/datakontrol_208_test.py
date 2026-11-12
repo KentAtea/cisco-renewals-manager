@@ -143,7 +143,8 @@ def listed(check, cat, stale=''):
 
 def state():
     """Fagligt indhold (alt undtagen staging og overblikkets afledte cachetabeller), så "intet ændres" kan kontrolleres."""
-    skip = ('ccwr_stage', 'renewal_rows', 'renewal_meta', 'renewal_dirty', 'home_snapshots', 'sqlite_sequence')
+    # ccwr_stage_void: mellemlagerets markering af annullerede forhåndsvisninger (#292, review AFL-306-2)
+    skip = ('ccwr_stage', 'ccwr_stage_void', 'renewal_rows', 'renewal_meta', 'renewal_dirty', 'home_snapshots', 'sqlite_sequence')
     h = hashlib.sha256()
     with sqlite3.connect(DB) as c:
         for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"):

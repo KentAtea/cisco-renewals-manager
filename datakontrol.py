@@ -330,14 +330,16 @@ def _choices(stage_cats):
     return out
 
 
-def preview(db, token):
+def preview(db, token, slot=None):
     """Advarslerne i CCW-R-forhåndsvisningen pr. valg af Line Category (auto/service/license/subscription). Intet ændres.
+    #292: slot = forhåndsvisningens plads (ccwr_lines.preview_slot) – opgiver browseren, afbrydes aflæsningen (Stopped).
     Samme beregning som siden: kontrol 1 tæller linjerne i Cisco-visningen efter importen (filens linjer – og ved en partiel
     fil også de gemte linjer, der bliver stående), kontrol 6 de gemte linjer fra den seneste import, der bliver markeret
     "Ikke i seneste eksport", fordi hele kunden mangler i filen."""
     token = str(token or '')
     out = {}
     with sqlite3.connect(db) as c:
+        ccwr_lines.watch(c, slot)
         ccwr_lines._register(c)
         c.create_function('CCWR_ISO', 1, ccwr_lines.iso_date, deterministic=True)
         stage_cats = {r[0] for r in c.execute('SELECT DISTINCT category FROM ccwr_stage WHERE token=?', (token,))}
