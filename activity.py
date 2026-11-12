@@ -133,6 +133,14 @@ CATALOG = {
     'password_changed': 'Adgangskode skiftet',
     'view_as_started': 'Administrator ser programmet som en anden (kun visning)',
     'view_as_stopped': 'Administrator tilbage som sig selv',
+    # #275 (v1.60.0, T10): sæsontemaer – kun navn, version, periode og pladser (aldrig filer eller billeder)
+    'theme_uploaded': 'Sæsontema uploadet',
+    'theme_replaced': 'Sæsontema erstattet med en nyere version',
+    'theme_removed': 'Sæsontema fjernet',
+    'theme_period': 'Sæsontemaets periode ændret',
+    'theme_auto': 'Sæsontema: Automatisk slået til/fra',
+    'theme_places': 'Sæsontemaets pladser ændret',
+    'theme_stopped': 'Sæsontema stoppet for denne periode',
 }
 SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', 'system': 'System'}
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.
@@ -141,7 +149,7 @@ ENTITY_FUNC = {'line': 'renewal', 'pmc_line': 'renewal', 'subscription': 'subs',
 ENTITY_LABELS = {'line': 'Fornyelseslinje', 'pmc_line': 'PMC-linje', 'subscription': 'Subscription', 'quote': 'Tilbud',
                  'import': 'Import', 'export': 'Eksport', 'user': 'Bruger', 'role': 'Rolle', 'team': 'Team', 'customer': 'Kunde', 'koncern': 'Koncern', 'debitor': 'Debitor',
                  'target': 'Kvartalsmål', 'setting': 'Indstilling', 'ea': 'EA', 'basket': 'Gentegningskladde',
-                 'portal_user': 'Kundebruger', 'portal_gu': 'Kundeportal (GU)'}
+                 'portal_user': 'Kundebruger', 'portal_gu': 'Kundeportal (GU)', 'theme': 'Sæsontema'}
 
 _ctx = threading.local()
 # Felternes egne grænser er 3.000 tegn (kommentar, note, status). Før/efter gemmes med hele værdien op til VALUE_MAX;

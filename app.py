@@ -30,6 +30,7 @@ import finder, recon, history, renewal
 import activity
 import auth   # #183 (v1.40.0): lokal login – konti, sessioner og administratorens skrivebeskyttede brugerskift
 import dktime   # v1.36.1 (#102): dansk dato til Ugens postmand ved deaktivering
+import temaer   # #275 (v1.60.0): sæsontemaer – temapakker, kontrol, perioder og aktivt tema (temaer i databasen)
 import hwcalc   # #291 (v1.57.0): Beregning HW Support – IB Assessment → EA-teamets beregningsark (intet gemmes)
 import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
@@ -354,6 +355,7 @@ NS={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 def init():
  db_wal(DB)
  activity.APP_VERSION=VERSION
+ temaer.APP_VERSION=VERSION   # #275: temapakkens laveste programversion
  with sqlite3.connect(DB) as c:activity.setup(c)   # v1.30.0: fælles aktivitetslog (kan kun tilføjes til)
  with sqlite3.connect(DB) as c:portal.setup(c)   # #95: kundebrugere og deres kundekonti (egne tabeller)
  pmc.setup(DB)
@@ -398,6 +400,7 @@ def init():
   baskets.setup(c)   # v1.31.0 (#59): fornyelseskurve og kurvtilknytninger (kan ikke slettes)
   basket_compare.setup(c)   # v1.37.0 (#74, PR 2): sammenholdninger med CCWR-eksport (kan ikke ændres eller slettes)
   deadlines.setup(c)   # #64: aktiveringsdato (én gang), tilbudsfrister og notifikationer
+  temaer.setup(c)   # #275: sæsontemaer (kun tilføjelse – overlever opdateringer og kommer med i sikkerhedskopien)
 
 def employee_list():
  with sqlite3.connect(DB) as c:
@@ -1562,6 +1565,24 @@ class Handler(BaseHTTPRequestHandler):
     self.respond(404,{'error':'Ukendt'});return
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    except ValueError as e:self.respond(400,{'error':str(e)});return
+  elif p=='/api/temaer' or p=='/api/temaer/aktivt':   # #275: alle, der er logget ind, kan se temaerne og det aktive tema (T8)
+   from urllib.parse import parse_qs
+   q={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   with sqlite3.connect(DB) as c:
+    admin=bool((users.profile(c,self.profile_name()) or {}).get('is_admin'))
+    try:
+     if p=='/api/temaer':self.respond(200,temaer.overview(c,temaer.today(),admin and not self._sess['view']))
+     else:self.respond(200,temaer.active_view(c,users,self.profile_name(),temaer.today(),q.get('preview') or None,admin and not self._sess['view']))
+    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True})
+    except ValueError as e:self.respond(404,{'error':str(e)})
+   return
+  elif re.fullmatch(r'/api/temaer/billede/(\d+|m-[a-z0-9-]+)/[a-z_]+',p):   # #275 (T3): kun som billede – streng sikkerhedsoverskrift
+   _,_,_,_,ref,img=p.split('/')
+   with sqlite3.connect(DB) as c:r=temaer.image_blob(c,ref,img)
+   if not r:self.respond(404,{'error':'Intet billede'});return
+   self.send_response(200);self.send_header('Content-Type',r[0]);self.send_header('Content-Security-Policy',"default-src 'none'; sandbox")
+   self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Disposition','inline');self.send_header('Cache-Control','no-cache')
+   self.send_header('Content-Length',str(len(r[1])));self.end_headers();self.wfile.write(r[1]);return
   elif p=='/api/postman':   # v1.25.1: ugens postmand – synlig for alle profiler og teams
    self.respond(200,postman.current(DB));return
   elif re.fullmatch(r'/api/photo/\d+',p):   # v1.36.1 (#102): profilbillede (samme billede i toplinje, profil og postmandkort)
@@ -1771,6 +1792,7 @@ class Handler(BaseHTTPRequestHandler):
  ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/access/preview','/api/access/save','/api/subscriptions/import',
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
+             '/api/temaer/kontrol','/api/temaer/gem','/api/temaer/indstillinger','/api/temaer/stop','/api/temaer/fjern',   # #275 (T8)
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
  FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/owner/preview':'renewal','/api/renewal/owner/save':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
@@ -2015,6 +2037,48 @@ class Handler(BaseHTTPRequestHandler):
   args['_dk']=r
   if order:args['_dk_order']=order
   return args
+ def temaer_post(self,p):
+  """#275: kontrol (gemmer intet), Gem tema/Erstat (kontrollerer pakken igen, 409 ved forældet kontrol), indstillinger
+  (periode, Automatisk, pladser – alt eller intet), Stop nu og Fjern. Pakken sendes som rå bytes og læses kun i hukommelsen."""
+  length=int(self.headers.get('Content-Length','0') or 0)
+  raw_route=p in ('/api/temaer/kontrol','/api/temaer/gem')
+  if raw_route and length>temaer.MAX_ZIP:
+   left=min(length,64*1024*1024)   # læses og kasseres i bidder (gemmes aldrig), så browseren får svaret i stedet for en afbrudt forbindelse
+   while left>0:
+    chunk=self.rfile.read(min(65536,left))
+    if not chunk:break
+    left-=len(chunk)
+   self.close_connection=True
+   self.respond(400,{'error':f'Temapakken kan ikke bruges. Den fylder {length/1048576:.1f} MB – højst 5 MB. Intet er gemt.','too_big':True});return
+  if not raw_route and not 0<length<=50000:raise ValueError('Ugyldig forespørgsel')
+  body=self.rfile.read(length) if length>0 else b''
+  day=temaer.today()
+  prof=self.profile_name()
+  c=sqlite3.connect(DB,timeout=30,isolation_level=None)
+  try:
+   if p=='/api/temaer/kontrol':
+    self.respond(200,temaer.report(c,body,day,temaer.first_name(prof)));return
+   c.execute('BEGIN IMMEDIATE')
+   try:
+    if p=='/api/temaer/gem':r=temaer.save_package(c,activity,body,self.headers.get('X-Theme-Check',''),prof,day)
+    else:
+     d=json.loads(body or b'{}')
+     if not isinstance(d,dict):raise ValueError('Ugyldig forespørgsel')
+     r={'/api/temaer/indstillinger':temaer.save_settings,'/api/temaer/stop':temaer.stop,'/api/temaer/fjern':temaer.remove}[p](c,activity,d,prof,day)
+    c.execute('COMMIT')
+   except BaseException:
+    if c.in_transaction:c.execute('ROLLBACK')
+    raise
+  except temaer.Conflict as e:
+   if c.in_transaction:c.execute('ROLLBACK')
+   extra={'report':temaer.report(c,body,day,temaer.first_name(prof))} if p=='/api/temaer/gem' else {}
+   self.respond(409,{'error':str(e),'stale':True}|extra);return
+  except temaer.PackageError as e:
+   self.respond(400,{'error':'Temapakken kan ikke bruges. '+str(e)+' Intet er gemt.','problems':[{'check':k,'text':t} for k,t in e.problems]});return
+  except temaer.PeriodError as e:
+   self.respond(400,{'error':str(e),'field':e.key,'other':e.other});return
+  finally:c.close()
+  self.respond(200,r)
  def need(self,func,level='edit'):
   with sqlite3.connect(DB) as c:users.require(c,self.profile_name(),func,level)
  def need_admin(self):
@@ -2119,6 +2183,14 @@ class Handler(BaseHTTPRequestHandler):
      else:r={'/api/eaa/customer/create':ea_accounts.create_customer,'/api/eaa/customer/update':ea_accounts.update_customer,
              '/api/eaa/activity':ea_accounts.add_activity,'/api/eaa/opp':ea_accounts.save_opp}.get(p,lambda c,d,a:ea_accounts.set_task_done(c,d))(c,d,actor)
     self.respond(200,r);return
+   if p=='/api/me/saesonpynt':   # #275 (T8): "Vis sæsonpynt" på egen profil (serveren afgør profilen; spærret under "Se som …"); logges ikke
+    length=int(self.headers.get('Content-Length','0') or 0)
+    if length<=0 or length>200:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length))
+    with sqlite3.connect(DB,timeout=30) as c:self.respond(200,temaer.set_show(c,users,self.profile_name(),(d or {}).get('show')))
+    return
+   if p.startswith('/api/temaer/'):   # #275: kun administrator (ADMIN_POST), spærret under "Se som …"; log i samme transaktion
+    self.temaer_post(p);return
    if p in ('/api/postman/photo','/api/me/photo'):   # v1.25.1: administrator (ADMIN_POST) · v1.36.1 (#102): /api/me/photo = kun EGET billede
     length=int(self.headers.get('Content-Length','0'))
     if length<=0 or length>700000:raise ValueError('Ugyldig forespørgsel eller for stort billede')
