@@ -339,8 +339,8 @@ def _png_raw_size(w, h, ctype, depth, interlace):
 
 
 def _png_filters_ok(out, rows):
-    """Review AFL-309-4: hver række skal begynde med en gyldig filtertype (0–4). Med det og den præcise længde kan
-    billedet altid afkodes – alle øvrige bytes er gyldige pixelværdier."""
+    """Review AFL-309-4: hver række skal begynde med en gyldig filtertype (0–4). Sammen med den præcise længde er
+    billeddataene dermed gyldige – alle øvrige bytes er pixelværdier. (Blokkene omkring dem kontrolleres i `_png_info`.)"""
     pos = 0
     for n, size in rows:
         for _ in range(n):
@@ -350,11 +350,73 @@ def _png_filters_ok(out, rows):
     return pos == len(out)
 
 
+def _png_extra(typ, body, ctype, depth, plte_len, seen):
+    """Review AFL-309-6: PNG's ekstra blokke kontrolleres efter en hvidliste – længde, værdier og placering. Returnerer
+    årsagen, hvis blokken ikke kan bruges, ellers ''. Blokke uden for listen afvises i `_png_info` (de kan ikke
+    kontrolleres). `seen` = bloktyperne før denne."""
+    n = len(body)
+    before_plte_idat = b'PLTE' not in seen and b'IDAT' not in seen
+    if typ in (b'gAMA', b'sRGB', b'cHRM'):
+        if not before_plte_idat:
+            return 'står efter paletten eller billeddataene'
+        if typ == b'gAMA' and (n != 4 or not int.from_bytes(body, 'big')):
+            return 'har en ugyldig værdi'
+        if typ == b'sRGB' and (n != 1 or body[0] > 3):
+            return 'har en ugyldig værdi'
+        if typ == b'cHRM' and n != 32:
+            return 'har en forkert længde'
+        return ''
+    if typ in (b'tRNS', b'bKGD'):
+        if b'IDAT' in seen:
+            return 'står efter billeddataene'
+        if ctype == 3:
+            if not plte_len:
+                return 'står før paletten'
+            if typ == b'tRNS' and not 0 < n <= plte_len // 3:
+                return 'har en forkert længde'
+            if typ == b'bKGD' and (n != 1 or body[0] >= plte_len // 3):
+                return 'har en ugyldig værdi'
+            return ''
+        if typ == b'tRNS' and ctype in (4, 6):
+            return 'må ikke bruges ved billeder med gennemsigtighed'
+        want = 2 if ctype in (0, 4) else 6
+        if n != want:
+            return 'har en forkert længde'
+        if any(int.from_bytes(body[i:i + 2], 'big') >> depth for i in range(0, n, 2)):
+            return 'har en ugyldig værdi'
+        return ''
+    if typ == b'pHYs':
+        if b'IDAT' in seen:
+            return 'står efter billeddataene'
+        return '' if n == 9 and body[8] in (0, 1) else 'har en ugyldig værdi'
+    if typ == b'tIME':
+        if n != 7:
+            return 'har en forkert længde'
+        y, mo, d, hh, mi, ss = struct.unpack('>HBBBBB', body)
+        return '' if 1 <= mo <= 12 and 1 <= d <= 31 and hh <= 23 and mi <= 59 and ss <= 60 else 'har en ugyldig værdi'
+    if typ == b'tEXt':
+        key, sep, text = body.partition(b'\x00')
+        ok_char = lambda c: 32 <= c <= 126 or 161 <= c <= 255
+        if not sep or not 1 <= len(key) <= 79 or not all(map(ok_char, key)) or key != key.strip() or b'  ' in key:
+            return 'har et ugyldigt nøgleord'
+        if any(c < 32 and c != 10 or 127 <= c <= 160 for c in text):
+            return 'indeholder styretegn'
+        return ''
+    return None
+
+
+_PNG_EXTRA_ONCE = {b'gAMA', b'sRGB', b'cHRM', b'tRNS', b'bKGD', b'pHYs', b'tIME'}   # tEXt må stå flere gange
+
+
 def _png_info(data, fname):
-    """(bredde, højde, problemer). Review AFL-309-2: hele filen kontrolleres – hver blok skal være hel og have rigtig
-    kontrolsum, IHDR først med gyldige værdier, PLTE før billeddata ved palet, mindst én IDAT, IEND til sidst og intet
-    efter, og billeddataene skal kunne pakkes ud til præcis den størrelse, IHDR lover (højst den størrelse læses – intet
-    "zip-bombe"-værn kan omgås). Animeret PNG (acTL) afvises."""
+    """(bredde, højde, problemer). Review AFL-309-2/-4/-6: hele filen kontrolleres:
+    * signaturen og hver blok (hel, rigtig kontrolsum), IHDR først med gyldige værdier, IEND til sidst og intet efter;
+    * de nødvendige blokke: PLTE (gyldig palet, før billeddataene ved palet), mindst én IDAT samlet;
+    * de ekstra blokke efter en hvidliste (`_png_extra`: gAMA, sRGB, cHRM, tRNS, bKGD, pHYs, tIME, tEXt) med længde, værdier
+      og placering; alle andre blokke (fx farveprofil iCCP, komprimeret tekst, animation) afvises med årsag;
+    * billeddataene pakkes ud til præcis den størrelse, IHDR lover (højst den størrelse læses), og hver række – også i de
+      syv delbilleder ved interlace – har filtertype 0–4.
+    Dermed kontrolleres alle de blokke, en godkendt PNG må indeholde. Animeret PNG (acTL) afvises."""
     bad = lambda why='': (0, 0, [('pakke', f'{fname} kan ikke læses som PNG-billede{why}.')])
     if len(data) < 8 + 25 + 12 or data[:8] != b'\x89PNG\r\n\x1a\n' or data[12:16] != b'IHDR':
         return bad(' (filen er ufuldstændig)')
@@ -370,33 +432,45 @@ def _png_info(data, fname):
             return bad(' (forkert kontrolsum – filen er ødelagt)')
         if not chunks and typ != b'IHDR':
             return bad()
+        seen = list(chunks)
         chunks.append(typ)
         pos += 12 + n
         if typ == b'IHDR':
-            if n != 13 or len(chunks) > 1:
+            if n != 13 or seen:
                 return bad()
             info = struct.unpack('>IIBBBBB', body)
+            w, h, depth, ctype, comp, filt, interlace = info
+            if not w or not h or ctype not in _PNG_CHANNELS or depth not in _PNG_DEPTHS[ctype] or comp or filt or interlace > 1:
+                return bad(' (ugyldigt billedhoved)')
         elif typ == b'PLTE':
+            if b'PLTE' in seen or b'IDAT' in seen or ctype in (0, 4) or not 0 < n <= 768 or n % 3:
+                return bad(' (ugyldig palet)')
             plte_len = n
         elif typ == b'acTL':
             return 0, 0, [('kode', f'{fname} er et animeret billede. Temaer må ikke bevæge sig.')]
         elif typ == b'IDAT':
-            if idat and chunks[-2] != b'IDAT':
+            if idat and seen[-1] != b'IDAT':
                 return bad(' (billeddata er delt op)')
             idat.append(body)
         elif typ == b'IEND':
+            if n:
+                return bad(' (ugyldig slutblok)')
             break
+        else:
+            name = typ.decode('latin-1') if typ.isalpha() else typ.hex()
+            why = _png_extra(typ, body, ctype, depth, plte_len, seen)
+            if why is None:
+                return bad(f' (blokken "{name}" kan ikke kontrolleres – gem billedet uden ekstra oplysninger, fx farveprofil)')
+            if why:
+                return bad(f' (blokken "{name}" {why})')
+            if typ in _PNG_EXTRA_ONCE and typ in seen:
+                return bad(f' (blokken "{name}" står flere gange)')
     if pos != len(data):
         return bad(' (der står data efter slutningen)')
-    w, h, depth, ctype, comp, filt, interlace = info
-    if not w or not h or ctype not in _PNG_CHANNELS or depth not in _PNG_DEPTHS[ctype] or comp or filt or interlace > 1:
-        return bad(' (ugyldigt billedhoved)')
     if not idat:
         return bad(' (ingen billeddata)')
-    if ctype == 3 and (b'PLTE' not in chunks or chunks.index(b'PLTE') > chunks.index(b'IDAT')):
+    if ctype == 3 and not plte_len:
         return bad(' (paletten mangler)')
-    if chunks.count(b'PLTE') > 1 or b'PLTE' in chunks and (ctype in (0, 4) or not 0 < plte_len <= 768 or plte_len % 3):
-        return bad(' (ugyldig palet)')
     want = _png_raw_size(w, h, ctype, depth, interlace)
     if want > 64 * 1024 * 1024:
         return bad(' (billedet er for stort)')

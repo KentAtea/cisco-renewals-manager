@@ -168,6 +168,47 @@ for nm, chunks in (('palet med 0 farver', [(b'PLTE', b'')]), ('palet med 257 far
                         [(b'IDAT', zlib.compress(b''.join(b'\x00' + b'\x00' * 30 for _ in range(22)))), (b'IEND', b'')])
     _, p = T.check_package(D.pack(files={'hue.png': data}))
     check(has(p, 'pakke', 'PNG'), f'PNG med {nm} afvises')
+# Review AFL-309-6: ekstra PNG-blokke med rigtig kontrolsum, men ugyldigt indhold eller ukendt type, afvises
+ihdr2 = struct.pack('>IIBBBBB', 30, 22, 8, 2, 0, 0, 0)
+idat2 = zlib.compress((b'\x00' + bytes(90)) * 22)
+ihdr3 = struct.pack('>IIBBBBB', 30, 22, 8, 3, 0, 0, 0)
+idat3 = zlib.compress((b'\x00' + bytes(30)) * 22)
+pal3 = (b'PLTE', b'\x33\xa1\x33\xff\xff\xff')
+def png2(*extra, before=True, ih=ihdr2, idat=idat2, pre=()):
+    return D.png_chunks([(b'IHDR', ih), *pre, *(extra if before else ()), (b'IDAT', idat), *(() if before else extra), (b'IEND', b'')])
+for nm, data, word in (
+        ('1-byte tRNS (reviewerens eksempel)', png2((b'tRNS', b'x')), 'tRNS'),
+        ('1-byte gAMA (reviewerens eksempel)', png2((b'gAMA', b'x')), 'gAMA'),
+        ('gAMA = 0', png2((b'gAMA', bytes(4))), 'gAMA'),
+        ('sRGB med værdi 7', png2((b'sRGB', b'\x07')), 'sRGB'),
+        ('cHRM med 31 bytes', png2((b'cHRM', bytes(31))), 'cHRM'),
+        ('pHYs med ukendt enhed', png2((b'pHYs', bytes(8) + b'\x05')), 'pHYs'),
+        ('pHYs efter billeddata', png2((b'pHYs', bytes(9)), before=False), 'pHYs'),
+        ('gAMA efter billeddata', png2((b'gAMA', b'\x00\x00\xb1\x8f'), before=False), 'gAMA'),
+        ('tRNS med værdi over bitdybden (16-bit værdi i 8-bit billede)', png2((b'tRNS', b'\x01\x00' + bytes(4))), 'tRNS'),
+        ('tRNS i billede med gennemsigtighed (RGBA)', png2((b'tRNS', bytes(6)), ih=ihdr, idat=good_idat), 'tRNS'),
+        ('tRNS længere end paletten', png2((b'tRNS', b'\x00\x00\x00'), ih=ihdr3, idat=idat3, pre=(pal3,)), 'tRNS'),
+        ('tRNS før paletten', D.png_chunks([(b'IHDR', ihdr3), (b'tRNS', b'\x00'), pal3, (b'IDAT', idat3), (b'IEND', b'')]), 'tRNS'),
+        ('bKGD med indeks uden for paletten', png2((b'bKGD', b'\x05'), ih=ihdr3, idat=idat3, pre=(pal3,)), 'bKGD'),
+        ('tIME med måned 13', png2((b'tIME', b'\x07\xea\x0d\x01\x00\x00\x00')), 'tIME'),
+        ('tEXt uden nøgleord', png2((b'tEXt', b'\x00tekst')), 'tEXt'),
+        ('tEXt med styretegn', png2((b'tEXt', b'Comment\x00a\x01b')), 'tEXt'),
+        ('to gAMA-blokke', png2((b'gAMA', b'\x00\x00\xb1\x8f'), (b'gAMA', b'\x00\x00\xb1\x8f')), 'gAMA'),
+        ('farveprofil (iCCP)', png2((b'iCCP', b'sRGB\x00\x00' + zlib.compress(b'x'))), 'iCCP'),
+        ('komprimeret tekst (zTXt)', png2((b'zTXt', b'Comment\x00\x00' + zlib.compress(b'x'))), 'zTXt'),
+        ('ukendt privat blok', png2((b'vpAg', bytes(9))), 'vpAg'),
+        ('IEND med indhold', D.png_chunks([(b'IHDR', ihdr2), (b'IDAT', idat2), (b'IEND', b'x')]), 'slutblok')):
+    pk_x, p = T.check_package(D.pack(files={'hue.png': data}))
+    check(has(p, 'pakke', word) and 'hat' not in pk_x['images'], f'PNG med {nm} afvises ({p[:1]})')
+for nm, extra, kw in (('gAMA, sRGB, cHRM, pHYs, tIME og tEXt', [(b'gAMA', b'\x00\x00\xb1\x8f'), (b'sRGB', b'\x00'), (b'cHRM', bytes(32)),
+                                                               (b'pHYs', b'\x00\x00\x0b\x13\x00\x00\x0b\x13\x01'), (b'tIME', b'\x07\xea\x0b\x0c\x0c\x00\x00'),
+                                                               (b'tEXt', b'Software\x00Opdigtet 1.0'), (b'tEXt', b'Title\x00Hue')], {}),
+                      ('tRNS og bKGD i RGB', [(b'tRNS', b'\x00\x33\x00\xa1\x00\x33'), (b'bKGD', bytes(6))], {}),
+                      ('tRNS og bKGD i palet', [(b'tRNS', b'\x00\xff'), (b'bKGD', b'\x01')], {'ih': ihdr3, 'idat': idat3, 'pre': (pal3,)})):
+    _, p = T.check_package(D.pack(files={'hue.png': png2(*extra, **kw)}))
+    check(p == [], f'PNG med gyldige ekstra blokke ({nm}) godkendes ({p[:1]})')
+_, p = T.check_package(D.pack(files={'hue.png': png2((b'tEXt', b'Software\x00x'), (b'tIME', b'\x07\xea\x0b\x0c\x0c\x00\x00'), before=False)}))
+check(p == [], 'tEXt og tIME efter billeddataene godkendes (tilladt placering)')
 _, p = T.check_package(D.pack(files={'hue.png': D.png_chunks([(b'IHDR', ihdr), (b'IDAT', good_idat[:20]), (b'IDAT', good_idat[20:]), (b'IEND', b'')])}))
 check(p == [], 'PNG med billeddata delt i flere IDAT-blokke godkendes')
 pal = D.png_chunks([(b'IHDR', struct.pack('>IIBBBBB', 30, 22, 8, 3, 0, 0, 0)), (b'PLTE', b'\x33\xa1\x33'),
@@ -211,6 +252,57 @@ try:   # uafhængig kontrol: alt, der godkendes, kan også afkodes af et billedb
         except Exception as e:   # noqa: BLE001
             unreadable.append(str(e)[:60])
     check(not unreadable, f'Egenskabstest: {accepted} godkendte varianter kan alle afkodes med Pillow ({unreadable[:2]})')
+    # Review AFL-309-6: PNG'er gemt af et rigtigt billedprogram (Pillow) med almindelige ekstra oplysninger godkendes
+    from PIL import PngImagePlugin
+    def pil_png(mode, **kw):
+        im = Image.new(mode, (30, 22), 1 if mode in ('P', 'L', '1') else (51, 161, 51, 255)[:len(mode)])
+        if mode == 'P':
+            im.putpalette([51, 161, 51, 255, 255, 255, 0, 0, 0])
+        b = io.BytesIO(); im.save(b, 'PNG', **kw); return b.getvalue()
+    info = PngImagePlugin.PngInfo(); info.add_text('Software', 'Opdigtet tegneprogram 1.0')
+    for nm, data in (('RGBA med tekst og dpi', pil_png('RGBA', pnginfo=info, dpi=(144, 144))),
+                     ('palet med gennemsigtighed', pil_png('P', transparency=1)),
+                     ('RGB med gennemsigtig farve', pil_png('RGB', transparency=(51, 161, 51))),
+                     ('gråtone med gennemsigtighed', pil_png('L', transparency=1)),
+                     ('sort/hvid', pil_png('1')), ('interlace', pil_png('RGBA', optimize=False))):
+        _, p = T.check_package(D.pack(files={'hue.png': data}))
+        check(p == [], f'PNG gemt af et billedprogram ({nm}) godkendes ({p[:1]})')
+    # Egenskabstest for ekstra blokke: tilfældige hvidlistede og ukendte blokke (rigtig kontrolsum, tilfældig længde og
+    # indhold, tilfældig placering). Hvert godkendt billede skal kunne afkodes med Pillow.
+    kinds = [b'gAMA', b'sRGB', b'cHRM', b'tRNS', b'bKGD', b'pHYs', b'tIME', b'tEXt', b'iCCP', b'zTXt', b'iTXt', b'sBIT', b'vpAg', b'eXIf']
+    good_lens = {b'gAMA': 4, b'sRGB': 1, b'cHRM': 32, b'tRNS': 6, b'bKGD': 6, b'pHYs': 9, b'tIME': 7}
+    valid = {b'gAMA': lambda: rnd.randrange(1, 2 ** 32).to_bytes(4, 'big'), b'sRGB': lambda: bytes([rnd.randrange(4)]),
+             b'cHRM': lambda: bytes(rnd.randrange(256) for _ in range(32)), b'tRNS': lambda: bytes(rnd.choice((0, 0, 7)) for _ in range(6)),
+             b'bKGD': lambda: bytes(rnd.choice((0, 0, 9)) for _ in range(6)),
+             b'pHYs': lambda: bytes(rnd.randrange(256) for _ in range(8)) + bytes([rnd.randrange(2)]),
+             b'tIME': lambda: struct.pack('>HBBBBB', rnd.randrange(65536), rnd.randrange(1, 13), rnd.randrange(1, 32), rnd.randrange(24),
+                                          rnd.randrange(60), rnd.randrange(61))}
+    ihdr_rgb = struct.pack('>IIBBBBB', 30, 22, 8, 2, 0, 0, 0)
+    idat_rgb = zlib.compress((b'\x00' + bytes(90)) * 22)
+    acc2, bad2 = 0, []
+    for i in range(800):
+        extra = []
+        for _ in range(rnd.randrange(1, 4)):
+            k = rnd.choice(kinds)
+            if k == b'tEXt':
+                body = rnd.choice([b'Software\x00Opdigtet', b'', b'Title', b' x\x00y', b'Comment\x00a\x01b', bytes(rnd.randrange(256) for _ in range(rnd.randrange(12)))])
+            elif k in valid and rnd.random() < 0.5:
+                body = valid[k]()
+            else:
+                ln = good_lens.get(k, 4) if rnd.random() < 0.6 else rnd.randrange(0, 12)
+                body = bytes(rnd.randrange(256) if rnd.random() < 0.5 else rnd.choice((0, 1)) for _ in range(ln))
+            extra.append((k, body))
+        where = rnd.randrange(3)   # før IDAT, efter IDAT eller blandet
+        chunks = [(b'IHDR', ihdr_rgb)] + (extra if where != 1 else []) + [(b'IDAT', idat_rgb)] + (extra if where == 1 else []) + [(b'IEND', b'')]
+        data = D.png_chunks(chunks)
+        if T._png_info(data, 'x')[2]:
+            continue
+        acc2 += 1
+        try:
+            Image.open(io.BytesIO(data)).load()
+        except Exception as e:   # noqa: BLE001
+            bad2.append(f'{[k for k, _ in extra]}: {str(e)[:50]}')
+    check(acc2 > 50 and not bad2, f'Egenskabstest for ekstra blokke: {acc2} godkendte billeder kan alle afkodes med Pillow ({bad2[:2]})')
 except ImportError:
     print('  (Pillow findes ikke – den uafhængige afkodning springes over)')
 pk, p = T.check_package(D.pack(files={'hue.png': D.png(30, 22)}))

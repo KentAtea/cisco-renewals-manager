@@ -30,6 +30,9 @@ Alle billeder er valgfri, men der skal være mindst ét. Filnavnet afgør, hvor 
 - **SVG** (anbefales): `viewBox` skal have samme forhold mellem bredde og højde som målet (højst 2 % forskel).
 - **PNG**: samme forhold og mellem 1 og 4 gange målet (fx 60 × 44 til huen). Billedet må ikke være animeret og skal
   være en hel, ubeskadiget fil gemt direkte fra tegneprogrammet (en afkortet eller ødelagt fil bliver afvist).
+  Ud over selve billedet må filen kun have almindelige oplysninger (gennemsigtighed, baggrundsfarve, gamma, opløsning,
+  tidspunkt og almindelig tekst). En indlejret farveprofil, komprimeret tekst eller programmets egne ekstra oplysninger
+  bliver afvist – vælg "gem uden farveprofil"/"eksportér til web" i tegneprogrammet.
 - Ingen bevægelse og **ingen tekst** i billederne. Al tekst står i beskrivelsen.
 - Billederne må have egne farver inde i tegningen, men intet, der ligner et statusmærke.
 - Egne, generiske tegninger – ingen kendte figurer, maskotter eller mærker.
