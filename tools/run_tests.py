@@ -98,7 +98,8 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('kundeklik_241_test', [], ()),
     ('noowner_244_test', [], ()),   # #244: Uden serviceansvarlig på Min uge – tal = klikliste (med/uden udløbne, uden dato), ingen egen ansvarlig-regel, adgang, layout   # #241: kundeklik fra Min uge – "Udløbet eller inden 90 dage", kundemærket = samme linjer som kassen, periode/status adskilt
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
-    ('tommarkoer_252_test', [], ()),   # #252: "-", "--", "–", "N/A" = tomt felt i PMC-arket og QS-filen (også gemte værdier)
+    ('tommarkoer_252_test', [], ()),
+    ('minor_search_308_test', [], ()),   # #308 (v1.59.2): minor-linjer ét sted ved søgning – sider/antal/nøgletal/filterpanel kun hovedlinjer, under hovedlinjen eller i gruppen, eksportkolonnen, intet skrives   # #252: "-", "--", "–", "N/A" = tomt felt i PMC-arket og QS-filen (også gemte værdier)
     ('qs_253_test', [], ()),   # #253 + #254: QS-grupper – ens gentagelser, Architecture-opdelinger (sum, delrækker), konflikter med feltforskelle
     ('qs_arch_1552_test', [], ()),   # v1.55.2 (#253): samme Architecture flere gange og forskellig OTRR = opdeling (OTRR ikke summeret, på delrækkerne), rigtige dubletter = konflikt, qs-groups-5, genimport, migration
     ('level_link_257_test', [], ()),   # #257 del 1: PMC-/QS-kobling på instans + serviceniveau (+ slutdato); hidtidig regel, når det ikke er entydigt
@@ -118,6 +119,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('kam_valuta_265_test', [], ()),   # #265: KAM-pakkens Excel viser valutaen fra "Valuta for PMC-priser" (USD/DKK/EUR/Ikke bekræftet) i de tre PMC-kolonner – samme beløb, intet andet ændret
     ('slutkunder_272_test', [], ()),   # #272: slutkundevalget ved CCW-R-tilbudsimport – antal pr. slutkunde, "Alle slutkunder i koncernen" kun ved én fælles GU, serverens kontrol
     ('hwcalc_291_test', [], ()),   # #291 (v1.57.0): Beregning HW Support – faner, kolonner, formler, uplift 10 %/5 % (LibreOffice, hvis det findes), kontrolsum 3.220,00, afvisninger
+    ('temaer_275_test', [], ()),   # #275 (v1.60.0, PR A): sæsontemaer – påske og perioder, pakkekontrol (zip-bombe, SVG-hvidliste, mål, PNG/WebP), lagring, Erstat/Fjern, overlap, aktivt tema, Stop, log, Vis sæsonpynt
     ('datoskift_203_test', [], ()),   # #203: kvartalsvalget og subs_window/period_status med fast dato på kvartalsskift og i skudår
     ('run_tests_tool_test', [], ()),   # runnerens egen sikkerhed: filudvælgelse og oprydning (#70, review af PR #72)
 ]
@@ -176,6 +178,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('ny_kontrakt_257_ui_test', [], (S, F, B)),    # #257 del 1 PR B: Ny kontrakt i hjælpetekst og SIGNED-række (kontraktnr., aria-label), Fravalgt vinder, ↺ Tidligere for samme periode skjult, 375 px – egen tom database
     ('fornyelse_instans_257_ui_test', [], (S, F, B)),    # #257 del 2: Ny instans i hjælpetekst og Ciscos række (instansnr., aria-label), Fravalgt vinder, søgning på ny instans, ↺ Tidligere med instans, I PMC via, historikboks, rettigheder, 375 px – egen tom database
     ('firmaklik_213_ui_test', [], (S, F, B)),      # #213: klik på firmanavn – præcist firma, side 1, markering nulstilles, øvrige filtre bevares, ✕, tom tilstand, sammen med Datakontrol, tastatur, 375 px – egen tom database
+    ('minor_search_308_ui_test', [], (S, F, B)),   # #308: mærkerne, gruppen, ＋/－ uden dubletter, antal, filterpanelets note, markering, Alle, Vis minor-linjer, tastatur, 375 px – egen tom database
     ('kundeklik_241_ui_test', [], (S, F, B)),
     ('noowner_244_ui_test', [], (S, F, B)),        # #244: kortet Uden serviceansvarlig – felter, Medtag udløbne, landinger, Tilbage, ✕, tastatur, adgang, tom tilstand, 375 px – egen tom database      # #241: kundeklik fra Min uge – kundemærke, synlig periode, periode-/statusskift, ✕, Nulstil, 375 px – egen tom database
     ('forsvundet_260_ui_test', [], (S, F, B)),     # #260: Forsvundet hos Cisco – mærket, Kategori, historik, forhåndsvisningens advarsel, Datakilder, Datakontrol-link, ét udtryk, 375 px – egen tom database
@@ -189,6 +192,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('smaa_256_ui_test', [], (S, F, B)),           # #256: Min uge og PMC-arket med valutaen fra indstillingen, Kritisk uden PMC, aktivitetsloggens antal rækker, seneste Subscriptions-import, Flere serviceansvarlige uden kundekort – egen tom database
     ('hwcalc_291_ui_test', [], (S, F, B)),         # #291: /api/hwcalc/xlsx (rettighed, 400 ved forkert fil, Se som, log uden kundedata, intet gemt), menupunkt, Min menu, Hjælp, trækfelt, tilstande, 375 px – egen tom database
     ('slutkunder_272_ui_test', [], (S, F, B)),     # #272: /api/preview-import og /api/import med koncernvalget, valglisten med antal, Opret tilbud med alle linjer, flere GU'er uden koncernvalg – egen tom database
+    ('temaer_275_http_test', [], (S, F)),         # #275 (v1.60.0, PR A): sæsontemaernes ruter – kun administrator, Se som, 409, billedrutens sikkerhedsoverskrift, log, Vis sæsonpynt – egen tom database
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     ('portal_219_ui_test', [], (S, F, B)),        # #219 (v1.47.0): "Log ind i kundeportal" – login-forhåndsvisning og Overblik, 375 px – egen tom database
