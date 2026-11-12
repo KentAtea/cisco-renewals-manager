@@ -942,13 +942,13 @@ body[data-view="ciscosubs"] main > section.panel:not(#ciscoSubPanel){display:non
 <section class="panel" id="customerPanel"><h2>Kundekartotek</h2><p class="hint">Fælles kundeoplysninger på tværs af Subscriptions og gemte tilbud. Kunde- og kontaktdata indtastet her bevares ved nye importer.</p>
 <div class="customer-layout"><div><label>Søg efter kunde</label><input id="customerSearch" placeholder="Søg i kunder fra Subscriptions og tilbud" style="width:100%"><div id="customerList" class="customer-list"></div><button type="button" id="customerNew" class="primary">+ Opret kunde</button></div>
 <div id="customerDetail" class="settings-block"><h3>Vælg en kunde til venstre</h3></div></div></section>
-<section class="panel" id="settingsPanel"><h2>Indstillinger</h2><div id="settingsTabs" class="settings-tabs" role="tablist"></div><div class="settings-block" data-stab="profil"><h3>Min profil</h3><div id="crmMyProfile"></div></div><div class="settings-block" data-stab="profil" id="crmMyMenuBlock" hidden><h3 id="crmMyMenuH">Min menu</h3><div id="crmMyMenu"></div></div><div class="settings-block" data-stab="brugere"><h3>Brugere og adgang</h3><div id="crmAccess"></div><p id="crmAccessMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="brugere" id="crmPostmanAdmin"><h3>Ugens postmand</h3><div id="crmPostmanCfg"><p class="hint">Henter…</p></div><p id="crmPostmanMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="profil" style="margin:14px 0 20px"><h3>Visning af moduler</h3><div id="crmCollectionPref"><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="showCollectionModules"> Vis Dataindsamling og Kundekartotek i venstremenuen</label><p class="hint">Skjult som standard. Ændringen gemmes i denne browser. Moduler og data slettes ikke.</p></div><label style="display:flex;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="fullWidthLayout"> Brug hele skærmbredden (anbefalet på brede skærme)</label><p class="hint">Slå fra for den tidligere, smallere visning. Gemmes i denne browser.</p></div><div data-stab="data" data-dk class="settings-block dk-block" id="dkBlock"></div><div data-stab="data" data-km class="settings-block dk-block km-block" id="kmBlock"></div><div data-stab="data" data-ms class="settings-block dk-block km-block ms-block" id="msBlock"></div><p data-stab="data" class="hint">Her administreres de sjældne dataopdateringer. Subscriptions opdateres via Subscription ID uden at slette noter eller interne statusser. Kontrollér filen inden import.</p><div class="settings-grid" data-stab="data"><div class="settings-block"><h3>Fornyelsesoverblik · PMC-ark eller QS-fil</h3><div class="settings-drop" id="pmcDrop" tabindex="0" role="button" aria-label="Vælg eller slip PMC-arket eller QS-filen (Excel)"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk PMC-arket eller QS-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil · filtypen genkendes automatisk</small><input type="file" id="pmcFile" accept=".xlsx" hidden></div><p class="hint" id="settingsPmcStatus">Ingen fil valgt. En QS-fil vises først som forhåndsvisning – intet gemmes, før du bekræfter. Den erstatter ikke PMC-arket.</p><div id="qsPreview"></div></div><div class="settings-block"><h3>Subscriptions</h3><div class="settings-drop" id="subDrop" tabindex="0" role="button" aria-label="Vælg eller slip Subscription Excel- eller CSV-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk Cisco- eller Atea-Subscription-fil hertil</strong><small>eller klik for at vælge en .xlsx- eller .csv-fil</small><input type="file" id="subFile" accept=".xlsx,.csv" hidden></div><p class="hint" id="settingsSubStatus">Ingen fil valgt</p></div><div class="settings-block"><h3>Cisco CCW-R · Service, Licenser og Subscriptions</h3><div class="settings-drop" id="ccwrDrop" tabindex="0" role="button" aria-label="Vælg eller slip CCW-R LineDetails-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk CCW-R-eksporten (LineDetails) hertil</strong><small>Assets → Export → Custom Report · .xlsx · store filer kan tage et par minutter</small><input type="file" id="ccwrFile" accept=".xlsx" hidden></div><p class="hint" id="ccwrStatus">Ingen fil valgt. Du får vist en forhåndsvisning, før noget gemmes.</p><div id="ccwrPreview"></div></div></div><div data-stab="data" class="settings-block" id="qsBlock" style="margin-top:18px"><h3>QS-data (testfase) · afstemning mod Ciscos data</h3><p class="hint">QS-filen gemmes for sig og erstatter ikke PMC-arket. QS må opdatere serviceansvarlig og KAM på sikkert matchede linjer. QS-tilbudsnr. gemmes kun som reference. Ved uenighed om Servicetilstand gælder PMC-arket i testfasen. Linjer, der ikke kan matches sikkert, tæller ikke med i mål, prognoser eller booking.</p><div id="qsSummary"><p class="hint">Henter…</p></div><div id="qsLinks" class="qs-links"></div></div><div data-stab="data" class="settings-block" id="eaaImportBlock" style="margin-top:18px"><h3>EA-data (test) · EA Account Mapping og Kunde attackliste</h3><p class="hint">Træk en EA-Excel-fil hertil. Alle faner læses – også skjulte – og du ser en forhåndsvisning af oprettelser, opdateringer, konflikter og fejl, før noget gemmes. Manuelle kunder, noter og opgaver bevares. Der laves en sikkerhedskopi før import.</p>
+<section class="panel" id="settingsPanel"><h2>Indstillinger</h2><div id="settingsTabs" class="settings-tabs" role="tablist"></div><div class="settings-block" data-stab="profil"><h3>Min profil</h3><div id="crmMyProfile"></div></div><div class="settings-block" data-stab="profil" id="crmMyMenuBlock" hidden><h3 id="crmMyMenuH">Min menu</h3><div id="crmMyMenu"></div></div><div class="settings-block" data-stab="profil" id="tmProfile"><h3 id="tmProfileH">Sæsonpynt</h3><div id="tmProfileBody"><p class="hint">Henter…</p></div></div><div class="settings-block" data-stab="brugere"><h3>Brugere og adgang</h3><div id="crmAccess"></div><p id="crmAccessMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="brugere" id="crmPostmanAdmin"><h3>Ugens postmand</h3><div id="crmPostmanCfg"><p class="hint">Henter…</p></div><p id="crmPostmanMsg" class="hint" aria-live="polite"></p></div><div class="settings-block" data-stab="profil" style="margin:14px 0 20px"><h3>Visning af moduler</h3><div id="crmCollectionPref"><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="showCollectionModules"> Vis Dataindsamling og Kundekartotek i venstremenuen</label><p class="hint">Skjult som standard. Ændringen gemmes i denne browser. Moduler og data slettes ikke.</p></div><label style="display:flex;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="fullWidthLayout"> Brug hele skærmbredden (anbefalet på brede skærme)</label><p class="hint">Slå fra for den tidligere, smallere visning. Gemmes i denne browser.</p></div><div data-stab="data" data-dk class="settings-block dk-block" id="dkBlock"></div><div data-stab="data" data-km class="settings-block dk-block km-block" id="kmBlock"></div><div data-stab="data" data-ms class="settings-block dk-block km-block ms-block" id="msBlock"></div><p data-stab="data" class="hint">Her administreres de sjældne dataopdateringer. Subscriptions opdateres via Subscription ID uden at slette noter eller interne statusser. Kontrollér filen inden import.</p><div class="settings-grid" data-stab="data"><div class="settings-block"><h3>Fornyelsesoverblik · PMC-ark eller QS-fil</h3><div class="settings-drop" id="pmcDrop" tabindex="0" role="button" aria-label="Vælg eller slip PMC-arket eller QS-filen (Excel)"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk PMC-arket eller QS-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil · filtypen genkendes automatisk</small><input type="file" id="pmcFile" accept=".xlsx" hidden></div><p class="hint" id="settingsPmcStatus">Ingen fil valgt. En QS-fil vises først som forhåndsvisning – intet gemmes, før du bekræfter. Den erstatter ikke PMC-arket.</p><div id="qsPreview"></div></div><div class="settings-block"><h3>Subscriptions</h3><div class="settings-drop" id="subDrop" tabindex="0" role="button" aria-label="Vælg eller slip Subscription Excel- eller CSV-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk Cisco- eller Atea-Subscription-fil hertil</strong><small>eller klik for at vælge en .xlsx- eller .csv-fil</small><input type="file" id="subFile" accept=".xlsx,.csv" hidden></div><p class="hint" id="settingsSubStatus">Ingen fil valgt</p></div><div class="settings-block"><h3>Cisco CCW-R · Service, Licenser og Subscriptions</h3><div class="settings-drop" id="ccwrDrop" tabindex="0" role="button" aria-label="Vælg eller slip CCW-R LineDetails-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk CCW-R-eksporten (LineDetails) hertil</strong><small>Assets → Export → Custom Report · .xlsx · store filer kan tage et par minutter</small><input type="file" id="ccwrFile" accept=".xlsx" hidden></div><p class="hint" id="ccwrStatus">Ingen fil valgt. Du får vist en forhåndsvisning, før noget gemmes.</p><div id="ccwrPreview"></div></div></div><div data-stab="data" class="settings-block" id="qsBlock" style="margin-top:18px"><h3>QS-data (testfase) · afstemning mod Ciscos data</h3><p class="hint">QS-filen gemmes for sig og erstatter ikke PMC-arket. QS må opdatere serviceansvarlig og KAM på sikkert matchede linjer. QS-tilbudsnr. gemmes kun som reference. Ved uenighed om Servicetilstand gælder PMC-arket i testfasen. Linjer, der ikke kan matches sikkert, tæller ikke med i mål, prognoser eller booking.</p><div id="qsSummary"><p class="hint">Henter…</p></div><div id="qsLinks" class="qs-links"></div></div><div data-stab="data" class="settings-block" id="eaaImportBlock" style="margin-top:18px"><h3>EA-data (test) · EA Account Mapping og Kunde attackliste</h3><p class="hint">Træk en EA-Excel-fil hertil. Alle faner læses – også skjulte – og du ser en forhåndsvisning af oprettelser, opdateringer, konflikter og fejl, før noget gemmes. Manuelle kunder, noter og opgaver bevares. Der laves en sikkerhedskopi før import.</p>
 <div class="settings-drop" id="eaaDrop" tabindex="0" role="button" aria-label="Vælg eller slip EA Excel-fil"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Træk EA-filen hertil</strong><small>eller klik for at vælge en .xlsx-fil</small><input type="file" id="eaaFile" accept=".xlsx" hidden></div>
 <div id="eaaPreview"></div><p class="hint" id="eaaImportMsg" aria-live="polite"></p>
 <details class="eaa-demo-admin"><summary>Demodata (kun til test)</summary><p class="hint">Indlæser et syntetisk datasæt med opdigtede kunder og personer i et separat demodatasæt. Rigtige data røres ikke. "Ryd demodata" sletter kun demodatasættet.</p><button type="button" class="secondary" id="eaaDemoLoad">Indlæs demodata</button> <button type="button" class="danger" id="eaaDemoClear">Ryd demodata</button></details></div>
 <div data-stab="data" class="settings-block ccwr-sources" style="margin-top:18px"><h3>Datakilder · sidst opdateret</h3><p class="hint">Anbefalet rytme: alle kilder opdateres ugentligt. Kilder, der er ældre end 8 dage, markeres.</p><div id="ccwrSources">Henter…</div></div><div class="settings-block" style="margin-top:18px" id="fxSettings" data-stab="system"><h3>Valutakurser · forbindelse</h3><p class="hint">Programmet prøver selv flere måder at hente ECB-kursen på (Windows: Python med Windows-certifikater, Windows curl og PowerShell med Windows-login · Mac: Python med macOS-certifikater). Certifikatkontrollen er altid slået til. Udfyld kun proxy, hvis Atea IT har oplyst en adresse.</p><div class="toolbar"><label style="min-width:320px">Proxy (valgfri)<input id="fxProxy" placeholder="http://proxy-server:8080 · tom = automatisk" maxlength="200" autocomplete="off"></label><button type="button" class="secondary" id="fxProxySave">Gem proxy</button><label style="min-width:200px">Tillæg på dagskursen (%)<input id="fxMarkup" type="number" min="0" max="20" step="0.1" style="width:110px"></label><button type="button" class="secondary" id="fxMarkupSave">Gem tillæg</button><span id="fxMarkupInfo" class="hint" aria-live="polite"></span><button type="button" id="fxTest">▶ Test forbindelse</button></div><p id="fxTestHint" class="hint" aria-live="polite"></p><ol id="fxTestSteps" class="hint" style="margin:6px 0 0 18px;padding:0"></ol></div>
 <div class="settings-block" id="activitySettings" data-stab="log"><h3>Aktivitetslog</h3><p class="hint">Hvem har ændret hvad og hvornår: status og kommentarer, subscriptions, tilbud, importer, eksporter, kunder, mål, indstillinger og rettigheder. Loggen kan kun tilføjes til – den kan ikke rettes eller slettes. <b>Personen er den valgte testprofil (testsimulering), ikke et login.</b> Ændringer fra før v1.30.0 er ikke registreret med person. Kun administratoren kan se hele loggen; historikken på en linje, subscription eller et tilbud (🕘) kan ses af alle, der må se den.</p><div class="hist-filters"><label>Søg (kunde, nummer, tekst)<input id="actQ" maxlength="120"></label><label>Person<select id="actActor"><option value="">Alle</option></select></label><label>Hændelse<select id="actAction"><option value="">Alle</option></select></label><label>Fra<input type="date" id="actFrom"></label><label>Til<input type="date" id="actTo"></label><button type="button" id="actSearch">Søg</button><button type="button" class="secondary" id="actVerify">Kontrollér loggen</button></div><div id="actVerifyMsg" class="hint" aria-live="polite"></div><div id="actResult" class="tablewrap"></div></div>
-<div class="settings-block" style="margin-top:18px" id="backupSettings" data-stab="system"><h3>Automatisk backup af data</h3><p class="hint">Databasen (tilbud, kunder, medarbejdere, importer) kopieres automatisk én gang om dagen til mappen <b>backups</b> i programmappen. De seneste 30 backups gemmes.</p><div class="toolbar"><button type="button" class="secondary" id="backupNow">💾 Tag backup nu</button><span id="backupInfo" class="hint" aria-live="polite">–</span></div></div>
+<div class="settings-block tm-admin" data-stab="system" id="tmAdmin" aria-labelledby="tmAdminH"><h3 id="tmAdminH">Sæsontema</h3><div id="tmAdminBody"><p class="hint">Henter…</p></div></div><div class="settings-block" style="margin-top:18px" id="backupSettings" data-stab="system"><h3>Automatisk backup af data</h3><p class="hint">Databasen (tilbud, kunder, medarbejdere, importer) kopieres automatisk én gang om dagen til mappen <b>backups</b> i programmappen. De seneste 30 backups gemmes.</p><div class="toolbar"><button type="button" class="secondary" id="backupNow">💾 Tag backup nu</button><span id="backupInfo" class="hint" aria-live="polite">–</span></div></div>
 <div data-stab="data" class="settings-block" style="margin-top:18px"><h3>Fornyelsesoverblik i Min uge, kvartalsmål, konkurrence, KAM-pakke, Kundekartotek og PMC-assistenten</h3><p class="hint">Fra denne dato bruger de nævnte funktioner det nye Fornyelsesoverblik (Cisco Service + Licenser, FYRR/PYRR) i stedet for PMC-arket. Sæt en dato frem i tiden for at bruge PMC-arket indtil da. Intet slettes.</p><label style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">Nyt overblik fra <input id="switchDate" type="date" style="width:170px"> <button type="button" class="secondary" id="switchSave">Gem</button> <span id="switchStatus" class="hint" aria-live="polite"></span></label></div><div data-stab="data" class="settings-block" style="margin-top:18px"><h3>Fornyelsesoverblik – dyre fravalg</h3><p class="hint">Enheder fravalgt i Navision med en listepris (PMC) over grænsen markeres, så man kan sikre sig, at kunden har fravalgt dem bevidst. Så længe valutaen for PMC-priserne ikke er bekræftet, vises de kun som "mulige".</p><label style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">Valuta for PMC-priser <select id="pmcCurrency"><option value="">Ikke bekræftet</option><option>USD</option><option>DKK</option><option>EUR</option></select> Grænse (i PMC-valutaen) <input id="dearThreshold" type="number" min="0" step="100" style="width:140px"> <button type="button" class="secondary" id="dearSave">Gem</button> <span id="dearStatus" class="hint" aria-live="polite"></span></label></div><div data-stab="system" class="settings-block" style="margin-top:18px"><h3>Systemlog og fejlfinding</h3><p class="hint">Download teknisk fejlinformation uden tilbuds- eller kundedata. Gennemgå filen, inden den deles.</p><a href="/api/diagnostics" download="Cisco_Renewals_Diagnostics_v1.11.6.json"><button type="button" class="secondary">⬇ Download fejlsøgningslog</button></a></div><div data-stab="system" class="settings-block" style="margin-top:18px"><h3>Opdatér programmet · manuel ZIP</h3><p class="hint">Træk en nyere Cisco Renewals Manager ZIP hertil. Kun vores versionspakker med manifest accepteres. Databasen sikkerhedskopieres før opdatering. Programmet genstarter automatisk. En udpakket ZIP kan stadig startes som frisk installation via START_WINDOWS.bat (Windows) eller START_MAC.command (Mac).</p><div class="settings-drop" id="updateDrop" tabindex="0" role="button"><span class="settings-icon"><svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><strong>Slip opdaterings-ZIP her</strong><small>eller klik for at vælge en ZIP-fil</small><input type="file" id="updateFile" accept=".zip" hidden></div><p id="updateStatus" class="hint" aria-live="polite">Ingen opdatering valgt</p><div id="updateMacNote" class="crm-update-bad" role="note" hidden><b>Mac: opdatering er endnu ikke understøttet til almindelig brug.</b> Opdatering og gendannelse er ikke afprøvet på en rigtig Mac. Brug den kun som test med testdata – ikke med rigtige data. Se MAC_INSTALLATION.md, afsnit 5.</div><div id="updateLast" class="hint" aria-live="polite"></div><p class="hint">Ligger programmappen i OneDrive, så sæt OneDrive på pause under opdateringen – OneDrive kan låse filer, så Windows nægter adgang.</p></div></section><section class="panel crm-page" id="subPanel"><div class="crm-pagehead"><div><h2>Subscriptions</h2><p class="crm-sub">Cisco-subscriptions og arket samlet på subscription-ID. Tallene tæller aftaler.</p></div><span class="hint" id="subImportStatus">Ingen fil importeret endnu</span></div>
 <div class="crm-tabs" id="subTabs" aria-label="Visninger"></div>
 <section aria-labelledby="subCardsH"><div class="crm-period-head"><h3 class="crm-h3" id="subCardsH">Status i perioden</h3><div class="crm-chips crm-qchips" id="subQChips" role="group" aria-label="Vælg Cisco-kvartal"></div></div><p class="crm-basis" id="subBasis"></p><div class="crm-cards" id="subStats"></div></section>
@@ -8160,6 +8160,407 @@ window.crmDnr={rowTags,subBadge,note,showSub,ids};
  zone.addEventListener('drop',e=>{e.preventDefault();zone.classList.remove('dragover');if(busy)return;const f=e.dataTransfer&&e.dataTransfer.files[0];if(f)run(f)});
  inp.addEventListener('change',()=>{const f=inp.files[0];inp.value='';run(f)});
  window.crmHwcalc={run};
+})();
+</script>
+<style id="tema-275">
+/* #275 del 1 PR B (v1.60.0, designspec issuecomment-6817717176 + tillæg 1 issuecomment-6817860141): sæsontemaer.
+   Pynten er kun billeder (<img>/baggrund) og tekst – aria-hidden, intet fokus, ingen bevægelse, aldrig ved udskrift.
+   Kun i rammen (menuen og toplinjen) og på Min uge / EA – Min side. Aldrig på login, kundeportal, tilbud, lister eller filer (T9). */
+.tm-deco{pointer-events:none;user-select:none}
+.tm-deco img{display:block;max-width:100%;height:auto}
+.sidebar .tm-menutop{flex:none;margin:0 -12px 4px;line-height:0}
+.sidebar .tm-menutop img{width:100%;max-width:none;height:auto;aspect-ratio:232/46}
+.sidebar .tm-menubot{flex:none;margin:12px -12px 0;line-height:0}
+.sidebar .tm-menubot img{width:100%;max-width:none;height:auto;aspect-ratio:232/120}
+.tm-band{display:flex;align-items:stretch;min-height:150px;margin:0 0 16px;border-radius:8px;overflow:hidden;background:var(--tm-band,var(--color-blue-700))}
+.tm-band-text{flex:1 1 300px;min-width:0;padding:18px 22px;display:flex;flex-direction:column;justify-content:center;gap:4px}
+.tm-band-title{margin:0;font-size:24px;line-height:30px;font-weight:700;color:var(--color-white)}
+.tm-band-sub{margin:0;font-size:14px;line-height:20px;color:var(--color-grey-100)}
+.tm-band-hide{align-self:flex-start;min-height:44px;margin:2px 0 0;padding:0;border:0;background:none;color:var(--color-white);font:600 13px/20px inherit;font-family:inherit;text-decoration:underline;cursor:pointer;box-shadow:none}
+.tm-band-hide:hover{background:none;color:var(--color-white)}
+.tm-band-hide:focus-visible{outline:2.5px solid var(--color-white);outline-offset:2px}
+.tm-band-art{flex:0 1 670px;display:flex;align-items:flex-end;justify-content:flex-end;min-width:0;line-height:0}
+.tm-band-art img{width:670px;height:150px;max-width:100%;object-fit:cover;object-position:right bottom}
+.tm-band-art .tm-narrow{display:none}
+.tm-hidden-msg{margin:0 0 16px}
+.tm-hidden-msg:focus{outline:2.5px solid #000;outline-offset:2px}
+#homePanel.tm-snow .crm-hl>.crm-hcard.home-card{position:relative}
+#homePanel.tm-snow .crm-hl>.crm-hcard.home-card:not([hidden])::before{content:'';position:absolute;left:10px;right:10px;top:-8px;height:14px;pointer-events:none;
+ background:var(--color-white);border:1.2px solid var(--color-grey-300);border-bottom:0;border-radius:12px 12px 6px 6px/10px 10px 4px 4px;
+ -webkit-mask:radial-gradient(circle at 10px 14px,transparent 3px,#000 3.5px) 0 0/20px 100% repeat-x;mask:radial-gradient(circle at 10px 14px,transparent 3px,#000 3.5px) 0 0/20px 100% repeat-x}
+#homePanel.tm-has-theme{position:relative}
+/* EA – Min side skjuler panelets øvrige børn (#homePanel.crm-ea-mode > :not(…)) – båndet, beskeden og figuren skal stadig vises */
+#homePanel.crm-ea-mode>#tmBand:not(#tm-x):not(.tm-x){display:flex}
+#homePanel.crm-ea-mode>#tmHiddenMsg:not(#tm-x):not(.tm-x),#homePanel.crm-ea-mode>#tmFigure:not(#tm-x):not(.tm-x){display:block}
+.tm-figure{position:absolute;width:70px;height:62px;z-index:1}
+.tm-figure img{width:70px;height:62px}
+html.tm-hat-on #crmAvatar{overflow:visible;position:relative}
+html.tm-hat-on #crmAvatar img{border-radius:50%}
+html.tm-hat-on #crmAvatar::after{content:'';position:absolute;left:3px;top:-11px;width:30px;height:22px;pointer-events:none;background:var(--tm-hat) no-repeat center/contain}
+.tm-preview-bar{position:sticky;top:0;z-index:40;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 12px;padding:10px 14px;border-radius:6px;
+ background:var(--color-yellow-50);border:1px solid var(--color-yellow-200);color:var(--status-pending-fg,#5C4609);font-size:14px;line-height:20px}
+.tm-preview-bar p{margin:0;flex:1 1 280px}
+@media (max-width:767px){
+ .tm-band{min-height:116px}
+ .tm-band-text{padding:14px 16px}
+ .tm-band-title{font-size:18px;line-height:24px}
+ .tm-band-art{flex:0 0 150px}
+ .tm-band-art .tm-wide{display:none}
+ .tm-band-art .tm-narrow{display:block;width:150px;height:116px}
+ .tm-band.tm-no-narrow .tm-band-art{display:none}
+ .tm-figure{display:none}
+}
+@media print{.tm-deco,.tm-band,.tm-figure,.tm-preview-bar,.tm-hidden-msg,#homePanel.crm-ea-mode>#tmBand:not(#tm-x):not(.tm-x),#homePanel.crm-ea-mode>#tmFigure:not(#tm-x):not(.tm-x),#homePanel.crm-ea-mode>#tmHiddenMsg:not(#tm-x):not(.tm-x){display:none!important}
+ #homePanel.tm-snow .crm-hl>.crm-hcard.home-card::before,html.tm-hat-on #crmAvatar::after{display:none!important}}
+/* Indstillinger → System → Sæsontema (tillæg 1 A) og kontroldialogen (D4) */
+.tm-admin .tm-lead{margin:0 0 12px}
+.tm-now{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px}
+.tm-table{width:100%;border-collapse:collapse;font-size:14px}
+.tm-table th{background:var(--color-grey-25);text-align:left;font-weight:600;padding:8px 10px;border-bottom:1px solid var(--color-grey-100);color:var(--color-grey-700)}
+.tm-table td{padding:10px;border-bottom:1px solid var(--color-grey-100);vertical-align:middle}
+.tm-theme{display:flex;align-items:center;gap:12px;min-width:200px}
+.tm-thumb{width:72px;height:40px;border-radius:4px;background:var(--color-blue-700);flex:none;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.tm-thumb img{width:100%;height:100%;object-fit:cover}
+.tm-theme small{display:block;color:var(--color-grey-600);font-size:13px}
+.tm-period{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tm-period input{width:72px;min-height:36px;margin:0}
+.tm-period input[aria-invalid=true]{border:2px solid var(--color-red-600)}
+.tm-period .hint{margin:0}
+.tm-acts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tm-iconbtn{min-width:36px;min-height:36px;padding:0 8px;margin:0;display:inline-flex;align-items:center;justify-content:center}
+.tm-msg{margin:12px 0 0}
+.tm-msg:empty{display:none}
+.tm-msg .crm-note{margin:0}
+.tm-drop{margin:16px 0 0;border:2px dashed var(--color-grey-300);border-radius:8px;padding:16px;display:flex;gap:12px;align-items:center;cursor:pointer;background:var(--color-white)}
+.tm-drop:hover,.tm-drop.dragover{border-color:var(--color-green-500);background:var(--color-green-50)}
+.tm-drop:focus-visible{outline:2.5px solid #000;outline-offset:2px}
+.tm-drop[aria-disabled=true]{cursor:not-allowed;opacity:.6}
+.tm-places{margin:18px 0 0;padding:14px 16px;border:1px solid var(--color-grey-100);border-radius:8px}
+.tm-places h4{margin:0 0 8px;font-size:15px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tm-places h4 select{margin:0;min-height:36px;width:auto}
+.tm-places-list{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 6px}
+.tm-places-list label{display:flex;gap:8px;align-items:center;min-height:36px}
+.tm-places-list label.tm-off{color:var(--color-grey-400)}
+.tm-foot{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:16px 0 0}
+.tm-foot .hint{margin:0}
+.tm-dialog{max-width:760px;width:calc(100vw - 32px);padding:0;border:0;border-radius:10px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.tm-dialog::backdrop{background:rgba(31,35,37,.55)}
+.tm-dlg-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:18px 20px 12px;border-bottom:1px solid var(--color-grey-100)}
+.tm-dlg-head h3{margin:0;font-size:20px;line-height:28px}
+.tm-dlg-head p{margin:2px 0 0}
+.tm-dlg-body{padding:16px 20px;max-height:min(70vh,720px);overflow:auto}
+.tm-dlg-body h4{margin:16px 0 8px;font-size:15px}
+.tm-dlg-body h4:first-child{margin-top:0}
+.tm-dlg-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px 16px;border-top:1px solid var(--color-grey-100)}
+.tm-mini{border:1px solid var(--color-grey-100);border-radius:8px;overflow:hidden;display:flex;min-height:120px;background:var(--color-grey-25)}
+.tm-mini-menu{flex:0 0 116px;background:var(--color-grey-800);line-height:0}
+.tm-mini-menu img{width:116px;height:23px}
+.tm-mini-band{flex:1;display:flex;margin:10px;border-radius:6px;overflow:hidden;background:var(--tm-band,var(--color-blue-700))}
+.tm-mini-band .tm-band-text{padding:10px 12px}
+.tm-mini-band .tm-band-title{font-size:16px;line-height:22px}
+.tm-mini-band .tm-band-sub{font-size:12px;line-height:16px}
+.tm-mini-band img{width:auto;height:100px;max-width:60%;object-fit:cover;object-position:right bottom;align-self:flex-end}
+.tm-dl{display:grid;grid-template-columns:minmax(140px,max-content) 1fr;gap:4px 16px;margin:0}
+.tm-dl dt{color:var(--color-grey-600)}
+.tm-dl dd{margin:0}
+.tm-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.tm-checks li{display:flex;gap:8px;align-items:flex-start}
+.tm-checks .tm-ok{color:var(--color-green-600);font-weight:700;flex:0 0 16px}
+.tm-checks .tm-bad{color:var(--color-red-600);font-weight:700;flex:0 0 16px}
+.tm-checks .tm-na{color:var(--color-grey-400);flex:0 0 16px}
+.tm-checks .tm-absent{color:var(--color-grey-600)}
+.tm-checks ul{margin:4px 0 0;padding-left:18px;color:var(--color-red-700)}
+.tm-dlg-body .crm-note{margin:12px 0 0}
+@media (max-width:767px){
+ .tm-table thead{display:none}
+ .tm-table,.tm-table tbody,.tm-table tr,.tm-table td{display:block;width:100%}
+ .tm-table tr{border-bottom:1px solid var(--color-grey-100);padding:8px 0}
+ .tm-table td{border:0;padding:6px 0}
+ .tm-table td[data-l]::before{content:attr(data-l);display:block;font-size:12px;font-weight:600;color:var(--color-grey-600);margin:0 0 2px}
+ .tm-mini-menu{display:none}
+ .tm-dl{grid-template-columns:1fr}
+ .tm-dlg-foot{flex-wrap:wrap}.tm-dlg-foot button{flex:1 1 auto}
+}
+</style>
+<script id="tema-275-js">
+/* #275 del 1 PR B: sæsontemaer i brugerfladen. Serveren afgør det aktive tema på dansk dato (/api/temaer/aktivt) og alle
+   regler; siden viser kun billederne som <img>/baggrund og teksterne som tekst (aldrig som HTML). Dagen skifter ved midnat
+   i dansk tid: siden henter temaet igen ved midnat og når fanen vises igen (som #227). */
+(()=>{
+ const $q=(s,r=document)=>r.querySelector(s),$qa=(s,r=document)=>[...r.querySelectorAll(s)];
+ const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const S0=window.CRM_SESSION||null;const VA=()=>!!(S0&&S0.view_as);
+ const URL_OK=u=>typeof u==='string'&&/^\/api\/temaer\/billede\/(\d+|m-[a-z0-9-]+)\/[a-z_]+$/.test(u);   // kun programmets egne billeder
+ const dmy=iso=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso||'');return m?`${+m[3]}-${+m[2]}`:''};
+ const dmyFull=iso=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso||'');return m?`${m[3]}-${m[2]}-${m[1]}`:''};
+ let VIEW=null,PREVIEW=null,MSG_HIDDEN=false,loading=null,again=false;
+
+ // ---------------------------------------------------------------- hent det aktive tema
+ async function load(){
+  if(loading){again=true;return loading}
+  loading=(async()=>{let bad=false;try{const want=PREVIEW;
+   const r=await fetch('/api/temaer/aktivt'+(want?'?preview='+encodeURIComponent(want):''));
+   if(!r.ok){if(want&&want===PREVIEW&&r.status!==401){PREVIEW=null;bad=true}return}
+   const d=await r.json();if(want!==PREVIEW){again=true;return}VIEW=d;apply();profileBox()}catch(e){}
+   finally{loading=null;if(again||bad){again=false;load()}}})();
+  return loading}
+ function current(){if(!VIEW)return null;if(VIEW.preview)return VIEW.preview;return VIEW.show?VIEW.active:null}
+
+ // ---------------------------------------------------------------- pynten
+ function img(url,cls){const i=document.createElement('img');i.alt='';i.decoding='async';i.draggable=false;if(cls)i.className=cls;i.src=url;return i}
+ function setDeco(sel,host,before,url,make){let el=$q(sel);
+  if(!url||!host){if(el)el.remove();return}
+  if(el&&el.dataset.src===url)return;
+  if(el)el.remove();el=make(url);el.dataset.src=url;host.insertBefore(el,(typeof before==='function'?before():before)||null)}
+ function apply(){
+  const t=current();const imgs=(t&&t.images)||{};const ok=k=>URL_OK(imgs[k])?imgs[k]:'';
+  const sb=$q('#crmSidebar');
+  // menu øverst (under logoerne) og nederst (over versionsnummeret)
+  setDeco('#crmSidebar .tm-menutop',sb,()=>{const b=sb&&$q('.crm-sb-brand',sb);return b?b.nextSibling:null},ok('menu_top'),u=>{const d=document.createElement('div');d.className='tm-deco tm-menutop';d.setAttribute('aria-hidden','true');d.append(img(u));return d});
+  setDeco('#crmSidebar .tm-menubot',sb,()=>sb&&$q('.crm-sb-ver',sb),ok('menu_bottom'),u=>{const d=document.createElement('div');d.className='tm-deco tm-menubot';d.setAttribute('aria-hidden','true');d.append(img(u));return d});
+  // hue på profilbilledet (baggrund på et pseudo-element – kan ikke få fokus og læses ikke op)
+  const hat=ok('hat');document.documentElement.classList.toggle('tm-hat-on',!!hat);
+  if(hat)document.documentElement.style.setProperty('--tm-hat',`url("${hat}")`);else document.documentElement.style.removeProperty('--tm-hat');
+  band(t);homeDeco(t);previewBar()}
+
+ function band(t){
+  const home=$q('#homePanel');if(!home)return;
+  let b=$q('#tmBand');const bd=t&&t.band&&URL_OK((t.images||{}).band_wide)?t.band:null;
+  const key=bd?JSON.stringify([t.key,t.version,bd,t.images.band_wide,t.images.band_narrow||'',!!VIEW.preview,VA()]):'';
+  if(!bd){if(b)b.remove()}
+  else if(!b||b.dataset.key!==key){
+   if(!b){b=document.createElement('section');b.id='tmBand';b.className='tm-band'}
+   b.dataset.key=key;b.setAttribute('aria-label','Sæsonhilsen');
+   b.style.setProperty('--tm-band',/^--color-[a-z0-9-]+$/.test(bd.token||'')?`var(${bd.token})`:'var(--color-blue-700)');
+   const nar=URL_OK(t.images.band_narrow)?t.images.band_narrow:'';b.classList.toggle('tm-no-narrow',!nar);
+   b.innerHTML=`<div class="tm-band-text"><p class="tm-band-title"></p>${bd.subtitle?'<p class="tm-band-sub" data-sub></p>':''}${bd.countdown?'<p class="tm-band-sub" data-cd></p>':''}${VIEW.preview||VA()?'':'<button type="button" class="tm-band-hide" id="tmHide">Skjul pynt for mig</button>'}</div><div class="tm-band-art tm-deco" aria-hidden="true"></div>`;
+   $q('.tm-band-title',b).textContent=bd.title||'';const sub=$q('[data-sub]',b);if(sub)sub.textContent=bd.subtitle;const cd=$q('[data-cd]',b);if(cd)cd.textContent=bd.countdown;
+   const art=$q('.tm-band-art',b);art.append(img(t.images.band_wide,'tm-wide'));if(nar)art.append(img(nar,'tm-narrow'));
+   const h=$q('#tmHide',b);if(h)h.onclick=hideForMe;
+   if(!b.isConnected)home.insertBefore(b,home.firstChild)}
+  const m=$q('#tmHiddenMsg');if(m&&(bd||!MSG_HIDDEN))m.remove()}
+
+ async function hideForMe(){
+  try{const r=await fetch('/api/me/saesonpynt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({show:false})});
+   const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Valget kunne ikke gemmes');
+   VIEW.show=false;MSG_HIDDEN=true;apply();profileBox();
+   const home=$q('#homePanel');if(home){let m=$q('#tmHiddenMsg');if(!m){m=document.createElement('p');m.id='tmHiddenMsg';m.className='crm-note status--info tm-hidden-msg';m.setAttribute('role','status');m.tabIndex=-1;home.insertBefore(m,home.firstChild)}
+    m.textContent='Pynten er skjult for dig. Du kan vise den igen under Min profil.';m.focus()}}
+  catch(e){const b=$q('#tmBand');if(b){let p=$q('.tm-band-err',b);if(!p){p=document.createElement('p');p.className='tm-band-sub tm-band-err';p.setAttribute('role','alert');$q('.tm-band-text',b).append(p)}p.textContent=e.message}}}
+
+ // sne på kasserne og figuren på kasse 2 i første række (kun computer) – Min uge og EA – Min side
+ let figTimer=null;
+ function homeDeco(t){
+  const home=$q('#homePanel');if(!home)return;
+  home.classList.toggle('tm-snow',!!(t&&t.snow));home.classList.toggle('tm-has-theme',!!t);
+  clearTimeout(figTimer);figTimer=setTimeout(()=>figure(t),60)}
+ let hcT=null;
+ function homeChanged(){clearTimeout(hcT);hcT=setTimeout(()=>{const t=current();band(t);homeDeco(t)},30)}
+ function figure(t){
+  // Figuren står i #homePanel (ikke inde i kassen), placeret over kassens øverste kant – kassernes indhold, "Tilpas siden" (#186)
+  // og "Snart fredag" (#227) røres ikke. Under "Tilpas siden" vises den ikke.
+  const home=$q('#homePanel');if(!home)return;
+  const url=t&&URL_OK((t.images||{}).figure)&&!home.classList.contains('crm-customizing')?t.images.figure:'';
+  const lay=$qa('#homePanel .crm-hl').find(l=>l.offsetParent!==null);
+  const cards=lay&&url?[...lay.children].filter(c=>c.classList.contains('crm-hcard')&&c.classList.contains('home-card')&&!c.hidden&&c.offsetParent!==null):[];   // kun kasser med kant
+  let target=null,right=false;
+  if(cards.length){const top=cards[0].offsetTop;const row=cards.filter(c=>Math.abs(c.offsetTop-top)<4);target=row[1]||row[0];right=!row[1]}
+  let f=$q('#tmFigure');
+  if(!target){if(f)f.remove();return}
+  if(!f||f.dataset.src!==url){if(f)f.remove();f=document.createElement('div');f.id='tmFigure';f.className='tm-deco tm-figure';f.setAttribute('aria-hidden','true');f.dataset.src=url;f.append(img(url));home.append(f)}
+  const hr=home.getBoundingClientRect(),cr=target.getBoundingClientRect();
+  const x=right?cr.right-hr.left-36-70:cr.left-hr.left+36,y=cr.top-hr.top-62;
+  f.style.left=Math.round(x)+'px';f.style.top=Math.round(y)+'px';f.dataset.card=target.id||'';f.dataset.side=right?'right':'left'}
+
+ // ---------------------------------------------------------------- forhåndsvisning (kun administrator)
+ function previewBar(){
+  const main=$q('#crmMain');if(!main)return;let bar=$q('#tmPreviewBar');
+  if(!VIEW||!VIEW.preview){if(bar)bar.remove();return}
+  if(!bar){bar=document.createElement('div');bar.id='tmPreviewBar';bar.className='tm-preview-bar';bar.setAttribute('role','status');
+   bar.innerHTML='<p></p><button type="button" id="tmPreviewEnd">Afslut</button>';main.insertBefore(bar,main.firstChild);$q('#tmPreviewEnd',bar).onclick=()=>{PREVIEW=null;load();const fb=$q('#tmAdmin [data-preview]');if(fb)fb.focus()}}
+  $q('p',bar).textContent=`Forhåndsvisning af ${VIEW.preview.name}. Kun du ser temaet, indtil du slår det til for alle.`}
+
+ // ---------------------------------------------------------------- Min profil → Sæsonpynt
+ function profileBox(){
+  const box=$q('#tmProfileBody');if(!box||!VIEW)return;
+  const dis=VA();
+  box.innerHTML=`<label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="tmShow"${VIEW.show?' checked':''}${dis?' disabled':''}> Vis sæsonpynt</label>
+   <p class="hint">Gælder kun dig. Pynten vises kun i et temas periode – fx julepynt i december – og aldrig på tilbud, i lister eller i filer.${dis?' Valget kan ikke ændres under ’Se som …’.':''}</p><p class="hint" id="tmShowMsg" aria-live="polite"></p>`;
+  const cb=$q('#tmShow',box);if(cb)cb.onchange=async()=>{const want=cb.checked;const m=$q('#tmShowMsg');
+   try{const r=await fetch('/api/me/saesonpynt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({show:want})});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Valget kunne ikke gemmes');
+    VIEW.show=want;MSG_HIDDEN=false;apply();const m2=$q('#tmShowMsg');if(m2)m2.textContent=want?'Sæsonpynten vises igen.':'Sæsonpynten er skjult for dig.'}
+   catch(e){cb.checked=!want;if(m)m.textContent=e.message}}}
+
+ // ---------------------------------------------------------------- Indstillinger → System → Sæsontema
+ let OV=null,DIRTY_PLACES={},SEL=null;
+ const STATE_CLS={active:'status--booked',next:'status--info',later:'status--neutral',off:'status--neutral',none:'status--neutral',stopped:'status--risk'};
+ async function adminLoad(msg){
+  const box=$q('#tmAdminBody');if(!box)return;
+  try{const r=await fetch('/api/temaer');const d=await r.json();if(!r.ok)throw Error(d.error||'Temaerne kunne ikke hentes');OV=d;DIRTY_PLACES={};adminRender(msg)}
+  catch(e){box.innerHTML='<p class="crm-note status--lost" role="alert">'+E(e.message)+'</p>'}}
+ function nowText(){const n=OV.now;let t='Lige nu: ';
+  if(n.active)t+=`${n.active.name} – automatisk til og med ${dmy(n.active.until)}.`+(n.next?` Derefter ${n.next.name} fra ${dmy(n.next.from)}.`:'');
+  else t+='intet tema.'+(n.next?` ${n.next.name} starter ${dmy(n.next.from)}.`:'');
+  return t+' Uden for perioderne vises intet tema.'}
+ function periodCell(x,ro){
+  if(x.period==='påske')return '<span>Palmesøndag – 2. påskedag</span> <span class="hint">Beregnes hvert år</span>';
+  const p=x.period||{};const dis=ro?' disabled':'';
+  return `<span class="tm-period"><input type="text" inputmode="numeric" maxlength="5" data-pf value="${E(p.from?p.from.replace(/^0/,'').replace('-0','-'):'')}" placeholder="d-m" aria-label="${E(x.name)}: fra (dag-måned)"${dis}> – <input type="text" inputmode="numeric" maxlength="5" data-pt value="${E(p.to?p.to.replace(/^0/,'').replace('-0','-'):'')}" placeholder="d-m" aria-label="${E(x.name)}: til og med (dag-måned)"${dis}></span>`}
+ function adminRender(msg){
+  const box=$q('#tmAdminBody');if(!box||!OV)return;const ro=!OV.can_edit;
+  if(!SEL||!OV.themes.some(x=>x.key===SEL))SEL=(OV.now.active&&OV.now.active.key)||(OV.themes[0]&&OV.themes[0].key)||null;
+  const rows=OV.themes.map(x=>`<tr data-key="${E(x.key)}">
+   <td data-l="Tema"><div class="tm-theme"><span class="tm-thumb">${URL_OK(x.thumb)?`<img alt="" src="${E(x.thumb)}">`:''}</span><div><b>${E(x.name)}</b> <span class="hint">${E(x.version)}</span><small>${x.bundled?'Medfølger programmet':'Uploadet '+E(dmyFull(x.uploaded_at))+(x.uploaded_by?' af '+E(x.uploaded_by):'')}</small></div></div></td>
+   <td data-l="Periode (fra – til og med)">${periodCell(x,ro)}</td>
+   <td data-l="Automatisk"><input type="checkbox" data-auto${x.auto?' checked':''}${ro?' disabled':''} aria-label="${E(x.name)}: Automatisk"></td>
+   <td data-l="Status"><span class="crm-status ${STATE_CLS[x.status.state]||'status--neutral'}">${E(x.status.text)}</span></td>
+   <td data-l="Handlinger"><span class="tm-acts"><button type="button" class="secondary tm-iconbtn" data-preview aria-label="Forhåndsvis ${E(x.name)}" title="Forhåndsvis ${E(x.name)}"${ro?' disabled':''}><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>${x.removable&&!ro?`<button type="button" class="secondary" data-remove>Fjern</button>`:''}</span></td></tr>`).join('');
+  const sel=OV.themes.find(x=>x.key===SEL);
+  box.innerHTML=`<p class="hint tm-lead">Temaer med flueben i „Automatisk“ slår sig selv til i deres periode og fra igen bagefter. Datoerne gentages hvert år. Nye temaer lægges ind som en temapakke – uden en ny opdatering af programmet.</p>
+   ${ro?'<p class="crm-note status--info" role="status">Kun administratoren kan ændre og uploade temaer. Felter og knapper er låst.</p>':''}
+   <p class="crm-note status--info tm-now" id="tmNow">${E(nowText())}</p>
+   ${OV.themes.length?`<div class="tablewrap"><table class="tm-table"><thead><tr><th>Tema</th><th>Periode (fra – til og med)</th><th>Automatisk</th><th>Status</th><th>Handlinger</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="hint">Der er ingen temaer endnu. Læg en temapakke ind herunder.</p>'}
+   <div class="tm-drop" id="tmDrop" role="button" tabindex="${ro?-1:0}" aria-disabled="${ro}" aria-label="Vælg en temapakke (.zip, højst 5 MB). Du ser en kontrol, før noget gemmes."><span class="settings-icon" aria-hidden="true"><svg focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span><span><strong>Træk en ny temapakke hertil eller klik for at vælge en .zip-fil</strong><br><small class="hint">højst 5 MB · du ser en kontrol, før noget gemmes</small></span><input type="file" id="tmFile" accept=".zip,application/zip" hidden></div>
+   ${sel?`<div class="tm-places"><h4><span id="tmPlacesH">Hvor vises pynten</span><select id="tmPlaceSel" aria-labelledby="tmPlacesH">${OV.themes.map(x=>`<option value="${E(x.key)}"${x.key===SEL?' selected':''}>${E(x.name)}</option>`).join('')}</select></h4>
+    <div class="tm-places-list" role="group" aria-labelledby="tmPlacesH">${Object.entries(OV.places).map(([k,l])=>{const av=sel.available_places.includes(k);const on=(DIRTY_PLACES[SEL]||sel.places).includes(k);
+     return `<label class="${av?'':'tm-off'}"><input type="checkbox" data-place="${E(k)}"${on&&av?' checked':''}${!av||ro?' disabled':''}> ${E(l)}${av?'':' <span class="hint">(ikke i pakken)</span>'}</label>`}).join('')}</div>
+    <p class="hint">Kun de pladser, temapakken har billeder til, kan vælges.</p></div>`:''}
+   <div class="tm-foot">${ro?'':`<button type="button" class="primary" id="tmSave">Gem</button>${OV.now.active?`<button type="button" class="secondary" id="tmStop">Stop ${E(OV.now.active.name)} nu</button><span class="hint">Stop gælder kun denne periode. Næste år starter ${E(OV.now.active.name)} igen af sig selv.</span>`:''}`}</div>
+   <div class="tm-msg" id="tmMsg" aria-live="polite">${msg||''}</div>
+   <p class="hint" style="margin-top:12px">Hver medarbejder kan selv slå pynten fra med „Skjul pynt for mig“ eller under Min profil.</p>`;
+  if(ro)return;
+  $qa('tr[data-key]',box).forEach(tr=>{const k=tr.dataset.key;const x=OV.themes.find(t=>t.key===k);
+   $q('[data-preview]',tr).onclick=()=>{PREVIEW=k;load().then(()=>{say(`Forhåndsvisning af ${x.name} er slået til. Kun du ser temaet.`)})};
+   const rm=$q('[data-remove]',tr);if(rm)rm.onclick=()=>removeTheme(x,rm);
+   $qa('input[data-pf],input[data-pt]',tr).forEach(i=>i.addEventListener('input',()=>{i.removeAttribute('aria-invalid')}))});
+  const ps=$q('#tmPlaceSel',box);if(ps)ps.onchange=()=>{keepPlaces();SEL=ps.value;const ff=$qa('input[data-pf],input[data-pt],input[data-auto]',box).map(i=>[i.closest('tr').dataset.key,i.dataset.pf!==undefined?'f':i.dataset.pt!==undefined?'t':'a',i.type==='checkbox'?i.checked:i.value]);adminRender($q('#tmMsg').innerHTML);
+   ff.forEach(([k,w,v])=>{const tr=$q(`tr[data-key="${CSS.escape(k)}"]`,box);if(!tr)return;const i=$q(w==='f'?'input[data-pf]':w==='t'?'input[data-pt]':'input[data-auto]',tr);if(!i)return;if(w==='a')i.checked=v;else i.value=v});$q('#tmPlaceSel').focus()};
+  $qa('input[data-place]',box).forEach(cb=>cb.onchange=keepPlaces);
+  $q('#tmSave',box).onclick=save;
+  const st=$q('#tmStop',box);if(st)st.onclick=stopNow;
+  const drop=$q('#tmDrop',box),inp=$q('#tmFile',box);
+  const pick=()=>inp.click();
+  drop.addEventListener('click',pick);
+  drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick()}});
+  drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('dragover')});
+  drop.addEventListener('dragleave',()=>drop.classList.remove('dragover'));
+  drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('dragover');const f=e.dataTransfer&&e.dataTransfer.files[0];if(f)check(f)});
+  inp.addEventListener('change',()=>{const f=inp.files[0];inp.value='';if(f)check(f)})}
+ function keepPlaces(){const box=$q('#tmAdminBody');const sel=OV&&OV.themes.find(x=>x.key===SEL);if(!box||!sel)return;
+  const now=$qa('input[data-place]:checked',box).map(i=>i.dataset.place);
+  const same=now.length===sel.places.length&&now.every(p=>sel.places.includes(p));if(same)delete DIRTY_PLACES[SEL];else DIRTY_PLACES[SEL]=now}
+ const LIVE=document.createElement('div');LIVE.className='crm-sr';LIVE.setAttribute('aria-live','polite');LIVE.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)';
+ document.addEventListener('DOMContentLoaded',()=>document.body.append(LIVE));if(document.body)document.body.append(LIVE);
+ const say=t=>{LIVE.textContent='';setTimeout(()=>{LIVE.textContent=t},40)};
+ const note=(cls,text)=>`<p class="crm-note ${cls}" role="${cls==='status--lost'?'alert':'status'}">${E(text)}</p>`;
+ function setMsg(html,focus){const m=$q('#tmMsg');if(!m)return;m.innerHTML=html;if(focus){const p=m.firstElementChild;if(p){p.tabIndex=-1;p.focus()}}}
+ async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));return {r,d}}
+ async function save(){
+  const box=$q('#tmAdminBody');keepPlaces();
+  const themes=OV.themes.map(x=>{const tr=$q(`tr[data-key="${CSS.escape(x.key)}"]`,box);const o={key:x.key,auto:$q('input[data-auto]',tr).checked};
+   const f=$q('input[data-pf]',tr),t=$q('input[data-pt]',tr);
+   if(f&&t){const a=f.value.trim(),b=t.value.trim();o.period=a||b?{fra:a,til:b}:null}
+   if(DIRTY_PLACES[x.key])o.places=DIRTY_PLACES[x.key];return o});
+  $qa('input[aria-invalid]',box).forEach(i=>i.removeAttribute('aria-invalid'));
+  const btn=$q('#tmSave');btn.disabled=true;
+  try{const {r,d}=await post('/api/temaer/indstillinger',{rev:OV.rev,themes});
+   if(r.status===409){await adminLoad(note('status--pending',d.error||'Temaerne er ændret. Hent siden igen.'));setMsg($q('#tmMsg').innerHTML,true);return}
+   if(!r.ok){btn.disabled=false;setMsg(note('status--lost',d.error||'Indstillingerne kunne ikke gemmes. Intet er gemt.'),!d.field);
+    if(d.field){const bad=[d.field,d.other].filter(Boolean).flatMap(k=>{const tr=$q(`tr[data-key="${CSS.escape(k)}"]`,box);return tr?$qa('input[data-pf],input[data-pt]',tr):[]});
+     bad.forEach(i=>{i.setAttribute('aria-invalid','true');i.setAttribute('aria-describedby','tmMsg')});if(bad[0])bad[0].focus()}return}
+   OV=d;DIRTY_PLACES={};const n=d.now;
+   adminRender(note('status--booked','Gemt.'+(n.active?` ${n.active.name} vises til og med ${dmy(n.active.until)}.`:'')+(n.next?` ${n.next.name} fra ${dmy(n.next.from)}.`:'')+' Ændringen er skrevet i aktivitetsloggen.'));
+   setMsg($q('#tmMsg').innerHTML,true);load()}
+  catch(e){btn.disabled=false;setMsg(note('status--lost','Indstillingerne kunne ikke gemmes: '+e.message),true)}}
+ async function stopNow(){const a=OV.now.active;if(!a)return;
+  if(!window.confirm(`Stop ${a.name} nu? Temaet forsvinder for alle resten af denne periode. Næste år starter det igen af sig selv.`))return;
+  const {r,d}=await post('/api/temaer/stop',{rev:OV.rev,key:a.key});
+  if(r.status===409){await adminLoad(note('status--pending',d.error||'Temaerne er ændret.'));return}
+  if(!r.ok){setMsg(note('status--lost',d.error||'Temaet kunne ikke stoppes.'),true);return}
+  OV=d;adminRender(note('status--booked',`${a.name} er stoppet for resten af perioden. Ændringen er skrevet i aktivitetsloggen.`));setMsg($q('#tmMsg').innerHTML,true);load()}
+ async function removeTheme(x,btn){
+  if(!window.confirm(`Fjern ${x.name} ${x.version}? Temaet markeres som fjernet med tid og dit navn – intet slettes.`+(x.has_bundled?` Programmets egen version (${x.bundled_version}) gælder derefter igen.`:'')))return;
+  const {r,d}=await post('/api/temaer/fjern',{rev:OV.rev,key:x.key});
+  if(r.status===409){await adminLoad(note('status--pending',d.error||'Temaerne er ændret.'));return}
+  if(!r.ok){setMsg(note('status--lost',d.error||'Temaet kunne ikke fjernes.'),true);return}
+  OV=d;adminRender(note('status--booked',`${x.name} er fjernet. Ændringen er skrevet i aktivitetsloggen.`));setMsg($q('#tmMsg').innerHTML,true);load()}
+
+ // ---------------------------------------------------------------- kontroldialogen (D4)
+ let DLG=null,FILE=null,REP=null;
+ function dialog(){if(DLG)return DLG;DLG=document.createElement('dialog');DLG.className='tm-dialog';DLG.id='tmCheck';DLG.setAttribute('aria-labelledby','tmCheckH');
+  DLG.addEventListener('close',()=>{FILE=null;REP=null;const d=$q('#tmDrop');if(d)d.focus()});
+  DLG.addEventListener('click',e=>{if(e.target.closest('[data-tm-close]'))DLG.close()});
+  document.body.append(DLG);return DLG}
+ async function check(f){
+  const m=OV&&OV.limits?OV.limits.zip:5*1024*1024;
+  if(!/\.zip$/i.test(f.name)){setMsg(note('status--lost',`${f.name} er ikke en .zip-fil. En temapakke er én .zip-fil. Intet er gemt.`),true);return}
+  if(f.size>m){setMsg(note('status--lost',`${f.name} fylder ${kb(f.size)} – en temapakke må højst fylde 5 MB. Intet er gemt.`),true);return}
+  setMsg('<p class="hint" role="status">Kontrollerer temapakken …</p>');
+  try{const r=await fetch('/api/temaer/kontrol',{method:'POST',headers:{'Content-Type':'application/zip'},body:f});const d=await r.json().catch(()=>({}));
+   if(!r.ok){setMsg(note('status--lost',d.error||'Temapakken kunne ikke kontrolleres. Intet er gemt.'),true);return}
+   setMsg('');FILE=f;REP=d;renderReport();const g=dialog();if(!g.open)g.showModal();const first=$q('[data-tm-close]',g);if(first)first.focus()}
+  catch(e){setMsg(note('status--lost','Temapakken kunne ikke kontrolleres: '+e.message),true)}}
+ const kb=n=>n>=1024*1024?(n/1024/1024).toLocaleString('da-DK',{maximumFractionDigits:1})+' MB':Math.max(1,Math.round(n/1024))+' KB';
+ const ratio=v=>Number(v).toLocaleString('da-DK',{minimumFractionDigits:1,maximumFractionDigits:1})+':1';
+ function renderReport(extra){
+  const d=REP,i=d.info||{},g=dialog();const ims=d.images||{};const di=k=>typeof ims[k]==='string'&&/^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/=]+$/.test(ims[k])?ims[k]:'';
+  const bc=OV&&OV.band_colors&&OV.band_colors[i.band_color];
+  const rep=d.replaces;const ver=i.version?(rep?`${i.version} – erstatter ${rep.version}${rep.bundled?' (følger med programmet)':''}`:`${i.version} (nyt tema)`):'–';
+  const tx=i.texts;
+  const mini=(di('menu_top')||di('band_wide'))?`<h4>Sådan ser det ud</h4><div class="tm-mini" aria-hidden="true"><div class="tm-mini-menu" data-mm></div>${di('band_wide')?`<div class="tm-mini-band" data-mb><div class="tm-band-text"><p class="tm-band-title" data-t></p><p class="tm-band-sub" data-s></p></div></div>`:''}</div>`:'';
+  const placeRows=(d.places||[]).map(p=>p.present?`<li><span class="tm-ok" aria-hidden="true">✓</span><span>${E(p.label)}</span></li>`:`<li class="tm-absent"><span class="tm-na" aria-hidden="true">–</span><span>${E(p.label)} – ikke i pakken</span></li>`).join('');
+  const checkRows=(d.checks||[]).map(c=>`<li><span class="${c.ok?'tm-ok':'tm-bad'}" aria-hidden="true">${c.ok?'✓':'✕'}</span><span><span class="crm-sr">${c.ok?'Bestået: ':'Ikke bestået: '}</span>${E(c.key==='kontrast'&&c.ratio?c.label.replace(' (kontrastforhold)','')+` (${ratio(c.ratio.title)})`:c.label)}${c.problems&&c.problems.length?'<ul>'+c.problems.map(p=>`<li>${E(p)}</li>`).join('')+'</ul>':''}${c.note?`<br><span class="hint">${E(c.note)}</span>`:''}</span></li>`).join('');
+  const gen=(d.general||[]).map(t=>note('status--lost',t)).join('');
+  const warn=(d.warnings||[]).map(t=>note('status--pending',t)).join('');
+  const notes=(d.notes||[]).filter(t=>!(d.checks||[]).some(c=>c.note===t)).map(t=>`<p class="hint">${E(t)}</p>`).join('');
+  const go=d.ok?(rep?`„Erstat“ lægger ${E(i.name)} ${E(i.version)} i listen i stedet for ${E(rep.version)}. Periode, Automatisk og pladser beholdes.`:i.auto_on_save?`„Gem tema“ lægger temaet i listen med den foreslåede periode og flueben i „Automatisk“. Det vises første gang ${E(firstDay(i.suggested_period))}.`:`„Gem tema“ lægger temaet i listen uden flueben i „Automatisk“. Du vælger selv periode og Automatisk bagefter.`):'Temapakken kan ikke gemmes. Ret punkterne markeret med ✕, og prøv igen.';
+  g.innerHTML=`<div class="tm-dlg-head"><div><h3 id="tmCheckH">Kontrol af temapakke</h3><p class="hint"><span data-fn></span> · intet er gemt endnu</p></div><button type="button" class="secondary tm-iconbtn" data-tm-close aria-label="Luk kontrollen">✕</button></div>
+   <div class="tm-dlg-body">${extra||''}${gen}${mini}
+    ${i.name?`<h4>Oplysninger</h4><dl class="tm-dl"><dt>Navn</dt><dd>${E(i.name)}</dd><dt>Version</dt><dd>${E(ver)}</dd>${i.min_program?`<dt>Virker fra programversion</dt><dd>${E(i.min_program)}</dd>`:''}<dt>Størrelse</dt><dd>${E(kb(i.size||FILE.size))} af højst 5 MB</dd>${i.suggested_period?`<dt>Foreslået periode</dt><dd>${E(i.suggested_period_text)} (kan rettes)</dd>`:''}${bc?`<dt>Båndfarve</dt><dd>${E(bc.label)}</dd>`:''}${tx&&tx.title?`<dt>Tekster</dt><dd>${E(tx.title)}${tx.countdown?' · '+E(tx.countdown):''}${tx.subtitle?' · '+E(tx.subtitle):''}</dd>`:''}</dl>`:''}
+    <h4>Pynt i pakken</h4><ul class="tm-checks">${placeRows}</ul>
+    <h4>Kontrol</h4><ul class="tm-checks">${checkRows}</ul>
+    ${warn}${notes}<p class="crm-note ${d.ok?'status--info':'status--lost'}">${go}</p></div>
+   <div class="tm-dlg-foot"><button type="button" class="secondary" data-tm-close>Annullér</button><button type="button" class="primary" id="tmGem"${d.ok?'':' disabled aria-disabled="true"'}>${rep?`Erstat ${E(rep.name)} ${E(rep.version)} med ${E(i.version)}`:'Gem tema'}</button></div>`;
+  $q('[data-fn]',g).textContent=FILE?FILE.name:'';
+  const mm=$q('[data-mm]',g);if(mm&&di('menu_top'))mm.append(img(di('menu_top')));
+  const mb=$q('[data-mb]',g);if(mb){if(bc)mb.style.setProperty('--tm-band',`var(${/^--color-[a-z0-9-]+$/.test(bc.token)?bc.token:'--color-blue-700'})`);
+   $q('[data-t]',mb).textContent=tx&&tx.title?tx.title:'';const s=$q('[data-s]',mb);s.textContent=tx?(tx.countdown||tx.subtitle||''):'';mb.append(img(di('band_wide')))}
+  const b=$q('#tmGem',g);if(b&&d.ok)b.onclick=gem}
+ function firstDay(p){if(!p)return '';if(p==='påske'){const y=OV&&OV.easter;const today=OV?OV.today:'';const e=y&&Object.values(y).map(v=>v[0]).find(v=>v>=today);return e?dmy(e):'palmesøndag'}
+  return (p.from||'').replace(/^0/,'').replace('-0','-')}
+ async function gem(){
+  const b=$q('#tmGem');b.disabled=true;
+  try{const r=await fetch('/api/temaer/gem',{method:'POST',headers:{'Content-Type':'application/zip','X-Theme-Check':REP.token},body:FILE});const d=await r.json().catch(()=>({}));
+   if(r.status===409&&d.report){REP=d.report;renderReport(note('status--pending',d.error));const h=$q('#tmCheckH');if(h){h.tabIndex=-1;h.focus()}return}
+   if(!r.ok){renderReport(note('status--lost',d.error||'Temaet kunne ikke gemmes. Intet er gemt.'));return}
+   const name=d.name,ver=d.version,replaced=d.replaced,warning=d.warning;dialog().close();
+   await adminLoad(note('status--booked',replaced?`${name} ${replaced} er erstattet af ${ver}. Ændringen er skrevet i aktivitetsloggen.`:`${name} ${ver} er lagt i listen${d.auto?' med flueben i „Automatisk“':''}. Ændringen er skrevet i aktivitetsloggen.`)+(warning?note('status--pending',warning):''));
+   setMsg($q('#tmMsg').innerHTML,true);load()}
+  catch(e){renderReport(note('status--lost','Temaet kunne ikke gemmes: '+e.message))}}
+
+ // ---------------------------------------------------------------- hvornår der hentes
+ function watchShown(el,fn){if(!el)return;let was=!el.hidden&&el.offsetParent!==null;new MutationObserver(()=>{const now=!el.hidden;if(now&&!was)fn();was=now}).observe(el,{attributes:true,attributeFilter:['hidden']});if(was)fn()}
+ function init(){
+  watchShown($q('#tmAdmin'),()=>adminLoad());
+  watchShown($q('#tmProfile'),()=>profileBox());
+  const home=$q('#homePanel');
+  if(home)new MutationObserver(ms=>{if(ms.some(m=>[...m.addedNodes,...m.removedNodes].some(n=>n.nodeType===1&&!(n.classList&&(n.id==='tmFigure'||n.id==='tmBand'||n.id==='tmHiddenMsg')))))homeChanged()}).observe(home,{childList:true,subtree:true});
+  window.addEventListener('resize',()=>homeDeco(current()));window.addEventListener('hashchange',()=>setTimeout(()=>homeDeco(current()),50));
+  load();plan()}
+ // dagen skifter ved midnat i dansk tid: hent igen ved midnat (højst 15 minutter ad gangen) og når fanen vises igen
+ let timer=null;
+ function msLeft(){try{const f=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Copenhagen',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+   const g=t=>+f.find(p=>p.type===t).value;return 86400000-((g('hour')*60+g('minute'))*60+g('second'))*1000}catch(e){return 15*60000}}
+ let lastDay=null;
+ function plan(){clearTimeout(timer);timer=setTimeout(()=>{refresh();plan()},Math.max(500,Math.min(msLeft()+500,15*60000)))}
+ // force: tilbagevenden til fanen henter altid den aktuelle tilstand (et tema kan være stoppet/ændret, eller pynten slået fra, i en
+ // anden fane – review PR #313); tidsplanen henter kun, når den danske dato er skiftet.
+ function refresh(force){const d=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Copenhagen'}).format(new Date());if(!force&&VIEW&&VIEW.today===d&&lastDay===d)return;lastDay=d;load();const a=$q('#tmAdmin');if(OV&&a&&!a.hidden)adminLoad()}
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh(true);plan()}});
+ window.addEventListener('pageshow',e=>{refresh(!!(e&&e.persisted));plan()});
+ window.crmTema={load,apply,adminLoad,state:()=>({view:VIEW,preview:PREVIEW,overview:OV}),msLeft};
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 </script>
 </body></html>

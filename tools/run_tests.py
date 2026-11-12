@@ -193,6 +193,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('hwcalc_291_ui_test', [], (S, F, B)),         # #291: /api/hwcalc/xlsx (rettighed, 400 ved forkert fil, Se som, log uden kundedata, intet gemt), menupunkt, Min menu, Hjælp, trækfelt, tilstande, 375 px – egen tom database
     ('slutkunder_272_ui_test', [], (S, F, B)),     # #272: /api/preview-import og /api/import med koncernvalget, valglisten med antal, Opret tilbud med alle linjer, flere GU'er uden koncernvalg – egen tom database
     ('temaer_275_http_test', [], (S, F)),         # #275 (v1.60.0, PR A): sæsontemaernes ruter – kun administrator, Se som, 409, billedrutens sikkerhedsoverskrift, log, Vis sæsonpynt – egen tom database
+    ('temaer_275_ui_test', [], (S, F, B)),        # #275 (v1.60.0, PR B): sæsontemaer i brugerfladen – Jul af sig selv, bånd, menu, sne, figur, hue, Skjul pynt, Min profil, System (kontroldialog, overlap, pladser, Forhåndsvis, Stop, Fjern), 375 px – egen tom database (genstarter med simuleret dato)
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     ('portal_219_ui_test', [], (S, F, B)),        # #219 (v1.47.0): "Log ind i kundeportal" – login-forhåndsvisning og Overblik, 375 px – egen tom database

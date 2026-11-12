@@ -78,6 +78,30 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.60.0 – Sæsontemaer: julepynt og temapakker (#275 del 1, 12-11-2026)
+**Ny funktion.** Programmet kan pynte op i en periode af året – fx jul – uden en ny opdatering af programmet. Kravene,
+designet og T1–T11 står på #275; version og udviklingsstart er godkendt af ejeren. Bygget i to PR'er: PR A serveren
+(PR #309) og PR B brugerfladen og den medfølgende Jul.
+
+- **Jul følger med og kommer af sig selv** fra 1-12 til og med 26-12 hvert år (ejerens beslutning 12-11-2026): et
+  vinterbillede øverst på Min uge og EA – Min side med "Glædelig jul, <fornavn>" og nedtælling til juleaften, pynt øverst
+  og nederst i menuen, sne på kasserne, en nisse, der kigger frem, og en nissehue på profilbilledet. Tegningerne er egne
+  SVG-tegninger i Ateas farver uden tekst.
+- **Pynten er kun pynt:** den læses ikke op, kan ikke få fokus, bevæger sig ikke og kommer aldrig med ved udskrift. Den
+  vises aldrig på login-siden, i kundeportalen, på tilbud, i lister eller i filer. På mobil (375 px) bruges en mindre
+  tegning, og menuens pynt ses kun i skuffen.
+- **Hver medarbejder bestemmer selv:** "Skjul pynt for mig" i billedet eller Min profil → Sæsonpynt → "Vis sæsonpynt".
+  Valget gælder kun én selv.
+- **Administratoren** finder Indstillinger → System → Sæsontema: alle temaer med periode, Automatisk, status og "Lige nu",
+  Forhåndsvis (kun administratoren ser temaet), Gem, "Stop <tema> nu" (kun den igangværende periode), Fjern (et uploadet
+  tema markeres fjernet – intet slettes) og "Hvor vises pynten". Overlappende perioder afvises med rød kant og en besked.
+- **Nye temaer som temapakke:** en .zip med billeder (kun SVG og PNG) og en beskrivelse. Programmet kontrollerer pakken og
+  viser en kontrol med billederne, teksterne og resultatet, før noget gemmes. Vejledning: `TEMAPAKKER.md`.
+- Hver ændring skrives i aktivitetsloggen. Temaerne ligger i databasen, overlever opdateringer og kommer med i
+  sikkerhedskopien. Status, kommentarer, tal og alle andre data er uændrede.
+
+Tests: `tests/temaer_275_test.py` · `tests/temaer_275_http_test.py` · `tests/temaer_275_ui_test.py` (alle nye).
+
 # v1.59.3 – Kundekortet læser Navisions nye kolonner for koncernrelation og spærring (#295, 12-11-2026)
 **Rettelse.** Navision-holdets nye QS-fil kalder de to kolonner `SP_KoncernRelation` og `SP_Spærret`. Programmet kendte kun
 navnene `KoncernRelation` og `Spærret` og læste derfor ikke kolonnerne. Kundekortet viste ingen forslag fra Navision og intet

@@ -612,6 +612,54 @@ check(set(activity.CATALOG) >= {'theme_uploaded', 'theme_replaced', 'theme_remov
       'Hændelseskataloget har de syv temahændelser (T10)')
 check(activity.verify(c)['ok'], 'Aktivitetsloggens kæde er hel')
 c.close()
+
+print('7) Den medfølgende Jul (PR B) – samme kontrol, Automatisk fra start (ejerens beslutning 12-11-2026)')
+import re   # noqa: E402
+T.BUNDLED_DIR = Path('assets') / 'temaer'
+jb = T.bundled()
+check('jul' in jb and not T._bundled_cache['problems'], f"Jul følger med og består pakkekontrollen ({T._bundled_cache['problems']})")
+jt = jb['jul']
+check(set(jt['images']) == set(T.IMAGES) and all(v[0] == 'image/svg+xml' for v in jt['images'].values()), 'Alle seks billeder som SVG')
+check(jt['manifest']['period'] == {'from': '01-12', 'to': '26-12'} and jt['manifest']['band_color'] == 'blaa-700' and jt['manifest']['snow'],
+      'Periode 01-12 – 26-12, blå 700 og sne')
+tokens = {v.upper() for v in re.findall(r'#[0-9A-Fa-f]{6}', (Path('assets') / 'atea-tokens.css').read_text(encoding='utf-8'))}
+used = {v.upper() for f in (Path('assets') / 'temaer' / 'jul').glob('*.svg') for v in re.findall(r'#[0-9A-Fa-f]{6}', f.read_text(encoding='utf-8'))}
+check(used and used <= tokens, f'Kun farver fra Atea-tokens ({sorted(used - tokens)})')
+T.APP_VERSION = '1.59.1'
+T._bundled_cache['sig'] = None
+check('jul' not in T.bundled(), 'En ældre programversion end temaets bruger det ikke')
+T.APP_VERSION = '1.60.0'
+T._bundled_cache['sig'] = None
+c = sqlite3.connect(TMP / 'jul.db', isolation_level=None)
+activity.setup(c)
+T.setup(c)
+c.execute('CREATE TABLE user_prefs (employee_id INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(employee_id,key))')
+ov = T.overview(c, dd(2026, 11, 12), True)
+j = next(x for x in ov['themes'] if x['key'] == 'jul')
+check(j['bundled'] and j['auto'] and j['status']['state'] == 'next' and j['status']['next'] == '2026-12-01',
+      f"Jul: Automatisk til fra start og næste 01-12 ({j['status']})")
+check(ov['now']['active'] is None and ov['now']['next']['key'] == 'jul', 'Lige nu: intet tema, Jul er det næste')
+a = T.active_theme(c, dd(2026, 12, 5))
+check(a and a['t']['key'] == 'jul' and a['occ'][1] == dd(2026, 12, 26), 'Jul er aktiv 05-12 til og med 26-12')
+check(T.active_theme(c, dd(2026, 12, 27)) is None and T.active_theme(c, dd(2026, 11, 30)) is None, 'Uden for perioden: intet tema')
+v = T.active_view(c, FakeUsers, 'Anna Andersen', dd(2026, 12, 12))
+check(v['active']['band']['title'] == 'Glædelig jul, Anna' and v['active']['band']['countdown'] == '12 dage til juleaften'
+      and v['active']['snow'] and set(v['active']['places']) == set(T.PLACES), 'Båndet: "Glædelig jul, Anna", "12 dage til juleaften", alle pladser')
+check(c.execute('SELECT COUNT(*) FROM theme_settings').fetchone()[0] == 0, 'Standarden gemmes ikke – intet skrives ved aflæsning')
+# et uploadet tema med Automatisk, der overlapper, slår standarden fra (to temaer kan aldrig være aktive samtidig)
+c.execute("INSERT INTO theme_settings(key,period,auto,places,stopped,at,by) VALUES('vinter',?,1,'','','x','Anna')",
+          (json.dumps({'from': '20-11', 'to': '05-12'}),))
+check(not next(x for x in T.overview(c, dd(2026, 11, 12), True)['themes'] if x['key'] == 'jul')['auto'],
+      'Overlapper et andet tema med Automatisk: Jul får ikke Automatisk af sig selv')
+c.execute("INSERT INTO theme_settings(key,period,auto,places,stopped,at,by) VALUES('vinter',?,0,'','','x','Anna')",
+          (json.dumps({'from': '20-11', 'to': '05-12'}),))
+check(next(x for x in T.overview(c, dd(2026, 11, 12), True)['themes'] if x['key'] == 'jul')['auto'], 'Er det andet tema slået fra, gælder standarden igen')
+# administratorens valg vinder over standarden
+c.execute('BEGIN IMMEDIATE'); T.save_settings(c, activity, {'rev': T.rev(c), 'themes': [{'key': 'jul', 'auto': False}]}, 'Anna', dd(2026, 11, 12)); c.execute('COMMIT')
+check(not T.active_theme(c, dd(2026, 12, 5)), 'Slår administratoren Automatisk fra, gemmes det og gælder')
+check(c.execute("SELECT COUNT(*) FROM activity_log WHERE action='theme_auto' AND old_value='til' AND new_value='fra'").fetchone()[0] == 1,
+      'Ændringen logges fra "til" til "fra"')
+c.close()
 shutil.rmtree(TMP, ignore_errors=True)
 print('\nResultat:', 'ALT OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

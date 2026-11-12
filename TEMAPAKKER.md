@@ -4,6 +4,10 @@ Et sæsontema (fx jul, nytår, påske) lægges ind i programmet som en **temapak
 Indstillinger → System → Sæsontema. Det kræver ikke en ny version af programmet. Programmet kontrollerer
 pakken, før noget gemmes. En pakke, der ikke følger reglerne herunder, bliver afvist med en forklaring.
 
+Programmet har temaet **Jul** med fra start (mappen `assets/temaer/jul/`). Det kommer af sig selv fra 1-12 til og med 26-12,
+og administratoren kan rette perioden, slå "Automatisk" fra eller stoppe det. Jul-mappen er også et godt eksempel på en
+temapakke: læg filerne i en .zip, skift navn, version og tegninger – og upload den.
+
 ## Pakken
 
 - Én **.zip-fil** på højst **5 MB**.
