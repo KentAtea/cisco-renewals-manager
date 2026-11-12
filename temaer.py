@@ -6,9 +6,10 @@ afklaringer T1–T11 i #275). Kort:
 * En temapakke er én .zip (højst 5 MB) med beskrivelsen `tema.json` og billeder med faste navne pr. plads (PLACES).
   Pakken læses kun i hukommelsen og pakkes aldrig ud på disken. Værn mod zip-bomber: højst 10 filer, højst 1 MB pr.
   billede og 5 MB i alt udpakket – også når zip-filens egne oplysninger lyver (`_read_member` læser højst grænsen + 1).
-* Filtypen afgøres af indholdet (PNG, WebP eller SVG), og endelsen skal passe. SVG kontrolleres efter en hvidliste og
+* Kun SVG og PNG (ejerens beslutning 12-11-2026, review AFL-309-4 – kun de kan kontrolleres helt; WebP afvises med besked).
+  Filtypen afgøres af indholdet, og endelsen skal passe. SVG kontrolleres efter en hvidliste og
   AFVISES (rettes ikke) ved DOCTYPE/ENTITY, script, foreignObject, tekst, style-elementer, billeder, links, "on…"-attributter,
-  henvisninger uden for filen og data:/internetadresser (T3). PNG/WebP: animation afvises (ingen bevægelse); tekst i
+  henvisninger uden for filen og data:/internetadresser (T3). PNG: hele filen kontrolleres, animation afvises (ingen bevægelse); tekst i
   billedet kan ikke kontrolleres – kontrollen siger det med en grå linje (T4).
 * Medfølgende temaer ligger som mapper i `assets/temaer/<navn>/` (tema.json + billeder) og kontrolleres med PRÆCIS den samme
   kontrol (`check_package`) som en uploadet pakke. En uploadet nyere version af et medfølgende tema bruges i stedet.
@@ -51,7 +52,7 @@ MAX_MANIFEST = 16 * 1024
 MANIFEST = 'tema.json'
 FORMAT = 1
 SIZE_TOLERANCE = 0.02              # forholdet mellem bredde og højde må afvige 2 %
-MAX_SCALE = 4                      # PNG/WebP må være op til 4 gange målet (skarpe skærme)
+MAX_SCALE = 4                      # PNG må være op til 4 gange målet (skarpe skærme)
 
 # Billeder: nøgle -> (filnavn uden endelse, bredde, højde, dansk navn). Mål fra designspec afsnit 5.
 IMAGES = {
@@ -101,7 +102,7 @@ CHECKS = (
     ('maal', 'Billederne har de rigtige mål'),
     ('kontrast', 'Teksten i båndet kan læses (kontrastforhold)'),
 )
-RASTER_TEXT_NOTE = 'Tekst i PNG/WebP-billeder kan ikke kontrolleres – den, der har tegnet temaet, står inde for det.'
+RASTER_TEXT_NOTE = 'Tekst i PNG-billeder kan ikke kontrolleres – den, der har tegnet temaet, står inde for det.'
 
 # ------------------------------------------------------------------------------------------------ SVG-hvidliste (T3)
 SVG_NS = 'http://www.w3.org/2000/svg'
@@ -306,8 +307,6 @@ def _read_member(z, info, limit):
 def _sniff(data):
     if data.startswith(b'\x89PNG\r\n\x1a\n'):
         return 'image/png'
-    if len(data) >= 16 and data[:4] == b'RIFF' and data[8:12] == b'WEBP':
-        return 'image/webp'
     head = data[:512].lstrip(b'\xef\xbb\xbf').lstrip()
     if head.startswith(b'<'):
         return 'image/svg+xml'
@@ -319,18 +318,36 @@ _PNG_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: 
 _ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
 
 
-def _png_raw_size(w, h, ctype, depth, interlace):
-    """Præcis størrelse af de udpakkede billeddata (med filterbyte pr. linje)."""
+def _png_rows(w, h, ctype, depth, interlace):
+    """Længden af hver række i de udpakkede billeddata (inkl. filterbyten), i rækkefølge – også for de syv
+    delbilleder ved interlace."""
     bits = _PNG_CHANNELS[ctype] * depth
     row = lambda width: 1 + (width * bits + 7) // 8
     if not interlace:
-        return h * row(w)
-    total = 0
+        return [(h, row(w))]
+    out = []
     for x0, y0, dx, dy in _ADAM7:
         pw, ph = (w - x0 + dx - 1) // dx, (h - y0 + dy - 1) // dy
         if pw > 0 and ph > 0:
-            total += ph * row(pw)
-    return total
+            out.append((ph, row(pw)))
+    return out
+
+
+def _png_raw_size(w, h, ctype, depth, interlace):
+    """Præcis størrelse af de udpakkede billeddata (med filterbyte pr. linje)."""
+    return sum(n * size for n, size in _png_rows(w, h, ctype, depth, interlace))
+
+
+def _png_filters_ok(out, rows):
+    """Review AFL-309-4: hver række skal begynde med en gyldig filtertype (0–4). Med det og den præcise længde kan
+    billedet altid afkodes – alle øvrige bytes er gyldige pixelværdier."""
+    pos = 0
+    for n, size in rows:
+        for _ in range(n):
+            if out[pos] > 4:
+                return False
+            pos += size
+    return pos == len(out)
 
 
 def _png_info(data, fname):
@@ -339,9 +356,9 @@ def _png_info(data, fname):
     efter, og billeddataene skal kunne pakkes ud til præcis den størrelse, IHDR lover (højst den størrelse læses – intet
     "zip-bombe"-værn kan omgås). Animeret PNG (acTL) afvises."""
     bad = lambda why='': (0, 0, [('pakke', f'{fname} kan ikke læses som PNG-billede{why}.')])
-    if len(data) < 8 + 25 + 12 or data[12:16] != b'IHDR':
+    if len(data) < 8 + 25 + 12 or data[:8] != b'\x89PNG\r\n\x1a\n' or data[12:16] != b'IHDR':
         return bad(' (filen er ufuldstændig)')
-    pos, chunks, idat, info = 8, [], [], None
+    pos, chunks, idat, info, plte_len = 8, [], [], None, 0
     while True:
         if pos + 12 > len(data):
             return bad(' (filen er afkortet)')
@@ -359,6 +376,8 @@ def _png_info(data, fname):
             if n != 13 or len(chunks) > 1:
                 return bad()
             info = struct.unpack('>IIBBBBB', body)
+        elif typ == b'PLTE':
+            plte_len = n
         elif typ == b'acTL':
             return 0, 0, [('kode', f'{fname} er et animeret billede. Temaer må ikke bevæge sig.')]
         elif typ == b'IDAT':
@@ -376,6 +395,8 @@ def _png_info(data, fname):
         return bad(' (ingen billeddata)')
     if ctype == 3 and (b'PLTE' not in chunks or chunks.index(b'PLTE') > chunks.index(b'IDAT')):
         return bad(' (paletten mangler)')
+    if chunks.count(b'PLTE') > 1 or b'PLTE' in chunks and (ctype in (0, 4) or not 0 < plte_len <= 768 or plte_len % 3):
+        return bad(' (ugyldig palet)')
     want = _png_raw_size(w, h, ctype, depth, interlace)
     if want > 64 * 1024 * 1024:
         return bad(' (billedet er for stort)')
@@ -386,84 +407,9 @@ def _png_info(data, fname):
         return bad(' (billeddataene er ødelagte)')
     if len(out) != want or not z.eof:
         return bad(' (billeddataene passer ikke til billedets mål)')
+    if not _png_filters_ok(out, _png_rows(w, h, ctype, depth, interlace)):
+        return bad(' (billeddataene er ødelagte – ukendt filtertype)')
     return w, h, []
-
-
-def _webp_chunks(data):
-    """[(type, start, størrelse)] for alle blokke i en WebP-fil, eller None, hvis filen ikke er hel."""
-    if len(data) < 20 or data[:4] != b'RIFF' or data[8:12] != b'WEBP':
-        return None
-    riff = struct.unpack('<I', data[4:8])[0]
-    if riff + 8 != len(data) or riff % 2:
-        return None
-    out, pos = [], 12
-    while pos < len(data):
-        if pos + 8 > len(data):
-            return None
-        typ, n = data[pos:pos + 4], struct.unpack('<I', data[pos + 4:pos + 8])[0]
-        if pos + 8 + n + (n & 1) > len(data):
-            return None
-        out.append((typ, pos + 8, n))
-        pos += 8 + n + (n & 1)
-    return out if pos == len(data) else None
-
-
-def _vp8_dims(data, start, n):
-    """Bredde og højde fra en VP8-blok (tabsgivende), eller None. Kræver et vist nøglebillede med hel første del."""
-    if n < 10:
-        return None
-    tag = int.from_bytes(data[start:start + 3], 'little')
-    key, version, show, first = not (tag & 1), (tag >> 1) & 7, (tag >> 4) & 1, tag >> 5
-    if not key or version > 3 or not show or data[start + 3:start + 6] != b'\x9d\x01\x2a' or 10 + first > n:
-        return None
-    w, h = struct.unpack('<HH', data[start + 6:start + 10])
-    w, h = w & 0x3FFF, h & 0x3FFF
-    return (w, h) if w and h else None
-
-
-def _vp8l_dims(data, start, n):
-    """Bredde og højde fra en VP8L-blok (tabsfri), eller None."""
-    if n < 6 or data[start] != 0x2F:
-        return None
-    bits = int.from_bytes(data[start + 1:start + 5], 'little')
-    if bits >> 29:   # versionsnummeret skal være 0
-        return None
-    return 1 + (bits & 0x3FFF), 1 + ((bits >> 14) & 0x3FFF)
-
-
-def _webp_info(data, fname):
-    """(bredde, højde, problemer). Review AFL-309-2: RIFF-længden skal passe præcis, hver blok skal være hel, og der skal
-    være netop én billedblok (VP8 eller VP8L) med gyldigt hoved og mål. VP8X kræver billedblokken efter sig med samme mål;
-    ALPH kun ved VP8X og VP8. Animeret WebP (VP8X-flag, ANIM/ANMF) afvises."""
-    bad = (0, 0, [('pakke', f'{fname} kan ikke læses som WebP-billede (filen er ufuldstændig eller ødelagt).')])
-    chunks = _webp_chunks(data)
-    if not chunks:
-        return bad
-    types = [c[0] for c in chunks]
-    if b'ANIM' in types or b'ANMF' in types:
-        return 0, 0, [('kode', f'{fname} er et animeret billede. Temaer må ikke bevæge sig.')]
-    images = [c for c in chunks if c[0] in (b'VP8 ', b'VP8L')]
-    if len(images) != 1:
-        return bad
-    typ, start, n = images[0]
-    dims = (_vp8_dims if typ == b'VP8 ' else _vp8l_dims)(data, start, n)
-    if not dims:
-        return bad
-    if types[0] == b'VP8X':
-        _, xs, xn = chunks[0]
-        if xn < 10:
-            return bad
-        flags = data[xs]
-        if flags & 0x02:
-            return 0, 0, [('kode', f'{fname} er et animeret billede. Temaer må ikke bevæge sig.')]
-        canvas = (1 + int.from_bytes(data[xs + 4:xs + 7], 'little'), 1 + int.from_bytes(data[xs + 7:xs + 10], 'little'))
-        if canvas != dims or b'VP8X' in types[1:]:
-            return bad
-        if b'ALPH' in types and (typ != b'VP8 ' or types.index(b'ALPH') > types.index(typ)):
-            return bad
-    elif len(chunks) != 1:
-        return bad   # uden VP8X består en enkel WebP af netop billedblokken
-    return dims[0], dims[1], []
 
 
 def _check_value(v, fname, where):
@@ -704,8 +650,12 @@ def check_package(raw):
         stem, dot, ext = fname.rpartition('.')
         if fname == MANIFEST:
             limit = MAX_MANIFEST
-        elif dot and stem in names and ext.lower() in ('svg', 'png', 'webp'):
+        elif dot and stem in names and ext.lower() in ('svg', 'png'):
             limit = MAX_IMAGE
+        elif dot and stem in names and ext.lower() == 'webp':
+            # Ejerens beslutning 12-11-2026 (review AFL-309-4): kun SVG og PNG, fordi kun de kan kontrolleres helt.
+            probs.append(('pakke', f'{fname}: WebP-billeder kan ikke bruges i en temapakke. Gem billedet som PNG eller SVG.'))
+            continue
         else:
             probs.append(('kode', f'{fname} er ikke tilladt i en temapakke (kun {MANIFEST} og billeder med de faste navne).'))
             continue
@@ -731,11 +681,11 @@ def check_package(raw):
             probs.append(('pakke', f'Der er flere billeder til {IMAGES[img][3]} (fx både .svg og .png).'))
             continue
         mime = _sniff(data)
-        want = {'svg': 'image/svg+xml', 'png': 'image/png', 'webp': 'image/webp'}[ext.lower()]
+        want = {'svg': 'image/svg+xml', 'png': 'image/png'}[ext.lower()]
         if mime != want:
             probs.append(('kode', f'{fname} er ikke et {ext.upper()}-billede (indholdet passer ikke til endelsen).'))
             continue
-        w, h, p = (_svg_info if mime == 'image/svg+xml' else _png_info if mime == 'image/png' else _webp_info)(data, fname)
+        w, h, p = (_svg_info if mime == 'image/svg+xml' else _png_info)(data, fname)
         p = p + ([] if p else _check_size(img, w, h, mime, fname))
         probs.extend(p)
         if not p:

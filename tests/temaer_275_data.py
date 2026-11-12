@@ -38,7 +38,8 @@ def webp_vp8l(w, h):
 
 
 # Rigtige, gyldige WebP-filer (lavet én gang med Pillow, ensfarvet grøn – ingen billeder fra virkeligheden).
-# Review AFL-309-2: den positive test bruger rigtige billeder; webp_vp8x/webp_vp8l herover er kun hoveder (ugyldige filer).
+# Ejerens beslutning 12-11-2026 (review AFL-309-4): WebP kan ikke bruges i en temapakke – filerne herover og herunder
+# bruges kun til at vise, at også en gyldig WebP afvises med besked. webp_vp8x/webp_vp8l er kun hoveder (ugyldige filer).
 WEBP_LOSSLESS_60x44 = base64.b64decode('UklGRiQAAABXRUJQVlA4TBcAAAAvO8AKAAfQ0M50pv8BICH8Xy9G9D/1AgA=')
 WEBP_LOSSY_60x44 = base64.b64decode('UklGRkwAAABXRUJQVlA4IEAAAACwAwCdASo8ACwAPtForlIoJiQioqgBABoJZwDN7oAAFRpjHD4MwAD+y7f68p8Tbf6FGyiX9rBPddnJr7SjiAAA')
 WEBP_ALPHA_140x124 = base64.b64decode(

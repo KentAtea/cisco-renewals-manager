@@ -4,10 +4,10 @@ Kontrollerer temaer.py med opdigtede pakker (tests/temaer_275_data.py):
 1) påske (T6: 2026 29-03 – 06-04 · 2027 21-03 – 29-03 · 2028 09-04 – 17-04), perioder (dag-måned, over nytår, 29-02 afvist),
    forekomster og overlap (også påske i de næste 10 år);
 2) pakkekontrollen (T2–T4): gyldig pakke, ikke zip, for stor, for mange filer, mapper, ukendte filer, ingen beskrivelse,
-   ødelagt/ukendt beskrivelse, endelse ≠ indhold, zip-bombe (også når zip-filen lyver om størrelsen), PNG/WebP-mål og
+   ødelagt/ukendt beskrivelse, endelse ≠ indhold, zip-bombe (også når zip-filen lyver om størrelsen), PNG-mål og
    animation, SVG-hvidlisten (script, foreignObject, tekst, style, billeder, links, on…, eksterne henvisninger, data:,
    DOCTYPE/ENTITY, behandlingsinstruktioner, fremmede navnerum), mål og viewBox, tekster og pladsholdere, båndets farve
-   og kontrast, laveste programversion, grå linje for PNG/WebP;
+   og kontrast, laveste programversion, grå linje for PNG; WebP afvises (ejerens beslutning 12-11-2026);
 3) lagring (T1): Gem tema med token, forældet kontrol (409), samme/lavere version afvist, Erstat, medfølgende tema med
    samme kontrol og uploadet nyere version vinder, Fjern (markering, medfølgende igen, aktivt tema kan ikke fjernes),
    triggere mod sletning/ændring, intet gemt ved fejl;
@@ -111,7 +111,7 @@ try:
     check(bool(p) and 'figur' not in str(T.check_package(lying)[0]['images']), f'En zip-fil, der lyver om størrelsen, afvises uden fejl ({p[:1]})')
 except Exception as e:
     check(False, f'En zip-fil, der lyver om størrelsen, gav en undtagelse: {e!r}')
-# PNG og WebP
+# PNG
 _, p = T.check_package(D.pack(files={'hue.png': D.png(60, 44)}))
 check(p == [], 'PNG 60 × 44 (2 × 30 × 22) godkendes')
 pk, p = T.check_package(D.pack(files={'hue.png': D.png(31, 30)}))
@@ -120,24 +120,16 @@ _, p = T.check_package(D.pack(files={'hue.png': D.png(15, 11)}))
 check(has(p, 'maal', 'px'), 'PNG mindre end målet afvises')
 _, p = T.check_package(D.pack(files={'hue.png': D.png(30, 22, animated=True)}))
 check(has(p, 'kode', 'animeret'), 'Animeret PNG afvises (ingen bevægelse)')
-# Review AFL-309-2: kun hele, gyldige billeder godkendes – rigtige WebP-filer (lavet med Pillow) som positive tests
-for nm, data, fn in (('tabsfri (VP8L)', D.WEBP_LOSSLESS_60x44, 'hue.webp'), ('tabsgivende (VP8)', D.WEBP_LOSSY_60x44, 'hue.webp'),
-                     ('VP8X med gennemsigtighed (ALPH)', D.WEBP_ALPHA_140x124, 'figur.webp')):
-    _, p = T.check_package(D.pack(files={fn: data}))
-    check(p == [], f'Gyldig WebP {nm} godkendes ({p})')
-_, p = T.check_package(D.pack(files={'hue.webp': D.WEBP_ANIM_60x44}))
-check(has(p, 'kode', 'animeret'), 'Animeret WebP (ANIM/ANMF) afvises')
-_, p = T.check_package(D.pack(files={'figur.webp': D.webp_vp8x(140, 124, animated=True)}))
-check(has(p, 'kode', 'animeret') or has(p, 'pakke', 'WebP'), 'VP8X med animationsflag afvises')
-_, p = T.check_package(D.pack(files={'hue.webp': D.webp_vp8x(30, 22)}))
-check(has(p, 'pakke', 'WebP'), 'WebP med kun et VP8X-hoved (ingen billedblok) afvises')
-_, p = T.check_package(D.pack(files={'hue.webp': D.webp_vp8l(60, 44)}))
-check(has(p, 'pakke', 'WebP'), 'WebP med en for kort VP8L-blok afvises')
-for nm, data in (('afkortet', D.WEBP_LOSSY_60x44[:-10]), ('forkert RIFF-længde', D.WEBP_LOSSY_60x44[:4] + (999).to_bytes(4, 'little') + D.WEBP_LOSSY_60x44[8:]),
-                 ('ekstra data efter filen', D.WEBP_LOSSY_60x44 + b'xx'), ('ødelagt startkode', D.WEBP_LOSSY_60x44[:23] + b'\x00' + D.WEBP_LOSSY_60x44[24:]),
-                 ('VP8X-mål passer ikke til billedet', D.WEBP_ALPHA_140x124[:24] + (99).to_bytes(3, 'little') + D.WEBP_ALPHA_140x124[27:])):
-    _, p = T.check_package(D.pack(files={'figur.webp' if 'VP8X' in nm else 'hue.webp': data}))
-    check(has(p, 'pakke', 'WebP'), f'WebP {nm} afvises')
+# Ejerens beslutning 12-11-2026 (review AFL-309-4): kun SVG og PNG – WebP kan ikke kontrolleres helt og afvises med besked,
+# også en helt gyldig WebP-fil og reviewerens to falske WebP-filer (VP8 uden billeddata, falsk VP8L med korrekt længde)
+vp8_head = b'\x10\x00\x00\x9d\x01\x2a' + (30).to_bytes(2, 'little') + (22).to_bytes(2, 'little')
+vp8_only = b'RIFF' + (4 + 8 + len(vp8_head)).to_bytes(4, 'little') + b'WEBPVP8 ' + len(vp8_head).to_bytes(4, 'little') + vp8_head
+fake_l = D.webp_vp8l(60, 44)
+fake_l = fake_l[:4] + (len(fake_l) + 1 - 8).to_bytes(4, 'little') + fake_l[8:] + b'\x00'
+for nm, data in (('gyldig tabsfri', D.WEBP_LOSSLESS_60x44), ('gyldig tabsgivende', D.WEBP_LOSSY_60x44), ('animeret', D.WEBP_ANIM_60x44),
+                 ('VP8 med kun hoved (reviewerens eksempel 1)', vp8_only), ('falsk VP8L med korrekt længde (reviewerens eksempel 2)', fake_l)):
+    pk_w, p = T.check_package(D.pack(files={'hue.webp': data}))
+    check(has(p, 'pakke', 'Gem billedet som PNG eller SVG') and 'hat' not in pk_w['images'], f'WebP ({nm}) afvises med besked om PNG eller SVG')
 import struct, zlib   # noqa: E402
 ihdr = struct.pack('>IIBBBBB', 30, 22, 8, 6, 0, 0, 0)
 good_idat = zlib.compress(b''.join(b'\x00' + b'\x00' * 120 for _ in range(22)))
@@ -153,6 +145,29 @@ for nm, data in (('afkortet efter IHDR (33 bytes)', D.png(30, 22)[:33]), ('afkor
                  ('ugyldig farvetype', D.png_chunks([(b'IHDR', struct.pack('>IIBBBBB', 30, 22, 8, 5, 0, 0, 0)), (b'IDAT', good_idat), (b'IEND', b'')]))):
     _, p = T.check_package(D.pack(files={'hue.png': data}))
     check(has(p, 'pakke', 'PNG'), f'PNG {nm} afvises ({p[:1]})')
+# Review AFL-309-4: hver række skal have en gyldig filtertype (0–4) – også ved interlace (de syv delbilleder)
+bad_filter = D.png_chunks([(b'IHDR', ihdr), (b'IDAT', zlib.compress((b'\x05' + b'\x00' * 120) * 22)), (b'IEND', b'')])
+_, p = T.check_package(D.pack(files={'hue.png': bad_filter}))
+check(has(p, 'pakke', 'filtertype'), f'PNG med filterbyte 5 på hver række afvises (reviewerens eksempel 3) ({p[:1]})')
+one_bad = (b'\x00' + b'\x00' * 120) * 21 + b'\x07' + b'\x00' * 120
+_, p = T.check_package(D.pack(files={'hue.png': D.png_chunks([(b'IHDR', ihdr), (b'IDAT', zlib.compress(one_bad)), (b'IEND', b'')])}))
+check(has(p, 'pakke', 'filtertype'), 'PNG med ugyldig filtertype kun på sidste række afvises')
+ihdr_i = struct.pack('>IIBBBBB', 30, 22, 8, 6, 0, 0, 1)
+def interlaced(first_byte_of_last_row=0):
+    rows = T._png_rows(30, 22, 6, 8, 1)
+    parts = [bytes([f]) + b'\x00' * (size - 1) for n, size in rows for f in [0] * n]
+    parts[-1] = bytes([first_byte_of_last_row]) + parts[-1][1:]
+    return D.png_chunks([(b'IHDR', ihdr_i), (b'IDAT', zlib.compress(b''.join(parts))), (b'IEND', b'')])
+_, p = T.check_package(D.pack(files={'hue.png': interlaced()}))
+check(p == [], f'Interlaced PNG med gyldige filtre godkendes ({p})')
+_, p = T.check_package(D.pack(files={'hue.png': interlaced(9)}))
+check(has(p, 'pakke', 'filtertype'), 'Interlaced PNG med ugyldig filtertype i det sidste delbillede afvises')
+for nm, chunks in (('palet med 0 farver', [(b'PLTE', b'')]), ('palet med 257 farver', [(b'PLTE', b'\x00' * 771)]),
+                   ('palet, der ikke går op i 3', [(b'PLTE', b'\x00' * 4)]), ('to paletter', [(b'PLTE', b'\x00' * 3), (b'PLTE', b'\x00' * 3)])):
+    data = D.png_chunks([(b'IHDR', struct.pack('>IIBBBBB', 30, 22, 8, 3, 0, 0, 0))] + chunks +
+                        [(b'IDAT', zlib.compress(b''.join(b'\x00' + b'\x00' * 30 for _ in range(22)))), (b'IEND', b'')])
+    _, p = T.check_package(D.pack(files={'hue.png': data}))
+    check(has(p, 'pakke', 'PNG'), f'PNG med {nm} afvises')
 _, p = T.check_package(D.pack(files={'hue.png': D.png_chunks([(b'IHDR', ihdr), (b'IDAT', good_idat[:20]), (b'IDAT', good_idat[20:]), (b'IEND', b'')])}))
 check(p == [], 'PNG med billeddata delt i flere IDAT-blokke godkendes')
 pal = D.png_chunks([(b'IHDR', struct.pack('>IIBBBBB', 30, 22, 8, 3, 0, 0, 0)), (b'PLTE', b'\x33\xa1\x33'),
@@ -161,13 +176,45 @@ _, p = T.check_package(D.pack(files={'hue.png': pal}))
 check(p == [], 'PNG med palet godkendes')
 try:   # uafhængig kontrol: alt, der godkendes, kan også afkodes af et billedbibliotek (kun hvis Pillow findes)
     from PIL import Image
-    for data in (D.png(30, 22), D.png(60, 44), pal, D.WEBP_LOSSLESS_60x44, D.WEBP_LOSSY_60x44, D.WEBP_ALPHA_140x124):
+    for data in (D.png(30, 22), D.png(60, 44), pal, interlaced()):
         Image.open(io.BytesIO(data)).load()
-    check(True, 'De godkendte PNG/WebP-testbilleder kan afkodes med Pillow')
+    check(True, 'De godkendte PNG-testbilleder kan afkodes med Pillow')
+    # Egenskabstest (review AFL-309-4): hver godkendt variant af en ødelagt PNG skal også kunne afkodes uafhængigt.
+    # 600 faste tilfældige ændringer (afkortning, byte-ombytning, ny filterbyte) af et gyldigt billede; intet godkendt
+    # billede må være uvisbart.
+    import random
+    rnd = random.Random(275)
+    base = D.png(30, 22)
+    raw_rows = b''.join(bytes([rnd.randrange(5)]) + bytes(rnd.randrange(256) for _ in range(120)) for _ in range(22))
+    variants, accepted, unreadable = [base, D.png_chunks([(b'IHDR', ihdr), (b'IDAT', zlib.compress(raw_rows)), (b'IEND', b'')])], 0, []
+    for i in range(600):
+        src = bytearray(rnd.choice(variants))
+        kind = i % 4
+        if kind == 0:
+            src = src[:rnd.randrange(8, len(src))]
+        elif kind == 1:
+            src[rnd.randrange(len(src))] = rnd.randrange(256)
+        else:   # samme ramme og kontrolsum: en ny filterbyte (0–7) eller nye pixelbytes i tilfældige rækker
+            rows = bytearray(raw_rows)
+            for _ in range(rnd.randrange(1, 4)):
+                r = rnd.randrange(22) * 121
+                if kind == 2:
+                    rows[r] = rnd.randrange(8)
+                else:
+                    rows[r + 1 + rnd.randrange(120)] = rnd.randrange(256)
+            src = bytearray(D.png_chunks([(b'IHDR', ihdr), (b'IDAT', zlib.compress(bytes(rows))), (b'IEND', b'')]))
+        if T._png_info(bytes(src), 'x')[2]:
+            continue
+        accepted += 1
+        try:
+            Image.open(io.BytesIO(bytes(src))).load()
+        except Exception as e:   # noqa: BLE001
+            unreadable.append(str(e)[:60])
+    check(not unreadable, f'Egenskabstest: {accepted} godkendte varianter kan alle afkodes med Pillow ({unreadable[:2]})')
 except ImportError:
     print('  (Pillow findes ikke – den uafhængige afkodning springes over)')
 pk, p = T.check_package(D.pack(files={'hue.png': D.png(30, 22)}))
-check(pk['raster'] == ['hue.png'], 'PNG/WebP registreres til den grå linje om tekst i billeder (T4)')
+check(pk['raster'] == ['hue.png'], 'PNG registreres til den grå linje om tekst i billeder (T4)')
 # SVG-hvidlisten (T3)
 def svgprob(body='', extra='', raw=None):
     return T.check_package(D.pack(files={'figur.svg': raw if raw is not None else D.svg(70, 62, body or '<path d="M0 0h1"/>', extra)}))[1]
@@ -267,7 +314,7 @@ check(not bad['ok'] and not next(x for x in bad['checks'] if x['key'] == 'kode')
       'Kontrollen viser fejlen under "Kun billeder og tekst" og viser ikke det afviste billede')
 pngrep = T.report(c, D.pack(files={'hue.png': D.png(30, 22)}, overskrift=None, baandfarve=None, navn='Hue'), DAY, 'Anna')
 check(pngrep['ok'] and pngrep['notes'] == [T.RASTER_TEXT_NOTE] and next(x for x in pngrep['checks'] if x['key'] == 'tekst').get('note') == T.RASTER_TEXT_NOTE,
-      'PNG: grå linje "Tekst i PNG/WebP-billeder kan ikke kontrolleres" (ikke en fejl, T4)')
+      'PNG: grå linje "Tekst i PNG-billeder kan ikke kontrolleres" (ikke en fejl, T4)')
 try:
     c.execute('BEGIN IMMEDIATE'); T.save_package(c, activity, D.pack(), 'forkert', 'Anna', DAY); c.execute('COMMIT')
     check(False, 'Forkert token skulle afvises')
