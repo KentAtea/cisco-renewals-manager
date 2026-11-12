@@ -78,10 +78,10 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.59.2 – Kundekortet læser Navisions nye kolonner for koncernrelation og spærring (#295, 12-11-2026)
+# v1.59.3 – Kundekortet læser Navisions nye kolonner for koncernrelation og spærring (#295, 12-11-2026)
 **Rettelse.** Navision-holdets nye QS-fil kalder de to kolonner `SP_KoncernRelation` og `SP_Spærret`. Programmet kendte kun
 navnene `KoncernRelation` og `Spærret` og læste derfor ikke kolonnerne. Kundekortet viste ingen forslag fra Navision og intet
-"Spærret i Navision". Version og start er godkendt af ejeren 12-11-2026.
+"Spærret i Navision". Version og start er godkendt af ejeren 12-11-2026 (v1.59.3 lægges sammen efter v1.59.2).
 
 - **Begge navne virker:** kolonnerne genkendes både med og uden `SP_`. Står begge i filen, bruges navnet uden `SP_`.
 - **Spærret læses som i Navision** (ejerens svar 12-11-2026): "Nej", en tom celle og "N/A" betyder *ikke spærret*. Alt andet,
@@ -92,7 +92,7 @@ navnene `KoncernRelation` og `Spærret` og læste derfor ikke kolonnerne. Kundek
 - **Første import af den nye fil** viser linjer med Spærret/koncernrelation som "ændret", fordi felterne nu læses for første
   gang. Status, kommentarer og ansvarlige ændres ikke af det.
 - **Uændret:** hovedkontrakt-kolonnerne (`SP_MainContract…`) står fortsat som ekstra kolonner og bruges ikke – det er #295 afsnit B
-  (v1.60.0). En fil uden kolonnerne virker som før.
+  (ikke placeret endnu). En fil uden kolonnerne virker som før.
 
 Tests: `tests/sp_kolonner_295_test.py` (ny) · regression: `tests/kundekort_295_test.py` · `tests/qs_214_test.py` · `tests/qs_253_test.py`.
 

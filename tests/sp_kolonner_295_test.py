@@ -1,4 +1,4 @@
-"""#295 v1.59.2: Navision-holdets QS-fil med kolonnerne SP_KoncernRelation og SP_Spærret (ejerens fil og svar 12-11-2026).
+"""#295 v1.59.3: Navision-holdets QS-fil med kolonnerne SP_KoncernRelation og SP_Spærret (ejerens fil og svar 12-11-2026).
 
 Dækker:
  1. SP_KoncernRelation og SP_Spærret genkendes som KoncernRelation og Spærret: Navision-forslagene er de samme som med de

@@ -81,7 +81,7 @@ HEADERS = collections.OrderedDict([
     ('cancelled', 'Line Cancelled'),
 ])
 FIELDS = list(HEADERS)
-# #295 (v1.59.2): Navision-holdets QS-fil kalder de to kolonner SP_KoncernRelation og SP_Spærret (ejerens fil 12-11-2026).
+# #295 (v1.59.3): Navision-holdets QS-fil kalder de to kolonner SP_KoncernRelation og SP_Spærret (ejerens fil 12-11-2026).
 # Begge navne genkendes; står begge i filen, bruges navnet i HEADERS. Kun disse to felter har et andet navn.
 ALT_HEADERS = {'koncern_rel': ('SP_KoncernRelation',), 'blocked': ('SP_Spærret',)}
 
@@ -146,7 +146,7 @@ STALE_MSG = ('Data er ændret, siden forhåndsvisningen blev lavet (fx en ny CCW
 # forhåndsvisning, der er regnet med PRÆCIS de samme regler (grupper, sum, Excel-rest kun for talceller via `_xnum`).
 # En forhåndsvisning uden markøren eller med en anden markør (lavet af en ældre udgave af programmet) afvises – intet gemmes.
 # Tæl CALC op, hver gang en regel ændres, der kan give andre tal i forhåndsvisningen end ved Gem.
-CALC = 'qs-groups-8'   # v1.59.2: SP_KoncernRelation/SP_Spærret genkendes og "Nej" = ikke spærret (andre kundetal); #295: forhåndsvisningens kundetal (debitorer, nye, forslag, linjer der skifter debitor) og de nye kolonner; #257: QS-match på instans + serviceniveau (+ slutdato) kan give andre tal; v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
+CALC = 'qs-groups-8'   # v1.59.3: SP_KoncernRelation/SP_Spærret genkendes og "Nej" = ikke spærret (andre kundetal); #295: forhåndsvisningens kundetal (debitorer, nye, forslag, linjer der skifter debitor) og de nye kolonner; #257: QS-match på instans + serviceniveau (+ slutdato) kan give andre tal; v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
 OLD_CALC_MSG = ('Forhåndsvisningen er lavet med en ældre udgave af programmet og kan derfor give andre tal end dem, der blev vist. '
                 'Intet er gemt. Indlæs QS-filen igen for at få en ny forhåndsvisning.')
 

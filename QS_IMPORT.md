@@ -68,8 +68,8 @@ som QS-fil. Det forhindrer, at en QS-fil, der er gemt med fanenavnet Data, ersta
 | Look-Up Customer Name | lookup_customer | nej | Kun visning |
 | Debitor Navn | debitor_name | nej | Kun visning. Bruges aldrig til match |
 | Debitor Nummer | debitor_no | nej | #185 (v1.44.0): særskilt QS-kildefelt pr. linje. Kræves ikke. Bruges aldrig til match eller kundekobling. Tom celle sletter ikke et gemt nummer; ændringer står i `qs_field_log` |
-| KoncernRelation eller SP_KoncernRelation | koncern_rel | nej | #295: debitornummeret på Navisions koncernrelation (tom = ingen). Registreres pr. debitor og giver kun forslag på kundekortet. v1.59.2: begge navne genkendes; står begge i filen, bruges navnet uden SP_ |
-| Spærret eller SP_Spærret | blocked | nej | #295: kun oplysning. v1.59.2: "Nej", tom og "N/A" = ikke spærret; alt andet (fx "Alle") = spærret. Begge navne genkendes |
+| KoncernRelation eller SP_KoncernRelation | koncern_rel | nej | #295: debitornummeret på Navisions koncernrelation (tom = ingen). Registreres pr. debitor og giver kun forslag på kundekortet. v1.59.3: begge navne genkendes; står begge i filen, bruges navnet uden SP_ |
+| Spærret eller SP_Spærret | blocked | nej | #295: kun oplysning. v1.59.3: "Nej", tom og "N/A" = ikke spærret; alt andet (fx "Alle") = spærret. Begge navne genkendes |
 | Service Ansvarlig | owner | **ja** | Serviceansvarlig på sikkert matchede linjer |
 | KAM | kam | **ja** | KAM-pakke og EA Finder på sikkert matchede linjer |
 | Tilbuds nr. | offer | reference | Særskilt QS-reference med historik. Oprindelsen (Navision) er ikke verificeret |

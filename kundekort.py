@@ -71,7 +71,7 @@ def clean(v):
     return str(blanks.clean(str(v or '').strip()) or '')
 
 
-# v1.59.2 (ejerens svar 12-11-2026): Spærret har i Navisions fil værdierne Alle, Nej og N/A. "Nej", tom og en tommarkør (#252,
+# v1.59.3 (ejerens svar 12-11-2026): Spærret har i Navisions fil værdierne Alle, Nej og N/A. "Nej", tom og en tommarkør (#252,
 # fx N/A) = ikke spærret; alt andet (Alle, Faktura, Levering …) = spærret. Reglen står kun her (blocked_value).
 NOT_BLOCKED = ('nej',)
 
