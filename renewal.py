@@ -2211,22 +2211,33 @@ def search(db, args):
     order_by = 'end_iso=\'\', end_iso, customer, product'
     if sort in CF_EXPR:
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_iso, customer'
+    parent = str(args.get('parent', '')).strip()
+    mode = minor_mode(args)   # #308: søgning eller "Vis minor-linjer" – listen deles efter hovedlinjer
     with _connect(db) as c:
         args = _prep(c, args)
         links = pmc.quote_links(db)
         clause, params, _ = _list_clause(c, args, db, links)   # ét nummer: præcist opslag, hvis det giver hits
-        total, value, value_est = c.execute(f'SELECT COUNT(*),COALESCE(SUM(value),0),COALESCE(SUM(value_est_amt),0) FROM renewal_rows WHERE {clause}', params).fetchone()
-        rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY {order_by} LIMIT ? OFFSET ?', params + [colfilter.page_limit(args, 50), offset])]   # #222 del 2
+        lclause = f'({clause}) AND minor=0' if mode else clause   # #308: sider, antal og beløb følger kun hovedlinjerne
+        if mode:
+            order_by += ', rid'   # fast rækkefølge, så en minor-linje følger sin hovedlinje på præcis én side/bid
+        total, value, value_est = c.execute(f'SELECT COUNT(*),COALESCE(SUM(value),0),COALESCE(SUM(value_est_amt),0) FROM renewal_rows WHERE {lclause}', params).fetchone()
+        limit = colfilter.page_limit(args, 50)
+        rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {lclause} ORDER BY {order_by} LIMIT ? OFFSET ?', params + [limit, offset])]   # #222 del 2
+        minors = _place_minors(c, clause, params, lclause, order_by, rows, offset, total) if mode else None
         if not single:
             dclause, dparams = _where(args, dash=True)
             dclause, dparams = _cat_clause(c, db, dclause, dparams, args, links)
         else:
             dclause, dparams = clause, params
+        if mode == 'search':   # #308 krav 4: søgningens nøgletal tæller kun hovedlinjer (beslutning 14)
+            dclause = f'({dclause}) AND minor=0'
         dash = _dashboard(c, dclause, dparams, links)
         # v1.39.6 (PR B, designspec #153 afsnit 5): kortene øverst følger ikke statusfilteret og "Vis fravalgte" (tallet hopper
         # ikke, når man klikker et kort) – samme grundlag som dashboardet, blot uden statusfilteret.
         if _cats(args) and not single:
             kclause, kparams = _where(args, dash=True)
+            if mode == 'search':
+                kclause = f'({kclause}) AND minor=0'
             kpi = _dashboard(c, kclause, kparams, links)
         else:
             kpi = dash
@@ -2243,6 +2254,9 @@ def search(db, args):
         if parent and not rows:
             rows = _cisco_minors(c, parent)
             total = len(rows)
+    main_rows = rows
+    if minors:   # #308: de viste minor-linjer får samme oplysninger som hovedlinjerne (status, låse, tidligere perioder …)
+        rows = rows + minors['found'] + minors['orphans']
     if rows:  # v1.22.0: felter, hvor programmets værdi har forrang over PMC-arket (og om arket siger noget andet)
         with sqlite3.connect(db) as c2:
             info = pmc.override_info(c2, [r['pmc_id'] for r in rows if r.get('pmc_id') is not None])
@@ -2295,14 +2309,85 @@ def search(db, args):
         r['quotes'] = [{k: q.get(k) for k in ('id', 'draft', 'version', 'status', 'kind', 'booked', 'excluded', 'archived')} for q in lf['quote_links']]
         r['quote_conflict'] = lf['quote_conflict']
         r['baskets'] = lf.get('baskets') or []   # v1.31.0 (#59): fornyelseskurve (nuværende periode); ⚠ ved flere
-    out = {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
+    rows = main_rows
+    if minors:
+        under = collections.defaultdict(list)
+        for m in minors['found']:
+            under[m.pop('_main')].append(m)
+        for r in rows:
+            if r['rid'] in under:
+                r['found'] = under[r['rid']]
+    out = {'rows': rows,'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
            'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi, 'dashboard': dash,
            'vcounts': vcounts, 'vcounts_me': vcounts_me, 'me': str(args.get('me', '') or ''), 'mine': len(args.get('_mine') or [])}
     out['kpi'] = kpi
     out['quarter_options'] = period_status.quarter_options()   # v1.39.6 (PR B): kvartalerne i "Udløb" og chips ved kortene
     out['declined_hidden'] = int(args.get('_declined_hidden') or 0)
     out['period'] = period_window(db, args)
+    if mode:   # #308: minor-linjerne står ét sted – under hovedlinjen (r['found']) eller i gruppen sidst (orphans)
+        out['minor_mode'] = mode
+        out['minor_found'] = minors['n']
+        out['orphans_total'] = minors['orphans_total']
+        out['orphans'] = minors['orphans'] if minors['last'] else []
     return out
+
+
+def minor_mode(args):
+    """#308 (ejerens krav 1–6, designspec afsnit 2 og 13): 'search' ved fritekst-/nummersøgning, 'show' ved "Vis minor-linjer"
+    uden søgning, ellers None (listen indeholder ingen minor-linjer). Gælder ikke udfoldningen af én hovedlinje (parent=)."""
+    if str(args.get('parent', '')).strip():
+        return None
+    if str(args.get('q', '')).strip():
+        return 'search'
+    return 'show' if str(args.get('minor', '')) == 'show' else None
+
+
+ATTACH_ORDER = "end_iso='', end_iso, customer, product, rid"   # samme rækkefølge som ＋ (udfoldningen) bruger
+
+
+def _place_minors(c, clause, params, lclause, order_by, rows, offset, total):
+    """#308 grundregel (designspec afsnit 2): én række pr. kildelinje. En minor-linje i resultatet står under sin hovedlinje,
+    når hovedlinjen også er i resultatet – på hovedlinjens side/bid og kun under dens første forekomst i listens rækkefølge.
+    Ellers står den i gruppen "hovedlinjen er ikke i resultatet", som følger efter sidste hovedlinje (sidste side/bid).
+    Kun visning: ingen linje ændres, og sidernes antal ("Linjer pr. side", total) følger kun hovedlinjerne.
+    Returnerer {'n', 'found' (minor-rækker på denne side, r['_main'] = hovedlinjens rid), 'orphans', 'orphans_total', 'last'}."""
+    minors = [(rid, history._norm(p)) for rid, p in c.execute(
+        f'SELECT rid,parent_instance FROM renewal_rows WHERE ({clause}) AND minor=1 ORDER BY {ATTACH_ORDER}', params)]
+    last = offset + len(rows) >= total
+    res = {'n': len(minors), 'found': [], 'orphans': [], 'orphans_total': 0, 'last': last}
+    if not minors:
+        return res
+    first = {}   # hovedlinjens første plads i hele resultatet (alle sider) pr. instans
+    for i, (inst,) in enumerate(c.execute(f'SELECT instance FROM renewal_rows WHERE {lclause} ORDER BY {order_by}', params)):
+        first.setdefault(history._norm(inst), i)
+    on_page = {offset + i: r for i, r in enumerate(rows)}
+    want, orphan_ids = {}, []
+    for rid, p in minors:
+        pos = first.get(p) if p else None
+        if pos is None:
+            orphan_ids.append(rid)
+        elif pos in on_page:
+            want[rid] = on_page[pos]['rid']
+    res['orphans_total'] = len(orphan_ids)
+    if want:
+        got = {r['rid']: dict(r) for r in c.execute('SELECT * FROM renewal_rows WHERE rid IN (SELECT value FROM json_each(?))', (json.dumps(list(want)),))}
+        for rid, _ in minors:   # ATTACH_ORDER
+            if rid in got:
+                got[rid]['_main'] = want[rid]
+                res['found'].append(got[rid])
+    if orphan_ids and last:
+        res['orphans'] = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE rid IN (SELECT value FROM json_each(?)) ORDER BY {order_by}',
+                                                    (json.dumps(orphan_ids),))]
+        pars = {history._norm(r['parent_instance']) for r in res['orphans'] if r.get('parent_instance')}
+        serial = {}
+        if pars:
+            for inst, ser in c.execute("SELECT instance,serial FROM renewal_rows WHERE minor=0 AND src='cisco' AND COALESCE(serial,'')<>'' "
+                                       'AND instance IN (SELECT value FROM json_each(?))',
+                                       (json.dumps(sorted({r['parent_instance'] for r in res['orphans'] if r.get('parent_instance')} | pars)),)):
+                serial.setdefault(history._norm(inst), ser)
+        for r in res['orphans']:
+            r['parent_serial'] = serial.get(history._norm(r.get('parent_instance')), '')
+    return res
 
 
 def _period_filters(args):
@@ -2390,6 +2475,8 @@ def facets(db, args):
         links = pmc.quote_links(db)
         base = {k: v for k, v in args.items() if k not in ('udl', 'type', 'cat', 'cstat')}
         clause, params, _ = _list_clause(c, base)
+        if minor_mode(args) == 'search':   # #308 krav 4: filterpanelets antal ved søgning tæller kun hovedlinjer
+            clause = f'({clause}) AND minor=0'
         rows = [dict(r) for r in c.execute('SELECT rid,ident,customer_status,nav,pmc_id,instance,serial,end_iso,rule,category,cisco_next,'
                                            f"COALESCE(cisco_status,'') AS cs FROM renewal_rows WHERE {clause}", params)]
         offers = _offers(c, [r['pmc_id'] for r in rows])
@@ -2714,6 +2801,7 @@ def quotes_changed(db):
 
 EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern', 'gu_name'), ('Cisco-konto', 'customer_id'),
                ('Produkt', 'product'), ('Beskrivelse', 'description'), ('Serienummer', 'serial'), ('Instansnummer', 'instance'),
+               ('Hovedlinje (instansnummer)', 'main_instance'),   # #308 krav 5: hovedlinjens instansnummer for minor-linjer
                ('Kontrakt', 'contract'), ('Cisco-status', 'cisco_status'), ('Slutdato', 'end_iso'), ('Last Date of Support', 'ldos_iso'),
                ('Service level', 'service_level'), ('Regel', 'rule_label'), ('I PMC', 'in_pmc_label'), ('Ansvarlig', 'owner'),
                ('Ansvarlig fundet via', 'owner_src'), ('Listepris (PMC)', 'value'), ('Listepris anslået', 'value_est_amt'), ('Anslået – bemærkning', 'est_note'), ('Status på kunden', 'customer_status'), ('Statuskategori', 'status_cat'), ('Kommentar', 'comment'),
@@ -2756,6 +2844,7 @@ def export_xlsx(db, args):
                                     for q in lf['quote_links'])
         r['basket_refs'] = ', '.join(b['number'] for b in lf.get('baskets') or [])
         r['booked_cov_end'] = quote_sync._dk(cov.get(r.get('ident'), ''))
+        r['main_instance'] = (r.get('parent_instance') or '') if r.get('minor') else ''   # tom for hovedlinjer og PMC-rækker
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)
             if k in ('value', 'value_est_amt') and v is not None:
@@ -2764,7 +2853,7 @@ def export_xlsx(db, args):
                 ws.write_string(i, j, str(v))
     ws.freeze_panes(1, 0)
     ws.autofilter(0, 0, max(1, len(rows)), len(EXPORT_COLS) - 1)
-    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30, 30, 16]):
+    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 16, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30, 30, 16]):
         ws.set_column(j, j, w)
     wb.close()
     return out.getvalue()
