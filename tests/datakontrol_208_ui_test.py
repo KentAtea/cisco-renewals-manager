@@ -56,7 +56,7 @@ def state():
     h = hashlib.sha256()
     with sqlite3.connect('renewals.db') as c:
         for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"):
-            if t in ('ccwr_stage', 'renewal_meta', 'renewal_dirty', 'home_snapshots', 'sqlite_sequence') or t.startswith('renewal_rows'):
+            if t in ('ccwr_stage', 'ccwr_stage_void', 'renewal_meta', 'renewal_dirty', 'home_snapshots', 'sqlite_sequence') or t.startswith('renewal_rows'):
                 continue
             for row in c.execute(f'SELECT * FROM "{t}" ORDER BY 1'):
                 h.update(repr((t, row)).encode())

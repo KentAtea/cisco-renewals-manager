@@ -15,7 +15,8 @@ Kontrollerer:
  6) de lange aflæsninger afbrydes, når forhåndsvisningen er opgivet
  7) fejl i filen frigiver pladsen og efterlader intet i mellemlageret
  8) resultatet og importen er som før
- 9) "database is locked" oversættes til en dansk besked
+ 9) Annullér og Importér af samme forhåndsvisning overlapper aldrig (review AFL-306-2) – ingen delmængde importeres
+10) "database is locked" oversættes til en dansk besked
 """
 import os, sys, io, time, json, sqlite3, threading, argparse, shutil
 sys.path.insert(0, os.path.abspath('.'))
@@ -272,8 +273,95 @@ if N == M:   # (ved en stor kørsel springes denne over – den tager lige så l
     check(p2['partial'] == {} and p2['rows'] == N, 'Samme fil igen: komplet fil (som før)')
     ccwr_lines.cancel(db, p2['token'])
 
-# ------------------------------------------------------------------ 9) "database is locked" på dansk
-print('9) "database is locked" vises aldrig rå:')
+# ------------------------------------------------------------------ 9) Annullér + Importér (review AFL-306-2)
+print('9) Annullér og Importér af samme forhåndsvisning – ingen delmængde importeres:')
+def snapshot():
+    return (q('SELECT COUNT(*), SUM(in_latest) FROM ccwr_lines')[0], q('SELECT COUNT(*) FROM ccwr_imports')[0][0],
+            q("SELECT COUNT(*) FROM ccwr_history")[0][0] if q("SELECT name FROM sqlite_master WHERE name='ccwr_history'") else 0)
+
+class Hooked:
+    """sqlite3 for ccwr_lines, hvor en funktion kaldes lige efter den første gemte slettebid i Annullér."""
+    def __init__(self, after_first):
+        self.after_first, self.fired = after_first, False
+    def connect(self, *a, **kw):
+        hook = self
+        real = sqlite3.connect(*a, **kw)
+        class Conn:
+            deleted = False
+            def __getattr__(self, k): return getattr(real, k)
+            def execute(self, sql, *args):
+                cur = real.execute(sql, *args)
+                if sql.startswith('DELETE FROM ccwr_stage WHERE rowid IN'): Conn.deleted = True
+                return cur
+            def __enter__(self): real.__enter__(); return self
+            def __exit__(self, *exc):
+                r = real.__exit__(*exc)
+                if Conn.deleted and not hook.fired and not exc[0]:
+                    hook.fired = True; hook.after_first()   # første bid er gemt – resten ligger stadig i mellemlageret
+                return r
+        return Conn()
+    def __getattr__(self, k): return getattr(sqlite3, k)
+
+saved_batch = ccwr_lines.DROP_BATCH
+ccwr_lines.DROP_BATCH = 100
+pv = ccwr_lines.preview(db, xlsx(line(i) for i in range(300)), 'kapløb.xlsx')
+before = snapshot(); seen = {}
+def confirm_now():
+    seen['left'] = stage_tokens().get(pv['token'], 0)
+    try:
+        seen['res'] = ccwr_lines.confirm(db, pv['token'], 'kapløb.xlsx', pv['report_date'], 'service')
+    except ValueError as e:
+        seen['err'] = str(e)
+real_sqlite = ccwr_lines.sqlite3
+ccwr_lines.sqlite3 = Hooked(confirm_now)
+try:
+    ccwr_lines.cancel(db, pv['token'])
+finally:
+    ccwr_lines.sqlite3 = real_sqlite; ccwr_lines.DROP_BATCH = saved_batch
+check(seen.get('left') == 200, f'Importér kom efter første slettebid (300 linjer, {seen.get("left")} tilbage i mellemlageret)')
+check('res' not in seen and seen.get('err') == ccwr_lines.CANCELLED_TEXT, f'Importen afvises: "{seen.get("err")}"' + (f' – importerede {seen["res"]["rows"]}' if 'res' in seen else ''))
+check(snapshot() == before, 'Intet er importeret: samme linjer, "i seneste eksport", importliste og historik (ingen "Forsvundet hos Cisco")')
+check(stage_tokens() == {}, 'Annullér gør rydningen færdig')
+
+# programmet stopper midt i en annullering: markeringen og første bid er gemt, resten ligger tilbage
+pv = ccwr_lines.preview(db, xlsx(line(i) for i in range(300)), 'nedbrud.xlsx')
+with sqlite3.connect(db) as c:
+    c.execute('INSERT INTO ccwr_stage_void(token,at) VALUES(?,?)', (pv['token'], 'nu'))
+with sqlite3.connect(db) as c:
+    c.execute('DELETE FROM ccwr_stage WHERE rowid IN (SELECT rowid FROM ccwr_stage WHERE token=? LIMIT 100)', (pv['token'],))
+before = snapshot()
+try:
+    ccwr_lines.confirm(db, pv['token'], 'nedbrud.xlsx', pv['report_date'], 'service'); err = None
+except ValueError as e:
+    err = str(e)
+check(err == ccwr_lines.CANCELLED_TEXT and snapshot() == before, 'Efter et stop midt i en annullering kan resten heller ikke importeres')
+p3 = ccwr_lines.preview(db, xlsx(line(i) for i in range(30)), 'ny.xlsx')
+check(q('SELECT COUNT(*) FROM ccwr_stage_void')[0][0] == 0 and stage_tokens() == {p3['token']: 30}, 'Næste forhåndsvisning rydder rester og markeringer')
+ccwr_lines.cancel(db, p3['token'])
+
+# omvendt: Annullér, mens importen kører
+pv = ccwr_lines.preview(db, mid, 'import_først.xlsx')
+box = {}
+T = threading.Thread(target=lambda: box.update(res=ccwr_lines.confirm(db, pv['token'], 'import_først.xlsx', pv['report_date'], 'service')))
+T.start()
+end = time.time() + 30
+while pv['token'] not in ccwr_lines._confirming and T.is_alive() and time.time() < end: time.sleep(0.001)
+try:
+    ccwr_lines.cancel(db, pv['token']); err = None
+except ValueError as e:
+    err = str(e)
+T.join()
+check(err == ccwr_lines.CONFIRMING_TEXT, f'Annullér under importen afvises: "{err}"')
+check(box.get('res', {}).get('rows') == M and stage_tokens() == {}, f'Importen gør hele filen færdig ({box.get("res", {}).get("rows")} af {M} linjer)')
+check(not ccwr_lines._confirming, 'Ingen import står som i gang bagefter')
+try:
+    ccwr_lines.confirm(db, 'findes-ikke'); err = ''
+except ValueError as e:
+    err = str(e)
+check('udløbet' in err and not ccwr_lines._confirming, 'Ukendt forhåndsvisning: "udløbet" som før')
+
+# ------------------------------------------------------------------ 10) "database is locked" på dansk
+print('10) "database is locked" vises aldrig rå:')
 import app
 check(app.db_busy(sqlite3.OperationalError('database is locked')) and app.db_busy(sqlite3.OperationalError('database table is locked'))
       and not app.db_busy(sqlite3.OperationalError('no such table: x')) and not app.db_busy(ValueError('database is locked')),

@@ -92,6 +92,10 @@ de 5 acceptkriterier i #292; version og udviklingsstart er godkendt af ejeren 11
 - **En opgivet forhåndsvisning stopper:** lukker man fanen, genindlæser siden eller vælger en ny fil i samme fane, stopper
   serveren den igangværende forhåndsvisning inden for et sekund, og det, den nåede at gemme i mellemlageret, fjernes. En ny fil i
   samme fane overtager uden fejlbesked.
+- **Annullér og Importér kan ikke overlappe** (review): trykker man Importér, mens en forhåndsvisning annulleres, afvises importen
+  ("Forhåndsvisningen er annulleret og kan ikke importeres. Intet er ændret. Træk filen ind igen."), og intet importeres – heller ikke
+  hvis programmet stopper midt i en annullering. Annullér, mens importen kører, afvises med en besked, og knappen er slået fra, når
+  Importér er trykket.
 - **Aldrig "database is locked":** venter en skrivning forgæves på en anden (30 sek.), får brugeren "Programmet er optaget af
   en anden handling, der gemmer i databasen (fx import af en stor fil). Intet er gemt. Vent et øjeblik, og prøv igen."
 - **Uændret:** forhåndsvisningens tal, advarsler (#200, #208, #260) og selve importen (Bekræft). Ingen nye knapper eller skærme.

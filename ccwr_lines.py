@@ -133,6 +133,9 @@ def setup(db):
     with sqlite3.connect(db) as c:
         c.execute(f'CREATE TABLE IF NOT EXISTS ccwr_lines (line_key TEXT PRIMARY KEY, category TEXT NOT NULL, {cols}, raw TEXT, first_seen TEXT, last_seen TEXT, last_import_id INTEGER, in_latest INTEGER DEFAULT 1)')
         c.execute(f'CREATE TABLE IF NOT EXISTS ccwr_stage (token TEXT, line_key TEXT, category TEXT, {cols}, raw TEXT)')
+        # #292 (review AFL-306-2): en forhåndsvisning, der er ved at blive ryddet (Annullér/stop), markeres her i én kort skrivning, FØR
+        # rækkerne fjernes i bidder. confirm() afviser en markeret forhåndsvisning – også efter et nedbrud midt i rydningen.
+        c.execute('CREATE TABLE IF NOT EXISTS ccwr_stage_void (token TEXT PRIMARY KEY, at TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS ccwr_imports (id INTEGER PRIMARY KEY, filename TEXT, imported TEXT, report_date TEXT, row_count INTEGER, counts TEXT)')
         # #260: filens statusser pr. kategori (se protected_imports) – kun tilføjelse
         if 'scope' not in {x[1] for x in c.execute('PRAGMA table_info(ccwr_imports)')}:
@@ -424,6 +427,10 @@ PREVIEW_WAIT = 20
 BUSY_TEXT = ('En anden forhåndsvisning af en CCW-R-fil er i gang (startet kl. {kl}). Vent, til den er færdig, og prøv igen – eller '
              'annullér den ved at lukke den fane eller det vindue, hvor den kører. Intet er ændret.')
 STOPPING_TEXT = 'Den forrige forhåndsvisning af en CCW-R-fil er ved at stoppe. Vent et øjeblik, og prøv igen. Intet er ændret.'
+# Review AFL-306-2: Annullér og Importér må aldrig overlappe for samme forhåndsvisning (ellers kan en halv fil blive importeret)
+CANCELLED_TEXT = 'Forhåndsvisningen er annulleret og kan ikke importeres. Intet er ændret. Træk filen ind igen.'
+CONFIRMING_TEXT = 'Importen af denne fil er allerede i gang og kan ikke annulleres. Vent, til den er færdig.'
+_confirming = set()
 
 
 class Busy(ValueError):
@@ -519,9 +526,14 @@ def preview_slot(filename='', alive=None, wait=None):
 
 
 def _drop_stage(db, token, slot=None):
-    """Fjern én forhåndsvisnings rækker fra mellemlageret i små bidder (#292) – låsen holdes kun kort ad gangen."""
+    """Fjern én forhåndsvisnings rækker fra mellemlageret i små bidder (#292) – låsen holdes kun kort ad gangen.
+    Først markeres forhåndsvisningen som annulleret i én skrivning (review AFL-306-2), så confirm() aldrig kan importere en
+    delvist ryddet forhåndsvisning – heller ikke, hvis den kører samtidig eller programmet stopper midt i rydningen."""
     c = sqlite3.connect(db)
     try:
+        with c:
+            c.execute('INSERT OR REPLACE INTO ccwr_stage_void(token,at) VALUES(?,?)',
+                      (str(token), datetime.datetime.now().isoformat(timespec='seconds')))
         while True:
             with c:
                 n = c.execute('DELETE FROM ccwr_stage WHERE rowid IN (SELECT rowid FROM ccwr_stage WHERE token=? LIMIT ?)',
@@ -571,6 +583,7 @@ def _preview(db, blob, filename, slot, token):
         # (som før): så kan en samtidig Bekræft af den ældre aldrig se et halvt mellemlager. At gøre det i bidder kræver importlåsen (#29).
         with c:
             c.execute('DELETE FROM ccwr_stage')
+            c.execute('DELETE FROM ccwr_stage_void')   # markeringerne hører kun til rækker, der nu er væk
         for n_read, (rowno, values) in enumerate(_rows(blob), 1):
             if n_read % ALIVE_EVERY == 0:
                 check(slot)
@@ -892,14 +905,30 @@ def coverage(c, token):
 
 
 def cancel(db, token):
+    token = str(token or '')
+    if token in _confirming:   # review AFL-306-2: en import i gang kan ikke annulleres (den rydder selv mellemlageret)
+        raise ValueError(CONFIRMING_TEXT)
     _drop_stage(db, token)   # #292: i små bidder – låsen holdes kun kort ad gangen
     return {'ok': True}
 
 
 def confirm(db, token, filename='', report_date='', force_category=''):
     token = str(token or '')
+    _confirming.add(token)   # review AFL-306-2: Annullér afvises, mens importen kører
+    try:
+        return _confirm(db, token, filename, report_date, force_category)
+    finally:
+        _confirming.discard(token)
+
+
+def _confirm(db, token, filename, report_date, force_category):
     stamp = datetime.datetime.now().isoformat(timespec='seconds')
     with sqlite3.connect(db) as c:
+        # Review AFL-306-2: skrivelåsen tages FØR mellemlageret tælles, så optællingen og resten af importen ser det samme
+        # mellemlager. En forhåndsvisning, der er markeret som annulleret (rydning i gang eller afbrudt), importeres aldrig.
+        c.execute('BEGIN IMMEDIATE')
+        if c.execute('SELECT 1 FROM ccwr_stage_void WHERE token=?', (token,)).fetchone():
+            raise ValueError(CANCELLED_TEXT)
         n = c.execute('SELECT COUNT(*) FROM ccwr_stage WHERE token=?', (token,)).fetchone()[0]
         if not n:
             raise ValueError('Forhåndsvisningen er udløbet. Træk filen ind igen.')

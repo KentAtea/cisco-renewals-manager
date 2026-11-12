@@ -5,6 +5,7 @@ Kør fra repo-roden: python tests/laast_db_292_ui_test.py [antal linjer i den st
  1) to samtidige forhåndsvisninger: den anden afvises med en dansk besked (409), den første bliver færdig
  2) gem af status (og kolonnevalg) under en forhåndsvisning lykkes hurtigt
  3) en annulleret forhåndsvisning (forbindelsen lukkes) stopper på serveren, mellemlageret ryddes, og en ny kan starte med det samme
+    (og en forhåndsvisning, der er annulleret, kan ikke importeres bagefter – review AFL-306-2)
  4) en låst database giver en dansk besked (503) – aldrig "database is locked"
  5) brugerfladen: ny fil i samme fane afbryder den første (ingen fejl, den nye vises), og beskeden ved en anden forhåndsvisning
 """
@@ -118,6 +119,10 @@ check(len(saved) >= 3 and set(saved.values()) <= {'Afventer kunden', 'Tilbud sen
 check(A.res[0] == 200 and A.res[1].get('rows') == N, 'Forhåndsvisningen bliver færdig som normalt')
 st, js = call('POST', '/api/ccwr/cancel', {'token': A.res[1].get('token')})
 check(st == 200 and staged() == 0, 'Annullér rydder mellemlageret')
+n_imp = db('SELECT COUNT(*) FROM ccwr_imports')[0][0]
+st, js = call('POST', '/api/ccwr/confirm', {'token': A.res[1].get('token'), 'filename': 'stor_c.xlsx', 'force_category': 'service'})
+check(st == 400 and 'annulleret' in str(js.get('error')) and db('SELECT COUNT(*) FROM ccwr_imports')[0][0] == n_imp,
+      f'En annulleret forhåndsvisning kan ikke importeres bagefter ({st}): "{js.get("error")}" (review AFL-306-2)')
 
 # ------------------------------------------------------------------ 3) annulleret forhåndsvisning stopper på serveren
 print('3) En annulleret forhåndsvisning (browseren afbryder) stopper på serveren:')
@@ -174,7 +179,11 @@ with sync_playwright() as p:
     check(len(tok) == 1 and staged() == 40 and stopped_log() == logs0 + 1, f'Serveren har stoppet den første og har kun den nye i mellemlageret ({staged()} linjer)')
     wait_txt = pg.evaluate("(document.querySelector('.crm-wait,[data-crm-wait],#crmWait')||{}).textContent||''")
     check('Ingen forbindelse' not in wait_txt and 'Ingen forbindelse' not in pg.inner_text('body'), 'Ingen fejlbesked om manglende forbindelse ved afbrydelsen')
-    pg.click('#ccwrCancel'); pg.wait_for_timeout(300)
+    # Importér slår Annullér fra med det samme (review AFL-306-2)
+    dis = pg.evaluate("(()=>{document.getElementById('ccwrConfirm').click();return document.getElementById('ccwrCancel').disabled})()")
+    check(dis, 'Når Importér er trykket, kan Annullér ikke bruges')
+    pg.wait_for_function("document.getElementById('ccwrStatus').textContent.startsWith('Importeret')", timeout=30000)
+    check(staged() == 0, 'Importen er gennemført, og mellemlageret er tomt')
     # en anden forhåndsvisning (fx en kollega eller en anden fane) er i gang
     A = Bg(BIG, 'anden_fane.xlsx'); A.start(); wait_staged(1000, pg=pg)
     pg.set_input_files('#ccwrFile', F2)
