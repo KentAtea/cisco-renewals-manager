@@ -93,6 +93,7 @@ DAYMONTH_RE = re.compile(r'^(\d{1,2})-(\d{1,2})$')
 EASTER = 'påske'
 PREF = 'theme.show'
 YEARS_AHEAD = 10                   # overlap kontrolleres i år og de næste 10 år (T6)
+BUNDLED_AUTO_ON = {'jul'}          # medfølgende temaer med Automatisk fra start (ejerens beslutning 12-11-2026)
 
 # Kontrollerne i kontroldialogen (designspec afsnit 4) – i den rækkefølge, de vises.
 CHECKS = (
@@ -933,12 +934,28 @@ def _settings_row(c, key):
     return r
 
 
+def _default_auto(c, t, period):
+    """Automatisk uden gemt række: kun for de medfølgende temaer i BUNDLED_AUTO_ON (ejerens beslutning 12-11-2026: Jul er
+    slået til fra start) – og kun når perioden ikke overlapper et andet tema, hvis gemte række har Automatisk."""
+    if t['key'] not in BUNDLED_AUTO_ON or not t.get('has_bundled', t.get('bundled')) or not period:
+        return False
+    d = today()
+    for key, per in c.execute('SELECT key, period FROM theme_settings s WHERE auto=1 AND key<>? AND id=(SELECT MAX(id) FROM '
+                              'theme_settings WHERE key=s.key)', (t['key'],)):
+        other = EASTER if per == EASTER else (json.loads(per) if per else None)
+        if other and overlap(period, other, d):
+            return False
+    return True
+
+
 def settings(c, t):
-    """Temaets gældende indstillinger. Uden gemt række: den foreslåede periode, Automatisk FRA og alle pladser."""
+    """Temaets gældende indstillinger. Uden gemt række: den foreslåede periode, alle pladser og Automatisk FRA – undtagen
+    de medfølgende temaer i BUNDLED_AUTO_ON (`_default_auto`)."""
     r = _settings_row(c, t['key'])
     avail = places_in(t['manifest'], t['image_keys'])
     if not r:
-        return {'period': t['manifest'].get('period'), 'auto': False, 'places': avail, 'places_default': True, 'stopped': '',
+        period = t['manifest'].get('period')
+        return {'period': period, 'auto': _default_auto(c, t, period), 'places': avail, 'places_default': True, 'stopped': '',
                 'saved': False}
     period = json.loads(r[0]) if r[0] and r[0] != EASTER else (EASTER if r[0] == EASTER else None)
     places = [p for p in json.loads(r[2]) if p in avail] if r[2] else avail

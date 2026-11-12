@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "navn": "Jul",
+  "version": "1.0",
+  "beskrivelse": "Julemand, nisser, snemand og sne",
+  "programversion": "1.60.0",
+  "baandfarve": "blaa-700",
+  "overskrift": "Glædelig jul, {fornavn}",
+  "nedtaelling": {
+    "dato": "24-12",
+    "tekst": "{dage} dage til juleaften"
+  },
+  "periode": {
+    "fra": "1-12",
+    "til": "26-12"
+  },
+  "sne": true
+}
