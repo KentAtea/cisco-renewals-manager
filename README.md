@@ -81,7 +81,8 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 # v1.60.0 – Sæsontemaer: julepynt og temapakker (#275 del 1, 12-11-2026)
 **Ny funktion.** Programmet kan pynte op i en periode af året – fx jul – uden en ny opdatering af programmet. Kravene,
 designet og T1–T11 står på #275; version og udviklingsstart er godkendt af ejeren. Bygget i to PR'er: PR A serveren
-(PR #309) og PR B brugerfladen og den medfølgende Jul.
+(PR #309) og PR B brugerfladen og den medfølgende Jul (PR #313). Opdateringspakken v1.60.0 indeholder alt, der er
+lagt sammen i `main` – også v1.59.0–v1.59.3.
 
 - **Jul følger med og kommer af sig selv** fra 1-12 til og med 26-12 hvert år (ejerens beslutning 12-11-2026): et
   vinterbillede øverst på Min uge og EA – Min side med "Glædelig jul, <fornavn>" og nedtælling til juleaften, pynt øverst
