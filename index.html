@@ -8520,9 +8520,11 @@ html.tm-hat-on #crmAvatar::after{content:'';position:absolute;left:3px;top:-11px
    const g=t=>+f.find(p=>p.type===t).value;return 86400000-((g('hour')*60+g('minute'))*60+g('second'))*1000}catch(e){return 15*60000}}
  let lastDay=null;
  function plan(){clearTimeout(timer);timer=setTimeout(()=>{refresh();plan()},Math.max(500,Math.min(msLeft()+500,15*60000)))}
- function refresh(){const d=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Copenhagen'}).format(new Date());if(VIEW&&VIEW.today===d&&lastDay===d)return;lastDay=d;load();if(OV&&!$q('#tmAdmin').hidden)adminLoad()}
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();plan()}});
- window.addEventListener('pageshow',()=>{refresh();plan()});
+ // force: tilbagevenden til fanen henter altid den aktuelle tilstand (et tema kan være stoppet/ændret, eller pynten slået fra, i en
+ // anden fane – review PR #313); tidsplanen henter kun, når den danske dato er skiftet.
+ function refresh(force){const d=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Copenhagen'}).format(new Date());if(!force&&VIEW&&VIEW.today===d&&lastDay===d)return;lastDay=d;load();const a=$q('#tmAdmin');if(OV&&a&&!a.hidden)adminLoad()}
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh(true);plan()}});
+ window.addEventListener('pageshow',e=>{refresh(!!(e&&e.persisted));plan()});
  window.crmTema={load,apply,adminLoad,state:()=>({view:VIEW,preview:PREVIEW,overview:OV}),msLeft};
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();

@@ -8,6 +8,7 @@ vandret rulning) · login-siden uden pynt · Indstillinger → System: tabellen,
 tema slået fra ved fejl), Gem tema, overlap med rød kant og aria-invalid, pladser, Forhåndsvis/Afslut, Stop, Fjern ·
 "Se som …" låst · ingen JS-fejl. Kun opdigtede data (Anna = administrator, Bo = medarbejder).
 Kør fra repo-roden med en tom database: python tests/temaer_275_ui_test.py"""
+import datetime
 import os
 import sqlite3
 import subprocess
@@ -224,8 +225,21 @@ with sync_playwright() as p:
     check('Godt nytår, Anna' in pg.inner_text('#tmBand') if pg.query_selector('#tmBand') else False, 'Forhåndsvisningen viser Nytår')
     pg.click('#tmPreviewEnd'); pg.wait_for_timeout(600)
     check(not pg.query_selector('#tmPreviewBar') and 'Glædelig jul' in pg.inner_text('#tmBand'), 'Afslut: Jul igen')
-    # Stop og Fjern
+    # Stop og Fjern – Bo har siden åben i en anden fane imens (review PR #313: tilbagevenden til fanen henter altid igen)
+    ctxB = L.browser_context(br, 'Bo', viewport={'width': 1280, 'height': 900})
+    pb = ctxB.new_page(); pb.on('pageerror', lambda e: errs.append(str(e)))
+    pb.clock.set_system_time(datetime.datetime(2026, 12, 12, 10, 0, tzinfo=datetime.timezone.utc))   # browserens dag = serverens dag
+    pb.goto(L.B + '/#homePanel'); wait_band(pb); pb.wait_for_timeout(600)
+    check(pb.evaluate("new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Copenhagen'}).format(new Date())") == TODAY, 'Bos browser står på samme dag som serveren')
+    pb.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); pb.wait_for_timeout(800)   # en tidligere tilbagevenden samme dag
+    check(pb.query_selector('#tmBand') is not None, 'Bos åbne side viser Jul før Stop')
     pg.click('#tmStop'); pg.wait_for_timeout(800)
+    pb.wait_for_timeout(300)
+    check(pb.query_selector('#tmBand') is not None, 'Uden faneskift beholder Bos side pynten (ingen løbende overvågning)')
+    pb.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); pb.wait_for_timeout(1000)
+    check(not pb.query_selector('#tmBand') and not pb.query_selector('.tm-deco') and not pb.evaluate("document.documentElement.classList.contains('tm-hat-on')"),
+          'Samme dag: når Bo vender tilbage til fanen, hentes temaet igen, og den stoppede pynt forsvinder')
+    ctxB.close()
     check('stoppet' in pg.inner_text('#tmMsg') and 'Stoppet' in pg.inner_text('#tmAdmin tr[data-key="jul"]'), 'Stop Jul nu: stoppet for resten af perioden')
     check(L.call('GET', '/api/temaer/aktivt', profile='Bo')[1]['active'] is None, 'Efter Stop vises intet tema')
     check(not pg.query_selector('#tmAdmin tr[data-key="jul"] [data-remove]'), 'Jul (medfølger) har ingen Fjern-knap')
