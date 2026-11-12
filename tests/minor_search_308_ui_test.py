@@ -132,8 +132,10 @@ with sync_playwright() as p:
     cnt = pg.inner_text('#rnCount')
     check(cnt.startswith('3 linjer · 4 minor-linjer fundet') and 'viser 1–3' in cnt, f'Antal-linjen ved sideskift ({cnt!r})')
     check(pg.is_visible('#rnMinorNote') and pg.inner_text('#rnMinorNote') == 'Ved søgning vises fundne minor-linjer altid', 'Filterpanelet: noten under "Vis minor-linjer"')
-    check(pg.inner_text('#rnFilters [data-fc="minor"]') == '4', f"Filterpanelet: tallet ved Vis minor-linjer = fundne ({pg.inner_text('#rnFilters [data-fc=\"minor\"]')})")
-    check(pg.inner_text('#rnFilters [data-fc="udl:exp90"]') == '3', f"Filterpanelet: 'Udløbet eller inden 90 dage' tæller kun hovedlinjer ({pg.inner_text('#rnFilters [data-fc=\"udl:exp90\"]')})")
+    n_minor = pg.inner_text('#rnFilters [data-fc="minor"]')
+    check(n_minor == '4', f'Filterpanelet: tallet ved Vis minor-linjer = fundne ({n_minor})')
+    n_exp90 = pg.inner_text('#rnFilters [data-fc="udl:exp90"]')
+    check(n_exp90 == '3', f"Filterpanelet: 'Udløbet eller inden 90 dage' tæller kun hovedlinjer ({n_exp90})")
 
     print('2) ＋/－ (krav 3, afsnit 5):')
     fold = pg.locator('#rnRows button[data-fold="80003"]')
