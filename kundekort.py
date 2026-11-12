@@ -72,6 +72,17 @@ def clean(v):
     return str(blanks.clean(str(v or '').strip()) or '')
 
 
+# v1.59.3 (ejerens svar 12-11-2026): Spærret har i Navisions fil værdierne Alle, Nej og N/A. "Nej", tom og en tommarkør (#252,
+# fx N/A) = ikke spærret; alt andet (Alle, Faktura, Levering …) = spærret. Reglen står kun her (blocked_value).
+NOT_BLOCKED = ('nej',)
+
+
+def blocked_value(v):
+    """Spærret-feltet som programmet bruger det: tom = ikke spærret, ellers Navisions tekst (fx "Alle")."""
+    x = clean(v)
+    return '' if x.casefold() in NOT_BLOCKED else x
+
+
 def name_key(v):
     return ' '.join(clean(v).casefold().split())
 
@@ -175,7 +186,7 @@ def _file_debitors(records, present):
             continue
         v = vals[no]
         for f, k in (('debitor_name', 'name'), ('lookup_customer', 'lookup_name'), ('koncern_rel', 'koncern_rel'), ('blocked', 'blocked')):
-            x = clean(r.get(f))
+            x = blocked_value(r.get(f)) if k == 'blocked' else clean(r.get(f))
             if k in ('koncern_rel', 'blocked'):
                 if f in present:
                     v[k][x] += 1          # med kolonnen: en tom celle betyder "ingen relation" / "ikke spærret"
@@ -195,8 +206,8 @@ def _file_debitors(records, present):
 
 def _registry(c):
     try:
-        return {r[0]: dict(zip(('no', 'name', 'lookup_name', 'koncern_rel', 'blocked', 'nav', 'src'), r)) for r in c.execute(
-            'SELECT debitor_no,name,lookup_name,koncern_rel,blocked,nav,src FROM kk_debitors')}
+        return {r[0]: dict(zip(('no', 'name', 'lookup_name', 'koncern_rel', 'blocked', 'nav', 'src'), r[:4] + (blocked_value(r[4]),) + r[5:]))
+                for r in c.execute('SELECT debitor_no,name,lookup_name,koncern_rel,blocked,nav,src FROM kk_debitors')}
     except sqlite3.OperationalError:
         return {}
 

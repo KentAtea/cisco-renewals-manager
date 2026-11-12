@@ -78,6 +78,80 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.60.0 – Sæsontemaer: julepynt og temapakker (#275 del 1, 12-11-2026)
+**Ny funktion.** Programmet kan pynte op i en periode af året – fx jul – uden en ny opdatering af programmet. Kravene,
+designet og T1–T11 står på #275; version og udviklingsstart er godkendt af ejeren. Bygget i to PR'er: PR A serveren
+(PR #309) og PR B brugerfladen og den medfølgende Jul (PR #313). Opdateringspakken v1.60.0 indeholder alt, der er
+lagt sammen i `main` – også v1.59.0–v1.59.3.
+
+- **Jul følger med og kommer af sig selv** fra 1-12 til og med 26-12 hvert år (ejerens beslutning 12-11-2026): et
+  vinterbillede øverst på Min uge og EA – Min side med "Glædelig jul, <fornavn>" og nedtælling til juleaften, pynt øverst
+  og nederst i menuen, sne på kasserne, en nisse, der kigger frem, og en nissehue på profilbilledet. Tegningerne er egne
+  SVG-tegninger i Ateas farver uden tekst.
+- **Pynten er kun pynt:** den læses ikke op, kan ikke få fokus, bevæger sig ikke og kommer aldrig med ved udskrift. Den
+  vises aldrig på login-siden, i kundeportalen, på tilbud, i lister eller i filer. På mobil (375 px) bruges en mindre
+  tegning, og menuens pynt ses kun i skuffen.
+- **Hver medarbejder bestemmer selv:** "Skjul pynt for mig" i billedet eller Min profil → Sæsonpynt → "Vis sæsonpynt".
+  Valget gælder kun én selv.
+- **Administratoren** finder Indstillinger → System → Sæsontema: alle temaer med periode, Automatisk, status og "Lige nu",
+  Forhåndsvis (kun administratoren ser temaet), Gem, "Stop <tema> nu" (kun den igangværende periode), Fjern (et uploadet
+  tema markeres fjernet – intet slettes) og "Hvor vises pynten". Overlappende perioder afvises med rød kant og en besked.
+- **Nye temaer som temapakke:** en .zip med billeder (kun SVG og PNG) og en beskrivelse. Programmet kontrollerer pakken og
+  viser en kontrol med billederne, teksterne og resultatet, før noget gemmes. Vejledning: `TEMAPAKKER.md`.
+- Hver ændring skrives i aktivitetsloggen. Temaerne ligger i databasen, overlever opdateringer og kommer med i
+  sikkerhedskopien. Status, kommentarer, tal og alle andre data er uændrede.
+
+Tests: `tests/temaer_275_test.py` · `tests/temaer_275_http_test.py` · `tests/temaer_275_ui_test.py` (alle nye).
+
+# v1.59.3 – Kundekortet læser Navisions nye kolonner for koncernrelation og spærring (#295, 12-11-2026)
+**Rettelse.** Navision-holdets nye QS-fil kalder de to kolonner `SP_KoncernRelation` og `SP_Spærret`. Programmet kendte kun
+navnene `KoncernRelation` og `Spærret` og læste derfor ikke kolonnerne. Kundekortet viste ingen forslag fra Navision og intet
+"Spærret i Navision". Version og start er godkendt af ejeren 12-11-2026 (v1.59.3 lægges sammen efter v1.59.2).
+
+- **Begge navne virker:** kolonnerne genkendes både med og uden `SP_`. Står begge i filen, bruges navnet uden `SP_`.
+- **Spærret læses som i Navision** (ejerens svar 12-11-2026): "Nej", en tom celle og "N/A" betyder *ikke spærret*. Alt andet,
+  fx "Alle", betyder *spærret*. Før blev enhver tekst i feltet regnet som spærret.
+- **Forslag om mulige dubletter** vises igen for debitorer med "Nej".
+- **En QS-forhåndsvisning fra før opdateringen** afvises ved Gem med beskeden om, at den er lavet med en ældre udgave. Træk filen
+  ind igen.
+- **Første import af den nye fil** viser linjer med Spærret/koncernrelation som "ændret", fordi felterne nu læses for første
+  gang. Status, kommentarer og ansvarlige ændres ikke af det.
+- **Uændret:** hovedkontrakt-kolonnerne (`SP_MainContract…`) står fortsat som ekstra kolonner og bruges ikke – det er #295 afsnit B
+  (ikke placeret endnu). En fil uden kolonnerne virker som før.
+
+Tests: `tests/sp_kolonner_295_test.py` (ny) · regression: `tests/kundekort_295_test.py` · `tests/qs_214_test.py` · `tests/qs_253_test.py`.
+
+# v1.59.2 – Minor-linjer vises kun ét sted ved søgning (#308, 12-11-2026)
+**Fejlrettelse.** Søgte man i Fornyelsesoverblikket og foldede en hovedlinje ud med ＋, stod samme minor-linje to gange: én gang
+som selvstændig række fra søgningen og én gang indrykket under hovedlinjen. Søgningens tal (antal linjer, nøgletallene øverst og
+filterpanelet) talte desuden minor-linjerne med, selv om de ikke tæller selv (beslutning 14). Intet var dobbeltlagret – det var
+kun visningen. Kravene er ejerens beslutning (forslag A, krav 1–6) og designspec'en på #308; designet, versionen og
+udviklingsstarten er godkendt af ejeren 12-11-2026.
+
+- **Én række pr. linje:** står hovedlinjen også i resultatet, står den fundne minor-linje kun indrykket under den, med mærket
+  "Fundet ved søgningen". Hovedlinjen er så delvist udfoldet; ＋ henter de øvrige minor-linjer ("Vis alle 3 minor-linjer under …
+  (1 vises)"), og － skjuler dem igen, men den fundne bliver stående.
+- **Hovedlinjen er ikke i resultatet:** minor-linjen står i en gruppe sidst i listen, "Minor-linjer, hvor hovedlinjen ikke er i
+  resultatet (n)", med mærket "Minor-linje under instans <nr>" og hovedlinjens serienummer. Den får ingen "x dage" eller "Udløbet"
+  – datoen står med "Følger hovedlinjen".
+- **＋ tilføjer kun linjer, der ikke allerede vises** – samme linje står aldrig to gange, heller ikke med "Linjer pr. side = Alle"
+  eller ved sideskift (en minor-linje følger altid sin hovedlinje på samme side). Det gælder også "Vis minor-linjer" uden søgning
+  på fanen Alle linjer; dér deles listen også efter hovedlinjer, og minor-linjerne nævnes særskilt ("· 4 minor-linjer vises – de
+  tæller ikke med"). Dashboardet og filterpanelet uden søgning er uændrede.
+- **Tallene ved søgning tæller kun hovedlinjer:** "Viser 2 linjer · søgning i alle linjer · 2 minor-linjer fundet – de tæller ikke
+  med". Nøgletallene øverst og filterpanelet tæller kun hovedlinjer; ved "Vis minor-linjer" står antallet af fundne minor-linjer og
+  noten "Ved søgning vises fundne minor-linjer altid".
+- **Markering:** "Markér alle viste" tager rækker, der står for sig selv (hovedlinjer og gruppen sidst) – ikke indrykkede
+  minor-linjer. Er en minor-linje valgt, står der "3 valgt · heraf 1 minor-linje".
+- **Eksport:** ny kolonne "Hovedlinje (instansnummer)" lige efter Instansnummer – hovedlinjens instansnummer for minor-linjer, tom
+  for hovedlinjer. Ellers samme rækker og rækkefølge.
+- **＋/－** er større (24 × 24 px, 44 × 44 px på mobil), siger om den er åben, og ændringen læses op. Indrykkede minor-linjer læses
+  op som "Minor-linje under instans <nr>.".
+- **Uændret:** ingen linje slettes, og ingen fornyelsesregel, status, periode eller data ændres. Fanernes, opgavekortenes,
+  periodekortenes og Min uges tal er uændrede. Minor-linjer kan fortsat findes ved søgning.
+
+Tests: `tests/minor_search_308_test.py` (ny) · med server (tom database): `tests/minor_search_308_ui_test.py` (ny).
+
 # v1.59.1 – Forhåndsvisning af en stor CCW-R-fil låser ikke længere programmet (#292, 11-11-2026)
 **Fejlrettelse.** Forhåndsvisningen af en stor CCW-R-fil (fx teamets Services-eksport med ca. 827.000 rækker) holdt databasen
 låst, mens hele filen blev læst – flere minutter. Imens fejlede alt andet, der skulle gemmes (status, kolonnevalg, login …),

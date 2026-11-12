@@ -45,12 +45,18 @@ check(st == 200, f'Bo: almindelig medarbejder ({st})')
 
 print('1) Uden tema: programmet ser ud som i dag')
 st, ov = L.call('GET', '/api/temaer', profile='Bo')
-check(st == 200 and ov['themes'] == [] and ov['can_edit'] is False, f'Bo kan se (tom) temaliste uden ret til at ændre ({st})')
+check(st == 200 and [t['key'] for t in ov['themes']] == ['jul'] and ov['themes'][0]['bundled'] and ov['can_edit'] is False,
+      f'Bo kan se temalisten (kun den medfølgende Jul) uden ret til at ændre ({st})')
+check(ov['themes'][0]['auto'], 'PR B: den medfølgende Jul har Automatisk fra start')
 st, av = L.call('GET', '/api/temaer/aktivt', profile='Bo')
-check(st == 200 and av['active'] is None and av['show'] is True, 'Intet aktivt tema; pynten vises som standard')
 TODAY = datetime.date.fromisoformat(av['today'])
 st, ov = L.call('GET', '/api/temaer')
 check(st == 200 and ov['can_edit'] is True, 'Administratoren må ændre')
+# Testen skal give samme resultat hele året: Jul slås fra, så testtemaet med perioden omkring i dag kan få Automatisk
+st, r = L.call('POST', '/api/temaer/indstillinger', {'rev': ov['rev'], 'themes': [{'key': 'jul', 'auto': False}]})
+check(st == 200 and r['changed'] == ['jul'], f'Administratoren slår Automatisk fra for Jul ({st})')
+st, av = L.call('GET', '/api/temaer/aktivt', profile='Bo')
+check(st == 200 and av['active'] is None and av['show'] is True, 'Intet aktivt tema; pynten vises som standard')
 
 print('2) Kontrol og Gem tema – kun administrator')
 start, end = TODAY - datetime.timedelta(days=2), TODAY + datetime.timedelta(days=3)
@@ -78,7 +84,7 @@ check(st == 409, f'En anden fil end den kontrollerede afvises ({st})')
 st, saved = raw_post('/api/temaer/gem', PKG, headers={'X-Theme-Check': rep['token']})
 check(st == 200 and saved['ok'] and saved['auto'], f'Gem tema: gemt med Automatisk ({st}, {saved})')
 with sqlite3.connect(DB) as c:
-    ev = c.execute("SELECT action,entity_type,entity_key,actor,details FROM activity_log WHERE entity_type='theme'").fetchall()
+    ev = c.execute("SELECT action,entity_type,entity_key,actor,details FROM activity_log WHERE entity_type='theme' AND entity_key='testjul'").fetchall()
 check(len(ev) == 1 and ev[0][:4] == ('theme_uploaded', 'theme', 'testjul', 'Anna') and '<svg' not in (ev[0][4] or ''),
       f'Aktivitetslog: tema uploadet af Anna – uden filer ({ev[:1]})')
 
@@ -127,9 +133,9 @@ check(st == 200 and r['ok'], f'Stop Testjul nu ({st})')
 st, av = L.call('GET', '/api/temaer/aktivt', profile='Bo')
 check(av['active'] is None, 'Efter Stop er der intet aktivt tema')
 st, r = L.call('POST', '/api/temaer/fjern', {'key': 'testjul', 'rev': r['rev']})
-check(st == 200 and r['themes'] == [], f'Fjern: temaet vises ikke længere ({st})')
+check(st == 200 and [t['key'] for t in r['themes']] == ['jul'], f'Fjern: temaet vises ikke længere ({st})')
 with sqlite3.connect(DB) as c:
-    acts = [x[0] for x in c.execute("SELECT action FROM activity_log WHERE entity_type='theme' ORDER BY id")]
+    acts = [x[0] for x in c.execute("SELECT action FROM activity_log WHERE entity_type='theme' AND entity_key='testjul' ORDER BY id")]
     kept = c.execute('SELECT COUNT(*), COUNT(removed_at) FROM theme_packages').fetchone()
 check(acts == ['theme_uploaded', 'theme_places', 'theme_stopped', 'theme_removed'], f'Log: uploadet, pladser, stoppet, fjernet ({acts})')
 check(kept == (1, 1), 'Den fjernede pakke er markeret – intet er slettet')
@@ -143,7 +149,7 @@ st, av = L.call('GET', '/api/temaer/aktivt')
 check(av['show'] is True, 'Administratorens valg er uændret')
 with sqlite3.connect(DB) as c:
     n = c.execute("SELECT COUNT(*) FROM activity_log WHERE entity_type='theme'").fetchone()[0]
-check(n == 4, '"Vis sæsonpynt" logges ikke')
+check(n == 5, '"Vis sæsonpynt" logges ikke')
 st, r = L.call('POST', '/api/auth/view-as', {'employee_id': EMP['Bo']})
 check(st == 200, 'Administratoren ser programmet som Bo')
 st, av = L.call('GET', '/api/temaer/aktivt')

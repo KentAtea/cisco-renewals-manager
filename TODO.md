@@ -32,6 +32,20 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Navisions nye kolonner i QS-filen – #295 (ejerens svar og godkendelse 12-11-2026, v1.59.3)
+
+- **Fundet (AFL-I295-10/-11):** Navision-holdets QS-fil har 7 nye kolonner med `SP_`-navne. `SP_KoncernRelation` og `SP_Spærret`
+  blev ikke læst (programmet kendte kun navnene uden `SP_`), så kundekortet viste ingen Navision-forslag.
+- **Besluttet (ejerens svar 12-11-2026):** Spærret har værdierne Alle, Nej og N/A. "Nej", tom og "N/A" = ikke spærret; alt andet
+  = spærret. KoncernRelation = debitornummeret på relationen (ellers tom). Datoerne står som Excel-datoer. Ændringsstatus har
+  "Åben" og andre værdier.
+- **Bygget sådan (v1.59.3):** begge navne genkendes (`qs.ALT_HEADERS`; det gamle navn vinder, hvis begge står i filen), Spærret
+  læses med `kundekort.blocked_value`, `qs.CALC` = `qs-groups-8`. Version v1.59.3 godkendt af ejeren 12-11-2026 kl. 11:21; lægges sammen efter v1.59.2 (#308, PR #310).
+- **Afsnit B (ikke placeret endnu – intet versionsnummer, start ikke givet):** B1 hovedkontrakt pr. linje og opdeling på kortet,
+  B2 forslaget på kladde og tilbud. "Åben" = Ændringsstatus "Åben" (ejerens ja 12-11-2026). Udløbsdatoen kan være forskellig på
+  linjer med samme hovedkontrakt og bruges kun som oplysning. Kun hovedkontrakter med QS-linjer kan ses (reserveløsningen).
+- **Åbent til B2:** skal forslaget advare, når debitoren er spærret? Punkt 20 (Service An.) er stadig åbent og blokerer ikke.
+
 ## CCW-R-forhåndsvisningen låser ikke databasen – #292 (ejerens godkendelse 11-11-2026, v1.59.1)
 
 - **Besluttet (de 5 acceptkriterier):** kort lås under forhåndsvisningen, kun én forhåndsvisning ad gangen med en dansk besked,
