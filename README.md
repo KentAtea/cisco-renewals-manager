@@ -78,6 +78,37 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.59.2 – Minor-linjer vises kun ét sted ved søgning (#308, 12-11-2026)
+**Fejlrettelse.** Søgte man i Fornyelsesoverblikket og foldede en hovedlinje ud med ＋, stod samme minor-linje to gange: én gang
+som selvstændig række fra søgningen og én gang indrykket under hovedlinjen. Søgningens tal (antal linjer, nøgletallene øverst og
+filterpanelet) talte desuden minor-linjerne med, selv om de ikke tæller selv (beslutning 14). Intet var dobbeltlagret – det var
+kun visningen. Kravene er ejerens beslutning (forslag A, krav 1–6) og designspec'en på #308; designet, versionen og
+udviklingsstarten er godkendt af ejeren 12-11-2026.
+
+- **Én række pr. linje:** står hovedlinjen også i resultatet, står den fundne minor-linje kun indrykket under den, med mærket
+  "Fundet ved søgningen". Hovedlinjen er så delvist udfoldet; ＋ henter de øvrige minor-linjer ("Vis alle 3 minor-linjer under …
+  (1 vises)"), og － skjuler dem igen, men den fundne bliver stående.
+- **Hovedlinjen er ikke i resultatet:** minor-linjen står i en gruppe sidst i listen, "Minor-linjer, hvor hovedlinjen ikke er i
+  resultatet (n)", med mærket "Minor-linje under instans <nr>" og hovedlinjens serienummer. Den får ingen "x dage" eller "Udløbet"
+  – datoen står med "Følger hovedlinjen".
+- **＋ tilføjer kun linjer, der ikke allerede vises** – samme linje står aldrig to gange, heller ikke med "Linjer pr. side = Alle"
+  eller ved sideskift (en minor-linje følger altid sin hovedlinje på samme side). Det gælder også "Vis minor-linjer" uden søgning
+  på fanen Alle linjer; dér deles listen også efter hovedlinjer, og minor-linjerne nævnes særskilt ("· 4 minor-linjer vises – de
+  tæller ikke med"). Dashboardet og filterpanelet uden søgning er uændrede.
+- **Tallene ved søgning tæller kun hovedlinjer:** "Viser 2 linjer · søgning i alle linjer · 2 minor-linjer fundet – de tæller ikke
+  med". Nøgletallene øverst og filterpanelet tæller kun hovedlinjer; ved "Vis minor-linjer" står antallet af fundne minor-linjer og
+  noten "Ved søgning vises fundne minor-linjer altid".
+- **Markering:** "Markér alle viste" tager rækker, der står for sig selv (hovedlinjer og gruppen sidst) – ikke indrykkede
+  minor-linjer. Er en minor-linje valgt, står der "3 valgt · heraf 1 minor-linje".
+- **Eksport:** ny kolonne "Hovedlinje (instansnummer)" lige efter Instansnummer – hovedlinjens instansnummer for minor-linjer, tom
+  for hovedlinjer. Ellers samme rækker og rækkefølge.
+- **＋/－** er større (24 × 24 px, 44 × 44 px på mobil), siger om den er åben, og ændringen læses op. Indrykkede minor-linjer læses
+  op som "Minor-linje under instans <nr>.".
+- **Uændret:** ingen linje slettes, og ingen fornyelsesregel, status, periode eller data ændres. Fanernes, opgavekortenes,
+  periodekortenes og Min uges tal er uændrede. Minor-linjer kan fortsat findes ved søgning.
+
+Tests: `tests/minor_search_308_test.py` (ny) · med server (tom database): `tests/minor_search_308_ui_test.py` (ny).
+
 # v1.59.1 – Forhåndsvisning af en stor CCW-R-fil låser ikke længere programmet (#292, 11-11-2026)
 **Fejlrettelse.** Forhåndsvisningen af en stor CCW-R-fil (fx teamets Services-eksport med ca. 827.000 rækker) holdt databasen
 låst, mens hele filen blev læst – flere minutter. Imens fejlede alt andet, der skulle gemmes (status, kolonnevalg, login …),
