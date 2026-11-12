@@ -65,7 +65,8 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'cisco_from TEXT', 'next_n TEXT',  # #257 del 2: se nedenfor
         'deb_no TEXT', 'deb_src TEXT', 'deb_row TEXT', 'owner_qp TEXT', 'owner_qp_src TEXT', 'start10 TEXT',  # #295: se nedenfor
         'kon_label TEXT', 'deb_label TEXT',  # #295 A3 (E9): koncernens navn og "<nr> <navn>" for linjens debitor (kolonnerne Koncern/Debitor)
-        'gone TEXT']  # #260: se nedenfor
+        'gone TEXT',  # #260: se nedenfor
+        'acc_id TEXT']  # #261: se nedenfor
 # cisco_next (#204): Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom.
 # cisco_next (#257 del 2): 'start|slut|kontrakt|instans' – fjerde felt = den nye instans, når Cisco selv har fornyet linjen til en
 # ny instans ("Renewed From/To Instance"). next_n = det nye instansnummer normaliseret (søgning på det nye nummer finder linjen).
@@ -74,6 +75,8 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
 # deb_no/deb_src (#295, E7): linjens debitor – 'qs' (QS-linjens Debitor Nummer) eller 'placed' (Cisco-kontoens placering); deb_row =
 # rækken (sammenlagte debitorer). owner_qp/owner_qp_src = ansvarlig efter QS/PMC-arket (før trin 4–7 og reglerne); start10 = startdato.
 # owner_auto/owner_auto_src (#229): den automatiske ansvarlige (uden manuel regel og uden tilbud) – til "Brug automatisk ansvarlig".
+# acc_id (#261): Cisco-kontoen, programmet må koble på (ansvarlig "Samme Cisco-konto", kontoplacering, #229-kontoregler, E4) –
+# customer_id, men tom for en takeover-række (maskeret kunde-ID, recon.TAKEOVER_RULE). customer_id er Ciscos værdi og vises uændret.
 # gone (#260): linjen er forsvundet fra Ciscos komplette eksport – 'sidst med (ÅÅÅÅ-MM-DD)|import-id, der registrerede det', ellers tom.
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
@@ -123,7 +126,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v19|' + '|'.join(parts)  # v19 (#260 efter #295 A3): forsvundne linjer i overblikket, kolonnen gone; v18 (#295 A3): kolonnerne kon_label/deb_label; v17 (#295): ansvarlig på debitor/Navision-koncern og kolonnerne deb_no/owner_qp; v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
+    return 'v20|' + '|'.join(parts)  # v20 (#261): takeover-muligheder (reglen takeover) og kolonnen acc_id; v19 (#260 efter #295 A3): forsvundne linjer i overblikket, kolonnen gone; v18 (#295 A3): kolonnerne kon_label/deb_label; v17 (#295): ansvarlig på debitor/Navision-koncern og kolonnerne deb_no/owner_qp; v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -336,7 +339,7 @@ def work_lines(db, today=None):
             if not lo <= h['date'].isoformat() <= hi:
                 continue
             m = h['meta']
-            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'viasub', 'cancelled'):
+            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'viasub', 'cancelled', 'takeover'):
                 continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke
             hcat = statuses.category(h['status'], statuses.is_optout(m.get('nav')))   # v1.27.0 (#42): tidligere perioder følger samme regel
             hstate = 'booked' if hcat == statuses.BOOKED_CAT else 'lost' if hcat == statuses.DECLINED else 'open'
@@ -881,7 +884,7 @@ def _all_inst(v):
 
 def _takeover(r):
     """#257 del 2 / #255 beslutning 5: en takeover-række har maskeret kunde-ID og afgør aldrig "samme kunde"."""
-    return str(r.get('_takeover') or '').strip().casefold() in ('yes', 'y', 'true', '1', 'ja')
+    return recon.is_takeover(r.get('_takeover'))   # #261: reglen står kun i recon
 
 
 def _renewed_pairs(rows, drop, superseded, signed):
@@ -1442,7 +1445,7 @@ def _rebuild(db, force):
         exists = c.execute("SELECT name FROM sqlite_master WHERE name='renewal_rows'").fetchone()
         # #257 del 2 (review AFL-293-2 fund 1): en tabel fra en ældre udgave uden de nye kolonner genbruges aldrig
         cols = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')} if exists else set()
-        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n', 'deb_no', 'owner_qp', 'kon_label', 'gone'} <= cols:
+        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n', 'deb_no', 'owner_qp', 'kon_label', 'gone', 'acc_id'} <= cols:
             return False
         started = _dirty_start(c)  # før data læses
         today = datetime.date.today()
@@ -1524,6 +1527,7 @@ def _rebuild(db, force):
                 rule_counts = 1 if rule in recon.COUNTS else 0
             rows.append({'ident': ident, 'src': 'cisco', 'category': ln['category'], 'customer': ln['end_customer_name'] or '',
                          'customer_id': str(ln['end_customer_id'] or ''), 'gu': str(ln['end_customer_gu'] or ''),
+                         'acc_id': '' if rule == recon.TAKEOVER_RULE else str(ln['end_customer_id'] or '').strip(),   # #261
                          'gu_name': ln['end_customer_gu_name'] or '', 'product': ln['product'] or '', 'description': ln['description'] or '',
                          'serial': ln['serial'] or '', 'instance': ln['instance'] or '', 'parent_instance': ln['parent_instance'] or '',
                          'minor': minor, 'contract': ln['contract_id'] or '', 'cisco_status': ln['status'] or '', 'end_iso': ln['end_date_iso'] or '',
@@ -1651,7 +1655,7 @@ def _rebuild(db, force):
             iso = pmc.iso_date(p['expiry'])
             end = iso if len(iso) == 10 else ''
             rows.append({'ident': history.ident(p['instance'], p['serial'], p['product']) or f"P:{p['id']}", 'src': 'pmc', 'category': 'pmc',
-                         'customer': p['customer'] or '', 'customer_id': '', 'gu': '', 'gu_name': '', 'product': p['product'] or '',
+                         'customer': p['customer'] or '', 'customer_id': '', 'acc_id': '', 'gu': '', 'gu_name': '', 'product': p['product'] or '',
                          'description': p['description'] or '', 'serial': p['serial'] or '', 'instance': p['instance'] or '', 'parent_instance': '',
                          'minor': 0, 'contract': '', 'cisco_status': '', 'end_iso': end, 'ldos_iso': '', 'service_level': p['service'] or '',
                          'rule': 'pmc_only', 'counts': 0, 'ea': '', 'nav': navstate.label(p['selection']), 'in_pmc': 'pmc', 'pmc_id': p['id'],
@@ -1710,12 +1714,12 @@ def _rebuild(db, force):
         for r in rows:
             if r['nav'] == navstate.FRAVALGT and r['value'] is not None and r['value'] >= lim:
                 r['dear_optout'] = 2 if cur else 3
-                if cur and r['customer_id']:
-                    dear_acc.add(r['customer_id'])
-                if cur and r['gu']:
+                if cur and r['acc_id']:   # #261: aldrig en takeover-rækkes maskerede kunde-ID/GU
+                    dear_acc.add(r['acc_id'])
+                if cur and r['gu'] and r['rule'] != recon.TAKEOVER_RULE:
                     dear_gu.add(r['gu'])
         for r in rows:
-            if not r['dear_optout'] and ((r['customer_id'] and r['customer_id'] in dear_acc) or (r['gu'] and r['gu'] in dear_gu)):
+            if not r['dear_optout'] and r['rule'] != recon.TAKEOVER_RULE and ((r['acc_id'] and r['acc_id'] in dear_acc) or (r['gu'] and r['gu'] in dear_gu)):
                 r['dear_optout'] = 1  # same customer
         # Own status/comment for lines not in PMC; Cisco 'renewed' signals.
         minors = collections.Counter(history._norm(r['parent_instance']) for r in rows if r['minor'] and r['parent_instance'])
@@ -1769,7 +1773,7 @@ def _rebuild(db, force):
         tag = str(time.time_ns())
         for idx, col in (('ident', 'ident'), ('end', 'end_iso'), ('owner', 'owner'), ('pmc', 'pmc_id'), ('rule', 'rule'), ('parent', 'parent_instance'),
                          ('sern', 'serial_n'), ('instn', 'instance_n'), ('counts', 'counts,minor'),
-                         ('card', 'card_key'), ('acct', 'customer_id'), ('deb', 'deb_no'),
+                         ('card', 'card_key'), ('acct', 'customer_id'), ('accid', 'acc_id'), ('deb', 'deb_no'),
                          ('nextn', 'next_n')):   # #257 del 2: søgning på Ciscos nye instans   # #229: kundens linjer i "Ret serviceansvarlig"
             c.execute(f'CREATE INDEX renewal_{idx}_idx_{tag} ON renewal_rows_new({col})')
         c.commit()
@@ -1821,6 +1825,8 @@ _SETTLED = ','.join("'" + x.replace("'", "''") + "'" for x in sorted(statuses.BO
 GONE_OPEN_SQL = ("COALESCE(gone,'')<>'' AND counts=1 AND lower(trim(COALESCE(nav,'')))<>'fravalgt' AND COALESCE(cisco_next,'')='' "
                  f"AND trim(COALESCE(customer_status,'')) NOT IN ({_SETTLED})")
 VIEWS['gone'] = GONE_OPEN_SQL
+# #261 (designspec afsnit 1): Kategori -> "Takeover-muligheder" = alle takeover-rækker (de tæller aldrig, recon.TAKEOVER_RULE).
+VIEWS['takeover'] = "rule='takeover'"
 # #244 (ejerens krav 04-11-2026, designspec issuecomment-6638214378): boksen "Uden serviceansvarlig" på Min uge og dens klikliste.
 # Alle aktuelle Service- og Licenslinjer uden ansvarlig – samme gyldige fornyelser som periodens grundlag (period_status.LINE_RULES:
 # også linjer uden for de 12 måneder) + linjer uden slutdato (de skal også fordeles og vises for sig selv). Ingen periodehistorik,

@@ -175,7 +175,7 @@ def line_items(db, rs, owner_ok=None, types=None):
                           'value': float(r['value'] or 0) if r['category'] == 'service' else 0.0})
         for h in _history(c, 'line', rs, statuses.BOOKED, statuses.LOST, cur):
             m = h['meta']
-            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'viasub', 'cancelled'):
+            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'viasub', 'cancelled', 'takeover'):
                 continue   # samme afgrænsning som Min uge og overblikket
             if (owner_ok is not None and not owner_ok(h['owner'])) or (types and h['category'] not in types):
                 continue

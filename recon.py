@@ -20,8 +20,8 @@ import history
 import navstate
 
 CATS = ('service', 'license')
-ORDER = ['ea', 'viasub', 'optout', 'cancelled', 'ldos', 'history', 'expired', 'pyrr_booked', 'pyrr_lost', 'active', 'later', 'nodate']
-LABELS = {'ea': 'Under EA', 'viasub': 'Fornyes via subscription', 'optout': 'Fravalgt i Navision', 'cancelled': 'Opsagt (CANCELLED)',
+ORDER = ['takeover', 'ea', 'viasub', 'optout', 'cancelled', 'ldos', 'history', 'expired', 'pyrr_booked', 'pyrr_lost', 'active', 'later', 'nodate']
+LABELS = {'takeover': 'Takeover-mulighed', 'ea': 'Under EA', 'viasub': 'Fornyes via subscription', 'optout': 'Fravalgt i Navision', 'cancelled': 'Opsagt (CANCELLED)',
           'ldos': 'Last Date of Support passeret (tech refresh)', 'history': 'Historik – udløbet for mere end 12 mdr. siden',
           'expired': 'PYRR – udløbet de seneste 12 mdr., kan vindes tilbage',
           'pyrr_booked': 'PYRR – udløbet de seneste 12 mdr., allerede booket (ikke åben)',
@@ -40,6 +40,23 @@ DNR_SBP_RX = re.compile(r'\bSBP\b', re.I)
 DNR_EA_RX = re.compile(r'CXEA|enterprise\s*agreement|\bEA\b', re.I)
 SUB_ID_RX = re.compile(r'\b(sub[-_]?\d{3,})\b', re.I)
 VIA_SUB_LEVELS = ('L0SPT',)   # serviceniveauer, hvor Related Subscription ID betyder "fornyes via subscription"
+
+
+# #261 (ejerens beslutning 5 på #255 og klargøringen 12-11-2026): en række er en takeover-mulighed, når Ciscos felt
+# "Potential Takeover" = Yes. Intet gæt ud fra kunde-ID'ets form. Takeover-rækker er muligheder, ikke Ateas fornyelser: de
+# tæller aldrig (reglen 'takeover' står hverken i COUNTS eller period_status.LINE_RULES), og deres maskerede kunde-ID/GU bruges
+# aldrig til ansvarlig, kontoplacering, #229-kontoregler, aftaleplacering (E4) eller kundeportalen. Reglen står kun her.
+TAKEOVER_VALUES = ('yes', 'y', 'true', '1', 'ja')
+TAKEOVER_RULE = 'takeover'
+# Samme regel i SQL for Ciscos rækker (ccwr_lines.raw): sand for en takeover-række.
+TAKEOVER_SQL = ("lower(trim(COALESCE(json_extract(raw,'$.\"Potential Takeover\"'),''))) IN ("
+                + ','.join(f"'{v}'" for v in TAKEOVER_VALUES) + ')')
+NOT_TAKEOVER_SQL = f'NOT ({TAKEOVER_SQL})'
+
+
+def is_takeover(value):
+    """#261: Ciscos "Potential Takeover"-værdi betyder ja."""
+    return str(value or '').strip().casefold() in TAKEOVER_VALUES
 
 
 def inelig_kind(text):
@@ -89,6 +106,8 @@ def _n(v):
 
 
 def classify(line, ea, nav, today):
+    if is_takeover(_get(line, 'takeover')):   # #261: takeover-mulighed – før alt andet (ingen af reglerne nedenfor gælder Atea)
+        return TAKEOVER_RULE
     if eastate.lookup(ea[0], ea[1], line['instance'], line['serial'], line['service_level']):
         return 'ea'
     kind = inelig_kind(_get(line, 'inelig'))   # #258: Ciscos egen "Do Not Renew"-markering på netop denne linje
@@ -192,7 +211,7 @@ def report(db, canon=None):
                  'Kundekartotek': 'kartotek'}.get(r['owner_src'], 'none')] += 1
     by_acc = collections.defaultdict(set)
     for r in rows:
-        if r['owner_src'] == 'PMC' and r['owner'] and r['customer_id']:
+        if r['owner_src'] == 'PMC' and r['owner'] and r['customer_id'] and r['rule'] != TAKEOVER_RULE:   # #261
             by_acc[r['customer_id']].add(r['owner'])
     split = sum(1 for v in by_acc.values() if len(v) > 1)
 
