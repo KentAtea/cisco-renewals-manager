@@ -1,4 +1,5 @@
 """#275: opdigtede temapakker til testene (kun syntetiske tegninger – ingen rigtige billeder eller kundedata)."""
+import base64
 import io
 import json
 import struct
@@ -34,6 +35,26 @@ def webp_vp8l(w, h):
     payload = b'\x2f' + bits.to_bytes(4, 'little') + b'\x00' * 8
     chunk = b'VP8L' + struct.pack('<I', len(payload)) + payload
     return b'RIFF' + struct.pack('<I', 4 + len(chunk)) + b'WEBP' + chunk
+
+
+# Rigtige, gyldige WebP-filer (lavet én gang med Pillow, ensfarvet grøn – ingen billeder fra virkeligheden).
+# Review AFL-309-2: den positive test bruger rigtige billeder; webp_vp8x/webp_vp8l herover er kun hoveder (ugyldige filer).
+WEBP_LOSSLESS_60x44 = base64.b64decode('UklGRiQAAABXRUJQVlA4TBcAAAAvO8AKAAfQ0M50pv8BICH8Xy9G9D/1AgA=')
+WEBP_LOSSY_60x44 = base64.b64decode('UklGRkwAAABXRUJQVlA4IEAAAACwAwCdASo8ACwAPtForlIoJiQioqgBABoJZwDN7oAAFRpjHD4MwAD+y7f68p8Tbf6FGyiX9rBPddnJr7SjiAAA')
+WEBP_ALPHA_140x124 = base64.b64decode(
+    'UklGRrgAAABXRUJQVlA4WAoAAAAQAAAAiwAAewAAQUxQSBwAAAABDzD/ERGCTNpmDurfzZztqoUR0f8JiHbK/JsAVlA4IHYAAABwBwCdASqMAHwAPtFosFMoJiSi'
+    'oIgBABoJaW7hdVDcXAAAT22IvEFRz23DbYi8QnI3qOo4i8QVHPbEXiCo57acxBT0AAD+/DYP4csexVf90GWcM+xLYLpuqp8Nf/xUQhrh4GS1cdWJScm4WCRVQhiw8MDUAAAA')
+WEBP_ANIM_60x44 = base64.b64decode(
+    'UklGRsgAAABXRUJQVlA4WAoAAAACAAAAOwAAKwAAQU5JTQYAAAAAAAAAAABBTk1GTAAAAAAAAAAAADsAACsAAGQAAAJWUDggNAAAAJADAJ0BKjwALAAuTTabTaEkJCQE'
+    'AExLSDFAABP99Xa2VVVVNAAA/v03Le1uX3o1fJvgAABBTk1GSAAAAAAAAAAAADsAACsAAGQAAABWUDggMAAAABQDAJ0BKjwALAAuTTabTYAABMS0gxQAAT/fV2tlVVVT'
+    'QAD+/PT36WPvVgI7IoAAAA==')
+
+
+def png_chunks(chunks):
+    """En PNG af frie blokke [(type, data)] – til de ødelagte testfiler."""
+    def chunk(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + b''.join(chunk(t, d) for t, d in chunks)
 
 
 def manifest(**over):

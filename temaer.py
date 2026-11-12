@@ -33,6 +33,7 @@ import os
 import re
 import struct
 import zipfile
+import zlib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -117,8 +118,10 @@ SVG_ATTRS = PRESENTATION | {'id', 'class', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2'
                             'width', 'height', 'points', 'viewBox', 'preserveAspectRatio', 'version', 'offset',
                             'gradientUnits', 'gradientTransform', 'spreadMethod', 'clipPathUnits', 'maskUnits',
                             'maskContentUnits', 'pathLength', 'href', 'style'}
-_BAD_VALUE = re.compile(r'data:|://|javascript:|vbscript:|expression\s*\(|@import|\\', re.I)
-_URL = re.compile(r'url\s*\(\s*([^)]*)\)', re.I)
+_BAD_VALUE = re.compile(r'data:|://|//|javascript:|vbscript:|expression\s*\(|@import|\\', re.I)
+_ID = r'#[A-Za-z_][\w.\-]*'
+_URL_LOCAL = re.compile(r'url\(\s*(?:' + _ID + r'|"' + _ID + r'"|\'' + _ID + r'\')\s*\)', re.I)
+_HREF_LOCAL = re.compile(r'^\s*' + _ID + r'\s*$')
 
 
 class PackageError(ValueError):
@@ -311,63 +314,169 @@ def _sniff(data):
     return ''
 
 
+_PNG_CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+_PNG_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
+_ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+
+
+def _png_raw_size(w, h, ctype, depth, interlace):
+    """Præcis størrelse af de udpakkede billeddata (med filterbyte pr. linje)."""
+    bits = _PNG_CHANNELS[ctype] * depth
+    row = lambda width: 1 + (width * bits + 7) // 8
+    if not interlace:
+        return h * row(w)
+    total = 0
+    for x0, y0, dx, dy in _ADAM7:
+        pw, ph = (w - x0 + dx - 1) // dx, (h - y0 + dy - 1) // dy
+        if pw > 0 and ph > 0:
+            total += ph * row(pw)
+    return total
+
+
 def _png_info(data, fname):
-    """(bredde, højde, problemer). Animeret PNG (acTL) afvises."""
-    probs = []
-    if len(data) < 33 or data[12:16] != b'IHDR':
-        return 0, 0, [('pakke', f'{fname} kan ikke læses som PNG-billede.')]
-    w, h = struct.unpack('>II', data[16:24])
-    pos = 8
-    while pos + 8 <= len(data):
+    """(bredde, højde, problemer). Review AFL-309-2: hele filen kontrolleres – hver blok skal være hel og have rigtig
+    kontrolsum, IHDR først med gyldige værdier, PLTE før billeddata ved palet, mindst én IDAT, IEND til sidst og intet
+    efter, og billeddataene skal kunne pakkes ud til præcis den størrelse, IHDR lover (højst den størrelse læses – intet
+    "zip-bombe"-værn kan omgås). Animeret PNG (acTL) afvises."""
+    bad = lambda why='': (0, 0, [('pakke', f'{fname} kan ikke læses som PNG-billede{why}.')])
+    if len(data) < 8 + 25 + 12 or data[12:16] != b'IHDR':
+        return bad(' (filen er ufuldstændig)')
+    pos, chunks, idat, info = 8, [], [], None
+    while True:
+        if pos + 12 > len(data):
+            return bad(' (filen er afkortet)')
         n, typ = struct.unpack('>I4s', data[pos:pos + 8])
-        if typ == b'acTL':
-            probs.append(('kode', f'{fname} er et animeret billede. Temaer må ikke bevæge sig.'))
-            break
-        if typ == b'IEND':
-            break
+        if pos + 12 + n > len(data):
+            return bad(' (en blok er afkortet)')
+        body = data[pos + 8:pos + 8 + n]
+        if struct.unpack('>I', data[pos + 8 + n:pos + 12 + n])[0] != zlib.crc32(typ + body) & 0xFFFFFFFF:
+            return bad(' (forkert kontrolsum – filen er ødelagt)')
+        if not chunks and typ != b'IHDR':
+            return bad()
+        chunks.append(typ)
         pos += 12 + n
-    return w, h, probs
+        if typ == b'IHDR':
+            if n != 13 or len(chunks) > 1:
+                return bad()
+            info = struct.unpack('>IIBBBBB', body)
+        elif typ == b'acTL':
+            return 0, 0, [('kode', f'{fname} er et animeret billede. Temaer må ikke bevæge sig.')]
+        elif typ == b'IDAT':
+            if idat and chunks[-2] != b'IDAT':
+                return bad(' (billeddata er delt op)')
+            idat.append(body)
+        elif typ == b'IEND':
+            break
+    if pos != len(data):
+        return bad(' (der står data efter slutningen)')
+    w, h, depth, ctype, comp, filt, interlace = info
+    if not w or not h or ctype not in _PNG_CHANNELS or depth not in _PNG_DEPTHS[ctype] or comp or filt or interlace > 1:
+        return bad(' (ugyldigt billedhoved)')
+    if not idat:
+        return bad(' (ingen billeddata)')
+    if ctype == 3 and (b'PLTE' not in chunks or chunks.index(b'PLTE') > chunks.index(b'IDAT')):
+        return bad(' (paletten mangler)')
+    want = _png_raw_size(w, h, ctype, depth, interlace)
+    if want > 64 * 1024 * 1024:
+        return bad(' (billedet er for stort)')
+    z = zlib.decompressobj()
+    try:
+        out = z.decompress(b''.join(idat), want + 1)
+    except zlib.error:
+        return bad(' (billeddataene er ødelagte)')
+    if len(out) != want or not z.eof:
+        return bad(' (billeddataene passer ikke til billedets mål)')
+    return w, h, []
+
+
+def _webp_chunks(data):
+    """[(type, start, størrelse)] for alle blokke i en WebP-fil, eller None, hvis filen ikke er hel."""
+    if len(data) < 20 or data[:4] != b'RIFF' or data[8:12] != b'WEBP':
+        return None
+    riff = struct.unpack('<I', data[4:8])[0]
+    if riff + 8 != len(data) or riff % 2:
+        return None
+    out, pos = [], 12
+    while pos < len(data):
+        if pos + 8 > len(data):
+            return None
+        typ, n = data[pos:pos + 4], struct.unpack('<I', data[pos + 4:pos + 8])[0]
+        if pos + 8 + n + (n & 1) > len(data):
+            return None
+        out.append((typ, pos + 8, n))
+        pos += 8 + n + (n & 1)
+    return out if pos == len(data) else None
+
+
+def _vp8_dims(data, start, n):
+    """Bredde og højde fra en VP8-blok (tabsgivende), eller None. Kræver et vist nøglebillede med hel første del."""
+    if n < 10:
+        return None
+    tag = int.from_bytes(data[start:start + 3], 'little')
+    key, version, show, first = not (tag & 1), (tag >> 1) & 7, (tag >> 4) & 1, tag >> 5
+    if not key or version > 3 or not show or data[start + 3:start + 6] != b'\x9d\x01\x2a' or 10 + first > n:
+        return None
+    w, h = struct.unpack('<HH', data[start + 6:start + 10])
+    w, h = w & 0x3FFF, h & 0x3FFF
+    return (w, h) if w and h else None
+
+
+def _vp8l_dims(data, start, n):
+    """Bredde og højde fra en VP8L-blok (tabsfri), eller None."""
+    if n < 6 or data[start] != 0x2F:
+        return None
+    bits = int.from_bytes(data[start + 1:start + 5], 'little')
+    if bits >> 29:   # versionsnummeret skal være 0
+        return None
+    return 1 + (bits & 0x3FFF), 1 + ((bits >> 14) & 0x3FFF)
 
 
 def _webp_info(data, fname):
-    """(bredde, højde, problemer). Animeret WebP afvises."""
-    bad = (0, 0, [('pakke', f'{fname} kan ikke læses som WebP-billede.')])
-    if len(data) < 30:
+    """(bredde, højde, problemer). Review AFL-309-2: RIFF-længden skal passe præcis, hver blok skal være hel, og der skal
+    være netop én billedblok (VP8 eller VP8L) med gyldigt hoved og mål. VP8X kræver billedblokken efter sig med samme mål;
+    ALPH kun ved VP8X og VP8. Animeret WebP (VP8X-flag, ANIM/ANMF) afvises."""
+    bad = (0, 0, [('pakke', f'{fname} kan ikke læses som WebP-billede (filen er ufuldstændig eller ødelagt).')])
+    chunks = _webp_chunks(data)
+    if not chunks:
         return bad
-    chunk = data[12:16]
-    try:
-        if chunk == b'VP8 ':
-            if data[23:26] != b'\x9d\x01\x2a':
-                return bad
-            w, h = struct.unpack('<HH', data[26:30])
-            return w & 0x3FFF, h & 0x3FFF, []
-        if chunk == b'VP8L':
-            if data[20] != 0x2F:
-                return bad
-            b0, b1, b2, b3 = data[21:25]
-            w = 1 + (((b1 & 0x3F) << 8) | b0)
-            h = 1 + (((b3 & 0x0F) << 10) | (b2 << 2) | ((b1 & 0xC0) >> 6))
-            return w, h, []
-        if chunk == b'VP8X':
-            flags = data[20]
-            w = 1 + int.from_bytes(data[24:27], 'little')
-            h = 1 + int.from_bytes(data[27:30], 'little')
-            if flags & 0x02:
-                return w, h, [('kode', f'{fname} er et animeret billede. Temaer må ikke bevæge sig.')]
-            return w, h, []
-    except (IndexError, struct.error):
+    types = [c[0] for c in chunks]
+    if b'ANIM' in types or b'ANMF' in types:
+        return 0, 0, [('kode', f'{fname} er et animeret billede. Temaer må ikke bevæge sig.')]
+    images = [c for c in chunks if c[0] in (b'VP8 ', b'VP8L')]
+    if len(images) != 1:
         return bad
-    return bad
+    typ, start, n = images[0]
+    dims = (_vp8_dims if typ == b'VP8 ' else _vp8l_dims)(data, start, n)
+    if not dims:
+        return bad
+    if types[0] == b'VP8X':
+        _, xs, xn = chunks[0]
+        if xn < 10:
+            return bad
+        flags = data[xs]
+        if flags & 0x02:
+            return 0, 0, [('kode', f'{fname} er et animeret billede. Temaer må ikke bevæge sig.')]
+        canvas = (1 + int.from_bytes(data[xs + 4:xs + 7], 'little'), 1 + int.from_bytes(data[xs + 7:xs + 10], 'little'))
+        if canvas != dims or b'VP8X' in types[1:]:
+            return bad
+        if b'ALPH' in types and (typ != b'VP8 ' or types.index(b'ALPH') > types.index(typ)):
+            return bad
+    elif len(chunks) != 1:
+        return bad   # uden VP8X består en enkel WebP af netop billedblokken
+    return dims[0], dims[1], []
 
 
 def _check_value(v, fname, where):
+    """Review AFL-309-2: hvert "url(" skal være en hel, intern henvisning url(#id) – også et url( uden slutparentes
+    (CSS læser det alligevel som en adresse) eller med en relativ/protokolrelativ adresse afvises."""
     probs = []
     if _BAD_VALUE.search(v):
         probs.append(('net', f'{fname}: {where} henviser til noget uden for billedet (fx en internetadresse eller data:).'))
-    for ref in _URL.findall(v):
-        ref = ref.strip().strip('\'"')
-        if not ref.startswith('#'):
-            probs.append(('net', f'{fname}: {where} henviser uden for billedet ({ref[:40]}).'))
+    for m in re.finditer(r'url\(', v, re.I):
+        ok = _URL_LOCAL.match(v, m.start())
+        if not ok:
+            ref = v[m.end():m.end() + 40]
+            probs.append(('net', f'{fname}: {where} henviser uden for billedet eller er ufuldstændig (url({ref}).'))
     return probs
 
 
@@ -418,7 +527,7 @@ def _svg_info(data, fname):
                 probs.append(key)
                 seen.add(key)
             for an, av in el.attrib.items():   # også et afvist element kan pege på internettet – det skal stå i kontrollen
-                if _local(an)[1] == 'href' and not av.strip().startswith('#'):
+                if _local(an)[1] == 'href' and not _HREF_LOCAL.match(av):
                     probs.append(('net', f'{fname}: henvisningen {av[:40]!r} peger uden for billedet.'))
                 else:
                     probs.extend(_check_value(av, fname, f'attributten {_local(an)[1]}'))
@@ -434,7 +543,7 @@ def _svg_info(data, fname):
                 probs.append(('kode', f'{fname}: attributten {aname} (programkode) er ikke tilladt.'))
                 continue
             if ans == XLINK_NS and aname == 'href' or ans == '' and aname == 'href':
-                if not av.strip().startswith('#') or name != 'use' and name not in ('linearGradient', 'radialGradient'):
+                if not _HREF_LOCAL.match(av) or name != 'use' and name not in ('linearGradient', 'radialGradient'):
                     probs.append(('net', f'{fname}: henvisningen {av[:40]!r} peger uden for billedet.'))
                 continue
             if ans == XML_NS and aname == 'space':

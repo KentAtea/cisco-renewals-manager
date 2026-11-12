@@ -120,12 +120,52 @@ _, p = T.check_package(D.pack(files={'hue.png': D.png(15, 11)}))
 check(has(p, 'maal', 'px'), 'PNG mindre end målet afvises')
 _, p = T.check_package(D.pack(files={'hue.png': D.png(30, 22, animated=True)}))
 check(has(p, 'kode', 'animeret'), 'Animeret PNG afvises (ingen bevægelse)')
-_, p = T.check_package(D.pack(files={'hue.webp': D.webp_vp8l(60, 44)}))
-check(p == [], 'WebP (VP8L) 60 × 44 godkendes')
-_, p = T.check_package(D.pack(files={'figur.webp': D.webp_vp8x(140, 124)}))
-check(p == [], 'WebP (VP8X) 140 × 124 godkendes')
+# Review AFL-309-2: kun hele, gyldige billeder godkendes – rigtige WebP-filer (lavet med Pillow) som positive tests
+for nm, data, fn in (('tabsfri (VP8L)', D.WEBP_LOSSLESS_60x44, 'hue.webp'), ('tabsgivende (VP8)', D.WEBP_LOSSY_60x44, 'hue.webp'),
+                     ('VP8X med gennemsigtighed (ALPH)', D.WEBP_ALPHA_140x124, 'figur.webp')):
+    _, p = T.check_package(D.pack(files={fn: data}))
+    check(p == [], f'Gyldig WebP {nm} godkendes ({p})')
+_, p = T.check_package(D.pack(files={'hue.webp': D.WEBP_ANIM_60x44}))
+check(has(p, 'kode', 'animeret'), 'Animeret WebP (ANIM/ANMF) afvises')
 _, p = T.check_package(D.pack(files={'figur.webp': D.webp_vp8x(140, 124, animated=True)}))
-check(has(p, 'kode', 'animeret'), 'Animeret WebP afvises')
+check(has(p, 'kode', 'animeret') or has(p, 'pakke', 'WebP'), 'VP8X med animationsflag afvises')
+_, p = T.check_package(D.pack(files={'hue.webp': D.webp_vp8x(30, 22)}))
+check(has(p, 'pakke', 'WebP'), 'WebP med kun et VP8X-hoved (ingen billedblok) afvises')
+_, p = T.check_package(D.pack(files={'hue.webp': D.webp_vp8l(60, 44)}))
+check(has(p, 'pakke', 'WebP'), 'WebP med en for kort VP8L-blok afvises')
+for nm, data in (('afkortet', D.WEBP_LOSSY_60x44[:-10]), ('forkert RIFF-længde', D.WEBP_LOSSY_60x44[:4] + (999).to_bytes(4, 'little') + D.WEBP_LOSSY_60x44[8:]),
+                 ('ekstra data efter filen', D.WEBP_LOSSY_60x44 + b'xx'), ('ødelagt startkode', D.WEBP_LOSSY_60x44[:23] + b'\x00' + D.WEBP_LOSSY_60x44[24:]),
+                 ('VP8X-mål passer ikke til billedet', D.WEBP_ALPHA_140x124[:24] + (99).to_bytes(3, 'little') + D.WEBP_ALPHA_140x124[27:])):
+    _, p = T.check_package(D.pack(files={'figur.webp' if 'VP8X' in nm else 'hue.webp': data}))
+    check(has(p, 'pakke', 'WebP'), f'WebP {nm} afvises')
+import struct, zlib   # noqa: E402
+ihdr = struct.pack('>IIBBBBB', 30, 22, 8, 6, 0, 0, 0)
+good_idat = zlib.compress(b''.join(b'\x00' + b'\x00' * 120 for _ in range(22)))
+for nm, data in (('afkortet efter IHDR (33 bytes)', D.png(30, 22)[:33]), ('afkortet midt i billeddata', D.png(30, 22)[:-20]),
+                 ('uden IEND', D.png_chunks([(b'IHDR', ihdr), (b'IDAT', good_idat)])),
+                 ('uden billeddata', D.png_chunks([(b'IHDR', ihdr), (b'IEND', b'')])),
+                 ('med forkert kontrolsum', D.png(30, 22)[:-5] + b'\x00\x00\x00\x00\x00'),
+                 ('med data efter IEND', D.png(30, 22) + b'x'),
+                 ('billeddata passer ikke til målene', D.png_chunks([(b'IHDR', ihdr), (b'IDAT', zlib.compress(b'\x00' * 10)), (b'IEND', b'')])),
+                 ('ødelagte billeddata', D.png_chunks([(b'IHDR', ihdr), (b'IDAT', b'ikke zlib'), (b'IEND', b'')])),
+                 ('palet uden PLTE', D.png_chunks([(b'IHDR', struct.pack('>IIBBBBB', 30, 22, 8, 3, 0, 0, 0)),
+                                                    (b'IDAT', zlib.compress(b''.join(b'\x00' + b'\x00' * 30 for _ in range(22)))), (b'IEND', b'')])),
+                 ('ugyldig farvetype', D.png_chunks([(b'IHDR', struct.pack('>IIBBBBB', 30, 22, 8, 5, 0, 0, 0)), (b'IDAT', good_idat), (b'IEND', b'')]))):
+    _, p = T.check_package(D.pack(files={'hue.png': data}))
+    check(has(p, 'pakke', 'PNG'), f'PNG {nm} afvises ({p[:1]})')
+_, p = T.check_package(D.pack(files={'hue.png': D.png_chunks([(b'IHDR', ihdr), (b'IDAT', good_idat[:20]), (b'IDAT', good_idat[20:]), (b'IEND', b'')])}))
+check(p == [], 'PNG med billeddata delt i flere IDAT-blokke godkendes')
+pal = D.png_chunks([(b'IHDR', struct.pack('>IIBBBBB', 30, 22, 8, 3, 0, 0, 0)), (b'PLTE', b'\x33\xa1\x33'),
+                    (b'IDAT', zlib.compress(b''.join(b'\x00' + b'\x00' * 30 for _ in range(22)))), (b'IEND', b'')])
+_, p = T.check_package(D.pack(files={'hue.png': pal}))
+check(p == [], 'PNG med palet godkendes')
+try:   # uafhængig kontrol: alt, der godkendes, kan også afkodes af et billedbibliotek (kun hvis Pillow findes)
+    from PIL import Image
+    for data in (D.png(30, 22), D.png(60, 44), pal, D.WEBP_LOSSLESS_60x44, D.WEBP_LOSSY_60x44, D.WEBP_ALPHA_140x124):
+        Image.open(io.BytesIO(data)).load()
+    check(True, 'De godkendte PNG/WebP-testbilleder kan afkodes med Pillow')
+except ImportError:
+    print('  (Pillow findes ikke – den uafhængige afkodning springes over)')
 pk, p = T.check_package(D.pack(files={'hue.png': D.png(30, 22)}))
 check(pk['raster'] == ['hue.png'], 'PNG/WebP registreres til den grå linje om tekst i billeder (T4)')
 # SVG-hvidlisten (T3)
@@ -147,6 +187,19 @@ check(svgprob('<defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/>
 check(has(svgprob('<rect width="1" height="1" fill="url(https://example.com/x)"/>'), 'net'), 'url(https://…) afvises')
 check(has(svgprob('<rect width="1" height="1" style="fill:url(data:image/png;base64,AA)"/>'), 'net'), 'data: i style afvises')
 check(has(svgprob('<rect width="1" height="1" style="behavior:x"/>'), 'kode', 'style-egenskaben'), 'Ukendt style-egenskab afvises')
+# Review AFL-309-2: url( uden slutparentes læses af CSS som en adresse – afvises, både i style og i præsentationsattributter
+for val in ('url(//example.com/a.svg#x', 'url(a.svg#x', "url('//example.com/a.svg#x'", 'url("a.svg#x"', 'url(#g', 'url(#g) url(x.svg',
+            'url( //example.com/x )', 'URL(a.svg)'):
+    q = "'" if '"' in val else '"'   # XML-attributten skal stå i det citationstegn, værdien ikke bruger
+    check(has(svgprob(f'<rect width="1" height="1" style={q}fill:{val}{q}/>'), 'net'), f'style="fill:{val}" afvises (net)')
+    check(has(svgprob(f'<rect width="1" height="1" fill={q}{val}{q}/>'), 'net'), f'fill="{val}" afvises (net)')
+check(has(svgprob(raw=b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 62"><rect width="1" height="1" style="fill:url(//example.com/a.svg#x"/></svg>'), 'net'),
+      'Reviewerens eksempel (style="fill:url(//example.com/a.svg#x") afvises')
+for val in ('url(#g)', "url('#g')", 'url( "#g" )'):
+    q = "'" if '"' in val else '"'
+    check(svgprob(f'<defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs><rect width="1" height="1" style={q}fill:{val}{q}/>') == [],
+          f'Intern henvisning {val} godkendes')
+check(has(svgprob('<defs><g id="a"/></defs><use href="#a b"/>'), 'net'), 'href med mere end en intern henvisning afvises')
 check(has(svgprob(raw=b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 62"/>'), 'kode', 'DOCTYPE'),
       'SVG med DOCTYPE/ENTITY afvises (før læsning)')
 check(has(svgprob(raw=b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 62"><![CDATA[x]]></svg>'), 'kode'), 'SVG med CDATA afvises')

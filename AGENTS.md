@@ -1455,7 +1455,7 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   sha256 + `temaer.rev` → 409) og de medfølgende temaer i `assets/temaer/<mappe>/` (zippes i hukommelsen og får præcis samme kontrol; et
   medfølgende tema med fejl bruges ikke). Værn: højst 10 filer, 1 MB pr. billede og 5 MB udpakket (`_read_member` læser højst grænsen + 1),
   filtype efter indhold og endelse skal passe, SVG efter hvidlisten (`SVG_ELEMENTS`, `SVG_ATTRS`, `PRESENTATION`) – afvises, rettes aldrig;
-  animerede PNG/WebP afvises; tekst i PNG/WebP kan ikke kontrolleres (`RASTER_TEXT_NOTE`). Det gældende tema pr. navn = højeste version af
+  animerede PNG/WebP afvises; review AFL-309-2: PNG kontrolleres blok for blok (længder, kontrolsummer, IHDR/PLTE/IDAT/IEND, intet efter IEND, billeddata pakkes ud til præcis IHDR's størrelse) og WebP på RIFF-længde, hele blokke og netop én gyldig VP8/VP8L-blok (VP8X med samme mål); hvert `url(` i SVG skal være en hel `url(#id)` (`_URL_LOCAL`), `href` kun `#id` (`_HREF_LOCAL`); tekst i PNG/WebP kan ikke kontrolleres (`RASTER_TEXT_NOTE`). Det gældende tema pr. navn = højeste version af
   medfølgende og uploadede (ikke fjernede) (`temaer.themes`). Indstillinger er nye rækker i `theme_settings` (den nyeste gælder); uden række
   gælder pakkens foreslåede periode, Automatisk FRA og alle pladser – et nyt uploadet tema får Automatisk, hvis forslaget ikke overlapper
   (tillæg 1 B). Perioder: dag-måned uden år, over nytår, `'påske'` = palmesøndag – 2. påskedag (`temaer.easter`), 29-02 kan ikke vælges;

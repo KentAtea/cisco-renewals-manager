@@ -27,7 +27,8 @@ Alle billeder er valgfri, men der skal være mindst ét. Filnavnet afgør, hvor 
 
 - Endelsen er `.svg`, `.png` eller `.webp`, fx `figur.svg`. Indholdet skal passe til endelsen.
 - **SVG** (anbefales): `viewBox` skal have samme forhold mellem bredde og højde som målet (højst 2 % forskel).
-- **PNG/WebP**: samme forhold og mellem 1 og 4 gange målet (fx 60 × 44 til huen). Billedet må ikke være animeret.
+- **PNG/WebP**: samme forhold og mellem 1 og 4 gange målet (fx 60 × 44 til huen). Billedet må ikke være animeret og skal
+  være en hel, ubeskadiget fil gemt direkte fra tegneprogrammet (en afkortet eller ødelagt fil bliver afvist).
 - Ingen bevægelse og **ingen tekst** i billederne. Al tekst står i beskrivelsen.
 - Billederne må have egne farver inde i tegningen, men intet, der ligner et statusmærke.
 - Egne, generiske tegninger – ingen kendte figurer, maskotter eller mærker.
@@ -41,7 +42,8 @@ En SVG bliver afvist (ikke rettet), hvis den indeholder noget af dette:
 - `script`, `foreignObject`, `style`-elementer, `image`, links (`a`).
 - Tekst: `text`, `tspan` eller `textPath`.
 - Attributter, der starter med `on` (fx `onload`).
-- Henvisninger, der ikke peger inde i filen. Kun `href="#…"` og `url(#…)` er tilladt.
+- Henvisninger, der ikke peger inde i filen. Kun `href="#…"` og en hel `url(#…)` er tilladt – også `url(` uden
+  slutparentes bliver afvist.
 - `data:`, internetadresser (`https://…`) eller `javascript:`.
 
 Tilladte elementer er kun tegneelementer: `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`,
