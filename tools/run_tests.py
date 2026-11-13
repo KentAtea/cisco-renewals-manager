@@ -175,6 +175,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('quote_187_ui_test', [], (S, F, B)),          # #187: tilbudslisten – sortering, kolonnefiltre, Kolonner …, massehandlinger kun på viste linjer, 375 px – egen tom database
     ('minor_sku_200_ui_test', [], (S, F, B)),      # #200: minor-linjer uden Service SKU i CCW-R-forhåndsvisningen, sikkerhedskopi før sletning, 375 px – egen tom database
     ('dnr_258_ui_test', [], (S, F, B)),            # #258: mærkerne Under EA / Fornyes via subscription, søgebesked, Kategori, Vis aftalen (med/uden adgang), Find enhed, 375 px – egen tom database
+    ('takeover_261_ui_test', [], (S, F, B)),       # #261 PR B: Kategori Takeover-muligheder (antal, forklaring, tom tilstand), mærke, ansvarlig, #229-vinduet, kundekort, Find enhed, Datakontrol 1, 375 px – egen tom database
     ('cisco_booked_204_ui_test', [], (S, F, B)),   # #204: Booket (Cisco) – mærke, SIGNED-række under hovedlinjen, Fravalgt vinder, 375 px – egen tom database
     ('ny_kontrakt_257_ui_test', [], (S, F, B)),    # #257 del 1 PR B: Ny kontrakt i hjælpetekst og SIGNED-række (kontraktnr., aria-label), Fravalgt vinder, ↺ Tidligere for samme periode skjult, 375 px – egen tom database
     ('fornyelse_instans_257_ui_test', [], (S, F, B)),    # #257 del 2: Ny instans i hjælpetekst og Ciscos række (instansnr., aria-label), Fravalgt vinder, søgning på ny instans, ↺ Tidligere med instans, I PMC via, historikboks, rettigheder, 375 px – egen tom database
