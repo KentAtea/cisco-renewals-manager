@@ -1539,6 +1539,11 @@ def _hay(c):
             out[no].add(cid)
     except sqlite3.OperationalError:
         pass
+    try:   # #295 B1 (afsnit 8): hovedkontraktnumre på debitorens linjer
+        for no, hk in c.execute("SELECT DISTINCT deb_no,hk FROM renewal_rows WHERE src='cisco' AND COALESCE(deb_no,'')<>'' AND COALESCE(hk,'')<>''"):
+            out[no].add(hk)
+    except sqlite3.OperationalError:
+        pass
     for no, al in _aliases(c).items():
         for a in al:
             out[no].add(a['alias'])
@@ -1817,8 +1822,11 @@ def card_detail(db, key):
 
 
 def row_lines(db, no, limit=10):
-    """Linjerne på en debitorrække (＋ på kortet): højst `limit` + antal i alt. Uden Navision-data én liste (afsnit B er ikke
-    bygget). Kun læsning."""
+    """Linjerne på en debitorrække (＋ på kortet). #295 B1 (krav 13, designspec afsnit 3 og tillæg 1 afsnit 3): opdelt pr.
+    hovedkontrakt med den nyeste åbne kontrakt øverst, derefter efter startdato; "Ingen hovedkontrakt" sidst. Højst `limit` linjer
+    pr. gruppe + antal i alt (= "Vis alle n i Fornyelsesoverblikket"). Uden hovedkontrakter (ingen Navision-data) én gruppe uden
+    nummer (`main` = False) som før. Kun læsning."""
+    import hovedkontrakt
     import pmc
     import renewal
     import statuses
@@ -1832,22 +1840,51 @@ def row_lines(db, no, limit=10):
         c.row_factory = sqlite3.Row
         try:
             rs = c.execute("SELECT ident,rid,customer,customer_id,category,product,serial,instance,end_iso,customer_status,owner,owner_src,nav,pmc_id,"
-                           "cisco_next,deb_no FROM renewal_rows WHERE src='cisco' AND minor=0 AND deb_no IN (SELECT value FROM json_each(?)) "
-                           "ORDER BY end_iso,rid", (json.dumps(nos),)).fetchall()
+                           "cisco_next,deb_no,COALESCE(hk,'') AS hk,qs_id FROM renewal_rows WHERE src='cisco' AND minor=0 "
+                           "AND deb_no IN (SELECT value FROM json_each(?)) ORDER BY end_iso,rid", (json.dumps(nos),)).fetchall()
+            work = {r[0] for r in c.execute(f"SELECT rid FROM renewal_rows WHERE {renewal.work_where()} AND minor=0 "
+                                            f"AND deb_no IN (SELECT value FROM json_each(?))", (json.dumps(nos),))}
         except sqlite3.OperationalError:
-            rs = []
+            rs, work = [], set()
         c.row_factory = None
-        offers = renewal._offers(c, [r['pmc_id'] for r in rs[:limit]])
+        info = hovedkontrakt.contracts(c)
+        exp = hovedkontrakt.line_values(c) if any(r['hk'] for r in rs) else {}
+        offers = renewal._offers(c, [r['pmc_id'] for r in rs])
         links = pmc.quote_links_c(c) if rs else None
-        out = []
-        for r in rs[:limit]:
-            cat, derived, _, _ = renewal.classify_row(dict(r), offers, links)
-            out.append({'rid': r['rid'], 'customer': r['customer'], 'customer_id': r['customer_id'], 'category': r['category'], 'product': r['product'],
-                        'serial': r['serial'], 'instance': r['instance'], 'end_iso': r['end_iso'], 'status': r['customer_status'] or derived or '',
-                        'category_label': statuses.LABELS.get(cat, ''), 'owner': r['owner'] or '', 'owner_src': r['owner_src'] or '', 'debitor': r['deb_no']})
+        bygroup = collections.OrderedDict()
+        for r in rs:
+            bygroup.setdefault(r['hk'], []).append(r)
+        main = any(k for k in bygroup)
+        newest = hovedkontrakt.newest([k for k in bygroup if k], info)
+        keys = [k for k in hovedkontrakt.order([k for k in bygroup if k], info)]
+        if newest:
+            keys = [newest] + [k for k in keys if k != newest]
+        if '' in bygroup:
+            keys.append('')
+        groups = []
+        for k in keys:
+            g = bygroup[k]
+            items, n_open = [], 0
+            for r in g:
+                cat, derived, _, _ = renewal.classify_row(dict(r), offers, links)
+                if r['rid'] in work and cat in (statuses.NONE, statuses.IN_PROGRESS):
+                    n_open += 1
+                if len(items) < limit:
+                    items.append({'rid': r['rid'], 'customer': r['customer'], 'customer_id': r['customer_id'], 'category': r['category'],
+                                  'product': r['product'], 'serial': r['serial'], 'instance': r['instance'], 'end_iso': r['end_iso'],
+                                  'status': r['customer_status'] or derived or '', 'category_label': statuses.LABELS.get(cat, ''),
+                                  'owner': r['owner'] or '', 'owner_src': r['owner_src'] or '', 'debitor': r['deb_no'],
+                                  'main_expiry': (exp.get(r['qs_id']) or ('', ''))[1] if k else ''})
+            d = info.get(k) or {}
+            groups.append({'no': k, 'start': d.get('start', ''), 'status': d.get('status', ''), 'open_contract': bool(d.get('open')),
+                           'billto': d.get('billto', ''), 'newest': bool(k) and k == newest, 'conflict': hovedkontrakt.conflict_text(d),
+                           'total': len(g), 'open': n_open, 'lines': items})
+        flat = [x for g in groups for x in g['lines']][:limit]
         # #295 A3: værdierne i Fornyelsesoverblikkets kolonne Debitor (renewal_rows.deb_label – samme navneopslag) til "Vis alle n i Fornyelsesoverblikket"
         labels = [f"{n} {st.name(n)}".strip() for n in nos]
-        return {'row': h, 'nos': nos, 'labels': labels, 'total': len(rs), 'lines': out, 'customers': sorted({r['customer'] for r in rs if r['customer']})}
+        return {'row': h, 'nos': nos, 'labels': labels, 'total': len(rs), 'lines': flat, 'main': main, 'groups': groups,
+                'n_contracts': sum(1 for k in bygroup if k), 'newest': newest,
+                'customers': sorted({r['customer'] for r in rs if r['customer']})}
 
 
 # Review AFL-300-3 (P2): kortets faner (Service · Licenser · Subscriptions) må ikke kunne afgrænses fra URL'en. Når kortet hentes
