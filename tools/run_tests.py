@@ -92,6 +92,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('qs_185_test', [], ()),   # #185 (v1.44.0): QS-feltet Debitor Nummer gemmes som særskilt kildefelt (ikke match)   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
     ('qs_214_test', [], ()),   # #214 (v1.46.0): QS-listen – matchtilstand, Debitor Nummer som tekst, filtre, sortering, intet skrives
     ('qs_214_speed_test', [], ()),   # #214: QS-listens hastighed (50.000 opdigtede QS-linjer, egen database)
+    ('takeover_261_test', [], ()),   # #261 (v1.61.0): takeover-muligheder tæller ikke; deres maskerede kunde-ID/GU bruges aldrig (ansvarlig, kontoplacering, #229-kontoregler, E4, kundeportal)
     ('dnr_258_test', [], ()),   # #258 (v1.55.3): Do Not Renew – EA-migrerede, SBP og L0SPT med Related Subscription ID tæller ikke; samme tal overalt
     ('cisco_booked_204_test', [], ()),   # #204 (v1.45.0): Booket (Cisco) – SIGNED-række for næste periode, Fravalgt vinder, periodeskift
     ('firmaklik_213_test', [], ()),   # #213 (v1.46.0): firmaklik – tidligere perioder følger kolonnefilteret Kunde, målingerne gør ikke; sidens opbygning

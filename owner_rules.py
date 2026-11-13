@@ -21,6 +21,7 @@ import json
 import sqlite3
 
 import activity
+import recon
 
 SRC = 'Sat manuelt'          # kildeteksten ved ansvarlig (designspec afsnit 6)
 SCOPES = ('koncern', 'debitor', 'account')   # #295 (E3); 'card' findes kun som ophørt historik
@@ -34,6 +35,11 @@ class Conflict(Exception):
         super().__init__(msg)
         self.data = data or {}
 
+
+# #261: en takeover-rækkes maskerede kunde-ID bruges aldrig til en kontoregel (recon.TAKEOVER_RULE). En gemt regel på en konto,
+# der kun står på takeover-rækker, er uden virkning; den vises som det og kan fjernes ("Brug automatisk"). Intet slettes.
+TAKEOVER_TEXT = ('Linjen er en takeover-mulighed. Cisco skjuler kundens nummer på den, så ansvarlig kan ikke sættes for '
+                 'Cisco-kontoen – kun for linjens debitor, når den har en.')
 
 STALE_MSG = 'Nogen har ændret ansvarlig for kunden, mens du havde vinduet åbent. Se den nye forhåndsvisning, og gem igen.'
 
@@ -72,7 +78,9 @@ def effective_for(r, rs):
     k = r.get('card_key')
     if k and k in rs['koncern']:
         return rs['koncern'][k]
-    cid = str(r.get('customer_id') or '')
+    if r.get('rule') == recon.TAKEOVER_RULE:
+        return None   # #261: en kontoregel gælder aldrig en takeover-række
+    cid = str((r.get('acc_id') if r.get('acc_id') is not None else r.get('customer_id')) or '')
     if cid and cid in rs['account']:
         return rs['account'][cid]
     return None
@@ -100,16 +108,16 @@ def apply_table(c):
     debs = sorted({n for n in st.reg if st.head(n) in rs['debitor']} | set(rs['debitor']))
     try:
         rows = c.execute(
-            "SELECT rid,COALESCE(card_key,''),customer_id,COALESCE(deb_no,''),owner,owner_src,COALESCE(owner_base,owner),COALESCE(owner_base_src,owner_src),"
-            "COALESCE(owner_auto,''),COALESCE(owner_auto_src,'') FROM renewal_rows WHERE src='cisco' AND (owner_src=? OR owner_base_src=? OR "
-            "card_key IN (SELECT value FROM json_each(?)) OR deb_no IN (SELECT value FROM json_each(?)) OR customer_id IN (SELECT value FROM json_each(?)))",
+            "SELECT rid,COALESCE(card_key,''),COALESCE(acc_id,''),COALESCE(deb_no,''),owner,owner_src,COALESCE(owner_base,owner),COALESCE(owner_base_src,owner_src),"
+            "COALESCE(owner_auto,''),COALESCE(owner_auto_src,''),COALESCE(rule,'') FROM renewal_rows WHERE src='cisco' AND (owner_src=? OR owner_base_src=? OR "
+            "card_key IN (SELECT value FROM json_each(?)) OR deb_no IN (SELECT value FROM json_each(?)) OR acc_id IN (SELECT value FROM json_each(?)))",
             (SRC, SRC, json.dumps(sorted(rs['koncern'])), json.dumps(debs), json.dumps(sorted(rs['account'])))).fetchall()
     except sqlite3.OperationalError:
         return 0
     canon = renewal._employees(c)
     changed = []
-    for rid, ck, cid, no, owner, src, base, base_src, auto, auto_src in rows:
-        rule = effective_for({'deb_no': no, 'deb_row': st.head(no) if no else '', 'card_key': ck, 'customer_id': cid}, rs)
+    for rid, ck, cid, no, owner, src, base, base_src, auto, auto_src, rl in rows:
+        rule = effective_for({'deb_no': no, 'deb_row': st.head(no) if no else '', 'card_key': ck, 'acc_id': cid, 'rule': rl}, rs)
         if not rule and base_src != SRC and src != SRC:
             continue
         want = (canon(rule['owner']), SRC) if rule else (auto or '', auto_src or '')
@@ -153,18 +161,20 @@ def target(c, db, d):
             rid = int(rid)
         except (TypeError, ValueError):
             raise ValueError('Ugyldig linje')
-        row = c.execute("SELECT customer_id,customer,COALESCE(card_key,''),COALESCE(deb_no,'') FROM renewal_rows WHERE src='cisco' AND rid=?", (rid,)).fetchone()
+        row = c.execute("SELECT customer_id,customer,COALESCE(card_key,''),COALESCE(deb_no,''),COALESCE(rule,'') FROM renewal_rows WHERE src='cisco' AND rid=?",
+                        (rid,)).fetchone()
         if not row:
             raise ValueError('Linjen findes ikke længere i Fornyelsesoverblikket. Opdatér listen.')
     else:
         cid = str(d.get('customer_id') or '').strip()
         if not cid:
             raise ValueError('Linjen har ingen Cisco-konto. Ansvarlig kan kun rettes for linjer fra Ciscos data.')
-        row = c.execute("SELECT customer_id,customer,COALESCE(card_key,''),COALESCE(deb_no,'') FROM renewal_rows WHERE src='cisco' AND customer_id=? "
-                        "ORDER BY COALESCE(card_key,'')='' ,rid LIMIT 1", (cid,)).fetchone()
+        # #261: en takeover-række vælges kun, når kontoen ikke står på andre linjer (så afvises den nedenfor)
+        row = c.execute("SELECT customer_id,customer,COALESCE(card_key,''),COALESCE(deb_no,''),COALESCE(rule,'') FROM renewal_rows WHERE src='cisco' "
+                        "AND customer_id=? ORDER BY COALESCE(rule,'')='takeover',COALESCE(card_key,'')='' ,rid LIMIT 1", (cid,)).fetchone()
         if not row:
             raise ValueError('Cisco-kontoen findes ikke i Fornyelsesoverblikket.')
-    cid, cust, kon, no = row[0] or '', row[1] or '', row[2], row[3]
+    cid, cust, kon, no, rl = row[0] or '', row[1] or '', row[2], row[3], row[4]
     st = kundekort.load(c)
     scope = str(d.get('scope') or ('koncern' if kon else 'account'))
     if scope not in SCOPES:
@@ -172,6 +182,13 @@ def target(c, db, d):
     if not kon or scope == 'account':
         if not cid:
             raise ValueError('Linjen har ingen Cisco-konto.')
+        if rl == recon.TAKEOVER_RULE:
+            # #261: Cisco-konto tilbydes aldrig for en takeover-linje. Kun en gemt regel på en konto, der KUN står på takeover-rækker
+            # (uden virkning), kan åbnes – og kun for at fjerne den ("Brug automatisk").
+            if not (cid in rules(c)['account'] and _takeover_only(c, cid)):
+                raise ValueError(TAKEOVER_TEXT)
+            return {'scope': 'account', 'key': cid, 'name': cust, 'unsure': True, 'koncern': '', 'debitors': [], 'customer_id': cid,
+                    'takeover_only': True}
         return {'scope': 'account', 'key': cid, 'name': cust, 'unsure': True, 'koncern': '', 'debitors': [], 'customer_id': cid}
     debs = [{'no': n, 'name': st.name(n), 'row': st.head(n)} for n in st.members().get(kon, [kon])]
     line_row = st.head(no) if no and st.known(no) else ''   # #295 A2: linjens debitorrække ("Kun debitor <nr>" i vinduet)
@@ -187,15 +204,28 @@ def target(c, db, d):
 
 
 _RCOLS = ('rid', 'ident', 'customer', 'customer_id', 'card_key', 'deb_no', 'category', 'product', 'serial', 'instance', 'end_iso', 'minor',
-          'owner', 'owner_src', 'owner_auto', 'owner_auto_src')
+          'owner', 'owner_src', 'owner_auto', 'owner_auto_src', 'rule', 'acc_id')
+
+
+def _takeover_only(c, cid):
+    import kundekort
+    return bool(kundekort.takeover_only(c, [cid]))
+
+
+def takeover_lines(c, cid):
+    """#261: antal takeover-linjer med Cisco-kontoen (de ændres aldrig af en kontoregel)."""
+    try:
+        return c.execute("SELECT COUNT(*) FROM renewal_rows WHERE src='cisco' AND customer_id=? AND rule=?", (cid, recon.TAKEOVER_RULE)).fetchone()[0]
+    except sqlite3.OperationalError:
+        return 0
 
 
 def _scope_rows(c, t):
     import kundekort
     sel = ("SELECT rid,ident,customer,customer_id,COALESCE(card_key,''),COALESCE(deb_no,''),category,product,serial,instance,end_iso,minor,owner,owner_src,"
-           "COALESCE(owner_auto,''),COALESCE(owner_auto_src,'') FROM renewal_rows WHERE src='cisco' AND ")
-    if t['scope'] == 'account':
-        rows = [dict(zip(_RCOLS, r)) for r in c.execute(sel + 'customer_id=? ORDER BY customer_id,end_iso,rid', (t['key'],))]
+           "COALESCE(owner_auto,''),COALESCE(owner_auto_src,''),COALESCE(rule,''),COALESCE(acc_id,'') FROM renewal_rows WHERE src='cisco' AND ")
+    if t['scope'] == 'account':   # #261: kun linjer, kontoreglen kan ramme (acc_id er tom for takeover-rækker)
+        rows = [dict(zip(_RCOLS, r)) for r in c.execute(sel + 'acc_id=? ORDER BY customer_id,end_iso,rid', (t['key'],))]
     else:
         rows = [dict(zip(_RCOLS, r)) for r in c.execute(sel + 'card_key=? ORDER BY customer_id,end_iso,rid', (t['koncern'],))]
     st = kundekort.load(c)
@@ -261,15 +291,29 @@ def plan(c, db, d):
     # højere regel har, vises i vinduet og fjernes med "Brug automatisk ansvarlig" – ellers ville linjerne stå "Sat manuelt"
     # uden en regel, man kan fjerne. Kontoens øvrige linjer regnes med i forhåndsvisningen.
     sub = []
+    dead = []   # #261: gemte kontoregler på konti, der kun står på takeover-rækker – uden virkning, men kan fjernes
     if t['scope'] != 'account':
         live = {effective_for(r, rs)['key'] for r in rows if (effective_for(r, rs) or {}).get('scope') == 'account'}
         sub = [rs['account'][k] for k in sorted(live)]
+        tk = sorted({r['customer_id'] for r in rows if r['rule'] == recon.TAKEOVER_RULE and r['customer_id'] in rs['account']} - live)
+        if tk:
+            import kundekort
+            only = kundekort.takeover_only(c, tk)
+            dead = [rs['account'][k] for k in tk if k in only]
+        # Review AFL-312-2 (P1): fjernes en kontoregel fra et koncern-/debitorområde, regnes kontoens øvrige linjer med, så
+        # forhåndsvisningens antal, linjeliste og kontrolnøgle dækker alt, gem ændrer (apply_table genberegner hele kontoen).
+        # Døde regler (kun takeover-rækker) har ingen linjer, den kan ramme (acc_id er tom for takeover-rækker).
         if sub and action == 'auto':
             have = {r['rid'] for r in rows}
             for a in sub:
                 extra = _scope_rows(c, {'scope': 'account', 'key': a['key'], 'koncern': ''})
                 rows += [r for r in extra if r['rid'] not in have]
                 have |= {r['rid'] for r in extra}
+    elif t.get('takeover_only'):
+        dead = [rule] if rule else []
+        rule = None
+        if action != 'auto':
+            raise ValueError(TAKEOVER_TEXT)
     employees = _employees(c)
     owner = str(d.get('owner') or '').strip()
     accounts = collections.OrderedDict()
@@ -290,7 +334,11 @@ def plan(c, db, d):
     out = {'scope': t['scope'], 'scope_label': SCOPE_LABELS[t['scope']], 'key': t['key'], 'name': t['name'], 'unsure': t['unsure'],
            'koncern': t['koncern'], 'koncern_name': t.get('koncern_name', ''), 'debitors': t['debitors'], 'line_row': t.get('line_row', ''),
            'rule': _rule_view(rule), 'rules_now': now_rules,
-           'account_rules': [{'account': r['key'], 'owner': r['owner'], 'set_by': r['set_by'], 'set_at': r['set_at'], 'active': True} for r in sub],
+           'account_rules': [{'account': r['key'], 'owner': r['owner'], 'set_by': r['set_by'], 'set_at': r['set_at'], 'active': True} for r in sub] +
+                            [{'account': r['key'], 'owner': r['owner'], 'set_by': r['set_by'], 'set_at': r['set_at'], 'active': False,
+                              'takeover_only': True} for r in dead],   # #261: "Gælder ikke – kun takeover-linjer"
+           'takeover_same': takeover_lines(c, t['key']) if t['scope'] == 'account' else 0,   # #261: "N takeover-linjer … ændres ikke"
+           'takeover_only': bool(t.get('takeover_only')),
            'employees': employees, 'total': len(rows), 'now': _count([(r['owner'] or '', r['owner_src']) for r in rows]),
            'action': action, 'owner': owner}
     after = None
@@ -299,9 +347,9 @@ def plan(c, db, d):
             raise ValueError('Vælg en medarbejder fra listen.')
         after = _after(c, rows, _with(rs, t['scope'], t['key'], owner))
     elif action == 'auto':
-        if not rule and not sub:
+        if not rule and not sub and not dead:
             raise ValueError('Der er ingen fast ansvarlig for det valgte område.')
-        after = _after(c, rows, _without(rs, {x['id'] for x in ([rule] if rule else []) + sub}))
+        after = _after(c, rows, _without(rs, {x['id'] for x in ([rule] if rule else []) + sub + dead}))
     if after is not None:
         change = [r for r, a in zip(rows, after) if (r['owner'] or '') != a[0] or (action == 'auto' and (r['owner_src'] or '') != a[1])]
         for r, a in zip(rows, after):
@@ -323,8 +371,8 @@ def plan(c, db, d):
                         'after': _count([(o, '') for o, k in a.get('after', {}).items() for _ in range(k)]) if after is not None else None}
                        for a in accounts.values()]
     out['n_accounts'] = len(accounts)
-    out['key_check'] = _key(t, ([rule] if rule else []) + sub, rows, action, owner)
-    out['_rule_ids'] = ([rule['id']] if rule else []) + ([x['id'] for x in sub] if action == 'auto' else [])
+    out['key_check'] = _key(t, ([rule] if rule else []) + sub + dead, rows, action, owner)
+    out['_rule_ids'] = ([rule['id']] if rule else []) + ([x['id'] for x in sub + dead] if action == 'auto' else [])
     return out
 
 
