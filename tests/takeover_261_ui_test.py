@@ -3,7 +3,8 @@ afsnit 11 punkt 3). Kategori "Takeover-muligheder" med antal = listen og forklar
 mærket "Takeover-mulighed" + "Cisco: Potential Takeover", grå række og "Tæller ikke med i tallene", søgning med en almindelig og en
 takeover-linje (beskeden fra #258), Ansvarlig "Ingen ansvarlig · Ikke via Cisco-kontoen (takeover)" uden knap, #229-vinduet
 ("N takeover-linjer med samme Cisco-konto ændres ikke" og "Gælder ikke – kun takeover-linjer" på en gemt kontoregel), kundekortets
-placering og bundlinjen i Uden debitor, "Vis takeover-muligheder" i "Sådan regnes tallene" (tastatur og fokus), Find enhed,
+placering og bundlinjen i Uden debitor, kundeportalen (en gemt tildeling på det maskerede ID = "I bero – kontoen findes kun på
+takeover-linjer hos Cisco", og "Vis som kunde" viser ingen takeover-linjer – review AFL-317-2), "Vis takeover-muligheder" i "Sådan regnes tallene" (tastatur og fokus), Find enhed,
 Datakontrol 1's nye forklaring, tastatur/oplæsning og 375 px.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE ALFA/GAMMA/DELTA A/S, konto 2611/2612 og maskeret 900000023; Anna = administrator).
@@ -43,8 +44,8 @@ MASK = '900000023'
 HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_ccwr_services.xlsx', read_only=True).active.iter_rows(values_only=True)
                        if r and 'Product /Offer Name' in r) if h]
 A = {'End Customer ID': '2611', 'End Customer Name': 'TESTKUNDE ALFA A/S'}
-G = {'End Customer ID': '2612', 'End Customer Name': 'TESTKUNDE GAMMA A/S'}
-M = {'End Customer ID': MASK, 'End Customer Name': 'TESTKUNDE DELTA A/S'}
+G = {'End Customer ID': '2612', 'End Customer Name': 'TESTKUNDE GAMMA A/S', 'End Customer GU': 'GU2612', 'End Customer GU Name': 'TESTKUNDE GAMMA'}
+M = {'End Customer ID': MASK, 'End Customer Name': 'TESTKUNDE DELTA A/S', 'End Customer GU': 'GU2612', 'End Customer GU Name': 'TESTKUNDE GAMMA'}   # samme GU – takeover-rækken indgår alligevel aldrig
 TK = {'Potential Takeover': 'Yes', 'Subscription ID/Contract Number': '', 'Status': ''}
 
 
@@ -206,6 +207,31 @@ with sync_playwright() as p:
     ft = pg.inner_text('.kk-foot')
     check('Takeover-linjer er ikke med – Cisco-konti, der kun findes på takeover-linjer, kan ikke placeres.' in ft and MASK not in pg.inner_text('#kcDetail'),
           f'Uden debitor: bundlinjen og ingen maskeret konto ({ft})')
+
+    print('8b) Kundeportalen (review AFL-317-2): gemt tildeling på det maskerede ID = "I bero", og kunden ser aldrig takeover-linjer:')
+    stu, cu = call('POST', '/api/portal/user/create', {'name': 'Kunde G1', 'email': 'g1@example.com', 'gu': 'GU2612'})
+    uid = cu.get('id')
+    pv = call('POST', '/api/portal/grants/preview', {'user': uid, 'accounts': ['2612']})[1]
+    sts = call('POST', '/api/portal/grants/save', {'user': uid, 'accounts': ['2612'], 'reason': 'Test', 'key': pv.get('key')})[0]
+    pm = call('POST', '/api/portal/grants/preview', {'user': uid, 'accounts': ['2612', MASK]})[1]
+    check(stu == 200 and sts == 200 and any(x.get('account') == MASK and 'takeover-linjer' in x.get('problem', '') for x in pm.get('problems', [])),
+          'Forudsætning: kundebruger med konto 2612; det maskerede ID kan ikke tildeles')
+    with sqlite3.connect(DB, timeout=30) as c:   # en tildeling fra før #261 på det maskerede ID (intet slettes)
+        c.execute("INSERT INTO portal_grants(user_id,account,gu_at_grant,granted,granted_by,reason) VALUES(?,?,?,?,?,?)",
+                  (uid, MASK, 'GU2612', datetime.datetime.now().isoformat(timespec='seconds'), 'Anna', 'Før #261'))
+    pg.evaluate("window.kkOpen('D200')"); pg.wait_for_selector('#kcDetail .kc360-tabs [data-kctab="portal"]', timeout=15000)
+    pg.click('#kcDetail .kc360-tabs [data-kctab="portal"]'); pg.wait_for_selector(f'tr[data-user="{uid}"]', timeout=15000)
+    row = pg.inner_text(f'tr[data-user="{uid}"]')
+    tag = pg.locator(f'tr[data-user="{uid}"] .pt-tag.pt-warn')
+    check(MASK in row and tag.count() == 1 and tag.inner_text() == 'I bero – kontoen findes kun på takeover-linjer hos Cisco',
+          f'Tildelingen vises "I bero – kontoen findes kun på takeover-linjer hos Cisco" ({tag.inner_text() if tag.count() else row[:160]!r})')
+    pg.click(f'[data-pt="view"][data-user="{uid}"]'); pg.wait_for_selector('#ptDialog[open] #ptResults', timeout=15000); pg.wait_for_timeout(800)
+    txt = pg.inner_text('#ptDialog')
+    sers = pg.eval_on_selector_all('#ptResults td[data-label="Serienummer"]', 'b=>b.map(x=>x.innerText)')
+    check('FTUI0003' in sers and 'FTUI0006' in sers, f'"Vis som kunde": kontoens almindelige enheder vises ({sers})')
+    check('FTUI0007' not in txt and 'FTUI0011' not in txt and MASK not in txt and 'TESTKUNDE DELTA' not in txt,
+          '"Vis som kunde": ingen takeover-linjer (heller ikke på den tildelte konto 2612) og intet fra det maskerede ID')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
 
     print('9) Datakontrol 1:')
     crm_login.nav(pg, '#settingsPanel'); pg.evaluate("window.crmSettingsTab&&window.crmSettingsTab('data')")
