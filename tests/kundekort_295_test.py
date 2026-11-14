@@ -197,7 +197,7 @@ check(o['295002'][:2] == ('Bo', 'Samme Cisco-konto'), f'Trin 4: samme Cisco-kont
 check(o['295005'][:2] == ('', ''), f'10003 alene: ingen ansvarlig (fik {o["295005"]})')
 check(o['295012'][:2] == ('', ''), f'Trin 5 uafgjort (Anna/Bo samme startdato) giver tom (fik {o["295012"]})')
 check(o['295003'][2:] == ('10002', '10002') and o['295006'][2] == '', 'Linjens debitor og koncern står i overblikket (uden debitor = tom)')
-check(qs.CALC == 'qs-groups-8', 'Forhåndsvisningens regnemarkør er talt op (en ældre forhåndsvisning afvises ved Gem)')
+check(int(qs.CALC.rsplit('-', 1)[1]) >= 8, 'Forhåndsvisningens regnemarkør er talt op (en ældre forhåndsvisning afvises ved Gem)')
 
 print('2) Læg under: to niveauer, ansvarlig på samme Navision-koncern, antal = de linjer, der skifter (E3, E5)')
 with sqlite3.connect(db) as c:

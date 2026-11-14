@@ -38,6 +38,7 @@ import period_status
 import periods
 import statuses
 import navstate
+import hovedkontrakt   # #295 B1: hovedkontrakten pr. linje
 import kundekort
 import owner_rules
 import pmc
@@ -66,7 +67,8 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'deb_no TEXT', 'deb_src TEXT', 'deb_row TEXT', 'owner_qp TEXT', 'owner_qp_src TEXT', 'start10 TEXT',  # #295: se nedenfor
         'kon_label TEXT', 'deb_label TEXT',  # #295 A3 (E9): koncernens navn og "<nr> <navn>" for linjens debitor (kolonnerne Koncern/Debitor)
         'gone TEXT',  # #260: se nedenfor
-        'acc_id TEXT']  # #261: se nedenfor
+        'acc_id TEXT',  # #261: se nedenfor
+        'hk TEXT']  # #295 B1: se nedenfor
 # cisco_next (#204): Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom.
 # cisco_next (#257 del 2): 'start|slut|kontrakt|instans' – fjerde felt = den nye instans, når Cisco selv har fornyet linjen til en
 # ny instans ("Renewed From/To Instance"). next_n = det nye instansnummer normaliseret (søgning på det nye nummer finder linjen).
@@ -77,6 +79,8 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
 # owner_auto/owner_auto_src (#229): den automatiske ansvarlige (uden manuel regel og uden tilbud) – til "Brug automatisk ansvarlig".
 # acc_id (#261): Cisco-kontoen, programmet må koble på (ansvarlig "Samme Cisco-konto", kontoplacering, #229-kontoregler, E4) –
 # customer_id, men tom for en takeover-række (maskeret kunde-ID, recon.TAKEOVER_RULE). customer_id er Ciscos værdi og vises uændret.
+# hk (#295 B1, krav 15): Navisions hovedkontrakt (kontraktnr.) fra den sikkert koblede QS-linje (qs_id), ellers tom. Kun visning,
+# søgning, sortering og kolonnefilter (hovedkontrakt.py) – ingen regel, status eller tal afhænger af den.
 # gone (#260): linjen er forsvundet fra Ciscos komplette eksport – 'sidst med (ÅÅÅÅ-MM-DD)|import-id, der registrerede det', ellers tom.
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
@@ -88,11 +92,12 @@ CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', '
            'ea': 'ea', 'value': 'value', 'rule': 'rule_label',
            # #295 A3 (E9): Koncern = koncernens navn med nummeret (entydig værdi i filteret), Debitor = "<nr> <navn>" / "uden debitor"
            'koncern': "CASE WHEN COALESCE(card_key,'')='' THEN '' ELSE COALESCE(kon_label,'')||' ('||card_key||')' END",
-           'debitor': "CASE WHEN COALESCE(deb_no,'')='' THEN 'uden debitor' ELSE COALESCE(deb_label,deb_no) END"}
+           'debitor': "CASE WHEN COALESCE(deb_no,'')='' THEN 'uden debitor' ELSE COALESCE(deb_label,deb_no) END",
+           'main': "COALESCE(hk,'')"}   # #295 B1: Hovedkontrakt
 CF_NUMERIC = {'value'}
 # #158: kolonnerne i Fornyelsesoverblikkets kolonnevalg (nøglerne i index.html). Kun disse kan gemmes på en profil.
 VIEW_COLS = ('sel', 'customer', 'koncern', 'debitor', 'product', 'serial', 'instance', 'service', 'start', 'category', 'end', 'cisco_status', 'in_pmc',
-             'owner', 'kam', 'status', 'treatment', 'status_cat', 'comment', 'value', 'quote', 'nav', 'tags')
+             'owner', 'kam', 'status', 'treatment', 'status_cat', 'comment', 'value', 'quote', 'nav', 'tags', 'main')
 CF_DATES = {'end'}
 
 
@@ -126,7 +131,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v20|' + '|'.join(parts)  # v20 (#261): takeover-muligheder (reglen takeover) og kolonnen acc_id; v19 (#260 efter #295 A3): forsvundne linjer i overblikket, kolonnen gone; v18 (#295 A3): kolonnerne kon_label/deb_label; v17 (#295): ansvarlig på debitor/Navision-koncern og kolonnerne deb_no/owner_qp; v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
+    return 'v21|' + '|'.join(parts)  # v21 (#295 B1): hovedkontrakten (kolonnen hk, også i søgeteksten); v20 (#261): takeover-muligheder (reglen takeover) og kolonnen acc_id; v19 (#260 efter #295 A3): forsvundne linjer i overblikket, kolonnen gone; v18 (#295 A3): kolonnerne kon_label/deb_label; v17 (#295): ansvarlig på debitor/Navision-koncern og kolonnerne deb_no/owner_qp; v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -572,7 +577,8 @@ def _handover(c, handover, roll_pmc):
 
 
 SEARCH_COLS = ('customer', 'gu_name', 'product', 'description', 'serial', 'instance', 'contract', 'comment', 'owner',
-               'via_sub')   # #258: Sub-ID'et finder også linjen, der fornyes via subscriptionen
+               'via_sub',   # #258: Sub-ID'et finder også linjen, der fornyes via subscriptionen
+               'hk')   # #295 B1: søgning på hovedkontraktens nummer
 
 
 def _stext(r):
@@ -1224,7 +1230,7 @@ def rebuild(db, force=False):
             with sqlite3.connect(db) as c:
                 # klar = listen findes og har de nye kolonner (ellers venter vi på første ombygning efter opdateringen)
                 have = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}
-                ready = 'stext' in have and 'cisco_next' in have and 'card_key' in have and 'next_n' in have and 'deb_no' in have and 'kon_label' in have   # #204/#229/#257: forespørgslerne læser dem
+                ready = 'stext' in have and 'cisco_next' in have and 'card_key' in have and 'next_n' in have and 'deb_no' in have and 'kon_label' in have and 'hk' in have   # #295 B1; #204/#229/#257: forespørgslerne læser dem
         except sqlite3.OperationalError:
             ready = None
         if ready and not force:
@@ -1445,7 +1451,7 @@ def _rebuild(db, force):
         exists = c.execute("SELECT name FROM sqlite_master WHERE name='renewal_rows'").fetchone()
         # #257 del 2 (review AFL-293-2 fund 1): en tabel fra en ældre udgave uden de nye kolonner genbruges aldrig
         cols = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')} if exists else set()
-        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n', 'deb_no', 'owner_qp', 'kon_label', 'gone', 'acc_id'} <= cols:
+        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n', 'deb_no', 'owner_qp', 'kon_label', 'gone', 'acc_id', 'hk'} <= cols:
             return False
         started = _dirty_start(c)  # før data læses
         today = datetime.date.today()
@@ -1677,6 +1683,9 @@ def _rebuild(db, force):
             r['start10'] = str(r.get('_start') or '')[:10]
         kst = kundekort.load(c)
         kundekort.derive(rows, kst, owner_rules.rules(c), kundekort.deb_owners(c), canon)
+        hkv = hovedkontrakt.line_values(c) if any(r.get('qs_id') for r in rows) else {}
+        for r in rows:   # #295 B1 (krav 15): hovedkontrakten kun fra den sikkert koblede QS-linje
+            r['hk'] = (hkv.get(r.get('qs_id')) or ('',))[0] if r.get('src') == 'cisco' and r.get('qs_id') else ''
         for r in rows:   # #295 A3 (E9): kolonnerne Koncern og Debitor (kun visning, sortering og kolonnefilter)
             r['kon_label'] = (kst.name(r['card_key']) or r['card_key']) if r.get('card_key') else ''
             r['deb_label'] = f"{r['deb_no']} {kst.name(r['deb_no'])}".strip() if r.get('deb_no') else ''

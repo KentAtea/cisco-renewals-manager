@@ -77,9 +77,20 @@ som QS-fil. Det forhindrer, at en QS-fil, der er gemt med fanenavnet Data, ersta
 | Beskrivelse | description | nej | |
 | ContractExpirationDate | contract_expiry | nej | Datokontrol |
 | Line Cancelled | cancelled | nej | |
+| SP_MainContractNo | main_no | nej | #295 B1: hovedkontraktens nummer (tekst – foranstillede nuller bevares). Kolonnen Hovedkontrakt, søgning og kundekortets opdeling |
+| SP_MainContractBilltoCustomerNo | main_billto | nej | #295 B1: Faktureres til (tekst) |
+| SP_MainContractStartingDate | main_start | nej | #295 B1: startdato (Excel-dato eller dd/mm/åååå). En ulæselig dato gør ikke linjen ugyldig; den bruges blot ikke |
+| SP_MainContractExpirationDate | main_expiry | nej | #295 B1: udløb – hører til linjen (kan være forskellig på samme kontrakt), kun oplysning |
+| SP_MainContractChangeStatus | main_status | nej | #295 B1: Ændringsstatus. "Åben" = åben hovedkontrakt (afklaret 12-11-2026) |
 
-Kolonnerne `SP_MainContractNo`, `SP_MainContractBilltoCustomerNo`, `SP_MainContractStartingDate`, `SP_MainContractExpirationDate`
-og `SP_MainContractChangeStatus` (hovedkontrakten, #295 afsnit B) læses ikke endnu og står som ekstra kolonner.
+**Hovedkontrakten (#295 afsnit B, B1).** De fem `SP_MainContract…`-kolonner er ikke krævet; uden dem virker alt som før.
+- Første gang en gemt QS-linje får et hovedkontraktfelt (linjens seneste import havde ikke kolonnen), tæller det ikke som
+  "ændret" i forhåndsvisningen. En senere ændring tæller. En tom celle sletter ikke en gemt værdi (som for alle QS-felter).
+- Rækker med samme enhed og forskellig hovedkontrakt i filen bliver ikke en konflikt; den gemte linje får ingen hovedkontrakt.
+- En Cisco-linje får hovedkontrakten fra den QS-linje, den er sikkert koblet til – aldrig ud fra navn eller debitornummer.
+- Kontraktens startdato, Faktureres til og Ændringsstatus regnes af QS-linjerne i den nyeste import. Står der forskellige værdier
+  for samme kontrakt, bruges feltet ikke. Nyeste = blandt de åbne den seneste startdato, ved samme startdato det højeste nummer.
+  Reglen står kun i `hovedkontrakt.py`.
 
 QS-filen har ingen kolonne med listepris. Der er derfor intet at forveksle i QS-filen. Programmet bruger dog i dag
 PMC-arkets `[Adjusted Opportunity]` som "listepris" i værdi og anslået listepris (se afsnit 7).

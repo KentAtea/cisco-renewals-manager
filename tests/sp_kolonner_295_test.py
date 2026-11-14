@@ -99,7 +99,7 @@ for label, headers in (('gamle navne', H_OLD), ('SP_-navne', H_SP)):
     if headers is H_SP:
         check(p['debitors']['nav_columns'] is True, 'Forhåndsvisning: Navision-kolonnerne er fundet (SP_-navne)')
         check(not {'SP_KoncernRelation', 'SP_Spærret'} & set(p['extra_columns']), f'SP_KoncernRelation og SP_Spærret står ikke som ekstra kolonner (fik {p["extra_columns"]})')
-        check(set(B_COLS) <= set(p['extra_columns']), 'Hovedkontrakt-kolonnerne står stadig som ekstra kolonner (afsnit B er ikke bygget)')
+        check(not set(B_COLS) & set(p['extra_columns']), 'Hovedkontrakt-kolonnerne genkendes og står ikke som ekstra kolonner (#295 B1)')
         check(not {'KoncernRelation', 'Spærret'} & set(p.get('missing_columns') or []), f'KoncernRelation og Spærret står ikke som manglende (fik {p.get("missing_columns")})')
         nav = {(s['subject'], s['target']) for s in sugs if 'nav' in s['sources']}
         check(nav == {('10002', '10001'), ('10003', '10001'), ('10004', '10001')}, f'Navision-forslag: 10002, 10003 og 10004 under 10001 (fik {sorted(nav)})')
@@ -142,7 +142,7 @@ st, _ = state(db)
 check(st.reg['10001']['blocked'] == '', f'Gemt "Nej" = ikke spærret (fik {st.reg["10001"]["blocked"]!r})')
 
 print('6) Regnemarkøren er talt op')
-check(qs.CALC == 'qs-groups-8', 'qs.CALC = qs-groups-8')
+check(int(qs.CALC.rsplit('-', 1)[1]) >= 8, f'qs.CALC er qs-groups-8 eller nyere ({qs.CALC})')
 db = fresh('sp_295_calc')
 p = qs.preview(db, qs_file(ROWS[:2], H_SP), 'qs.xlsx', 'Anna')
 with sqlite3.connect(db) as c:
