@@ -5203,9 +5203,10 @@ function hkCopyFor(no){const m=hkKnown()&&hkM(no);return m&&m.newest?hkCopyBtn(m
 function hkOne(no){if(!hkKnown())return '';const m=hkM(no);if(!m)return '';
  return m.newest?'<p><b>Opret Navision-kladden på hovedkontrakt '+H(m.newest)+' (nyeste) for debitor '+H(no)+'.</b> '+hkCopyBtn(m.newest)+'</p>'+hkBlocked(m):'<p>'+H(m.reason)+'</p>'+hkBlocked(m)}
 function hkBox(){const {debs,none}=debList();if(!debs.length&&!none)return '';
- if(!hkKnown())return '<p class="hint hk-none">Hovedkontrakt kommer, når Navision-data er indlæst.</p>';
  const L=n=>N(n)+' '+(n===1?'linje':'linjer');let h='';
- if(debs.length===1){const x=debs[0],m=hkM(x.no)||{};const on=hkOn(x.hk);
+ // Review AFL-320-2 (P2): uden Navision-data vises beskeden om det OG beskeden om linjer uden debitor (med "Åbn Uden debitor")
+ if(!hkKnown())h='<p class="hint hk-none">Hovedkontrakt kommer, når Navision-data er indlæst.</p>';
+ else if(debs.length===1){const x=debs[0],m=hkM(x.no)||{};const on=hkOn(x.hk);
   h='<div class="crm-note status--info hk-box" role="group" aria-labelledby="hkBoxH">'+(m.newest?'<p id="hkBoxH"><b>Opret Navision-kladden på hovedkontrakt '+H(m.newest)+' (nyeste)</b></p>'+
     '<p>Debitor '+H(x.label)+(m.start?' · start '+DK(m.start):'')+'</p>':'<p id="hkBoxH"><b>Intet forslag til hovedkontrakt</b></p><p>'+H(m.reason||'')+'</p>')+
    (on?'<p>Linjerne ligger i dag på '+H(on)+'.</p>':'')+(x.nohk?'<p>'+L(x.nohk)+' '+(x.nohk===1?'har':'har')+' ingen hovedkontrakt endnu.</p>':'')+hkBlocked(m)+

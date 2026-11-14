@@ -10,8 +10,8 @@ Kontrollerer:
  3. Renewal-tilbuddet: hjælpeteksten under Navision-kladdenummer (samme forslag, linjernes kontrakter, Kopiér), feltet Debitor nr.
     styrer debitoren, spærret debitor med advarsel, flere debitorer = ét forslag pr. debitor, intet udfyldes (Navision-kladdenummer
     tomt), ingen hjælpetekst på EA-tilbud.
- 4. Uden Navision-data: kladden viser "Hovedkontrakt kommer, når Navision-data er indlæst."; tilbuddet intet (tjekket før QS-filen
-    med kolonnerne).
+ 4. Uden Navision-data: kladden viser "Hovedkontrakt kommer, når Navision-data er indlæst." og stadig den gule besked om linjer uden
+    debitor med "Åbn Uden debitor" (review AFL-320-2); tilbuddet intet (tjekket før QS-filen med kolonnerne).
  5. 375 px: ingen vandret rulning, Kopiér mindst 44 px. Ingen JavaScript-fejl.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data.
 Kør fra repo-roden: python tests/hovedkontrakt_295_b2_ui_test.py"""
@@ -97,7 +97,7 @@ st2, _ = L.call('POST', '/api/ccwr/confirm', {'token': pv.get('token'), 'filenam
 check(st == 200 and st2 == 200, 'CCW-R-filen er indlæst')
 L.call('GET', '/api/renewal?limit=10')
 check(imp(H_OLD), 'QS-fil UDEN hovedkontrakt-kolonnerne er indlæst')
-st, b0 = new_basket(['295701', '295702'], 'Uden Navision-data')
+st, b0 = new_basket(['295701', '295702', '295741'], 'Uden Navision-data')   # 295741: uden debitor (review AFL-320-2)
 check(st == 200, f'Kladde før Navision-data ({st})')
 
 errors = []
@@ -122,6 +122,12 @@ with sync_playwright() as p:
     open_basket(pg, b0['target'])
     t = pg.inner_text('#bkDetail')
     check('Hovedkontrakt kommer, når Navision-data er indlæst.' in t and pg.locator('#bkDetail .hk-box').count() == 0, 'Kladden: "Hovedkontrakt kommer, når Navision-data er indlæst."')
+    # Review AFL-320-2 (P2): uden Navision-data vises beskeden om linjer uden debitor og "Åbn Uden debitor" stadig
+    ud = pg.inner_text('#bkDetail .hk-uden') if pg.locator('#bkDetail .hk-uden').count() else ''
+    check('1 linje har ingen debitor. Placér dem i Kundekartoteket for at få et forslag til hovedkontrakt.' in ud
+          and pg.locator('#bkDetail .hk-uden [data-hk-uden]').count() == 1, f'Uden Navision-data: også den gule besked om linjer uden debitor med "Åbn Uden debitor" ({ud[:90]!r})')
+    pg.click('#bkDetail [data-hk-uden]'); pg.wait_for_timeout(1200)
+    check(pg.get_attribute('#customerPanel .kc-tabs button[data-tab="uden"]', 'aria-pressed') == 'true', '… og linket åbner fanen Uden debitor i Kundekartoteket')
     quote_page(pg, [{'instance': '295701', 'serial': ''}])
     check(not pg.is_visible('#hkHint'), 'Tilbuddet viser intet uden Navision-data')
 
