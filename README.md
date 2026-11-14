@@ -78,6 +78,140 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.62.0 – Hovedkontrakt pr. linje og forslag til Navision-kladden (#295 afsnit B, 14-11-2026)
+**Ny visning.** Navisions QS-fil har fem felter om hovedkontrakten (`SP_MainContract…`). Programmet gemmer dem nu og viser,
+hvilken hovedkontrakt hver linje ligger på – og foreslår, hvilken hovedkontrakt Navision-kladden skal oprettes på (krav 13 og
+15–17). Version og udviklingsstart er godkendt af ejeren 13-11-2026. Bygget i to PR'er: B1 hovedkontrakten (PR #319) og
+B2 forslaget (PR #320).
+
+- **QS-importen** gemmer de fem felter pr. QS-linje. En fil uden kolonnerne virker som før, og en tom celle sletter ikke en
+  gemt værdi. Står der forskellig startdato, Faktureres til eller Ændringsstatus for samme kontrakt, bruges feltet ikke – der
+  gættes ikke.
+- **Kolonnen Hovedkontrakt** i Fornyelsesoverblikket og QS-listen. Den er ikke med som standard, men kan vælges under
+  Kolonner … (gemmes pr. profil). Der kan søges, filtreres og sorteres på den. En linje får kun hovedkontrakten fra den QS-linje,
+  den er sikkert koblet til – aldrig ud fra navn eller debitornummer.
+- **Kundekortet:** ＋ på en debitor viser linjerne delt op pr. hovedkontrakt, nyeste øverst og "Ingen hovedkontrakt" sidst.
+  "Vis alle n i Fornyelsesoverblikket" viser præcis gruppens linjer. Søgning på et kontraktnummer finder kunden.
+- **Nyeste hovedkontrakt** = Ændringsstatus "Åben", seneste startdato og ved samme startdato det højeste nummer. Udløbsdatoen
+  er kun en oplysning pr. linje.
+- **Forslaget på gentegningskladden:** "Opret Navision-kladden på hovedkontrakt <nr.> (nyeste)" med debitor, startdato, hvor
+  linjerne ligger i dag, og knappen Kopiér. Har kladden flere debitorer, vises ét forslag pr. debitor. Linjer uden debitor får
+  en gul besked med linket "Åbn Uden debitor". Linjetabellen har kolonnen Hovedkontrakt.
+- **Forslaget på Renewal-tilbuddet:** under Navision-kladdenummer står den nyeste hovedkontrakt for debitoren i feltet
+  Debitor nr. Intet udfyldes, og intet vises på EA-tilbud.
+- **Spærret debitor** (ejerens beslutning 14-11-2026, AFL-I295-16): forslaget vises med en tydelig advarsel. Intet blokeres,
+  og debitoren flyttes ikke.
+- **Uændret:** status, kommentarer, bookinger, periodehistorik, regler for ansvarlig og tallene. Navision-udtrækket er byte for
+  byte det samme. Forslaget er kun en hjælp – nummeret skrives selv i Navision. Overblikket bygges om én gang efter
+  opdateringen, og en QS-forhåndsvisning fra før opdateringen skal laves igen.
+- **Kendt begrænsning:** kun hovedkontrakter med mindst én linje i QS-filen kan blive "nyeste". Mister en linje sin
+  hovedkontrakt i Navision, beholder den den gamle, indtil en ny værdi kommer.
+- **Pakken:** opdateringspakken v1.62.0 indeholder alt, der er lagt sammen i `main`. Er v1.61.0 (og v1.60.0) ikke udleveret,
+  når v1.62.0 pakkes, kommer de med i samme pakke.
+
+Tests: `tests/hovedkontrakt_295_b1_test.py` · `tests/hovedkontrakt_295_b1_ui_test.py` · `tests/hovedkontrakt_295_b2_test.py` ·
+`tests/hovedkontrakt_295_b2_ui_test.py` (alle nye).
+
+# v1.61.0 – Takeover-muligheder: egen liste, og de tæller ikke (#261, 13-11-2026)
+**Ny regel og visning.** Cisco viser nogle linjer som mulige overtagelser ("Potential Takeover" = Yes). Det er muligheder –
+ikke Ateas egne fornyelser – og Cisco har skjult kundens nummer på dem. Ejerens beslutning 5 på #255: de tæller ikke, og det
+skjulte kundenummer bruges aldrig. Designet og version og udviklingsstart er godkendt af ejeren 12-11-2026. Bygget i to
+PR'er: PR A serveren (PR #312) og PR B brugerfladen (PR #317).
+
+- **Takeover-linjer tæller ikke** – på samme måde som Do Not Renew (#258). Det gælder periodekortene og Status i kvartalet,
+  Min uge (også "Uden debitor"), konkurrencen, Uden serviceansvarlig, Fornyelsesoverblikkets standardliste og kundekortets
+  "Linjer" og "Åbne". Søgning finder dem stadig.
+- **Egen liste:** Filtre → Mere → Kategori → "Takeover-muligheder" med antal og en forklaring øverst. Linjerne står grå med
+  mærket "Takeover-mulighed" og "Tæller ikke med i tallene". "Sådan regnes tallene" har linket "Vis takeover-muligheder".
+- **Det skjulte kundenummer bruges aldrig** til ansvarlig via samme Cisco-konto, til "Uden debitor" og placering af en
+  Cisco-konto, til "Ret serviceansvarlig" med Cisco-konto (#229), til automatisk placering af aftaler eller i kundeportalen.
+  Ansvarlig viser "Ingen ansvarlig · Ikke via Cisco-kontoen (takeover)". Står samme nummer også på en almindelig linje, bruges
+  det dér som hidtil.
+- **Gemte valg på sådan en konto** (en placering, en serviceansvarlig-regel eller en tildeling i kundeportalen) slettes ikke,
+  men har ingen virkning og er mærket "Gælder ikke – kun takeover-linjer" eller "I bero – kontoen findes kun på takeover-linjer
+  hos Cisco". Kunden ser aldrig takeover-linjer.
+- **Find enhed** og **Datakontrol, kontrol 1** forklarer takeover-linjer. Advarslen i CCW-R-forhåndsvisningen bruger de samme ord.
+- **Uændret:** koblingen til PMC-arket (på instansnummeret), status, kommentarer, historik og bookinger. Intet slettes.
+  Overblikket bygges om én gang efter opdateringen.
+- **Pakken:** opdateringspakken v1.61.0 indeholder alt, der er lagt sammen i `main`. Er v1.60.0 ikke udleveret, når v1.61.0
+  pakkes, kommer v1.60.0 (og v1.59.0–v1.59.3) med i samme pakke.
+
+Tests: `tests/takeover_261_test.py` · `tests/takeover_261_ui_test.py` (begge nye).
+
+# v1.60.0 – Sæsontemaer: julepynt og temapakker (#275 del 1, 12-11-2026)
+**Ny funktion.** Programmet kan pynte op i en periode af året – fx jul – uden en ny opdatering af programmet. Kravene,
+designet og T1–T11 står på #275; version og udviklingsstart er godkendt af ejeren. Bygget i to PR'er: PR A serveren
+(PR #309) og PR B brugerfladen og den medfølgende Jul (PR #313). Opdateringspakken v1.60.0 indeholder alt, der er
+lagt sammen i `main` – også v1.59.0–v1.59.3.
+
+- **Jul følger med og kommer af sig selv** fra 1-12 til og med 26-12 hvert år (ejerens beslutning 12-11-2026): et
+  vinterbillede øverst på Min uge og EA – Min side med "Glædelig jul, <fornavn>" og nedtælling til juleaften, pynt øverst
+  og nederst i menuen, sne på kasserne, en nisse, der kigger frem, og en nissehue på profilbilledet. Tegningerne er egne
+  SVG-tegninger i Ateas farver uden tekst.
+- **Pynten er kun pynt:** den læses ikke op, kan ikke få fokus, bevæger sig ikke og kommer aldrig med ved udskrift. Den
+  vises aldrig på login-siden, i kundeportalen, på tilbud, i lister eller i filer. På mobil (375 px) bruges en mindre
+  tegning, og menuens pynt ses kun i skuffen.
+- **Hver medarbejder bestemmer selv:** "Skjul pynt for mig" i billedet eller Min profil → Sæsonpynt → "Vis sæsonpynt".
+  Valget gælder kun én selv.
+- **Administratoren** finder Indstillinger → System → Sæsontema: alle temaer med periode, Automatisk, status og "Lige nu",
+  Forhåndsvis (kun administratoren ser temaet), Gem, "Stop <tema> nu" (kun den igangværende periode), Fjern (et uploadet
+  tema markeres fjernet – intet slettes) og "Hvor vises pynten". Overlappende perioder afvises med rød kant og en besked.
+- **Nye temaer som temapakke:** en .zip med billeder (kun SVG og PNG) og en beskrivelse. Programmet kontrollerer pakken og
+  viser en kontrol med billederne, teksterne og resultatet, før noget gemmes. Vejledning: `TEMAPAKKER.md`.
+- Hver ændring skrives i aktivitetsloggen. Temaerne ligger i databasen, overlever opdateringer og kommer med i
+  sikkerhedskopien. Status, kommentarer, tal og alle andre data er uændrede.
+
+Tests: `tests/temaer_275_test.py` · `tests/temaer_275_http_test.py` · `tests/temaer_275_ui_test.py` (alle nye).
+
+# v1.59.3 – Kundekortet læser Navisions nye kolonner for koncernrelation og spærring (#295, 12-11-2026)
+**Rettelse.** Navision-holdets nye QS-fil kalder de to kolonner `SP_KoncernRelation` og `SP_Spærret`. Programmet kendte kun
+navnene `KoncernRelation` og `Spærret` og læste derfor ikke kolonnerne. Kundekortet viste ingen forslag fra Navision og intet
+"Spærret i Navision". Version og start er godkendt af ejeren 12-11-2026 (v1.59.3 lægges sammen efter v1.59.2).
+
+- **Begge navne virker:** kolonnerne genkendes både med og uden `SP_`. Står begge i filen, bruges navnet uden `SP_`.
+- **Spærret læses som i Navision** (ejerens svar 12-11-2026): "Nej", en tom celle og "N/A" betyder *ikke spærret*. Alt andet,
+  fx "Alle", betyder *spærret*. Før blev enhver tekst i feltet regnet som spærret.
+- **Forslag om mulige dubletter** vises igen for debitorer med "Nej".
+- **En QS-forhåndsvisning fra før opdateringen** afvises ved Gem med beskeden om, at den er lavet med en ældre udgave. Træk filen
+  ind igen.
+- **Første import af den nye fil** viser linjer med Spærret/koncernrelation som "ændret", fordi felterne nu læses for første
+  gang. Status, kommentarer og ansvarlige ændres ikke af det.
+- **Uændret:** hovedkontrakt-kolonnerne (`SP_MainContract…`) står fortsat som ekstra kolonner og bruges ikke – det er #295 afsnit B
+  (ikke placeret endnu). En fil uden kolonnerne virker som før.
+
+Tests: `tests/sp_kolonner_295_test.py` (ny) · regression: `tests/kundekort_295_test.py` · `tests/qs_214_test.py` · `tests/qs_253_test.py`.
+
+# v1.59.2 – Minor-linjer vises kun ét sted ved søgning (#308, 12-11-2026)
+**Fejlrettelse.** Søgte man i Fornyelsesoverblikket og foldede en hovedlinje ud med ＋, stod samme minor-linje to gange: én gang
+som selvstændig række fra søgningen og én gang indrykket under hovedlinjen. Søgningens tal (antal linjer, nøgletallene øverst og
+filterpanelet) talte desuden minor-linjerne med, selv om de ikke tæller selv (beslutning 14). Intet var dobbeltlagret – det var
+kun visningen. Kravene er ejerens beslutning (forslag A, krav 1–6) og designspec'en på #308; designet, versionen og
+udviklingsstarten er godkendt af ejeren 12-11-2026.
+
+- **Én række pr. linje:** står hovedlinjen også i resultatet, står den fundne minor-linje kun indrykket under den, med mærket
+  "Fundet ved søgningen". Hovedlinjen er så delvist udfoldet; ＋ henter de øvrige minor-linjer ("Vis alle 3 minor-linjer under …
+  (1 vises)"), og － skjuler dem igen, men den fundne bliver stående.
+- **Hovedlinjen er ikke i resultatet:** minor-linjen står i en gruppe sidst i listen, "Minor-linjer, hvor hovedlinjen ikke er i
+  resultatet (n)", med mærket "Minor-linje under instans <nr>" og hovedlinjens serienummer. Den får ingen "x dage" eller "Udløbet"
+  – datoen står med "Følger hovedlinjen".
+- **＋ tilføjer kun linjer, der ikke allerede vises** – samme linje står aldrig to gange, heller ikke med "Linjer pr. side = Alle"
+  eller ved sideskift (en minor-linje følger altid sin hovedlinje på samme side). Det gælder også "Vis minor-linjer" uden søgning
+  på fanen Alle linjer; dér deles listen også efter hovedlinjer, og minor-linjerne nævnes særskilt ("· 4 minor-linjer vises – de
+  tæller ikke med"). Dashboardet og filterpanelet uden søgning er uændrede.
+- **Tallene ved søgning tæller kun hovedlinjer:** "Viser 2 linjer · søgning i alle linjer · 2 minor-linjer fundet – de tæller ikke
+  med". Nøgletallene øverst og filterpanelet tæller kun hovedlinjer; ved "Vis minor-linjer" står antallet af fundne minor-linjer og
+  noten "Ved søgning vises fundne minor-linjer altid".
+- **Markering:** "Markér alle viste" tager rækker, der står for sig selv (hovedlinjer og gruppen sidst) – ikke indrykkede
+  minor-linjer. Er en minor-linje valgt, står der "3 valgt · heraf 1 minor-linje".
+- **Eksport:** ny kolonne "Hovedlinje (instansnummer)" lige efter Instansnummer – hovedlinjens instansnummer for minor-linjer, tom
+  for hovedlinjer. Ellers samme rækker og rækkefølge.
+- **＋/－** er større (24 × 24 px, 44 × 44 px på mobil), siger om den er åben, og ændringen læses op. Indrykkede minor-linjer læses
+  op som "Minor-linje under instans <nr>.".
+- **Uændret:** ingen linje slettes, og ingen fornyelsesregel, status, periode eller data ændres. Fanernes, opgavekortenes,
+  periodekortenes og Min uges tal er uændrede. Minor-linjer kan fortsat findes ved søgning.
+
+Tests: `tests/minor_search_308_test.py` (ny) · med server (tom database): `tests/minor_search_308_ui_test.py` (ny).
+
 # v1.59.1 – Forhåndsvisning af en stor CCW-R-fil låser ikke længere programmet (#292, 11-11-2026)
 **Fejlrettelse.** Forhåndsvisningen af en stor CCW-R-fil (fx teamets Services-eksport med ca. 827.000 rækker) holdt databasen
 låst, mens hele filen blev læst – flere minutter. Imens fejlede alt andet, der skulle gemmes (status, kolonnevalg, login …),

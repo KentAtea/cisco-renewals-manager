@@ -115,7 +115,9 @@ with sync_playwright() as p:
     order = pg.eval_on_selector(tr1, "e=>{const a=[];let t=e;for(let i=0;i<3&&t;i++){t=t.nextElementSibling;if(t)a.push(t.className)}return a}")
     check(len(order) >= 2 and 'rn-signed' in order[0] and 'rn-minor' in order[1], f'＋ åbner minorlinjerne under SIGNED-rækken ({order})')
     pg.click(tr1 + ' [data-fold]'); pg.wait_for_timeout(500)
-    check(pg.locator('#rnRows tr.rn-minor').count() == 0 and 'rn-signed' in pg.eval_on_selector(tr1, 'e=>e.nextElementSibling.className'),
+    # #308 (krav 1): listen er søgt frem på kundenavnet, så minorlinjen er fundet ved søgningen og bliver stående under hovedlinjen,
+    # når ＋/－ lukkes – efter SIGNED-rækken. Kun minorlinjer, der ikke er fundet ved søgningen, forsvinder.
+    check(pg.locator('#rnRows tr.rn-minor:not([data-found])').count() == 0 and 'rn-signed' in pg.eval_on_selector(tr1, 'e=>e.nextElementSibling.className'),
           'Med lukket ＋ står SIGNED-rækken der stadig')
     print('4) Fravalgt vinder:')
     tr2 = f'#rnRows tr[data-rid="{rid[INST(2)]}"]'

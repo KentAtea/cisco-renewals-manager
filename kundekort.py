@@ -45,6 +45,7 @@ import uuid
 
 import activity
 import blanks
+from recon import NOT_TAKEOVER_SQL, TAKEOVER_RULE, TAKEOVER_SQL   # #261: takeover-reglen står kun i recon
 
 UPGRADE_TAG = 'opgradering (#295)'
 SRC_SAME_DEBITOR = 'Samme debitor'                  # E5 trin 5 (afløser "Samme kunde (andre Cisco-konti)")
@@ -69,6 +70,17 @@ def _now():
 def clean(v):
     """Et felt fra QS/Navision: trimmet; tommarkører (#252) er tomme."""
     return str(blanks.clean(str(v or '').strip()) or '')
+
+
+# v1.59.3 (ejerens svar 12-11-2026): Spærret har i Navisions fil værdierne Alle, Nej og N/A. "Nej", tom og en tommarkør (#252,
+# fx N/A) = ikke spærret; alt andet (Alle, Faktura, Levering …) = spærret. Reglen står kun her (blocked_value).
+NOT_BLOCKED = ('nej',)
+
+
+def blocked_value(v):
+    """Spærret-feltet som programmet bruger det: tom = ikke spærret, ellers Navisions tekst (fx "Alle")."""
+    x = clean(v)
+    return '' if x.casefold() in NOT_BLOCKED else x
 
 
 def name_key(v):
@@ -174,7 +186,7 @@ def _file_debitors(records, present):
             continue
         v = vals[no]
         for f, k in (('debitor_name', 'name'), ('lookup_customer', 'lookup_name'), ('koncern_rel', 'koncern_rel'), ('blocked', 'blocked')):
-            x = clean(r.get(f))
+            x = blocked_value(r.get(f)) if k == 'blocked' else clean(r.get(f))
             if k in ('koncern_rel', 'blocked'):
                 if f in present:
                     v[k][x] += 1          # med kolonnen: en tom celle betyder "ingen relation" / "ikke spærret"
@@ -194,8 +206,8 @@ def _file_debitors(records, present):
 
 def _registry(c):
     try:
-        return {r[0]: dict(zip(('no', 'name', 'lookup_name', 'koncern_rel', 'blocked', 'nav', 'src'), r)) for r in c.execute(
-            'SELECT debitor_no,name,lookup_name,koncern_rel,blocked,nav,src FROM kk_debitors')}
+        return {r[0]: dict(zip(('no', 'name', 'lookup_name', 'koncern_rel', 'blocked', 'nav', 'src'), r[:4] + (blocked_value(r[4]),) + r[5:]))
+                for r in c.execute('SELECT debitor_no,name,lookup_name,koncern_rel,blocked,nav,src FROM kk_debitors')}
     except sqlite3.OperationalError:
         return {}
 
@@ -498,6 +510,37 @@ def account_places(c):
         return {}
 
 
+def acc(r):
+    """#261: den Cisco-konto, programmet må koble på for en linje – tom for en takeover-række (recon.TAKEOVER_RULE), så dens
+    maskerede kunde-ID hverken giver eller får ansvarlig, placering eller kontoregel. Står samme ID på en almindelig række,
+    bruges det dér som før."""
+    if r.get('rule') == TAKEOVER_RULE:
+        return ''
+    return str(r.get('acc_id') if r.get('acc_id') is not None else (r.get('customer_id') or '')).strip()
+
+
+def takeover_only(c, accounts):
+    """#261: de af kontiene, der i Ciscos seneste data KUN står på takeover-rækker (maskeret kunde-ID). En konto uden rækker i
+    seneste eksport er ikke med (intet at afgøre). Kun læsning – bruger indekset på end_customer_id."""
+    accs = sorted({str(a or '').strip() for a in accounts if str(a or '').strip()})
+    out = set()
+    for k in range(0, len(accs), 500):
+        part = accs[k:k + 500]
+        try:
+            tot = collections.Counter()
+            for cid, n, nt in c.execute(f"SELECT end_customer_id,COUNT(*),SUM(CASE WHEN {TAKEOVER_SQL} THEN 1 ELSE 0 END) FROM ccwr_lines "
+                                        f"WHERE in_latest=1 AND end_customer_id IN ({','.join('?' * len(part))}) GROUP BY end_customer_id", part):
+                k_ = str(cid or '').strip()
+                tot[k_] += n - (nt or 0)
+            out |= {k_ for k_, rest in tot.items() if rest == 0}
+        except sqlite3.OperationalError:
+            return set()
+    return out
+
+
+TAKEOVER_ONLY_TEXT = 'Cisco-kontoen findes kun på takeover-linjer hos Cisco og kan ikke placeres.'
+
+
 def line_debitors(c, rows):
     """E7: r['deb_no']/r['deb_src'] for Cisco-linjer: QS-linjens Debitor Nummer (sikkert match, r['qs_id']) vinder altid;
     ellers Cisco-kontoens placering; ellers ingen debitor. Skriver intet."""
@@ -516,7 +559,7 @@ def line_debitors(c, rows):
         if no:
             r['deb_no'], r['deb_src'] = no, 'qs'
             continue
-        p = places.get(str(r.get('customer_id') or '').strip())
+        p = places.get(acc(r))   # #261: aldrig en takeover-rækkes maskerede kunde-ID
         if p:
             r['deb_no'], r['deb_src'] = p['no'], 'placed'
 
@@ -569,8 +612,8 @@ def derive(rows, st, rules, owners, canon=lambda v: v):
         r['card_key'] = st.top(no) if no else ''
         if r.get('src') != 'cisco' or not r.get('owner'):
             continue
-        if r.get('customer_id'):
-            by_acc[r['customer_id']][r['owner']] += 1
+        if acc(r):   # #261: takeover-rækker er hverken kilde ...
+            by_acc[acc(r)][r['owner']] += 1
         if no:
             start = str(r.get('_start') or '')[:10]
             for cnt, sts, k in ((by_row, st_row, r['deb_row']), (by_kon, st_kon, r['card_key'])):
@@ -580,7 +623,7 @@ def derive(rows, st, rules, owners, canon=lambda v: v):
     for r in rows:
         if r.get('src') != 'cisco' or r.get('owner'):
             continue
-        cid, row, kon = r.get('customer_id') or '', r['deb_row'], r['card_key']
+        cid, row, kon = acc(r), r['deb_row'], r['card_key']   # #261: ... eller modtager i trin "Samme Cisco-konto"
         if cid and by_acc.get(cid):
             r['owner'], r['owner_src'] = by_acc[cid].most_common(1)[0][0], 'Samme Cisco-konto'
             continue
@@ -611,17 +654,17 @@ def derive(rows, st, rules, owners, canon=lambda v: v):
 
 def _impact_rows(c, tops, debs):
     cols = ('rid', 'src', 'customer', 'customer_id', 'deb_no', 'owner_qp', 'owner_qp_src', 'start10', 'minor', 'instance', 'serial',
-            'end_iso', 'owner', 'owner_src', 'category', 'product')
+            'end_iso', 'owner', 'owner_src', 'category', 'product', 'rule', 'acc_id')
     sel = ("SELECT rid,src,customer,customer_id,COALESCE(deb_no,''),COALESCE(owner_qp,''),COALESCE(owner_qp_src,''),COALESCE(start10,''),"
-           "minor,instance,serial,end_iso,owner,owner_src,category,product FROM renewal_rows WHERE src='cisco' AND ")
+           "minor,instance,serial,end_iso,owner,owner_src,category,product,COALESCE(rule,''),COALESCE(acc_id,'') FROM renewal_rows WHERE src='cisco' AND ")
     try:
         first = [dict(zip(cols, x)) for x in c.execute(sel + "(card_key IN (SELECT value FROM json_each(?)) OR deb_no IN (SELECT value FROM json_each(?)))",
                                                          (json.dumps(sorted(tops)), json.dumps(sorted(debs))))]
     except sqlite3.OperationalError:
         return []
     have = {r['rid'] for r in first}
-    accs = sorted({r['customer_id'] for r in first if r['customer_id']})
-    extra = [dict(zip(cols, x)) for x in c.execute(sel + 'customer_id IN (SELECT value FROM json_each(?))', (json.dumps(accs),))
+    accs = sorted({acc(r) for r in first if acc(r)})
+    extra = [dict(zip(cols, x)) for x in c.execute(sel + 'acc_id IN (SELECT value FROM json_each(?))', (json.dumps(accs),))
              if x[0] not in have]
     for r in extra:
         r['_ctx'] = True          # kun med for "samme Cisco-konto" (trin 4) – tælles ikke
@@ -1029,6 +1072,8 @@ def _account(c, a, d, op, actor, now):
         no = _clean_no(d, 'debitor')
         st = load(c)
         _need(st, no)
+        if takeover_only(c, [cid]):   # #261: et maskeret kunde-ID kan ikke placeres
+            raise ValueError(TAKEOVER_ONLY_TEXT)
         if cur and cur['no'] == no:
             raise ValueError(f'Cisco-kontoen er allerede placeret på {no}')
         c.execute('UPDATE kk_acc_places SET removed=?,removed_by=?,removed_op=? WHERE customer_id=? AND removed IS NULL', (now, actor or '', op, cid))
@@ -1082,15 +1127,16 @@ def subs(c, st=None):
     acc_of = {}
     try:
         for sid, cid in c.execute("SELECT contract_id,end_customer_id FROM ccwr_lines WHERE in_latest=1 AND category='subscription' "
-                                  "AND COALESCE(contract_id,'')<>'' ORDER BY line_key"):
+                                  f"AND COALESCE(contract_id,'')<>'' AND {NOT_TAKEOVER_SQL} ORDER BY line_key"):   # #261
             acc_of.setdefault(str(sid).strip().upper(), str(cid or '').strip())
     except sqlite3.OperationalError:
         pass
     lines = collections.defaultdict(collections.Counter)      # konto -> koncern -> antal linjer med debitor
     debl = collections.defaultdict(collections.Counter)       # konto -> række (debitor) -> antal
     try:
-        for cid, no, n in c.execute("SELECT customer_id,deb_no,COUNT(*) FROM renewal_rows WHERE src='cisco' AND COALESCE(deb_no,'')<>'' "
-                                    "AND COALESCE(customer_id,'')<>'' GROUP BY customer_id,deb_no"):
+        # #261 (E4): takeover-rækker tæller ikke, når en aftale placeres ud fra sin Cisco-kontos linjer (acc_id er tom for dem)
+        for cid, no, n in c.execute("SELECT acc_id,deb_no,COUNT(*) FROM renewal_rows WHERE src='cisco' AND COALESCE(deb_no,'')<>'' "
+                                    "AND COALESCE(acc_id,'')<>'' GROUP BY acc_id,deb_no"):
             lines[cid][st.top(no)] += n
             debl[cid][st.head(no)] += n
     except sqlite3.OperationalError:
@@ -1208,8 +1254,9 @@ def uden_debitor(db):
             x.update(meta.get(x['sub_id'], {}))
         sx.sort(key=lambda x: x['sub_id'])
         places = account_places(c)
+        dead = takeover_only(c, places)   # #261: "Gælder ikke – kun takeover-linjer"
         return {'accounts': out, 'lines': sum(a['n'] for a in no_deb.values()), 'subs': sx,
-                'placed': [dict(v, customer_id=k, debitor_name=st.name(v['no'])) for k, v in sorted(places.items())],
+                'placed': [dict(v, customer_id=k, debitor_name=st.name(v['no']), takeover_only=k in dead) for k, v in sorted(places.items())],
                 'qs_saved': _has(c, 'qs_lines') and bool(c.execute('SELECT 1 FROM qs_lines LIMIT 1').fetchone())}
 
 
@@ -1220,7 +1267,8 @@ def struktur(db):
         rej = _rejected(c)
         sugs = suggestions(st, rej)
         try:
-            no_deb = c.execute("SELECT COUNT(*) FROM renewal_rows WHERE src='cisco' AND minor=0 AND COALESCE(deb_no,'')=''").fetchone()[0]
+            no_deb = c.execute("SELECT COUNT(*) FROM renewal_rows WHERE src='cisco' AND minor=0 AND COALESCE(deb_no,'')='' "
+                               "AND COALESCE(rule,'')<>'takeover'").fetchone()[0]   # #261
         except sqlite3.OperationalError:
             no_deb = 0
         sx = subs(c, st)
@@ -1333,9 +1381,10 @@ def _upgrade(c):
         for item, action, gk, at in c.execute("SELECT item_key,action,group_key,at FROM cust_match_decisions WHERE undone IS NULL ORDER BY id"):
             if str(item).startswith('A:') and action in ('link', 'leave'):
                 dec[item[2:]] = (action, gk, at)
+        dead = takeover_only(c, [cid for cid, (action, _, _) in dec.items() if action == 'link'])   # #261
         for cid, (action, gk, at) in dec.items():
             p = primary.get(gk)
-            if action == 'link' and p and not c.execute('SELECT 1 FROM kk_acc_places WHERE customer_id=? AND removed IS NULL', (cid,)).fetchone():
+            if action == 'link' and p and cid not in dead and not c.execute('SELECT 1 FROM kk_acc_places WHERE customer_id=? AND removed IS NULL', (cid,)).fetchone():
                 c.execute("INSERT INTO kk_acc_places(customer_id,debitor_no,source,op,added,actor) VALUES(?,?,'kundematch','upgrade',?,?)",
                           (cid, p, at or now, UPGRADE_TAG))
                 res['accounts'] += 1
@@ -1388,9 +1437,10 @@ def _acc_matrix(c):
     """(uden debitor {konto: {n, name, gu}}, med debitor {konto: Counter(debitor)}, navn/GU pr. konto) – hovedlinjer."""
     no_deb, with_deb, info = {}, collections.defaultdict(collections.Counter), {}
     try:
-        for cid, nm, gu, no, n in c.execute("SELECT customer_id,MAX(COALESCE(customer,'')),MAX(COALESCE(gu,'')),COALESCE(deb_no,''),COUNT(*) "
-                                            "FROM renewal_rows WHERE src='cisco' AND minor=0 AND COALESCE(customer_id,'')<>'' "
-                                            "GROUP BY customer_id,COALESCE(deb_no,'')"):
+        # #261: takeover-rækker indgår ikke (acc_id er tom) – en konto, der kun står på takeover-rækker, vises ikke
+        for cid, nm, gu, no, n in c.execute("SELECT acc_id,MAX(COALESCE(customer,'')),MAX(COALESCE(gu,'')),COALESCE(deb_no,''),COUNT(*) "
+                                            "FROM renewal_rows WHERE src='cisco' AND minor=0 AND COALESCE(acc_id,'')<>'' "
+                                            "GROUP BY acc_id,COALESCE(deb_no,'')"):
             info.setdefault(cid, {'name': nm or '', 'gu': gu or ''})
             if no:
                 with_deb[cid][no] += n
@@ -1408,7 +1458,9 @@ def _deb_counts(c):
     import statuses
     out = collections.defaultdict(lambda: [0, 0, 0, ''])
     try:
-        for no, n in c.execute("SELECT deb_no,COUNT(*) FROM renewal_rows WHERE src='cisco' AND minor=0 AND COALESCE(deb_no,'')<>'' GROUP BY deb_no"):
+        # #261 (PM afsnit 11.2): takeover-linjer tæller ikke i "Linjer" – kortet viser kun Ateas egne linjer
+        for no, n in c.execute("SELECT deb_no,COUNT(*) FROM renewal_rows WHERE src='cisco' AND minor=0 AND COALESCE(deb_no,'')<>'' "
+                               "AND COALESCE(rule,'')<>'takeover' GROUP BY deb_no"):
             out[no][0] = n
         c.row_factory = sqlite3.Row
         rows = c.execute(f"SELECT ident,deb_no,customer_status,nav,pmc_id,instance,serial,end_iso,cisco_next FROM renewal_rows "
@@ -1481,10 +1533,15 @@ def _hay(c):
     -ID'er på debitorens linjer. Aldrig Party ID/Party Name eller adresser (E1)."""
     out = collections.defaultdict(set)
     try:
-        for no, cu, cid in c.execute("SELECT DISTINCT deb_no,COALESCE(customer,''),COALESCE(customer_id,'') FROM renewal_rows "
-                                     "WHERE src='cisco' AND COALESCE(deb_no,'')<>''"):
+        for no, cu, cid in c.execute("SELECT DISTINCT deb_no,COALESCE(customer,''),COALESCE(acc_id,'') FROM renewal_rows "
+                                     "WHERE src='cisco' AND COALESCE(deb_no,'')<>''"):   # #261: aldrig et maskeret kunde-ID
             out[no].add(cu)
             out[no].add(cid)
+    except sqlite3.OperationalError:
+        pass
+    try:   # #295 B1 (afsnit 8): hovedkontraktnumre på debitorens linjer
+        for no, hk in c.execute("SELECT DISTINCT deb_no,hk FROM renewal_rows WHERE src='cisco' AND COALESCE(deb_no,'')<>'' AND COALESCE(hk,'')<>''"):
+            out[no].add(hk)
     except sqlite3.OperationalError:
         pass
     for no, al in _aliases(c).items():
@@ -1509,7 +1566,8 @@ def _suggestion_view(st, s, acc_gu=None):
 def _gu_by_top(c, st):
     out = collections.defaultdict(set)
     try:
-        for no, gu in c.execute("SELECT DISTINCT deb_no,COALESCE(gu,'') FROM renewal_rows WHERE src='cisco' AND COALESCE(deb_no,'')<>'' AND COALESCE(gu,'')<>''"):
+        for no, gu in c.execute("SELECT DISTINCT deb_no,COALESCE(gu,'') FROM renewal_rows WHERE src='cisco' AND COALESCE(deb_no,'')<>'' AND COALESCE(gu,'')<>'' "
+                                "AND COALESCE(rule,'')<>'takeover'"):   # #261: aldrig en takeover-rækkes maskerede GU
             if st.known(no):
                 out[st.top(no)].add(gu)
     except sqlite3.OperationalError:
@@ -1604,6 +1662,16 @@ def card_detail(db, key):
         info = _deb_info(c)
         aliases = _aliases(c)
         places = account_places(c)
+        mine_places = [k for k, p in places.items() if p['no'] in mem]
+        dead = takeover_only(c, mine_places)   # #261: placeringer, der kun rammer takeover-rækker (uden virkning, intet slettes)
+        dead_names = {}
+        if dead:
+            try:
+                dead_names = {r[0]: r[1] or '' for r in c.execute(
+                    f"SELECT end_customer_id,MAX(end_customer_name) FROM ccwr_lines WHERE in_latest=1 AND end_customer_id IN "
+                    f"({','.join('?' * len(dead))}) GROUP BY end_customer_id", sorted(dead))}
+            except sqlite3.OperationalError:
+                dead_names = {}
         dub = dublets(st)
         nav = nav_known(c)
         mset = set(mem)
@@ -1643,8 +1711,9 @@ def card_detail(db, key):
                 others = [{'row': r, 'name': st.name(r), 'lines': k} for r, k in sorted(acc_all[cid].items()) if r != h]
                 accs.append({'customer_id': cid, 'name': accinfo.get(cid, {}).get('name', ''), 'gu': accinfo.get(cid, {}).get('gu', ''),
                              'lines': n, 'others': others})
-            placed = [{'customer_id': cid, 'name': accinfo.get(cid, {}).get('name', '') or (no_deb.get(cid) or {}).get('name', ''),
-                       'by': p['actor'], 'at': p['added'], 'source': p['source']} for cid, p in sorted(places.items()) if p['no'] in nos]
+            placed = [{'customer_id': cid, 'name': accinfo.get(cid, {}).get('name', '') or (no_deb.get(cid) or {}).get('name', '') or dead_names.get(cid, ''),
+                       'by': p['actor'], 'at': p['added'], 'source': p['source'], 'takeover_only': cid in dead}   # #261
+                      for cid, p in sorted(places.items()) if p['no'] in nos]
             lk = None
             if l and l['kind'] == 'under':
                 lk = {'kind': 'under', 'target': l['target'], 'source': l['source'], 'by': l.get('actor', ''), 'at': l.get('added', ''), 'op': l.get('op', '')}
@@ -1697,6 +1766,8 @@ def card_detail(db, key):
                 names.add(r['customer'] or '')
                 if r['minor']:
                     continue
+                if r['rule'] == TAKEOVER_RULE:
+                    continue   # #261: takeover-linjer er muligheder, ikke kortets linjer
                 stats['service' if r['category'] == 'service' else 'license'] += r['category'] in ('service', 'license')
                 if r['rid'] not in work:
                     continue
@@ -1751,8 +1822,11 @@ def card_detail(db, key):
 
 
 def row_lines(db, no, limit=10):
-    """Linjerne på en debitorrække (＋ på kortet): højst `limit` + antal i alt. Uden Navision-data én liste (afsnit B er ikke
-    bygget). Kun læsning."""
+    """Linjerne på en debitorrække (＋ på kortet). #295 B1 (krav 13, designspec afsnit 3 og tillæg 1 afsnit 3): opdelt pr.
+    hovedkontrakt med den nyeste åbne kontrakt øverst, derefter efter startdato; "Ingen hovedkontrakt" sidst. Højst `limit` linjer
+    pr. gruppe + antal i alt (= "Vis alle n i Fornyelsesoverblikket"). Uden hovedkontrakter (ingen Navision-data) én gruppe uden
+    nummer (`main` = False) som før. Kun læsning."""
+    import hovedkontrakt
     import pmc
     import renewal
     import statuses
@@ -1766,22 +1840,51 @@ def row_lines(db, no, limit=10):
         c.row_factory = sqlite3.Row
         try:
             rs = c.execute("SELECT ident,rid,customer,customer_id,category,product,serial,instance,end_iso,customer_status,owner,owner_src,nav,pmc_id,"
-                           "cisco_next,deb_no FROM renewal_rows WHERE src='cisco' AND minor=0 AND deb_no IN (SELECT value FROM json_each(?)) "
-                           "ORDER BY end_iso,rid", (json.dumps(nos),)).fetchall()
+                           "cisco_next,deb_no,COALESCE(hk,'') AS hk,qs_id FROM renewal_rows WHERE src='cisco' AND minor=0 "
+                           "AND deb_no IN (SELECT value FROM json_each(?)) ORDER BY end_iso,rid", (json.dumps(nos),)).fetchall()
+            work = {r[0] for r in c.execute(f"SELECT rid FROM renewal_rows WHERE {renewal.work_where()} AND minor=0 "
+                                            f"AND deb_no IN (SELECT value FROM json_each(?))", (json.dumps(nos),))}
         except sqlite3.OperationalError:
-            rs = []
+            rs, work = [], set()
         c.row_factory = None
-        offers = renewal._offers(c, [r['pmc_id'] for r in rs[:limit]])
+        info = hovedkontrakt.contracts(c)
+        exp = hovedkontrakt.line_values(c) if any(r['hk'] for r in rs) else {}
+        offers = renewal._offers(c, [r['pmc_id'] for r in rs])
         links = pmc.quote_links_c(c) if rs else None
-        out = []
-        for r in rs[:limit]:
-            cat, derived, _, _ = renewal.classify_row(dict(r), offers, links)
-            out.append({'rid': r['rid'], 'customer': r['customer'], 'customer_id': r['customer_id'], 'category': r['category'], 'product': r['product'],
-                        'serial': r['serial'], 'instance': r['instance'], 'end_iso': r['end_iso'], 'status': r['customer_status'] or derived or '',
-                        'category_label': statuses.LABELS.get(cat, ''), 'owner': r['owner'] or '', 'owner_src': r['owner_src'] or '', 'debitor': r['deb_no']})
+        bygroup = collections.OrderedDict()
+        for r in rs:
+            bygroup.setdefault(r['hk'], []).append(r)
+        main = any(k for k in bygroup)
+        newest = hovedkontrakt.newest([k for k in bygroup if k], info)
+        keys = [k for k in hovedkontrakt.order([k for k in bygroup if k], info)]
+        if newest:
+            keys = [newest] + [k for k in keys if k != newest]
+        if '' in bygroup:
+            keys.append('')
+        groups = []
+        for k in keys:
+            g = bygroup[k]
+            items, n_open = [], 0
+            for r in g:
+                cat, derived, _, _ = renewal.classify_row(dict(r), offers, links)
+                if r['rid'] in work and cat in (statuses.NONE, statuses.IN_PROGRESS):
+                    n_open += 1
+                if len(items) < limit:
+                    items.append({'rid': r['rid'], 'customer': r['customer'], 'customer_id': r['customer_id'], 'category': r['category'],
+                                  'product': r['product'], 'serial': r['serial'], 'instance': r['instance'], 'end_iso': r['end_iso'],
+                                  'status': r['customer_status'] or derived or '', 'category_label': statuses.LABELS.get(cat, ''),
+                                  'owner': r['owner'] or '', 'owner_src': r['owner_src'] or '', 'debitor': r['deb_no'],
+                                  'main_expiry': (exp.get(r['qs_id']) or ('', ''))[1] if k else ''})
+            d = info.get(k) or {}
+            groups.append({'no': k, 'start': d.get('start', ''), 'status': d.get('status', ''), 'open_contract': bool(d.get('open')),
+                           'billto': d.get('billto', ''), 'newest': bool(k) and k == newest, 'conflict': hovedkontrakt.conflict_text(d),
+                           'total': len(g), 'open': n_open, 'lines': items})
+        flat = [x for g in groups for x in g['lines']][:limit]
         # #295 A3: værdierne i Fornyelsesoverblikkets kolonne Debitor (renewal_rows.deb_label – samme navneopslag) til "Vis alle n i Fornyelsesoverblikket"
         labels = [f"{n} {st.name(n)}".strip() for n in nos]
-        return {'row': h, 'nos': nos, 'labels': labels, 'total': len(rs), 'lines': out, 'customers': sorted({r['customer'] for r in rs if r['customer']})}
+        return {'row': h, 'nos': nos, 'labels': labels, 'total': len(rs), 'lines': flat, 'main': main, 'groups': groups,
+                'n_contracts': sum(1 for k in bygroup if k), 'newest': newest,
+                'customers': sorted({r['customer'] for r in rs if r['customer']})}
 
 
 # Review AFL-300-3 (P2): kortets faner (Service · Licenser · Subscriptions) må ikke kunne afgrænses fra URL'en. Når kortet hentes
@@ -1920,10 +2023,13 @@ def debitor_options(db, q='', limit=40):
     return {'options': out}
 
 
-def quote_debitors(db, lines):
+def quote_debitors(db, lines, debitor=''):
     """#295 A3 (E6, tillæg 3 afsnit 6): hvilke debitorer tilbuddets linjer ligger på (kun oplysning – advarslen i tilbuddet og før
     booking). Linjen findes i Fornyelsesoverblikket på instansnummer, ellers serienummer (aldrig kundenavn); en linje, der ikke
-    findes, eller som ingen debitor har, tæller som "uden debitor". Kun læsning."""
+    findes, eller som ingen debitor har, tæller som "uden debitor". Kun læsning.
+    #295 B2 (krav 16–17): hver debitor får også linjernes hovedkontrakter (`contracts` = {kontraktnr.: antal}, `no_contract`), og
+    `main` er forslaget pr. debitor (hovedkontrakt.suggest) – også for `debitor` (feltet Debitor nr. i tilbuddet)."""
+    import hovedkontrakt
     import renewal
     keys = []
     for x in (lines or [])[:5000]:
@@ -1934,26 +2040,31 @@ def quote_debitors(db, lines):
         st = load(c)
         by_i, by_s = {}, {}
         try:
-            for i_n, s_n, no in c.execute("SELECT instance_n,serial_n,COALESCE(deb_no,'') FROM renewal_rows WHERE src='cisco' AND minor=0"):
+            for i_n, s_n, no, hk in c.execute("SELECT instance_n,serial_n,COALESCE(deb_no,''),COALESCE(hk,'') FROM renewal_rows WHERE src='cisco' AND minor=0"):
                 if i_n:
-                    by_i.setdefault(i_n, set()).add(no)
+                    by_i.setdefault(i_n, {}).setdefault(no, set()).add(hk)
                 if s_n:
-                    by_s.setdefault(s_n, set()).add(no)
+                    by_s.setdefault(s_n, {}).setdefault(no, set()).add(hk)
         except sqlite3.OperationalError:
             pass
-    counts, none = collections.Counter(), 0
-    for i_n, s_n in keys:
-        hit = by_i.get(i_n) if i_n else None
-        if not hit and s_n:
-            hit = by_s.get(s_n)
-        nos = {n for n in (hit or ()) if n}
-        if len(nos) == 1:
-            counts[next(iter(nos))] += 1
-        else:
-            none += 1          # ingen eller flertydig debitor: intet gættes
-    debs = [{'no': no, 'label': f"{no} {st.name(no)}".strip(), 'n': n, 'top': st.top(no) if st.known(no) else no}
+        counts, none, hks = collections.Counter(), 0, collections.defaultdict(collections.Counter)
+        for i_n, s_n in keys:
+            hit = by_i.get(i_n) if i_n else None
+            if not hit and s_n:
+                hit = by_s.get(s_n)
+            nos = {n: h for n, h in (hit or {}).items() if n}
+            if len(nos) == 1:
+                no, h = next(iter(nos.items()))
+                counts[no] += 1
+                hks[no][next(iter(h)) if len(h) == 1 else ''] += 1   # flere hovedkontrakter på samme nummer: intet gættes
+            else:
+                none += 1          # ingen eller flertydig debitor: intet gættes
+        want = set(counts) | ({clean(debitor)} if clean(debitor) else set())
+        main = {'known': hovedkontrakt.known(c), 'debitors': hovedkontrakt.suggest(c, want)}
+    debs = [{'no': no, 'label': f"{no} {st.name(no)}".strip(), 'n': n, 'top': st.top(no) if st.known(no) else no,
+             'contracts': {k: v for k, v in sorted(hks[no].items(), key=lambda x: (-x[1], x[0])) if k}, 'no_contract': hks[no].get('', 0)}
             for no, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
-    return {'debitors': debs, 'none': none, 'lines': len(keys)}
+    return {'debitors': debs, 'none': none, 'lines': len(keys), 'main': main}
 
 
 def warning_text(info, debtor_number):

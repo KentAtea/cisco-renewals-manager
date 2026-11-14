@@ -39,7 +39,7 @@ import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import flere_ansvarlige   # #235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige, kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.59.1'
+VERSION='1.62.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -2655,7 +2655,7 @@ class Handler(BaseHTTPRequestHandler):
     with sqlite3.connect(DB) as c:
      nm=self.profile_name()
      if not (users.can(c,nm,'quotes_renewal','view') or users.can(c,nm,'quotes_ea','view')):self.respond(403,{'error':'Kræver Se-adgang til tilbud.','forbidden':True});return
-    self.respond(200,kundekort.quote_debitors(DB,data.get('lines') if isinstance(data,dict) else []));return
+    self.respond(200,kundekort.quote_debitors(DB,data.get('lines') if isinstance(data,dict) else [],str(data.get('debitor') or '')[:40] if isinstance(data,dict) else ''));return   # #295 B2: også forslaget for feltet Debitor nr.
    if p=='/api/autosave':
     payload=data.get('payload')
     with sqlite3.connect(DB) as c:

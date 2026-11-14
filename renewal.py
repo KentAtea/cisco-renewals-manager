@@ -38,6 +38,7 @@ import period_status
 import periods
 import statuses
 import navstate
+import hovedkontrakt   # #295 B1: hovedkontrakten pr. linje
 import kundekort
 import owner_rules
 import pmc
@@ -65,7 +66,9 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
         'cisco_from TEXT', 'next_n TEXT',  # #257 del 2: se nedenfor
         'deb_no TEXT', 'deb_src TEXT', 'deb_row TEXT', 'owner_qp TEXT', 'owner_qp_src TEXT', 'start10 TEXT',  # #295: se nedenfor
         'kon_label TEXT', 'deb_label TEXT',  # #295 A3 (E9): koncernens navn og "<nr> <navn>" for linjens debitor (kolonnerne Koncern/Debitor)
-        'gone TEXT']  # #260: se nedenfor
+        'gone TEXT',  # #260: se nedenfor
+        'acc_id TEXT',  # #261: se nedenfor
+        'hk TEXT']  # #295 B1: se nedenfor
 # cisco_next (#204): Ciscos SIGNED-række for næste periode som 'start|slut' (giver afledt "Booket (Cisco)"), ellers tom.
 # cisco_next (#257 del 2): 'start|slut|kontrakt|instans' – fjerde felt = den nye instans, når Cisco selv har fornyet linjen til en
 # ny instans ("Renewed From/To Instance"). next_n = det nye instansnummer normaliseret (søgning på det nye nummer finder linjen).
@@ -74,6 +77,10 @@ COLS = ['rid INTEGER PRIMARY KEY', 'ident TEXT', 'src TEXT', 'category TEXT', 'c
 # deb_no/deb_src (#295, E7): linjens debitor – 'qs' (QS-linjens Debitor Nummer) eller 'placed' (Cisco-kontoens placering); deb_row =
 # rækken (sammenlagte debitorer). owner_qp/owner_qp_src = ansvarlig efter QS/PMC-arket (før trin 4–7 og reglerne); start10 = startdato.
 # owner_auto/owner_auto_src (#229): den automatiske ansvarlige (uden manuel regel og uden tilbud) – til "Brug automatisk ansvarlig".
+# acc_id (#261): Cisco-kontoen, programmet må koble på (ansvarlig "Samme Cisco-konto", kontoplacering, #229-kontoregler, E4) –
+# customer_id, men tom for en takeover-række (maskeret kunde-ID, recon.TAKEOVER_RULE). customer_id er Ciscos værdi og vises uændret.
+# hk (#295 B1, krav 15): Navisions hovedkontrakt (kontraktnr.) fra den sikkert koblede QS-linje (qs_id), ellers tom. Kun visning,
+# søgning, sortering og kolonnefilter (hovedkontrakt.py) – ingen regel, status eller tal afhænger af den.
 # gone (#260): linjen er forsvundet fra Ciscos komplette eksport – 'sidst med (ÅÅÅÅ-MM-DD)|import-id, der registrerede det', ellers tom.
 RULE_LABEL = dict(recon.LABELS, pmc_only='Kun i PMC (ikke i Ciscos eksport)')
 CAT_LABEL = {'service': 'Service', 'license': 'Licens', 'pmc': 'Kun i PMC'}
@@ -85,11 +92,12 @@ CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', '
            'ea': 'ea', 'value': 'value', 'rule': 'rule_label',
            # #295 A3 (E9): Koncern = koncernens navn med nummeret (entydig værdi i filteret), Debitor = "<nr> <navn>" / "uden debitor"
            'koncern': "CASE WHEN COALESCE(card_key,'')='' THEN '' ELSE COALESCE(kon_label,'')||' ('||card_key||')' END",
-           'debitor': "CASE WHEN COALESCE(deb_no,'')='' THEN 'uden debitor' ELSE COALESCE(deb_label,deb_no) END"}
+           'debitor': "CASE WHEN COALESCE(deb_no,'')='' THEN 'uden debitor' ELSE COALESCE(deb_label,deb_no) END",
+           'main': "COALESCE(hk,'')"}   # #295 B1: Hovedkontrakt
 CF_NUMERIC = {'value'}
 # #158: kolonnerne i Fornyelsesoverblikkets kolonnevalg (nøglerne i index.html). Kun disse kan gemmes på en profil.
 VIEW_COLS = ('sel', 'customer', 'koncern', 'debitor', 'product', 'serial', 'instance', 'service', 'start', 'category', 'end', 'cisco_status', 'in_pmc',
-             'owner', 'kam', 'status', 'treatment', 'status_cat', 'comment', 'value', 'quote', 'nav', 'tags')
+             'owner', 'kam', 'status', 'treatment', 'status_cat', 'comment', 'value', 'quote', 'nav', 'tags', 'main')
 CF_DATES = {'end'}
 
 
@@ -123,7 +131,7 @@ def _fingerprint(c):
     parts.append(datetime.date.today().isoformat())  # v1.20.0: the 12-month window moves every day
     parts.append(str(threshold(c)))
     parts.append(currency(c))
-    return 'v19|' + '|'.join(parts)  # v19 (#260 efter #295 A3): forsvundne linjer i overblikket, kolonnen gone; v18 (#295 A3): kolonnerne kon_label/deb_label; v17 (#295): ansvarlig på debitor/Navision-koncern og kolonnerne deb_no/owner_qp; v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
+    return 'v21|' + '|'.join(parts)  # v21 (#295 B1): hovedkontrakten (kolonnen hk, også i søgeteksten); v20 (#261): takeover-muligheder (reglen takeover) og kolonnen acc_id; v19 (#260 efter #295 A3): forsvundne linjer i overblikket, kolonnen gone; v18 (#295 A3): kolonnerne kon_label/deb_label; v17 (#295): ansvarlig på debitor/Navision-koncern og kolonnerne deb_no/owner_qp; v16 (#257 del 2): Ciscos kobling til en ny instans, kolonnerne cisco_from/next_n; v15 (#257): PMC-kobling på instans + serviceniveau; v14 (#258): Do Not Renew (EA/SBP) og L0SPT med Related Subscription ID; v13 (#234): "Ingen svar fra kunden" = Fravalgt -> regel/signal bygges om én gang (v12: #252, v11: #229)
 
 
 DEFAULT_THRESHOLD = 1000.0  # beslutning 17: fravalgte enheder med listepris over 1.000 USD markeres
@@ -336,7 +344,7 @@ def work_lines(db, today=None):
             if not lo <= h['date'].isoformat() <= hi:
                 continue
             m = h['meta']
-            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'viasub', 'cancelled'):
+            if m.get('minor') or h['category'] not in ('service', 'license') or m.get('rule') in ('ea', 'viasub', 'cancelled', 'takeover'):
                 continue  # samme afgrænsning som overblikket: minor-linjer, EA-linjer og annullerede tæller ikke
             hcat = statuses.category(h['status'], statuses.is_optout(m.get('nav')))   # v1.27.0 (#42): tidligere perioder følger samme regel
             hstate = 'booked' if hcat == statuses.BOOKED_CAT else 'lost' if hcat == statuses.DECLINED else 'open'
@@ -569,7 +577,8 @@ def _handover(c, handover, roll_pmc):
 
 
 SEARCH_COLS = ('customer', 'gu_name', 'product', 'description', 'serial', 'instance', 'contract', 'comment', 'owner',
-               'via_sub')   # #258: Sub-ID'et finder også linjen, der fornyes via subscriptionen
+               'via_sub',   # #258: Sub-ID'et finder også linjen, der fornyes via subscriptionen
+               'hk')   # #295 B1: søgning på hovedkontraktens nummer
 
 
 def _stext(r):
@@ -881,7 +890,7 @@ def _all_inst(v):
 
 def _takeover(r):
     """#257 del 2 / #255 beslutning 5: en takeover-række har maskeret kunde-ID og afgør aldrig "samme kunde"."""
-    return str(r.get('_takeover') or '').strip().casefold() in ('yes', 'y', 'true', '1', 'ja')
+    return recon.is_takeover(r.get('_takeover'))   # #261: reglen står kun i recon
 
 
 def _renewed_pairs(rows, drop, superseded, signed):
@@ -1221,7 +1230,7 @@ def rebuild(db, force=False):
             with sqlite3.connect(db) as c:
                 # klar = listen findes og har de nye kolonner (ellers venter vi på første ombygning efter opdateringen)
                 have = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')}
-                ready = 'stext' in have and 'cisco_next' in have and 'card_key' in have and 'next_n' in have and 'deb_no' in have and 'kon_label' in have   # #204/#229/#257: forespørgslerne læser dem
+                ready = 'stext' in have and 'cisco_next' in have and 'card_key' in have and 'next_n' in have and 'deb_no' in have and 'kon_label' in have and 'hk' in have   # #295 B1; #204/#229/#257: forespørgslerne læser dem
         except sqlite3.OperationalError:
             ready = None
         if ready and not force:
@@ -1442,7 +1451,7 @@ def _rebuild(db, force):
         exists = c.execute("SELECT name FROM sqlite_master WHERE name='renewal_rows'").fetchone()
         # #257 del 2 (review AFL-293-2 fund 1): en tabel fra en ældre udgave uden de nye kolonner genbruges aldrig
         cols = {x[1] for x in c.execute('PRAGMA table_info(renewal_rows)')} if exists else set()
-        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n', 'deb_no', 'owner_qp', 'kon_label', 'gone'} <= cols:
+        if not force and exists and have and have[0] == fp and {'cisco_from', 'next_n', 'deb_no', 'owner_qp', 'kon_label', 'gone', 'acc_id', 'hk'} <= cols:
             return False
         started = _dirty_start(c)  # før data læses
         today = datetime.date.today()
@@ -1524,6 +1533,7 @@ def _rebuild(db, force):
                 rule_counts = 1 if rule in recon.COUNTS else 0
             rows.append({'ident': ident, 'src': 'cisco', 'category': ln['category'], 'customer': ln['end_customer_name'] or '',
                          'customer_id': str(ln['end_customer_id'] or ''), 'gu': str(ln['end_customer_gu'] or ''),
+                         'acc_id': '' if rule == recon.TAKEOVER_RULE else str(ln['end_customer_id'] or '').strip(),   # #261
                          'gu_name': ln['end_customer_gu_name'] or '', 'product': ln['product'] or '', 'description': ln['description'] or '',
                          'serial': ln['serial'] or '', 'instance': ln['instance'] or '', 'parent_instance': ln['parent_instance'] or '',
                          'minor': minor, 'contract': ln['contract_id'] or '', 'cisco_status': ln['status'] or '', 'end_iso': ln['end_date_iso'] or '',
@@ -1651,7 +1661,7 @@ def _rebuild(db, force):
             iso = pmc.iso_date(p['expiry'])
             end = iso if len(iso) == 10 else ''
             rows.append({'ident': history.ident(p['instance'], p['serial'], p['product']) or f"P:{p['id']}", 'src': 'pmc', 'category': 'pmc',
-                         'customer': p['customer'] or '', 'customer_id': '', 'gu': '', 'gu_name': '', 'product': p['product'] or '',
+                         'customer': p['customer'] or '', 'customer_id': '', 'acc_id': '', 'gu': '', 'gu_name': '', 'product': p['product'] or '',
                          'description': p['description'] or '', 'serial': p['serial'] or '', 'instance': p['instance'] or '', 'parent_instance': '',
                          'minor': 0, 'contract': '', 'cisco_status': '', 'end_iso': end, 'ldos_iso': '', 'service_level': p['service'] or '',
                          'rule': 'pmc_only', 'counts': 0, 'ea': '', 'nav': navstate.label(p['selection']), 'in_pmc': 'pmc', 'pmc_id': p['id'],
@@ -1673,6 +1683,9 @@ def _rebuild(db, force):
             r['start10'] = str(r.get('_start') or '')[:10]
         kst = kundekort.load(c)
         kundekort.derive(rows, kst, owner_rules.rules(c), kundekort.deb_owners(c), canon)
+        hkv = hovedkontrakt.line_values(c) if any(r.get('qs_id') for r in rows) else {}
+        for r in rows:   # #295 B1 (krav 15): hovedkontrakten kun fra den sikkert koblede QS-linje
+            r['hk'] = (hkv.get(r.get('qs_id')) or ('',))[0] if r.get('src') == 'cisco' and r.get('qs_id') else ''
         for r in rows:   # #295 A3 (E9): kolonnerne Koncern og Debitor (kun visning, sortering og kolonnefilter)
             r['kon_label'] = (kst.name(r['card_key']) or r['card_key']) if r.get('card_key') else ''
             r['deb_label'] = f"{r['deb_no']} {kst.name(r['deb_no'])}".strip() if r.get('deb_no') else ''
@@ -1710,12 +1723,12 @@ def _rebuild(db, force):
         for r in rows:
             if r['nav'] == navstate.FRAVALGT and r['value'] is not None and r['value'] >= lim:
                 r['dear_optout'] = 2 if cur else 3
-                if cur and r['customer_id']:
-                    dear_acc.add(r['customer_id'])
-                if cur and r['gu']:
+                if cur and r['acc_id']:   # #261: aldrig en takeover-rækkes maskerede kunde-ID/GU
+                    dear_acc.add(r['acc_id'])
+                if cur and r['gu'] and r['rule'] != recon.TAKEOVER_RULE:
                     dear_gu.add(r['gu'])
         for r in rows:
-            if not r['dear_optout'] and ((r['customer_id'] and r['customer_id'] in dear_acc) or (r['gu'] and r['gu'] in dear_gu)):
+            if not r['dear_optout'] and r['rule'] != recon.TAKEOVER_RULE and ((r['acc_id'] and r['acc_id'] in dear_acc) or (r['gu'] and r['gu'] in dear_gu)):
                 r['dear_optout'] = 1  # same customer
         # Own status/comment for lines not in PMC; Cisco 'renewed' signals.
         minors = collections.Counter(history._norm(r['parent_instance']) for r in rows if r['minor'] and r['parent_instance'])
@@ -1769,7 +1782,7 @@ def _rebuild(db, force):
         tag = str(time.time_ns())
         for idx, col in (('ident', 'ident'), ('end', 'end_iso'), ('owner', 'owner'), ('pmc', 'pmc_id'), ('rule', 'rule'), ('parent', 'parent_instance'),
                          ('sern', 'serial_n'), ('instn', 'instance_n'), ('counts', 'counts,minor'),
-                         ('card', 'card_key'), ('acct', 'customer_id'), ('deb', 'deb_no'),
+                         ('card', 'card_key'), ('acct', 'customer_id'), ('accid', 'acc_id'), ('deb', 'deb_no'),
                          ('nextn', 'next_n')):   # #257 del 2: søgning på Ciscos nye instans   # #229: kundens linjer i "Ret serviceansvarlig"
             c.execute(f'CREATE INDEX renewal_{idx}_idx_{tag} ON renewal_rows_new({col})')
         c.commit()
@@ -1821,6 +1834,8 @@ _SETTLED = ','.join("'" + x.replace("'", "''") + "'" for x in sorted(statuses.BO
 GONE_OPEN_SQL = ("COALESCE(gone,'')<>'' AND counts=1 AND lower(trim(COALESCE(nav,'')))<>'fravalgt' AND COALESCE(cisco_next,'')='' "
                  f"AND trim(COALESCE(customer_status,'')) NOT IN ({_SETTLED})")
 VIEWS['gone'] = GONE_OPEN_SQL
+# #261 (designspec afsnit 1): Kategori -> "Takeover-muligheder" = alle takeover-rækker (de tæller aldrig, recon.TAKEOVER_RULE).
+VIEWS['takeover'] = "rule='takeover'"
 # #244 (ejerens krav 04-11-2026, designspec issuecomment-6638214378): boksen "Uden serviceansvarlig" på Min uge og dens klikliste.
 # Alle aktuelle Service- og Licenslinjer uden ansvarlig – samme gyldige fornyelser som periodens grundlag (period_status.LINE_RULES:
 # også linjer uden for de 12 måneder) + linjer uden slutdato (de skal også fordeles og vises for sig selv). Ingen periodehistorik,
@@ -2211,22 +2226,33 @@ def search(db, args):
     order_by = 'end_iso=\'\', end_iso, customer, product'
     if sort in CF_EXPR:
         order_by = colfilter.order(CF_EXPR[sort], str(args.get('dir', '')), sort in CF_NUMERIC) + ', end_iso, customer'
+    parent = str(args.get('parent', '')).strip()
+    mode = minor_mode(args)   # #308: søgning eller "Vis minor-linjer" – listen deles efter hovedlinjer
     with _connect(db) as c:
         args = _prep(c, args)
         links = pmc.quote_links(db)
         clause, params, _ = _list_clause(c, args, db, links)   # ét nummer: præcist opslag, hvis det giver hits
-        total, value, value_est = c.execute(f'SELECT COUNT(*),COALESCE(SUM(value),0),COALESCE(SUM(value_est_amt),0) FROM renewal_rows WHERE {clause}', params).fetchone()
-        rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {clause} ORDER BY {order_by} LIMIT ? OFFSET ?', params + [colfilter.page_limit(args, 50), offset])]   # #222 del 2
+        lclause = f'({clause}) AND minor=0' if mode else clause   # #308: sider, antal og beløb følger kun hovedlinjerne
+        if mode:
+            order_by += ', rid'   # fast rækkefølge, så en minor-linje følger sin hovedlinje på præcis én side/bid
+        total, value, value_est = c.execute(f'SELECT COUNT(*),COALESCE(SUM(value),0),COALESCE(SUM(value_est_amt),0) FROM renewal_rows WHERE {lclause}', params).fetchone()
+        limit = colfilter.page_limit(args, 50)
+        rows = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE {lclause} ORDER BY {order_by} LIMIT ? OFFSET ?', params + [limit, offset])]   # #222 del 2
+        minors = _place_minors(c, clause, params, lclause, order_by, rows, offset, total) if mode else None
         if not single:
             dclause, dparams = _where(args, dash=True)
             dclause, dparams = _cat_clause(c, db, dclause, dparams, args, links)
         else:
             dclause, dparams = clause, params
+        if mode == 'search':   # #308 krav 4: søgningens nøgletal tæller kun hovedlinjer (beslutning 14)
+            dclause = f'({dclause}) AND minor=0'
         dash = _dashboard(c, dclause, dparams, links)
         # v1.39.6 (PR B, designspec #153 afsnit 5): kortene øverst følger ikke statusfilteret og "Vis fravalgte" (tallet hopper
         # ikke, når man klikker et kort) – samme grundlag som dashboardet, blot uden statusfilteret.
         if _cats(args) and not single:
             kclause, kparams = _where(args, dash=True)
+            if mode == 'search':
+                kclause = f'({kclause}) AND minor=0'
             kpi = _dashboard(c, kclause, kparams, links)
         else:
             kpi = dash
@@ -2243,6 +2269,9 @@ def search(db, args):
         if parent and not rows:
             rows = _cisco_minors(c, parent)
             total = len(rows)
+    main_rows = rows
+    if minors:   # #308: de viste minor-linjer får samme oplysninger som hovedlinjerne (status, låse, tidligere perioder …)
+        rows = rows + minors['found'] + minors['orphans']
     if rows:  # v1.22.0: felter, hvor programmets værdi har forrang over PMC-arket (og om arket siger noget andet)
         with sqlite3.connect(db) as c2:
             info = pmc.override_info(c2, [r['pmc_id'] for r in rows if r.get('pmc_id') is not None])
@@ -2295,14 +2324,85 @@ def search(db, args):
         r['quotes'] = [{k: q.get(k) for k in ('id', 'draft', 'version', 'status', 'kind', 'booked', 'excluded', 'archived')} for q in lf['quote_links']]
         r['quote_conflict'] = lf['quote_conflict']
         r['baskets'] = lf.get('baskets') or []   # v1.31.0 (#59): fornyelseskurve (nuværende periode); ⚠ ved flere
-    out = {'rows': rows, 'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
+    rows = main_rows
+    if minors:
+        under = collections.defaultdict(list)
+        for m in minors['found']:
+            under[m.pop('_main')].append(m)
+        for r in rows:
+            if r['rid'] in under:
+                r['found'] = under[r['rid']]
+    out = {'rows': rows,'total': total, 'value': round(value or 0), 'value_est': round(value_est or 0), 'offset': offset, 'cards': cards, 'owners': owners,
            'statuses': pmc.CUSTOMER_STATUSES, 'built': built, 'build': build, 'multi': multi, 'dashboard': dash,
            'vcounts': vcounts, 'vcounts_me': vcounts_me, 'me': str(args.get('me', '') or ''), 'mine': len(args.get('_mine') or [])}
     out['kpi'] = kpi
     out['quarter_options'] = period_status.quarter_options()   # v1.39.6 (PR B): kvartalerne i "Udløb" og chips ved kortene
     out['declined_hidden'] = int(args.get('_declined_hidden') or 0)
     out['period'] = period_window(db, args)
+    if mode:   # #308: minor-linjerne står ét sted – under hovedlinjen (r['found']) eller i gruppen sidst (orphans)
+        out['minor_mode'] = mode
+        out['minor_found'] = minors['n']
+        out['orphans_total'] = minors['orphans_total']
+        out['orphans'] = minors['orphans'] if minors['last'] else []
     return out
+
+
+def minor_mode(args):
+    """#308 (ejerens krav 1–6, designspec afsnit 2 og 13): 'search' ved fritekst-/nummersøgning, 'show' ved "Vis minor-linjer"
+    uden søgning, ellers None (listen indeholder ingen minor-linjer). Gælder ikke udfoldningen af én hovedlinje (parent=)."""
+    if str(args.get('parent', '')).strip():
+        return None
+    if str(args.get('q', '')).strip():
+        return 'search'
+    return 'show' if str(args.get('minor', '')) == 'show' else None
+
+
+ATTACH_ORDER = "end_iso='', end_iso, customer, product, rid"   # samme rækkefølge som ＋ (udfoldningen) bruger
+
+
+def _place_minors(c, clause, params, lclause, order_by, rows, offset, total):
+    """#308 grundregel (designspec afsnit 2): én række pr. kildelinje. En minor-linje i resultatet står under sin hovedlinje,
+    når hovedlinjen også er i resultatet – på hovedlinjens side/bid og kun under dens første forekomst i listens rækkefølge.
+    Ellers står den i gruppen "hovedlinjen er ikke i resultatet", som følger efter sidste hovedlinje (sidste side/bid).
+    Kun visning: ingen linje ændres, og sidernes antal ("Linjer pr. side", total) følger kun hovedlinjerne.
+    Returnerer {'n', 'found' (minor-rækker på denne side, r['_main'] = hovedlinjens rid), 'orphans', 'orphans_total', 'last'}."""
+    minors = [(rid, history._norm(p)) for rid, p in c.execute(
+        f'SELECT rid,parent_instance FROM renewal_rows WHERE ({clause}) AND minor=1 ORDER BY {ATTACH_ORDER}', params)]
+    last = offset + len(rows) >= total
+    res = {'n': len(minors), 'found': [], 'orphans': [], 'orphans_total': 0, 'last': last}
+    if not minors:
+        return res
+    first = {}   # hovedlinjens første plads i hele resultatet (alle sider) pr. instans
+    for i, (inst,) in enumerate(c.execute(f'SELECT instance FROM renewal_rows WHERE {lclause} ORDER BY {order_by}', params)):
+        first.setdefault(history._norm(inst), i)
+    on_page = {offset + i: r for i, r in enumerate(rows)}
+    want, orphan_ids = {}, []
+    for rid, p in minors:
+        pos = first.get(p) if p else None
+        if pos is None:
+            orphan_ids.append(rid)
+        elif pos in on_page:
+            want[rid] = on_page[pos]['rid']
+    res['orphans_total'] = len(orphan_ids)
+    if want:
+        got = {r['rid']: dict(r) for r in c.execute('SELECT * FROM renewal_rows WHERE rid IN (SELECT value FROM json_each(?))', (json.dumps(list(want)),))}
+        for rid, _ in minors:   # ATTACH_ORDER
+            if rid in got:
+                got[rid]['_main'] = want[rid]
+                res['found'].append(got[rid])
+    if orphan_ids and last:
+        res['orphans'] = [dict(r) for r in c.execute(f'SELECT * FROM renewal_rows WHERE rid IN (SELECT value FROM json_each(?)) ORDER BY {order_by}',
+                                                    (json.dumps(orphan_ids),))]
+        pars = {history._norm(r['parent_instance']) for r in res['orphans'] if r.get('parent_instance')}
+        serial = {}
+        if pars:
+            for inst, ser in c.execute("SELECT instance,serial FROM renewal_rows WHERE minor=0 AND src='cisco' AND COALESCE(serial,'')<>'' "
+                                       'AND instance IN (SELECT value FROM json_each(?))',
+                                       (json.dumps(sorted({r['parent_instance'] for r in res['orphans'] if r.get('parent_instance')} | pars)),)):
+                serial.setdefault(history._norm(inst), ser)
+        for r in res['orphans']:
+            r['parent_serial'] = serial.get(history._norm(r.get('parent_instance')), '')
+    return res
 
 
 def _period_filters(args):
@@ -2390,6 +2490,8 @@ def facets(db, args):
         links = pmc.quote_links(db)
         base = {k: v for k, v in args.items() if k not in ('udl', 'type', 'cat', 'cstat')}
         clause, params, _ = _list_clause(c, base)
+        if minor_mode(args) == 'search':   # #308 krav 4: filterpanelets antal ved søgning tæller kun hovedlinjer
+            clause = f'({clause}) AND minor=0'
         rows = [dict(r) for r in c.execute('SELECT rid,ident,customer_status,nav,pmc_id,instance,serial,end_iso,rule,category,cisco_next,'
                                            f"COALESCE(cisco_status,'') AS cs FROM renewal_rows WHERE {clause}", params)]
         offers = _offers(c, [r['pmc_id'] for r in rows])
@@ -2714,6 +2816,7 @@ def quotes_changed(db):
 
 EXPORT_COLS = [('Kategori', 'category_label'), ('Kunde', 'customer'), ('Koncern', 'gu_name'), ('Cisco-konto', 'customer_id'),
                ('Produkt', 'product'), ('Beskrivelse', 'description'), ('Serienummer', 'serial'), ('Instansnummer', 'instance'),
+               ('Hovedlinje (instansnummer)', 'main_instance'),   # #308 krav 5: hovedlinjens instansnummer for minor-linjer
                ('Kontrakt', 'contract'), ('Cisco-status', 'cisco_status'), ('Slutdato', 'end_iso'), ('Last Date of Support', 'ldos_iso'),
                ('Service level', 'service_level'), ('Regel', 'rule_label'), ('I PMC', 'in_pmc_label'), ('Ansvarlig', 'owner'),
                ('Ansvarlig fundet via', 'owner_src'), ('Listepris (PMC)', 'value'), ('Listepris anslået', 'value_est_amt'), ('Anslået – bemærkning', 'est_note'), ('Status på kunden', 'customer_status'), ('Statuskategori', 'status_cat'), ('Kommentar', 'comment'),
@@ -2756,6 +2859,7 @@ def export_xlsx(db, args):
                                     for q in lf['quote_links'])
         r['basket_refs'] = ', '.join(b['number'] for b in lf.get('baskets') or [])
         r['booked_cov_end'] = quote_sync._dk(cov.get(r.get('ident'), ''))
+        r['main_instance'] = (r.get('parent_instance') or '') if r.get('minor') else ''   # tom for hovedlinjer og PMC-rækker
         for j, (_, k) in enumerate(EXPORT_COLS):
             v = r.get(k)
             if k in ('value', 'value_est_amt') and v is not None:
@@ -2764,7 +2868,7 @@ def export_xlsx(db, args):
                 ws.write_string(i, j, str(v))
     ws.freeze_panes(1, 0)
     ws.autofilter(0, 0, max(1, len(rows)), len(EXPORT_COLS) - 1)
-    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30, 30, 16]):
+    for j, w in enumerate([10, 30, 26, 12, 20, 34, 16, 14, 16, 14, 11, 11, 11, 12, 26, 9, 18, 18, 12, 12, 30, 18, 14, 40, 14, 14, 14, 16, 12, 18, 34, 14, 30, 30, 16]):
         ws.set_column(j, j, w)
     wb.close()
     return out.getvalue()

@@ -31,6 +31,7 @@ import threading
 import time
 
 import activity
+from recon import NOT_TAKEOVER_SQL, TAKEOVER_SQL   # #261: takeover-reglen står kun i recon
 
 # Faste felter i kundesvaret (ejerens plan, #95 afsnit 2). Intet andet må med.
 DEVICE_FIELDS = ('id', 'type', 'product', 'description', 'serial', 'instance', 'account', 'company', 'contract',
@@ -99,12 +100,30 @@ def _account_gus(c, accounts):
     if not accounts:
         return out
     v = _variants(accounts)
+    # #261: takeover-rækker (maskeret kunde-ID/GU) indgår aldrig i kontoens GU-struktur
     for ec, gu in c.execute(f"SELECT DISTINCT end_customer_id, end_customer_gu FROM ccwr_lines WHERE end_customer_id IN "
-                            f"({','.join('?' * len(v))}) AND in_latest=1", v):
+                            f"({','.join('?' * len(v))}) AND in_latest=1 AND {NOT_TAKEOVER_SQL}", v):
         a = norm_account(ec)
         if a in out:
             out[a].add(str(gu or '').strip())
     return out
+
+
+TAKEOVER_NOTE = 'I bero – kontoen findes kun på takeover-linjer hos Cisco'
+
+
+def _takeover_only(c, accounts):
+    """#261: konti, der i Ciscos seneste data KUN står på takeover-rækker (maskeret kunde-ID) – de kan aldrig tildeles, og en
+    eksisterende tildeling står i bero. En konto uden rækker i seneste eksport er ikke med."""
+    if not accounts:
+        return set()
+    v = _variants(accounts)
+    rest = {}
+    for ec, n, nt in c.execute(f"SELECT end_customer_id, COUNT(*), SUM(CASE WHEN {TAKEOVER_SQL} THEN 1 ELSE 0 END) FROM ccwr_lines "
+                               f"WHERE end_customer_id IN ({','.join('?' * len(v))}) AND in_latest=1 GROUP BY end_customer_id", v):
+        a = norm_account(ec)
+        rest[a] = rest.get(a, 0) + n - (nt or 0)
+    return {a for a, k in rest.items() if k == 0}
 
 
 def gu_accounts(c, gu):
@@ -113,7 +132,7 @@ def gu_accounts(c, gu):
     if not gu:
         return []
     rows = c.execute("SELECT end_customer_id, MAX(end_customer_name) FROM ccwr_lines WHERE end_customer_gu=? AND in_latest=1 "
-                     "AND TRIM(COALESCE(end_customer_id,''))<>'' GROUP BY end_customer_id", (gu,)).fetchall()
+                     f"AND TRIM(COALESCE(end_customer_id,''))<>'' AND {NOT_TAKEOVER_SQL} GROUP BY end_customer_id", (gu,)).fetchall()   # #261
     accs = {}
     for ec, name in rows:
         accs.setdefault(norm_account(ec), str(name or '').strip())
@@ -136,14 +155,18 @@ def _user(c, user_id):
 
 
 def grants(c, user_id):
-    """Brugerens aktive tildelinger med status: 'ok', 'moved' (flyttet til anden GU – i bero) eller 'ambiguous' (flere GU'er – i bero)."""
+    """Brugerens aktive tildelinger med status: 'ok', 'moved' (flyttet til anden GU – i bero), 'ambiguous' (flere GU'er – i bero)
+    eller 'takeover' (#261: kontoen findes kun på takeover-linjer hos Cisco – i bero)."""
     rows = c.execute('SELECT account, gu_at_grant, granted FROM portal_grants WHERE user_id=? AND removed IS NULL '
                      'ORDER BY account', (int(user_id),)).fetchall()
     gus = _account_gus(c, [r[0] for r in rows])
+    dead = _takeover_only(c, [r[0] for r in rows])
     out = []
     for account, gu0, granted in rows:
         now = gus.get(account) or set()
-        if not now:
+        if account in dead:
+            state = 'takeover'
+        elif not now:
             state = 'ok'            # kontoen er ikke i Ciscos seneste data – der er intet at vise, men adgangen består
         elif now == {gu0}:
             state = 'ok'
@@ -189,7 +212,8 @@ def _devices(c, accounts, today):
     # Kun hovedlinjer i service og licens (ikke minor, ikke udækkede enheder, ikke subscriptions – de vises som EA).
     sql = (f"SELECT line_key, category, product, description, serial, instance, end_customer_id, end_customer_name, contract_id, "
            f"start_date_iso, end_date_iso, last_seen FROM ccwr_lines WHERE end_customer_id IN ({','.join('?' * len(v))}) "
-           f"AND in_latest=1 AND category IN ('service','license') AND LOWER(COALESCE(major_minor,''))<>'minor'")
+           f"AND in_latest=1 AND category IN ('service','license') AND LOWER(COALESCE(major_minor,''))<>'minor' "
+           f"AND {NOT_TAKEOVER_SQL}")   # #261: takeover-rækker vises aldrig for kunden
     out = []
     for r in c.execute(sql, v):
         start, end = _iso(r[9]), _iso(r[10])
@@ -207,7 +231,7 @@ def _ea(c, accounts):
     v = _variants(accounts)
     subs = {str(s or '').strip().upper() for (s,) in c.execute(
         f"SELECT DISTINCT contract_id FROM ccwr_lines WHERE end_customer_id IN ({','.join('?' * len(v))}) AND in_latest=1 "
-        f"AND category='subscription' AND TRIM(COALESCE(contract_id,''))<>''", v)}
+        f"AND category='subscription' AND TRIM(COALESCE(contract_id,''))<>'' AND {NOT_TAKEOVER_SQL}", v)}
     subs.discard('')
     if not subs:
         return []
@@ -261,7 +285,7 @@ def view(c, user_id, args=None, today=None):
     if accounts:
         v = _variants(accounts)
         for ec, name in c.execute(f"SELECT end_customer_id, MAX(end_customer_name) FROM ccwr_lines WHERE end_customer_id IN "
-                                  f"({','.join('?' * len(v))}) AND in_latest=1 GROUP BY end_customer_id", v):
+                                  f"({','.join('?' * len(v))}) AND in_latest=1 AND {NOT_TAKEOVER_SQL} GROUP BY end_customer_id", v):
             names.setdefault(norm_account(ec), str(name or '').strip())
     ea = _ea(c, accounts)
     tday = datetime.date.fromisoformat(today)
@@ -400,8 +424,11 @@ def preview_grants(c, user_id, accounts_after):
     removed = [a for a in before if a not in after]
     gus = _account_gus(c, added)
     problems = []
+    dead = _takeover_only(c, added)
     for a in added:
-        if not gus.get(a):
+        if a in dead:
+            problems.append({'account': a, 'problem': 'Kontoen findes kun på takeover-linjer hos Cisco og kan ikke tildeles'})   # #261
+        elif not gus.get(a):
             problems.append({'account': a, 'problem': 'Kontoen findes ikke i Ciscos seneste data'})
         elif gus[a] != {u['gu']}:
             problems.append({'account': a, 'problem': 'Kontoen ligger ikke (kun) under kundens GU i Ciscos data'})
@@ -500,7 +527,8 @@ def _overview_lines(c, accounts, today):
     sql = (f"SELECT line_key, category, product, description, product_sub_type, service_level, contract_id, related_sub_id, "
            f"serial, instance, start_date_iso, end_date_iso, last_date_of_support_iso, end_customer_id, end_customer_name, "
            f"quantity, status FROM ccwr_lines WHERE end_customer_id IN ({','.join('?' * len(v))}) AND in_latest=1 "
-           f"AND category IN ('service','license','subscription') AND LOWER(COALESCE(major_minor,''))<>'minor'")
+           f"AND category IN ('service','license','subscription') AND LOWER(COALESCE(major_minor,''))<>'minor' "
+           f"AND {NOT_TAKEOVER_SQL}")   # #261: takeover-rækker vises aldrig for kunden
     rows = c.execute(sql, v).fetchall()
     tday = datetime.date.fromisoformat(today)
     # EA-subscriptions blandt kontiens egne linjer (samme regel som eastate.load – kun på de viste konti)

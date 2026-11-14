@@ -92,13 +92,15 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('qs_185_test', [], ()),   # #185 (v1.44.0): QS-feltet Debitor Nummer gemmes som særskilt kildefelt (ikke match)   # #187: tilbudslistens kolonnevalg (serverdelen) og sidens faste opbygning
     ('qs_214_test', [], ()),   # #214 (v1.46.0): QS-listen – matchtilstand, Debitor Nummer som tekst, filtre, sortering, intet skrives
     ('qs_214_speed_test', [], ()),   # #214: QS-listens hastighed (50.000 opdigtede QS-linjer, egen database)
+    ('takeover_261_test', [], ()),   # #261 (v1.61.0): takeover-muligheder tæller ikke; deres maskerede kunde-ID/GU bruges aldrig (ansvarlig, kontoplacering, #229-kontoregler, E4, kundeportal)
     ('dnr_258_test', [], ()),   # #258 (v1.55.3): Do Not Renew – EA-migrerede, SBP og L0SPT med Related Subscription ID tæller ikke; samme tal overalt
     ('cisco_booked_204_test', [], ()),   # #204 (v1.45.0): Booket (Cisco) – SIGNED-række for næste periode, Fravalgt vinder, periodeskift
     ('firmaklik_213_test', [], ()),   # #213 (v1.46.0): firmaklik – tidligere perioder følger kolonnefilteret Kunde, målingerne gør ikke; sidens opbygning
     ('kundeklik_241_test', [], ()),
     ('noowner_244_test', [], ()),   # #244: Uden serviceansvarlig på Min uge – tal = klikliste (med/uden udløbne, uden dato), ingen egen ansvarlig-regel, adgang, layout   # #241: kundeklik fra Min uge – "Udløbet eller inden 90 dage", kundemærket = samme linjer som kassen, periode/status adskilt
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
-    ('tommarkoer_252_test', [], ()),   # #252: "-", "--", "–", "N/A" = tomt felt i PMC-arket og QS-filen (også gemte værdier)
+    ('tommarkoer_252_test', [], ()),
+    ('minor_search_308_test', [], ()),   # #308 (v1.59.2): minor-linjer ét sted ved søgning – sider/antal/nøgletal/filterpanel kun hovedlinjer, under hovedlinjen eller i gruppen, eksportkolonnen, intet skrives   # #252: "-", "--", "–", "N/A" = tomt felt i PMC-arket og QS-filen (også gemte værdier)
     ('qs_253_test', [], ()),   # #253 + #254: QS-grupper – ens gentagelser, Architecture-opdelinger (sum, delrækker), konflikter med feltforskelle
     ('qs_arch_1552_test', [], ()),   # v1.55.2 (#253): samme Architecture flere gange og forskellig OTRR = opdeling (OTRR ikke summeret, på delrækkerne), rigtige dubletter = konflikt, qs-groups-5, genimport, migration
     ('level_link_257_test', [], ()),   # #257 del 1: PMC-/QS-kobling på instans + serviceniveau (+ slutdato); hidtidig regel, når det ikke er entydigt
@@ -110,7 +112,10 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('laast_db_292_test', [], ()),   # #292 (v1.59.1): CCW-R-forhåndsvisningen låser ikke databasen – korte skrivninger, én ad gangen, opgivet stopper, Annullér i bidder, dansk besked
     ('datakontrol_208_test', [], ()),   # #208 (v1.46.0): Datakontrol – kontrol 1, 2, 3, 4, 6 og CCW-R-forhåndsvisningens advarsler (tal = listen)
     ('kundekort_295_a3_test', [], ()),   # #295 PR A3 (review AFL-303-4): Min uges gruppering afgøres af hele overblikket (også later/ea), Mine = Teamets, helt uden debitorer = pr. kunde
+    ('hovedkontrakt_295_b1_test', [], ()),   # #295 B1: hovedkontrakten fra QS (fem felter, første udfyldning ikke "ændret", tom celle sletter intet, modstrid, nyeste), kolonne/søgning/filter i overblikket, kundekortets grupper, QS-listen, krav 22
+    ('hovedkontrakt_295_b2_test', [], ()),   # #295 B2: forslaget "hovedkontrakt <nr.> (nyeste)" pr. debitor på kladde og tilbud (B1's regel), spærret debitor med advarsel (AFL-I295-16), ingen Navision-data, intet gemmes, Navision-journalen byte for byte uændret
     ('kundekort_295_test', [], ()),   # #295 (v1.58.0, PR A1): kundekort på Navision-debitorer – import uden beslutninger, forslag, Læg under/sammen/Løsn/Del op/Flyt/Læg alle under, fortryd, ansvarlig (E5), #229 Kun debitor/Hele koncernen (E3), uden debitor (E7), Subscriptions (E4), opgradering og krav 22. Afløser kundematch_230_test, kundekort_259_test og ansvarlig_228_test
+    ('sp_kolonner_295_test', [], ()),   # #295 v1.59.3: SP_KoncernRelation/SP_Spærret genkendes (begge navne, gamle navn vinder), Spærret "Nej"/tom/N/A = ikke spærret, mulig dublet, gemt "Nej", qs-groups-8
     ('serviceansvarlig_229_test', [], ()),   # #229 (v1.52.0): manuel serviceansvarlig pr. kunde/konto – forhåndsvisning = gem, andre kunder urørte, genimport, Brug automatisk, 409, log
     ('flere_ansvarlige_235_test', [], ()),   # #235: Flere serviceansvarlige – mindst to navngivne, uden ansvarlig særskilt, kun sikkert koblede kunder, tal = liste, intet skrives, #229 tager kunden ud
     ('smaa_256_test', [], ()),   # #256: valuta fra "Valuta for PMC-priser" (ingen omregning), antal rækker ved Subscriptions-import, seneste import, Flere serviceansvarlige uden kundekort, faste tekster
@@ -172,10 +177,12 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('quote_187_ui_test', [], (S, F, B)),          # #187: tilbudslisten – sortering, kolonnefiltre, Kolonner …, massehandlinger kun på viste linjer, 375 px – egen tom database
     ('minor_sku_200_ui_test', [], (S, F, B)),      # #200: minor-linjer uden Service SKU i CCW-R-forhåndsvisningen, sikkerhedskopi før sletning, 375 px – egen tom database
     ('dnr_258_ui_test', [], (S, F, B)),            # #258: mærkerne Under EA / Fornyes via subscription, søgebesked, Kategori, Vis aftalen (med/uden adgang), Find enhed, 375 px – egen tom database
+    ('takeover_261_ui_test', [], (S, F, B)),       # #261 PR B: Kategori Takeover-muligheder (antal, forklaring, tom tilstand), mærke, ansvarlig, #229-vinduet, kundekort, Find enhed, Datakontrol 1, 375 px – egen tom database
     ('cisco_booked_204_ui_test', [], (S, F, B)),   # #204: Booket (Cisco) – mærke, SIGNED-række under hovedlinjen, Fravalgt vinder, 375 px – egen tom database
     ('ny_kontrakt_257_ui_test', [], (S, F, B)),    # #257 del 1 PR B: Ny kontrakt i hjælpetekst og SIGNED-række (kontraktnr., aria-label), Fravalgt vinder, ↺ Tidligere for samme periode skjult, 375 px – egen tom database
     ('fornyelse_instans_257_ui_test', [], (S, F, B)),    # #257 del 2: Ny instans i hjælpetekst og Ciscos række (instansnr., aria-label), Fravalgt vinder, søgning på ny instans, ↺ Tidligere med instans, I PMC via, historikboks, rettigheder, 375 px – egen tom database
     ('firmaklik_213_ui_test', [], (S, F, B)),      # #213: klik på firmanavn – præcist firma, side 1, markering nulstilles, øvrige filtre bevares, ✕, tom tilstand, sammen med Datakontrol, tastatur, 375 px – egen tom database
+    ('minor_search_308_ui_test', [], (S, F, B)),   # #308: mærkerne, gruppen, ＋/－ uden dubletter, antal, filterpanelets note, markering, Alle, Vis minor-linjer, tastatur, 375 px – egen tom database
     ('kundeklik_241_ui_test', [], (S, F, B)),
     ('noowner_244_ui_test', [], (S, F, B)),        # #244: kortet Uden serviceansvarlig – felter, Medtag udløbne, landinger, Tilbage, ✕, tastatur, adgang, tom tilstand, 375 px – egen tom database      # #241: kundeklik fra Min uge – kundemærke, synlig periode, periode-/statusskift, ✕, Nulstil, 375 px – egen tom database
     ('forsvundet_260_ui_test', [], (S, F, B)),     # #260: Forsvundet hos Cisco – mærket, Kategori, historik, forhåndsvisningens advarsel, Datakilder, Datakontrol-link, ét udtryk, 375 px – egen tom database
@@ -184,12 +191,15 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('kundekort_295_http_test', [], (S, F)),     # #295: kundekortets ruter – Se/Koncernstruktur, 409, aktivitetslog, Se som, Kundematch afløst (410) – egen tom database. Afløser kundematch_230_ui_test, kundekort_259_ui_test, ansvarlig_228_ui_test og kundematch_alle_270_ui_test (Kundematch-kassen afløses af Kundestruktur i PR A2)
     ('kundekort_295_ui_test', [], (S, F, B)),   # #295 PR A2: kundekortets brugerflade – liste, søgning, kort, forslag, Læg under/alle/sammen/Del op/Flyt/Løsn, afvis, Uden debitor, kontakter pr. debitor (E2), Gælder for (E3), Kundestruktur, rettigheder, 375 px – egen tom database
     ('kundekort_295_a3_ui_test', [], (S, F, B)),   # #295 PR A3: Min uge pr. koncern (＋, Uden debitor, landing), kolonnerne Koncern/Debitor, Vis fornyelser, debitorer i gentegningskladde og Renewal-tilbud (E6), 375 px – egen tom database
+    ('hovedkontrakt_295_b1_ui_test', [], (S, F, B)),   # #295 B1: kolonnen Hovedkontrakt (ikke standard) i overblikket og QS-listen, kundekortets grupper pr. hovedkontrakt (fold ud, tastatur, Vis alle n), søgning, Se, 375 px – egen tom database
+    ('hovedkontrakt_295_b2_ui_test', [], (S, F, B)),   # #295 B2: kladdens forslag (én/flere debitorer, Kopiér, spærret, uden debitor, Saml alt), tilbuddets hjælpetekst (Debitor nr., EA uden), uden Navision-data, 375 px – egen tom database
     ('serviceansvarlig_229_ui_test', [], (S, F, B)),   # #229: Ret serviceansvarlig – vinduet, forhåndsvisning, gem, usikker konto, ændret imens, Brug automatisk, rettigheder, Se som, 375 px – egen tom database
     ('flere_ansvarlige_235_ui_test', [], (S, F, B)),   # #235: kassen Flere serviceansvarlige – placering, rækker, søgning, #229's vindue, gem, Opdatér, Vis i Fornyelsesoverblik, rettigheder, Se som, 375 px – egen tom database
     ('smaa_256_ui_test', [], (S, F, B)),           # #256: Min uge og PMC-arket med valutaen fra indstillingen, Kritisk uden PMC, aktivitetsloggens antal rækker, seneste Subscriptions-import, Flere serviceansvarlige uden kundekort – egen tom database
     ('hwcalc_291_ui_test', [], (S, F, B)),         # #291: /api/hwcalc/xlsx (rettighed, 400 ved forkert fil, Se som, log uden kundedata, intet gemt), menupunkt, Min menu, Hjælp, trækfelt, tilstande, 375 px – egen tom database
     ('slutkunder_272_ui_test', [], (S, F, B)),     # #272: /api/preview-import og /api/import med koncernvalget, valglisten med antal, Opret tilbud med alle linjer, flere GU'er uden koncernvalg – egen tom database
     ('temaer_275_http_test', [], (S, F)),         # #275 (v1.60.0, PR A): sæsontemaernes ruter – kun administrator, Se som, 409, billedrutens sikkerhedsoverskrift, log, Vis sæsonpynt – egen tom database
+    ('temaer_275_ui_test', [], (S, F, B)),        # #275 (v1.60.0, PR B): sæsontemaer i brugerfladen – Jul af sig selv, bånd, menu, sne, figur, hue, Skjul pynt, Min profil, System (kontroldialog, overlap, pladser, Forhåndsvis, Stop, Fjern), 375 px – egen tom database (genstarter med simuleret dato)
     ('portal_http_test', [], (S, F)),             # #95 fase B1 (v1.39.0): kundeportalens ruter og ret – egen tom database
     ('portal_ui_test', [], (S, F, B)),            # #95 fase B2 (v1.39.0): Kundeportal i kundekartoteket og "Vis som kunde" – egen tom database
     ('portal_219_ui_test', [], (S, F, B)),        # #219 (v1.47.0): "Log ind i kundeportal" – login-forhåndsvisning og Overblik, 375 px – egen tom database
