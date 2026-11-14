@@ -22,7 +22,8 @@ til `AGENTS.md` for detaljerne. Ingen regel i `AGENTS.md` er ændret eller ophæ
 Reviewer bliver på ChatGPT med vilje: det, Claude bygger, bliver kontrolleret af en anden model.
 
 **Kents beslutninger 26-10-2026 (afsnit 10):**
-1. PA'en må sætte `godkendt`, når Kent har sagt ja i chatten.
+1. PA'en må sætte `godkendt`, når Kent har sagt ja i chatten. Fra #314 (Kents beslutning 4 af 12-11-2026) kræves
+   desuden, at projektlederen har kontrolleret tjeklisten "Klar til udvikling" og skrevet resultatet på issuet.
 2. Claude GitHub Action kører på Kents Claude-abonnement (OAuth-nøgle), ikke API. Intet ekstra budget. ChatGPT og Codex
    på ChatGPT-abonnementet.
 3. Projektleder og Designer får hvert sit Claude-projekt.
@@ -82,8 +83,8 @@ EA-specialist). Indtil automatikken er slået til (fase 5), gælder den manuelle
 |---|---|---|
 | `krav-afklares` | PA/PL | Ikke klar |
 | `design-nødvendig` | PL | Designer skal levere spec først |
-| `godkendt` | **Kun Kent eller PA** | Starter udviklingschefen automatisk |
-| `fejl` + `godkendt` | Kun Kent eller PA | Starter fejlretning automatisk |
+| `godkendt` | **Kun Kent eller PA**, efter projektlederens kontrol af "Klar til udvikling" (#314) | Starter udviklingschefen automatisk |
+| `fejl` + `godkendt` | Kun Kent eller PA, efter projektlederens kontrol af "Klar til udvikling" (#314) | Starter fejlretning automatisk |
 | `i-gang` | Agent | Arbejdet er startet |
 | `til-review` | Agent | PR er oprettet |
 | `klar-til-merge` | Reviewer/PL, eller agenten, der ejer PR'en, når reviewet er rent uden åbne fund (#266) | Venter på Kent. Starter testkørslen på GitHub – ikke for en ren dokumentations-PR, som får en dokumenteret fritagelse i stedet (`AGENTS.md`, "Tests") |
@@ -95,13 +96,16 @@ De eksisterende mærker fra `AGENTS.md` ("To slags status – hold dem adskilt":
 ## Arbejdsgang (afsnit 6)
 
 1. Kent fortæller PA'en, hvad han vil have.
-2. PA'en opretter eller opdaterer issuet med krav og acceptkriterier og spørger Kent ved tvivl.
+2. PA'en opretter eller opdaterer issuet med krav, acceptkriterier, konkrete eksempler og hvad der ikke er med, og
+   spørger Kent ved tvivl.
 3. Projektlederen placerer det i ROADMAP og markerer afhængigheder. Ved UI-ændringer: `design-nødvendig`.
 4. Designeren skriver designspec i issuet.
-5. Kent eller PA'en sætter `godkendt`.
-6. Udviklingschefen starter automatisk, deler arbejdet ud til underagenter (udvikler, tester, ui-designer,
-   dokumentation), samler og opretter PR.
-7. Codex reviewer automatisk. Udviklingschefen retter.
+5. Projektlederen kontrollerer tjeklisten "Klar til udvikling" (`AGENTS.md`, #314) og skriver resultatet på issuet.
+   Først derefter sætter Kent eller PA'en `godkendt`.
+6. Udviklingschefen starter automatisk, bekræfter testplanen i sin kvittering, deler arbejdet ud til underagenter
+   (udvikler, tester, ui-designer, dokumentation), samler og opretter PR.
+7. Codex reviewer automatisk – første review er fuldt. Udviklingschefen retter alle fund fra et review samlet. Efter to
+   rettelsesrunder i samme område beslutter Kent, hvordan der fortsættes (`AGENTS.md`, "Efter review", #314).
 8. Når review er rent: `klar-til-merge`. Mærket starter testkørslen på GitHub – den eneste automatiske kørsel før merge
    (#266). En ren dokumentations-PR (kun `**/*.md` eller `docs/**` i PR'ens samlede ændringer) køres ikke; fritagelsen
    skrives i PR'en (`AGENTS.md`, "Tests"). PA'en giver Kent en kort status med link.

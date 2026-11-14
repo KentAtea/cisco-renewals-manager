@@ -35,7 +35,8 @@ Løser #<nr>
 - <fil> – <hvad er ændret>
 
 ## Tests
-- <kommando> – <faktisk resultat>
+- Testplan fra issuet: <link eller "ingen testplan på issuet">
+- <kommando> – <faktisk resultat> (hele suiten før PR'en; efter reviewrettelser: `--only …` + `--suite core`)
 
 ## Ikke testet / begrænsninger
 - <fx netværk, rigtige data, Windows>
@@ -52,7 +53,7 @@ Løser #<nr>
 - [ ] Enkelt dansk, ingen fagudtryk uden forklaring.
 - [ ] Henvisning til issuet.
 - [ ] Hver ændret fil er nævnt.
-- [ ] Faktiske testresultater – ikke "bør virke".
+- [ ] Faktiske testresultater – ikke "bør virke" – og henvisning til issuets testplan.
 - [ ] Det, der ikke er testet, er nævnt.
 - [ ] Svar på, om ændringen kræver ny version/ZIP.
 - [ ] Ingen kundedata og ingen kollegers navne.
