@@ -78,6 +78,32 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.61.0 – Takeover-muligheder: egen liste, og de tæller ikke (#261, 13-11-2026)
+**Ny regel og visning.** Cisco viser nogle linjer som mulige overtagelser ("Potential Takeover" = Yes). Det er muligheder –
+ikke Ateas egne fornyelser – og Cisco har skjult kundens nummer på dem. Ejerens beslutning 5 på #255: de tæller ikke, og det
+skjulte kundenummer bruges aldrig. Designet og version og udviklingsstart er godkendt af ejeren 12-11-2026. Bygget i to
+PR'er: PR A serveren (PR #312) og PR B brugerfladen (PR #317).
+
+- **Takeover-linjer tæller ikke** – på samme måde som Do Not Renew (#258). Det gælder periodekortene og Status i kvartalet,
+  Min uge (også "Uden debitor"), konkurrencen, Uden serviceansvarlig, Fornyelsesoverblikkets standardliste og kundekortets
+  "Linjer" og "Åbne". Søgning finder dem stadig.
+- **Egen liste:** Filtre → Mere → Kategori → "Takeover-muligheder" med antal og en forklaring øverst. Linjerne står grå med
+  mærket "Takeover-mulighed" og "Tæller ikke med i tallene". "Sådan regnes tallene" har linket "Vis takeover-muligheder".
+- **Det skjulte kundenummer bruges aldrig** til ansvarlig via samme Cisco-konto, til "Uden debitor" og placering af en
+  Cisco-konto, til "Ret serviceansvarlig" med Cisco-konto (#229), til automatisk placering af aftaler eller i kundeportalen.
+  Ansvarlig viser "Ingen ansvarlig · Ikke via Cisco-kontoen (takeover)". Står samme nummer også på en almindelig linje, bruges
+  det dér som hidtil.
+- **Gemte valg på sådan en konto** (en placering, en serviceansvarlig-regel eller en tildeling i kundeportalen) slettes ikke,
+  men har ingen virkning og er mærket "Gælder ikke – kun takeover-linjer" eller "I bero – kontoen findes kun på takeover-linjer
+  hos Cisco". Kunden ser aldrig takeover-linjer.
+- **Find enhed** og **Datakontrol, kontrol 1** forklarer takeover-linjer. Advarslen i CCW-R-forhåndsvisningen bruger de samme ord.
+- **Uændret:** koblingen til PMC-arket (på instansnummeret), status, kommentarer, historik og bookinger. Intet slettes.
+  Overblikket bygges om én gang efter opdateringen.
+- **Pakken:** opdateringspakken v1.61.0 indeholder alt, der er lagt sammen i `main`. Er v1.60.0 ikke udleveret, når v1.61.0
+  pakkes, kommer v1.60.0 (og v1.59.0–v1.59.3) med i samme pakke.
+
+Tests: `tests/takeover_261_test.py` · `tests/takeover_261_ui_test.py` (begge nye).
+
 # v1.60.0 – Sæsontemaer: julepynt og temapakker (#275 del 1, 12-11-2026)
 **Ny funktion.** Programmet kan pynte op i en periode af året – fx jul – uden en ny opdatering af programmet. Kravene,
 designet og T1–T11 står på #275; version og udviklingsstart er godkendt af ejeren. Bygget i to PR'er: PR A serveren

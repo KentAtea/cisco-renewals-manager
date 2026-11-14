@@ -32,6 +32,17 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Takeover-muligheder – #261 (ejerens beslutning 5 på #255, design og v1.61.0 godkendt 12-11-2026)
+
+- **Besluttet:** en række med Ciscos "Potential Takeover" = Yes er en takeover-mulighed. Den tæller ikke, kan findes ved søgning
+  og under Kategori "Takeover-muligheder", og rækkens skjulte kundenummer bruges aldrig til kobling.
+- **Project Managers afgørelse af designspec afsnit 11 (12-11-2026):** takeover-rækker tæller heller ikke ved automatisk placering
+  af aftaler (E4) eller i kundekortets "Linjer". Testplanen i afsnit 11.3 er en del af krav 7.
+- **Bygget i v1.61.0:** PR A serveren (PR #312) og PR B brugerfladen (PR #317), regelversion `v20`. Gemte placeringer, regler og
+  tildelinger på en konto kun med takeover-linjer slettes ikke, men er uden virkning og mærket.
+- **Version:** v1.61.0, godkendt af ejeren 12-11-2026 kl. 10:28. Merge af versions-PR'en, udgivelse og ZIP kræver ejerens
+  særskilte godkendelse.
+
 ## Navisions nye kolonner i QS-filen – #295 (ejerens svar og godkendelse 12-11-2026, v1.59.3)
 
 - **Fundet (AFL-I295-10/-11):** Navision-holdets QS-fil har 7 nye kolonner med `SP_`-navne. `SP_KoncernRelation` og `SP_Spærret`
