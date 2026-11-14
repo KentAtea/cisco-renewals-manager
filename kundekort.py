@@ -2023,10 +2023,13 @@ def debitor_options(db, q='', limit=40):
     return {'options': out}
 
 
-def quote_debitors(db, lines):
+def quote_debitors(db, lines, debitor=''):
     """#295 A3 (E6, tillæg 3 afsnit 6): hvilke debitorer tilbuddets linjer ligger på (kun oplysning – advarslen i tilbuddet og før
     booking). Linjen findes i Fornyelsesoverblikket på instansnummer, ellers serienummer (aldrig kundenavn); en linje, der ikke
-    findes, eller som ingen debitor har, tæller som "uden debitor". Kun læsning."""
+    findes, eller som ingen debitor har, tæller som "uden debitor". Kun læsning.
+    #295 B2 (krav 16–17): hver debitor får også linjernes hovedkontrakter (`contracts` = {kontraktnr.: antal}, `no_contract`), og
+    `main` er forslaget pr. debitor (hovedkontrakt.suggest) – også for `debitor` (feltet Debitor nr. i tilbuddet)."""
+    import hovedkontrakt
     import renewal
     keys = []
     for x in (lines or [])[:5000]:
@@ -2037,26 +2040,31 @@ def quote_debitors(db, lines):
         st = load(c)
         by_i, by_s = {}, {}
         try:
-            for i_n, s_n, no in c.execute("SELECT instance_n,serial_n,COALESCE(deb_no,'') FROM renewal_rows WHERE src='cisco' AND minor=0"):
+            for i_n, s_n, no, hk in c.execute("SELECT instance_n,serial_n,COALESCE(deb_no,''),COALESCE(hk,'') FROM renewal_rows WHERE src='cisco' AND minor=0"):
                 if i_n:
-                    by_i.setdefault(i_n, set()).add(no)
+                    by_i.setdefault(i_n, {}).setdefault(no, set()).add(hk)
                 if s_n:
-                    by_s.setdefault(s_n, set()).add(no)
+                    by_s.setdefault(s_n, {}).setdefault(no, set()).add(hk)
         except sqlite3.OperationalError:
             pass
-    counts, none = collections.Counter(), 0
-    for i_n, s_n in keys:
-        hit = by_i.get(i_n) if i_n else None
-        if not hit and s_n:
-            hit = by_s.get(s_n)
-        nos = {n for n in (hit or ()) if n}
-        if len(nos) == 1:
-            counts[next(iter(nos))] += 1
-        else:
-            none += 1          # ingen eller flertydig debitor: intet gættes
-    debs = [{'no': no, 'label': f"{no} {st.name(no)}".strip(), 'n': n, 'top': st.top(no) if st.known(no) else no}
+        counts, none, hks = collections.Counter(), 0, collections.defaultdict(collections.Counter)
+        for i_n, s_n in keys:
+            hit = by_i.get(i_n) if i_n else None
+            if not hit and s_n:
+                hit = by_s.get(s_n)
+            nos = {n: h for n, h in (hit or {}).items() if n}
+            if len(nos) == 1:
+                no, h = next(iter(nos.items()))
+                counts[no] += 1
+                hks[no][next(iter(h)) if len(h) == 1 else ''] += 1   # flere hovedkontrakter på samme nummer: intet gættes
+            else:
+                none += 1          # ingen eller flertydig debitor: intet gættes
+        want = set(counts) | ({clean(debitor)} if clean(debitor) else set())
+        main = {'known': hovedkontrakt.known(c), 'debitors': hovedkontrakt.suggest(c, want)}
+    debs = [{'no': no, 'label': f"{no} {st.name(no)}".strip(), 'n': n, 'top': st.top(no) if st.known(no) else no,
+             'contracts': {k: v for k, v in sorted(hks[no].items(), key=lambda x: (-x[1], x[0])) if k}, 'no_contract': hks[no].get('', 0)}
             for no, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
-    return {'debitors': debs, 'none': none, 'lines': len(keys)}
+    return {'debitors': debs, 'none': none, 'lines': len(keys), 'main': main}
 
 
 def warning_text(info, debtor_number):
