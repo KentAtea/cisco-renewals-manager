@@ -2655,7 +2655,7 @@ class Handler(BaseHTTPRequestHandler):
     with sqlite3.connect(DB) as c:
      nm=self.profile_name()
      if not (users.can(c,nm,'quotes_renewal','view') or users.can(c,nm,'quotes_ea','view')):self.respond(403,{'error':'Kræver Se-adgang til tilbud.','forbidden':True});return
-    self.respond(200,kundekort.quote_debitors(DB,data.get('lines') if isinstance(data,dict) else []));return
+    self.respond(200,kundekort.quote_debitors(DB,data.get('lines') if isinstance(data,dict) else [],str(data.get('debitor') or '')[:40] if isinstance(data,dict) else ''));return   # #295 B2: også forslaget for feltet Debitor nr.
    if p=='/api/autosave':
     payload=data.get('payload')
     with sqlite3.connect(DB) as c:

@@ -119,3 +119,57 @@ def conflict_text(d):
     names = [FIELD_LABELS[f] for f in d['conflict']]
     what = names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' og ' + names[-1]
     return f'QS-linjerne har forskellig {what} for hovedkontrakt {d["no"]} – feltet bruges ikke.'
+
+
+# ---------------------------------------------------------------- B2: forslaget på gentegningskladde og tilbud (krav 16–17)
+# Kun visning. Brugeren skriver selv nummeret i Navision; Navision-udtrækket er uændret (krav 17). Ejerens beslutning
+# 10-11-2026: ligger linjerne på flere hovedkontrakter, er forslaget stadig DEBITORENS nyeste. Ejerens beslutning AFL-I295-16
+# (14-11-2026, krav 11): en spærret debitor får forslaget med en tydelig advarsel – det blokerer intet og flytter intet.
+# Kendt begrænsning (reserveløsningen): kun kontrakter med mindst én QS-linje kan blive "nyeste".
+
+def debitor_contracts(c):
+    """{debitornr.: {kontraktnr., …}} – de kontrakter, der står på debitorens QS-linjer i den nyeste QS-import."""
+    if not _has(c):
+        return {}
+    try:
+        top = c.execute('SELECT MAX(id) FROM qs_imports').fetchone()[0]
+    except sqlite3.OperationalError:
+        return {}
+    out = collections.defaultdict(set)
+    for no, kno in c.execute("SELECT debitor_no,main_no FROM qs_lines WHERE last_import=? AND COALESCE(main_no,'')<>''", (top,)):
+        no, kno = clean(no), clean(kno)
+        if no and kno:
+            out[no].add(kno)
+    return out
+
+
+def suggest(c, nos):
+    """Forslaget pr. debitor: {debitornr.: {'debitor', 'name', 'newest', 'start', 'blocked', 'contracts', 'reason'}}.
+    'newest' er tom, når debitoren ingen åben hovedkontrakt med kendt startdato har; 'reason' forklarer så hvorfor.
+    'blocked' er Navisions Spærret-tekst (tom = ikke spærret, kundekort.blocked_value). Kun læsning."""
+    import kundekort
+    info = contracts(c)
+    per = debitor_contracts(c)
+    reg = kundekort._registry(c)
+    out = {}
+    for no in sorted({clean(n) for n in nos if clean(n)}):
+        mine = per.get(no, set())
+        new = newest(mine, info)
+        if new:
+            reason = ''
+        elif not mine:
+            reason = f'Debitor {no} har ingen hovedkontrakt i QS-filen.'
+        else:
+            reason = (f'Debitor {no} har ingen åben hovedkontrakt i QS-filen (Ændringsstatus "Åben" med kendt startdato). '
+                      'Skriv selv nummeret i Navision.')
+        d = reg.get(no) or {}
+        out[no] = {'debitor': no, 'name': d.get('name', ''), 'newest': new, 'start': (info.get(new) or {}).get('start', '') if new else '',
+                   'blocked': d.get('blocked', ''), 'contracts': len(mine), 'reason': reason}
+    return out
+
+
+def known(c):
+    """True, når QS-filen har givet mindst én hovedkontrakt (ellers "Hovedkontrakt kommer, når Navision-data er indlæst")."""
+    if not _has(c):
+        return False
+    return c.execute("SELECT 1 FROM qs_lines WHERE COALESCE(main_no,'')<>'' LIMIT 1").fetchone() is not None

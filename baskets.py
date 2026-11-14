@@ -847,7 +847,7 @@ def detail(db, bid):
                 item.update(current_end=cur, owner=r.get('owner') or '', customer=r.get('customer') or m['customer'],
                             # #295 A3 (E6): linjens debitor og koncern (kun visning – "Markér debitor" og hvem der overtager linjerne)
                             debitor=r.get('deb_no') or '', debitor_label=r.get('deb_label') or '', koncern=r.get('card_key') or '',
-                            koncern_label=r.get('kon_label') or '')
+                            koncern_label=r.get('kon_label') or '', hk=r.get('hk') or '')   # #295 B2: linjens hovedkontrakt
                 ref = ref_period(m['ident'], cur, bmap)
                 if ref and m['period'] and periods.is_new(m['period'], ref):
                     hr = _history_result(c, m['ident'], m['period'])
@@ -905,7 +905,12 @@ def detail(db, bid):
         newest_run = compares[0] if compares else None
         can_quote = bool(newest_run) and c.execute('SELECT 1 FROM basket_compare_file_lines WHERE compare_id=? LIMIT 1', (newest_run['id'],)).fetchone() is not None
         mq = matched_quotes(c, links, current_pairs)   # #75 PR C: tilbud uden kladde med de samme linjer (afledt, intet gemmes)
-        return {'basket': b, 'lines': out_lines, 'removed': removed, 'counts': counts, 'deadline': dinfo, 'compares': compares, 'quotes': qs,
+        # #295 B2 (krav 16–17): forslaget til hovedkontrakt pr. debitor – kladdens debitorer og deres koncerner ("Saml alt på én
+        # debitor" kan vælge den øverste debitor). Kun visning; intet gemmes, og Navision-udtrækket er uændret.
+        import hovedkontrakt
+        hk_nos = {x.get('debitor') for x in out_lines if x.get('debitor')} | {x.get('koncern') for x in out_lines if x.get('koncern')}
+        main = {'known': hovedkontrakt.known(c), 'debitors': hovedkontrakt.suggest(c, hk_nos)}
+        return {'basket': b, 'lines': out_lines, 'removed': removed, 'counts': counts, 'deadline': dinfo, 'compares': compares, 'quotes': qs, 'main': main,
                 'quote_ready': can_quote, 'matched_quotes': mq['quotes'], 'matched_skipped': mq['skipped'],
                 'matched_skipped_total': mq['skipped_total'], 'matched_basket_lines': mq.get('basket_lines', 0)}
 
