@@ -1,7 +1,9 @@
 # AGENTS.md – fælles arbejdsinstruktioner
 
 Gælder for alle AI-agenter, der arbejder i dette repository (Claude Code, Codex og andre), og for mennesker.
-`CLAUDE.md` henviser hertil. Ændres arbejdsgangen, opdateres **kun** denne fil.
+`CLAUDE.md` henviser hertil. Denne fil er den gældende kilde for arbejdsgangen. Ændres arbejdsgangen, ændres den her;
+rollefilerne i `agents/` og skills i `.claude/skills/`, der gengiver den ændrede regel, rettes i samme PR, så de siger det
+samme. Siger de noget andet end denne fil, gælder denne fil.
 
 ## Projektet kort
 

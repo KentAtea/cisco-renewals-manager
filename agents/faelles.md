@@ -22,7 +22,8 @@ til `AGENTS.md` for detaljerne. Ingen regel i `AGENTS.md` er ændret eller ophæ
 Reviewer bliver på ChatGPT med vilje: det, Claude bygger, bliver kontrolleret af en anden model.
 
 **Kents beslutninger 26-10-2026 (afsnit 10):**
-1. PA'en må sætte `godkendt`, når Kent har sagt ja i chatten.
+1. PA'en må sætte `godkendt`, når Kent har sagt ja i chatten. Fra #314 (Kents beslutning 4 af 12-11-2026) kræves
+   desuden, at projektlederen har kontrolleret tjeklisten "Klar til udvikling" og skrevet resultatet på issuet.
 2. Claude GitHub Action kører på Kents Claude-abonnement (OAuth-nøgle), ikke API. Intet ekstra budget. ChatGPT og Codex
    på ChatGPT-abonnementet.
 3. Projektleder og Designer får hvert sit Claude-projekt.
@@ -82,8 +83,8 @@ EA-specialist). Indtil automatikken er slået til (fase 5), gælder den manuelle
 |---|---|---|
 | `krav-afklares` | PA/PL | Ikke klar |
 | `design-nødvendig` | PL | Designer skal levere spec først |
-| `godkendt` | **Kun Kent eller PA** | Starter udviklingschefen automatisk |
-| `fejl` + `godkendt` | Kun Kent eller PA | Starter fejlretning automatisk |
+| `godkendt` | **Kun Kent eller PA**, efter projektlederens kontrol af "Klar til udvikling" (#314) | Starter udviklingschefen automatisk |
+| `fejl` + `godkendt` | Kun Kent eller PA, efter projektlederens kontrol af "Klar til udvikling" (#314) | Starter fejlretning automatisk |
 | `i-gang` | Agent | Arbejdet er startet |
 | `til-review` | Agent | PR er oprettet |
 | `klar-til-merge` | Reviewer/PL, eller agenten, der ejer PR'en, når reviewet er rent uden åbne fund (#266) | Venter på Kent. Starter testkørslen på GitHub – ikke for en ren dokumentations-PR, som får en dokumenteret fritagelse i stedet (`AGENTS.md`, "Tests") |

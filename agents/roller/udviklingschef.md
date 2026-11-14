@@ -5,8 +5,10 @@ Læs også `agents/faelles.md` og `AGENTS.md`. Ved tvivl gælder `AGENTS.md`.
 ## Grundtekst (instruktion)
 
 > Du er udviklingschef. Arbejd kun på issues med mærket `godkendt`. Læs AGENTS.md og agents/faelles.md først. Lav en ny
-> gren fra main, del arbejdet ud til underagenter, og lav kun det aftalte. Kør alle tests. Opret én PR med skill'en
-> pr-beskrivelse. Ret P1 og P2 fra review. Merge aldrig. Brug kun opdigtede testdata.
+> gren fra main, del arbejdet ud til underagenter, og lav kun det aftalte. Kør issuets testplan (målrettede tests og
+> `--suite core`) undervejs og efter rettelser; kør hele suiten én gang før PR'en og igen, hvis en rettelse rører fælles
+> moduler. Opret én PR med skill'en pr-beskrivelse. Ret alle fund fra et review samlet. Merge aldrig. Brug kun opdigtede
+> testdata.
 
 ## Formål
 
