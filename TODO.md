@@ -32,6 +32,22 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Hovedkontrakt pr. linje og forslag til Navision-kladden – #295 afsnit B (v1.62.0 godkendt 13-11-2026)
+
+- **Besluttet 10-11-2026 (krav 13 og 15–17):** QS-filens hovedkontrakt vises pr. linje, kundekortet opdeler debitorens linjer
+  pr. hovedkontrakt, og kladde og tilbud foreslår debitorens nyeste hovedkontrakt – også når linjerne ligger på en ældre.
+- **Afklaret (ejerens ja 12-11-2026):** "Åben" = Ændringsstatus "Åben". Udløbsdatoen kan være forskellig på linjer med samme
+  hovedkontrakt og bruges kun som oplysning. Nyeste = seneste startdato, ved samme startdato det højeste nummer.
+- **Besluttet 14-11-2026 (AFL-I295-16):** en spærret debitor får forslaget med en tydelig advarsel. Intet blokeres, og
+  debitoren flyttes ikke (krav 11).
+- **Aftalt i testplanen (AFL-I295-15):** modstridende startdato, Faktureres til eller Ændringsstatus for samme kontrakt bruges
+  ikke. En tom celle sletter ikke en gemt hovedkontrakt.
+- **Bygget i v1.62.0:** B1 hovedkontrakten (PR #319: fem nye felter på QS-linjerne, `qs-groups-9`, regelversion `v21`) og B2
+  forslaget (PR #320: kun visning, intet gemmes, Navision-udtrækket uændret). Kendt begrænsning (reserveløsningen): kun
+  hovedkontrakter med mindst én QS-linje kan blive "nyeste".
+- **Version:** v1.62.0 og udviklingsstart B1 → B2 godkendt af ejeren 13-11-2026 (AFL-I295-14). Merge af versions-PR'en,
+  udgivelse og ZIP kræver ejerens særskilte godkendelse.
+
 ## Takeover-muligheder – #261 (ejerens beslutning 5 på #255, design og v1.61.0 godkendt 12-11-2026)
 
 - **Besluttet:** en række med Ciscos "Potential Takeover" = Yes er en takeover-mulighed. Den tæller ikke, kan findes ved søgning
@@ -52,10 +68,8 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
   "Åben" og andre værdier.
 - **Bygget sådan (v1.59.3):** begge navne genkendes (`qs.ALT_HEADERS`; det gamle navn vinder, hvis begge står i filen), Spærret
   læses med `kundekort.blocked_value`, `qs.CALC` = `qs-groups-8`. Version v1.59.3 godkendt af ejeren 12-11-2026 kl. 11:21; lægges sammen efter v1.59.2 (#308, PR #310).
-- **Afsnit B (ikke placeret endnu – intet versionsnummer, start ikke givet):** B1 hovedkontrakt pr. linje og opdeling på kortet,
-  B2 forslaget på kladde og tilbud. "Åben" = Ændringsstatus "Åben" (ejerens ja 12-11-2026). Udløbsdatoen kan være forskellig på
-  linjer med samme hovedkontrakt og bruges kun som oplysning. Kun hovedkontrakter med QS-linjer kan ses (reserveløsningen).
-- **Åbent til B2:** skal forslaget advare, når debitoren er spærret? Punkt 20 (Service An.) er stadig åbent og blokerer ikke.
+- **Afsnit B:** placeret i v1.62.0 og bygget – se afsnittet "Hovedkontrakt pr. linje og forslag til Navision-kladden" ovenfor.
+  Spørgsmålet om spærret debitor er besluttet 14-11-2026. Punkt 20 (Service An.) er stadig åbent og blokerer ikke.
 
 ## CCW-R-forhåndsvisningen låser ikke databasen – #292 (ejerens godkendelse 11-11-2026, v1.59.1)
 

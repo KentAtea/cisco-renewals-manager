@@ -78,6 +78,40 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.62.0 – Hovedkontrakt pr. linje og forslag til Navision-kladden (#295 afsnit B, 14-11-2026)
+**Ny visning.** Navisions QS-fil har fem felter om hovedkontrakten (`SP_MainContract…`). Programmet gemmer dem nu og viser,
+hvilken hovedkontrakt hver linje ligger på – og foreslår, hvilken hovedkontrakt Navision-kladden skal oprettes på (krav 13 og
+15–17). Version og udviklingsstart er godkendt af ejeren 13-11-2026. Bygget i to PR'er: B1 hovedkontrakten (PR #319) og
+B2 forslaget (PR #320).
+
+- **QS-importen** gemmer de fem felter pr. QS-linje. En fil uden kolonnerne virker som før, og en tom celle sletter ikke en
+  gemt værdi. Står der forskellig startdato, Faktureres til eller Ændringsstatus for samme kontrakt, bruges feltet ikke – der
+  gættes ikke.
+- **Kolonnen Hovedkontrakt** i Fornyelsesoverblikket og QS-listen. Den er ikke med som standard, men kan vælges under
+  Kolonner … (gemmes pr. profil). Der kan søges, filtreres og sorteres på den. En linje får kun hovedkontrakten fra den QS-linje,
+  den er sikkert koblet til – aldrig ud fra navn eller debitornummer.
+- **Kundekortet:** ＋ på en debitor viser linjerne delt op pr. hovedkontrakt, nyeste øverst og "Ingen hovedkontrakt" sidst.
+  "Vis alle n i Fornyelsesoverblikket" viser præcis gruppens linjer. Søgning på et kontraktnummer finder kunden.
+- **Nyeste hovedkontrakt** = Ændringsstatus "Åben", seneste startdato og ved samme startdato det højeste nummer. Udløbsdatoen
+  er kun en oplysning pr. linje.
+- **Forslaget på gentegningskladden:** "Opret Navision-kladden på hovedkontrakt <nr.> (nyeste)" med debitor, startdato, hvor
+  linjerne ligger i dag, og knappen Kopiér. Har kladden flere debitorer, vises ét forslag pr. debitor. Linjer uden debitor får
+  en gul besked med linket "Åbn Uden debitor". Linjetabellen har kolonnen Hovedkontrakt.
+- **Forslaget på Renewal-tilbuddet:** under Navision-kladdenummer står den nyeste hovedkontrakt for debitoren i feltet
+  Debitor nr. Intet udfyldes, og intet vises på EA-tilbud.
+- **Spærret debitor** (ejerens beslutning 14-11-2026, AFL-I295-16): forslaget vises med en tydelig advarsel. Intet blokeres,
+  og debitoren flyttes ikke.
+- **Uændret:** status, kommentarer, bookinger, periodehistorik, regler for ansvarlig og tallene. Navision-udtrækket er byte for
+  byte det samme. Forslaget er kun en hjælp – nummeret skrives selv i Navision. Overblikket bygges om én gang efter
+  opdateringen, og en QS-forhåndsvisning fra før opdateringen skal laves igen.
+- **Kendt begrænsning:** kun hovedkontrakter med mindst én linje i QS-filen kan blive "nyeste". Mister en linje sin
+  hovedkontrakt i Navision, beholder den den gamle, indtil en ny værdi kommer.
+- **Pakken:** opdateringspakken v1.62.0 indeholder alt, der er lagt sammen i `main`. Er v1.61.0 (og v1.60.0) ikke udleveret,
+  når v1.62.0 pakkes, kommer de med i samme pakke.
+
+Tests: `tests/hovedkontrakt_295_b1_test.py` · `tests/hovedkontrakt_295_b1_ui_test.py` · `tests/hovedkontrakt_295_b2_test.py` ·
+`tests/hovedkontrakt_295_b2_ui_test.py` (alle nye).
+
 # v1.61.0 – Takeover-muligheder: egen liste, og de tæller ikke (#261, 13-11-2026)
 **Ny regel og visning.** Cisco viser nogle linjer som mulige overtagelser ("Potential Takeover" = Yes). Det er muligheder –
 ikke Ateas egne fornyelser – og Cisco har skjult kundens nummer på dem. Ejerens beslutning 5 på #255: de tæller ikke, og det
