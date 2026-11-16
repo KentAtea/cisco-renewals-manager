@@ -28,7 +28,7 @@ os.makedirs('shots', exist_ok=True)
 DB = os.path.abspath('renewals.db')
 HDR = [h for h in next(list(r) for r in openpyxl.load_workbook('testdata/synth_ccwr_services.xlsx', read_only=True).active.iter_rows(values_only=True)
                        if r and 'Product /Offer Name' in r) if h]
-A, BB, G, D, A2 = '1000001', '1000002', '1000003', '1000004', '1000005'
+A, BB, G, D, A2, E = '1000001', '1000002', '1000003', '1000004', '1000005', '1000006'
 # (instans, konto, kontonavn, debitor i QS)
 CISCO = [(i, A, 'TESTKUNDE ALFA A/S', '') for i in ('900001', '900002', '900003')]
 CISCO += [('9000%02d' % n, A, 'TESTKUNDE ALFA A/S', '10002') for n in range(11, 17)]
@@ -37,6 +37,9 @@ CISCO += [(i, G, 'TESTKUNDE GAMMA A/S', d) for i, d in (('900201', ''), ('900202
                                                          ('900213', '10002'), ('900221', '10003'), ('900222', '10003'))]
 CISCO += [(i, D, 'TESTKUNDE DELTA A/S', '') for i in ('900301', '900302')]
 CISCO += [('900401', A2, 'TESTKUNDE ALFA A/S', ''), ('900411', A2, 'TESTKUNDE ALFA A/S', '10002')]
+# review AFL-325-2: lige mange linjer på to debitorer (2 og 2) – intet forslag
+CISCO += [(i, E, 'TESTKUNDE EPSILON A/S', d) for i, d in (('900501', ''), ('900502', ''), ('900511', '10002'), ('900512', '10002'),
+                                                           ('900521', '10003'), ('900522', '10003'))]
 DEBS = {'10002': 'TESTKUNDE DEBITOR B', '10003': 'TESTKUNDE DEBITOR C'}
 
 
@@ -84,7 +87,7 @@ check(st == 200 and st2 == 200, f'QS-filen er indlæst ({st} {st2} {x.get("error
 L.call('GET', '/api/renewal?limit=10')
 st, u = L.call('GET', '/api/kundekort/uden')
 acc = {a['customer_id']: a for a in u.get('accounts', [])}
-check(st == 200 and set(acc) == {A, BB, G, D, A2}, f'Fem Cisco-konti uden debitor ({sorted(acc)})')
+check(st == 200 and set(acc) == {A, BB, G, D, A2, E}, f'Seks Cisco-konti uden debitor ({sorted(acc)})')
 
 errors = []
 with sync_playwright() as p:
@@ -117,6 +120,16 @@ with sync_playwright() as p:
     check('3 af 7 linjer har debitor 10002.' in t and 'Kontoens linjer ligger også på 10003 (2).' in t, 'Andre debitorer med antal: "10003 (2)"')
     t = row(pg, D).inner_text()
     check('Intet forslag – ingen af kontoens linjer har en debitor.' in t and 'Vis linjerne' in t, 'Konto kun med linjer uden debitor: Intet forslag, men linjerne kan ses')
+    t = row(pg, E).inner_text()   # review AFL-325-2: lige mange linjer på to debitorer
+    check('Intet forslag.' in t and 'Kontoens linjer ligger på 10002 (2), 10003 (2) – ingen debitor har flest.' in t
+          and 'ingen af kontoens linjer har en debitor' not in t and 'Forslag' not in t.replace('Intet forslag', ''),
+          f'Lige mange linjer: "Intet forslag." og begge debitorer med antal – ikke "ingen af kontoens linjer har en debitor" ({t[:200]!r})')
+    check(row(pg, E).locator('[data-kk-to]').count() == 0, 'Lige mange linjer: ingen "Placér på …"-knap, kun "Vælg debitor…"')
+    row(pg, E).locator(f'[data-kk-uplace="{E}"]').click(); pg.wait_for_selector('#kkDlg[open]'); pg.wait_for_timeout(300)
+    body = pg.inner_text('#kkDlg')
+    check('Kontoens linjer ligger på 10002 (2), 10003 (2) – ingen debitor har flest.' in body and 'Instans 900501' in body
+          and 'ingen af kontoens linjer har en debitor' not in body, 'Vinduet "Vælg debitor…": linjerne og begge debitorer med antal')
+    pg.click('#kkDlg [data-x]'); pg.wait_for_timeout(300)
     btn = row(pg, A).locator('[data-kk-alines]')
     check(btn.get_attribute('aria-expanded') == 'false' and not row(pg, A).locator('.kk-olines').is_visible(), '"Vis linjerne" er foldet sammen')
     btn.click(); pg.wait_for_timeout(200)
@@ -134,6 +147,8 @@ with sync_playwright() as p:
     print('2) Kundekortets forslag')
     pg.click('#customerPanel .kc-tabs [data-tab="cards"]'); pg.wait_for_timeout(900)
     pg.click('#kcList .kk-item[data-key="10002"]'); pg.wait_for_selector('#kkH', timeout=8000); pg.wait_for_timeout(500)
+    check(pg.locator(f'[data-kk-place="{E}"]').count() == 0 and 'TESTKUNDE EPSILON' not in pg.inner_text('#kkSug'),
+          f'Lige mange linjer: kortet for 10002 foreslår ikke konto {E}')
     box = pg.locator('#kkSug .kk-sbox:has([data-kk-place="%s"])' % G)
     t = box.inner_text()
     check('2 linjer uden debitor får debitoren.' in t and '3 af 7 linjer har debitor 10002.' in t and 'Kontoens linjer ligger også på 10003 (2).' in t,
@@ -153,7 +168,7 @@ with sync_playwright() as p:
     bar = pg.inner_text('#rnColFilterBar')
     check(len(rows) == 3 and all(any(i in r for i in ('900001', '900002', '900003')) for r in rows), f'Landingen viser præcis de 3 linjer ({len(rows)})')
     check(f'Cisco-konto: {A}' in bar and 'Debitor: uden debitor' in bar, f'Mærkerne "Cisco-konto: {A}" og "Debitor: uden debitor" ({bar[-120:]!r})')
-    for cid, n in ((A2, 1), (BB, 22), (D, 2)):
+    for cid, n in ((A2, 1), (BB, 22), (E, 2), (D, 2)):
         uden(pg)
         r = row(pg, cid); r.locator('[data-kk-alines]').click(); pg.wait_for_timeout(200)
         r.locator('[data-kk-accrn]').click(); wait_list(pg)

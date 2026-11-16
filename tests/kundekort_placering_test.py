@@ -6,7 +6,8 @@ Dækker:
     grundlaget "x af y linjer" og de øvrige debitorer med antal.
  2. Kundekortets forslag ("Placér Cisco-konto …"): samme linjer og samme grundlag.
  3. Eksemplerne: 3 linjer + 6 med 10002 (6 af 9); 22 linjer + 1 med 10002 (20 vist + 2 mere, 1 af 23); 3 med 10002 og 2 med 10003
-    (forslag 10002, også 10003 (2)); kun linjer uden debitor (intet forslag, linjerne kan ses); to konti med samme navn (kun den
+    (forslag 10002, også 10003 (2)); lige mange linjer på to debitorer (review AFL-325-2: intet forslag, begge debitorer med antal,
+    ingen placering foreslået på kortene); kun linjer uden debitor (intet forslag, linjerne kan ses); to konti med samme navn (kun den
     valgte kontos linjer); takeover-linjer er ikke med (#261).
  4. Landingen: kolonnefiltrene Cisco-konto (ID) + Debitor "uden debitor" giver præcis de samme n linjer – også med to konti med
     samme navn.
@@ -92,7 +93,7 @@ def landing(db, cid):
 # ---------------------------------------------------------------- data (eksemplerne i #324)
 db = fresh('kk_placering_324')
 L = []
-A, B, G, D, A2 = '1000001', '1000002', '1000003', '1000004', '1000005'
+A, B, G, D, A2, E = '1000001', '1000002', '1000003', '1000004', '1000005', '1000006'
 # A "TESTKUNDE ALFA A/S": 3 uden debitor (900001–900003, forskellige slutdatoer) + 6 med 10002 (900011–900016) + én takeover-række
 for inst, days in (('900003', 30), ('900001', 0), ('900002', 10)):   # i filen i en anden rækkefølge end slutdatoerne
     L.append((inst, A, 'TESTKUNDE ALFA A/S', END + datetime.timedelta(days=days), False))
@@ -112,11 +113,15 @@ for inst in ('900301', '900302'):
 # A2: samme navn som A, én linje uden debitor + én med 10002
 L.append(('900401', A2, 'TESTKUNDE ALFA A/S', END, False))
 L.append(('900411', A2, 'TESTKUNDE ALFA A/S', END, False))
+# E (review AFL-325-2): 2 uden debitor, 2 med 10002 og 2 med 10003 – lige mange, så intet forslag
+for inst in ('900501', '900502', '900511', '900512', '900521', '900522'):
+    L.append((inst, E, 'TESTKUNDE EPSILON A/S', END, False))
 ccwr(db, L)
 QS = [('9000%02d' % n, '10002', 'TESTKUNDE DEBITOR B', END) for n in range(11, 17)]
 QS += [('900130', '10002', 'TESTKUNDE DEBITOR B', END)]
 QS += [(i, '10002', 'TESTKUNDE DEBITOR B', END) for i in ('900211', '900212', '900213', '900411')]
 QS += [(i, '10003', 'TESTKUNDE DEBITOR C', END) for i in ('900221', '900222')]
+QS += [(i, '10002', 'TESTKUNDE DEBITOR B', END) for i in ('900511', '900512')] + [(i, '10003', 'TESTKUNDE DEBITOR C', END) for i in ('900521', '900522')]
 qs_import(db, QS)
 renewal.rebuild(db)
 
@@ -141,6 +146,11 @@ check(g.get('suggest') == '10002' and g.get('suggest_lines') == 3 and g.get('tot
 d = acc.get(D, {})
 check(d.get('suggest') == '' and d.get('others') == [] and [x['instance'] for x in d.get('sample') or []] == ['900301', '900302'] and d.get('total_lines') == 2,
       f"konto {D}: intet forslag, linjerne kan stadig ses")
+e = acc.get(E, {})
+check(e.get('suggest') == '' and e.get('suggest_lines') == 0 and e.get('total_lines') == 6
+      and e.get('others') == [{'no': '10002', 'name': 'TESTKUNDE DEBITOR B', 'n': 2}, {'no': '10003', 'name': 'TESTKUNDE DEBITOR C', 'n': 2}]
+      and [x['instance'] for x in e.get('sample') or []] == ['900501', '900502'],
+      f"konto {E}: lige mange linjer (2/2) – intet forslag, begge debitorer med antal, linjerne kan ses ({e.get('others')})")
 a2 = acc.get(A2, {})
 check([x['instance'] for x in a2.get('sample') or []] == ['900401'] and a2.get('lines') == 1, f"konto {A2} (samme navn som {A}): kun sin egen linje")
 
@@ -149,13 +159,15 @@ cards = kundekort.list_cards(db)
 key = next((cd['key'] for cd in cards['cards'] if cd['key'] == '10002' or '10002' in json.dumps(cd)), '')
 cd = kundekort.card_detail(db, key) if key else {}
 ud = {x['customer_id']: x for x in (cd or {}).get('uden', [])}
-check(set(ud) == {A, B, G, A2}, f"forslag om placering på 10002 for {sorted(ud)}")
+check(set(ud) == {A, B, G, A2}, f"forslag om placering på 10002 for {sorted(ud)} – ikke konto {E} med lige mange linjer")
+cd3 = kundekort.card_detail(db, '10003')
+check(E not in {x['customer_id'] for x in (cd3 or {}).get('uden', [])}, f"heller intet forslag om konto {E} på kortet for 10003")
 check(ud.get(A, {}).get('sample') == a.get('sample') and ud.get(A, {}).get('total_lines') == 9 and ud.get(A, {}).get('suggest_lines') == 6,
       'forslaget har de samme linjer og samme grundlag som fanen Uden debitor')
 check(ud.get(G, {}).get('others') == g.get('others') and len(ud.get(B, {}).get('sample') or []) == 20, 'andre debitorer og højst 20 linjer også i forslaget')
 
 print('3. Landingen i Fornyelsesoverblikket (kontoens ID)')
-for cid, n in ((A, 3), (B, 22), (G, 2), (D, 2), (A2, 1)):
+for cid, n in ((A, 3), (B, 22), (G, 2), (D, 2), (A2, 1), (E, 2)):
     r = landing(db, cid)
     insts = sorted(x['instance'] for x in r['rows'])
     want = sorted(x['instance'] for x in acc[cid]['sample']) if n <= 20 else None
@@ -168,7 +180,7 @@ with sqlite3.connect(db) as c:
     no_deb, with_deb, _ = kundekort._acc_matrix(c)
     st = kundekort.load(c)
     rule = kundekort._uden_suggest(no_deb, with_deb, st)
-check(rule[A] == ('10002', 6) and rule[D] == ('', 0) and rule[G] == ('10002', 3), 'forslagsreglen er uændret')
+check(rule[A] == ('10002', 6) and rule[D] == ('', 0) and rule[G] == ('10002', 3) and rule[E] == ('', 0), 'forslagsreglen er uændret (også ved lige mange)')
 
 print()
 print('ALLE OK' if not fails else f'{len(fails)} FEJL')
