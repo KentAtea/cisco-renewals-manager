@@ -272,7 +272,7 @@ with sync_playwright() as p:
     print('11) Uden debitor')
     pg.click('#customerPanel .kc-tabs [data-tab="uden"]'); pg.wait_for_timeout(1500)
     u = pg.inner_text('#kcDetail')
-    check('TESTKONTO EPSILON' in u and 'Forslag' in u and 'af kontoens andre linjer har denne debitor i QS' in u, 'Konto med forslag')
+    check('TESTKONTO EPSILON' in u and 'Forslag' in u and '1 af 3 linjer har debitor 10021.' in u, 'Konto med forslag (grundlaget, #324)')
     check('Intet forslag – ingen af kontoens linjer har en debitor.' in u, 'Konto uden forslag')
     pg.click('[data-kk-uplace="7051"][data-kk-to="10021"]'); pg.wait_for_selector('#kkDlg[open]'); pg.wait_for_timeout(500)
     check('Placeringen gælder hele Cisco-kontoen' in pg.inner_text('#kkDlg'), 'Placér-dialogen med E7-teksten')
