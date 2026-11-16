@@ -1229,6 +1229,7 @@ def uden_debitor(db):
         usug = _uden_suggest(no_deb, with_deb, st)
         gu_top = _gu_by_top(c, st)
         out = []
+        sample = _acc_lines(c, list(no_deb))   # #324
         for cid, a in sorted(no_deb.items(), key=lambda x: (x[1]['name'].casefold(), x[0])):
             sug, n = usug.get(cid, ('', 0))
             support = ''
@@ -1237,7 +1238,8 @@ def uden_debitor(db):
                 if len(tops) == 1:
                     support = tops[0]
             out.append({'customer_id': cid, 'name': a['name'], 'gu': a['gu'], 'lines': a['n'], 'suggest': sug, 'suggest_name': st.name(sug),
-                        'suggest_lines': n, 'support': support, 'support_name': st.name(support)})
+                        'suggest_lines': n, 'support': support, 'support_name': st.name(support), 'sample': sample[cid],
+                        **_acc_basis(cid, a['n'], with_deb, st, sug)})
         sx = []
         for x in subs(c, st).values():
             if x['how'] != 'unsure':
@@ -1593,6 +1595,38 @@ def _uden_suggest(no_deb, with_deb, st):
     return out
 
 
+# #324 (ejerens beslutning 16-11-2026): før en Cisco-konto placeres, skal teamet kunne se de konkrete linjer (instans,
+# serienummer, produkt, slutdato) og grundlaget for forslaget. Kun aflæsning af det byggede overblik – reglerne for forslag
+# (_uden_suggest) og placering er uændrede. Linjerne = kontoens hovedlinjer uden debitor (dem, placeringen giver debitoren).
+ACC_LINES_MAX = 20
+
+
+def _acc_lines(c, cids, limit=ACC_LINES_MAX):
+    """{konto: [højst `limit` linjer uden debitor]} – tidligste slutdato først (uden dato sidst), så instans og serie."""
+    out = {cid: [] for cid in cids}
+    if not cids:
+        return out
+    try:
+        for cid, inst, ser, prod, end in c.execute(
+                "SELECT acc_id,COALESCE(instance,''),COALESCE(serial,''),COALESCE(product,''),COALESCE(end_iso,'') FROM renewal_rows "
+                "WHERE src='cisco' AND minor=0 AND COALESCE(deb_no,'')='' AND acc_id IN (SELECT value FROM json_each(?)) "
+                "ORDER BY acc_id, COALESCE(end_iso,'')='', end_iso, instance, serial, rid", (json.dumps(sorted(cids)),)):
+            if len(out[cid]) < limit:
+                out[cid].append({'instance': inst, 'serial': ser, 'product': prod, 'end_iso': end})
+    except sqlite3.OperationalError:
+        pass
+    return out
+
+
+def _acc_basis(cid, n_none, with_deb, st, sug):
+    """Grundlaget (krav 3–4): alle kontoens hovedlinjer og de øvrige debitorer med antal (samme gruppering som forslaget)."""
+    per = collections.Counter()
+    for no, n in with_deb.get(cid, {}).items():
+        per[st.head(no) if st.known(no) else no] += n
+    others = [{'no': no, 'name': st.name(no), 'n': n} for no, n in sorted(per.items(), key=lambda x: (-x[1], x[0])) if no != sug]
+    return {'total_lines': n_none + sum(per.values()), 'others': others}
+
+
 def list_cards(db, q='', only_sug=False, offset=0, limit=None):
     """Kundekartotekets liste (afsnit 2): ét kort pr. koncern, alfabetisk, med mærkerne "n forslag", "Fejl i Navisions
     koncernrelation" og "n linjer uden debitor foreslået her". Søgningen (afsnit 8) giver altid koncernen; passede en
@@ -1746,7 +1780,11 @@ def card_detail(db, key):
         # Linjer uden debitor foreslået her (afsnit 7)
         usug = _uden_suggest(no_deb, with_deb, st)
         uden = [{'customer_id': cid, 'name': no_deb[cid]['name'], 'gu': no_deb[cid]['gu'], 'lines': no_deb[cid]['n'], 'suggest': sug,
-                 'suggest_name': st.name(sug), 'suggest_lines': n} for cid, (sug, n) in sorted(usug.items()) if sug and st.top(sug) == top]
+                 'suggest_name': st.name(sug), 'suggest_lines': n, **_acc_basis(cid, no_deb[cid]['n'], with_deb, st, sug)}
+                for cid, (sug, n) in sorted(usug.items()) if sug and st.top(sug) == top]
+        sample = _acc_lines(c, [u['customer_id'] for u in uden])   # #324
+        for u in uden:
+            u['sample'] = sample[u['customer_id']]
         # Nøgletal for hele koncernen (uændrede kilder): linjer i overblikket og Subscriptions
         stats = {'open': 0, 'overdue': 0, 'booked': 0, 'service': 0, 'license': 0, 'next_end': ''}
         names = set()

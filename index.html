@@ -1575,7 +1575,7 @@ async function fetchValues(){const id=++req,s=st,I=s.inst;s.list.innerHTML='<div
  s.note.textContent=d.more?`Viser de første 1.000 af ${d.distinct.toLocaleString('da-DK')} værdier. Brug søgefeltet for at finde flere.`:'';sync()}catch(e){if(id===req)s.list.innerHTML='<div class="hint">'+esc(e.message)+'</div>'}}
 return function(o){
  ensurePop();
- const dates=new Set(o.dates||[]),nums=new Set(o.numeric||[]),table=o.table,ths=[...table.querySelectorAll('thead th')],names={},p=o.prefix;
+ const dates=new Set(o.dates||[]),nums=new Set(o.numeric||[]),table=o.table,ths=[...table.querySelectorAll('thead th')],names=Object.assign({},o.names),p=o.prefix;   /* #324: navn på et filter uden kolonne */
  const I={o,f:o.state||{},sort:o.sort||{col:'',dir:''}};
  I.label=(col,v)=>v===''?'(Tomme)':dates.has(col)&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v.slice(8,10)+'-'+v.slice(5,7)+'-'+v.slice(0,4):v;
  ths.forEach((th,i)=>{const col=o.cols[i];const text=th.textContent;
@@ -3087,6 +3087,7 @@ if(collectionEnabled()&&(!location.hash||location.hash==='#homePanel')){setAppVi
 .kk-warn .kk-grey{color:#5C4609}
 .kk-info{background:var(--color-teal-50);border:1px solid var(--color-teal-200);color:var(--color-teal-700);border-radius:6px;padding:8px 10px;margin:10px 0 0;font-size:14px}
 .kk-olines{margin:6px 0 0;padding-left:18px;font-size:13px}
+.kk-alines{margin:6px 0;min-width:0;white-space:normal}.kk-alines .kk-olines{overflow-wrap:anywhere}.kk-alines .linkbtn{white-space:normal;text-align:left;max-width:100%}.kk-basis{margin:4px 0;white-space:normal}   /* #324 */
 .kk-sub-cell{font-size:13px}
 .kk-sub-cell .kk-grey{margin:2px 0 0}
 .kk-gu{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:13px}
@@ -3221,8 +3222,21 @@ function sugBox(s,d){const own=s.target===d.key;const btn=s.action==='merge'?'L�
  return '<div class="kk-sbox" data-sug="'+esc(s.key)+'"><span class="crm-status status--info">Forslag</span> '+s.labels.map(l=>'<span class="crm-status status--info">Kilde: '+esc(l)+'</span>').join(' ')+
   '<p><b>'+head+'</b></p><p>'+s.texts.map(esc).join(' ')+(s.support?' '+esc(s.support):'')+'</p>'+
   (canEdit()?'<div class="kk-sbtn"><button type="button" class="secondary" data-kk-sug="'+esc(s.key)+'" aria-label="'+esc(btn.replace('…','')+': '+(s.subject_name||s.subject))+'">'+esc(btn)+'</button><button type="button" class="secondary" data-kk-reject="'+esc(s.key)+'" aria-label="Ikke samme koncern: '+esc(s.subject_name||s.subject)+'">Ikke samme koncern</button></div>':'')+'</div>'}
+// #324 (ejerens beslutning 16-11-2026): linjerne, en placering af en Cisco-konto gælder (instans, serienummer, produkt, slutdato –
+// højst 20 + "og n mere", #295 tillæg 3 afsnit 3), grundlaget for forslaget og "Vis de n linjer i Fornyelsesoverblikket" (kontoens ID).
+let kkAlN=0;
+function accBasis(a){const o=a.others||[],t=a.total_lines||a.lines,od=o.map(x=>esc(x.no)+' ('+num(x.n)+')').join(', ');
+ return (a.suggest?'<p class="kk-basis">'+num(a.suggest_lines)+' af '+lines(t)+' har debitor '+esc(a.suggest)+'.'+(o.length?' Kontoens linjer ligger også på '+od+'.':'')+'</p>':
+  o.length?'<p class="kk-basis">Kontoens linjer ligger på '+od+' – ingen debitor har flest.</p>':'')}
+function accLineItems(a){const s=a.sample||[];return s.map(l=>'<li>Instans '+esc(l.instance||'–')+' · Serienummer '+esc(l.serial||'–')+' · '+esc(l.product||'–')+' · Slut '+esc(l.end_iso?dk(l.end_iso):'–')+'</li>').join('')+(a.lines>s.length?'<li>og '+num(a.lines-s.length)+' mere</li>':'')}
+function accRnBtn(a){return '<button type="button" class="linkbtn" data-kk-accrn="'+esc(a.customer_id)+'" data-kk-accn="'+esc(a.lines)+'">Vis de '+num(a.lines)+' linjer i Fornyelsesoverblikket</button>'}
+function accLines(a){const id='kkAL'+(++kkAlN);return '<div class="kk-alines"><button type="button" class="linkbtn" data-kk-alines aria-expanded="false" aria-controls="'+id+'" aria-label="Vis linjerne uden debitor for Cisco-konto '+esc(a.customer_id)+'">Vis linjerne</button><div id="'+id+'" hidden><ul class="kk-olines">'+accLineItems(a)+'</ul>'+accRnBtn(a)+'</div></div>'}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-kk-alines]');if(b){const l=document.getElementById(b.getAttribute('aria-controls'));if(!l)return;l.hidden=!l.hidden;b.setAttribute('aria-expanded',String(!l.hidden));b.textContent=l.hidden?'Vis linjerne':'Skjul linjerne';return}
+ const g=e.target.closest&&e.target.closest('[data-kk-accrn]');if(!g||!window.rnGoKoncern)return;e.preventDefault();const dl=g.closest('dialog');if(dl&&dl.open)dl.close();const cid=g.dataset.kkAccrn;
+ if(typeof window.setAppView==='function')window.setAppView('renewal','#renewalPanel');history.replaceState(null,'','#renewalPanel');
+ window.rnGoKoncern({col:'account',value:cid,label:'Cisco-konto '+cid+' uden debitor',all:true,extra:{debitor:['uden debitor']}})});
 function udenBox(u){return '<div class="kk-sbox"><span class="crm-status status--info">Forslag</span> <span class="crm-status status--info">Kilde: linjer uden debitor</span><p><b>Placér Cisco-konto '+esc(u.customer_id)+' '+esc(u.name)+' på '+esc(u.suggest)+' '+esc(u.suggest_name)+'</b></p>'+
-  '<p>'+lines(u.lines)+' uden debitor. '+num(u.suggest_lines)+' af kontoens andre linjer har denne debitor i QS.</p>'+
+  '<p>'+lines(u.lines)+' uden debitor får debitoren.</p>'+accBasis(u)+accLines(u)+
   (canEdit()?'<div class="kk-sbtn"><button type="button" class="secondary" data-kk-place="'+esc(u.customer_id)+'" data-kk-to="'+esc(u.suggest)+'">Placér på '+esc(u.suggest)+'…</button></div>':'')+'</div>'}
 function sugSection(d){const n=d.suggestions.length+d.uden.length;if(!n&&!d.rejected.length)return '';
  return '<section class="kk-sec" id="kkSug" aria-labelledby="kkSugH"><h4><span class="kk-h4t" id="kkSugH">Forslag ('+num(n)+')</span>'+(canEdit()&&d.nav_all>=2?'<button type="button" class="secondary" data-kk-all>Læg alle '+num(d.nav_all)+' under denne koncern…</button>':'')+'</h4>'+
@@ -3435,6 +3449,7 @@ function underAllDlg(opener){const d=K.card;const todo=d.suggestions.filter(s=>s
   after:x=>{const nos=(x.events||[]).map(e=>e.debitor);return after(pl(nos.length,'debitor er','debitorer er')+' lagt under '+d.name+': '+nos.join(' og ')+'.',x.op,{focusRow:nos[0]})}})}
 function placeDlg(o){let to=o.to||'';const a=o.account;
  openDlg({title:'Placér '+(a.name||'Cisco-kontoen')+' på en debitor',body:dlRows([['Cisco-konto',esc(a.customer_id)+' '+esc(a.name)],['Linjer uden debitor',num(a.lines)]])+(to?dlRows([['Debitor',esc(to)+' '+esc(o.toName||'')]]):pickerHtml('Debitor','Søg debitor eller debitornummer'))+
+  '<div class="kk-alines"><p><b>Linjerne, der får debitoren</b></p><ul class="kk-olines">'+accLineItems(a)+'</ul>'+accRnBtn(a)+'</div>'+accBasis(a)+   /* #324 krav 1–4 */
   '<div class="kk-info" role="note">Placeringen gælder hele Cisco-kontoen – de '+lines(a.lines)+' nu og nye linjer på kontoen. Får en linje senere en debitor fra QS, følger linjen QS.</div><p class="kk-grey">Status, kommentarer, bookinger og historik følger linjen – aldrig debitoren.</p>',
   ok:to?'Placér på '+to:'Placér',needPick:!to,opener:o.opener,
   init:ctx=>{if(!to)bindPicker(ctx,()=>true,v=>{to=v;ctx.setOk('Placér på '+v);ctx.ok.disabled=false},os=>{const s=o.suggest;if(!s)return os;const i=os.findIndex(x=>x.no===s);if(i>0)os.unshift(os.splice(i,1)[0]);if(os[0]&&os[0].no===s)os[0].sug=true;return os})},
@@ -3474,7 +3489,7 @@ function udenRender(focusSel){const d=K.uden,el=E('kcDetail');if(!d)return;const
   h='<p class="hint">Cisco-linjer uden QS-linje har ingen debitor. De står samlet pr. Cisco-konto. Du placerer selv kontoen på en debitor.</p>'+
    (!d.accounts.length?'<p class="crm-note status--booked" role="status">Alle Cisco-linjer har en debitor.</p>':
    '<table class="kk-uden"><thead><tr><th>Cisco-konto</th><th class="num">Linjer</th><th>Forslag</th><th><span class="crm-sr">Handlinger</span></th></tr></thead><tbody>'+accs.map(a=>'<tr data-uacc="'+esc(a.customer_id)+'"><td><b tabindex="-1" id="kku-'+esc(a.customer_id)+'">'+esc(a.name||a.customer_id)+'</b><div class="kk-grey">Cisco-konto '+esc(a.customer_id)+(a.gu?' · Cisco-koncern '+esc(a.gu):'')+'</div></td><td class="num">'+num(a.lines)+'</td>'+
-    '<td>'+(a.suggest?'<span class="crm-status status--info">Forslag</span> '+esc(a.suggest)+' '+esc(a.suggest_name)+'<div class="kk-grey">'+num(a.suggest_lines)+' af kontoens andre linjer har denne debitor i QS.</div>':a.support?'<span class="kk-grey">'+esc(a.support)+' '+esc(a.support_name)+' har linjer under samme Cisco-koncern (kun støtte).</span>':'<span class="kk-grey">Intet forslag – ingen af kontoens linjer har en debitor.</span>')+'</td>'+
+    '<td>'+(a.suggest?'<span class="crm-status status--info">Forslag</span> '+esc(a.suggest)+' '+esc(a.suggest_name)+'<div class="kk-grey">'+accBasis(a)+'</div>':(a.support?'<span class="kk-grey">'+esc(a.support)+' '+esc(a.support_name)+' har linjer under samme Cisco-koncern (kun støtte).</span>':(a.others||[]).length?'<span class="kk-grey">Intet forslag.</span>':'<span class="kk-grey">Intet forslag – ingen af kontoens linjer har en debitor.</span>')+((a.others||[]).length?'<div class="kk-grey">'+accBasis(a)+'</div>':''))+accLines(a)+'</td>'+   /* #324 krav 3–5 */
     '<td>'+(ucan()?'<div class="kk-ubtn">'+(a.suggest?'<button type="button" class="secondary" data-kk-uplace="'+esc(a.customer_id)+'" data-kk-to="'+esc(a.suggest)+'">Placér på '+esc(a.suggest)+'…</button>':'')+'<button type="button" class="secondary" data-kk-uplace="'+esc(a.customer_id)+'">Vælg debitor…</button></div>':'')+'</td></tr>').join('')+'</tbody></table>'+
     '<p class="kk-foot">Viser '+num(accs.length)+' af '+pl(d.accounts.length,'Cisco-konto','Cisco-konti')+' · '+lines(d.lines)+' uden debitor. Takeover-linjer er ikke med – Cisco-konti, der kun findes på takeover-linjer, kan ikke placeres.</p>');   /* #261 afsnit 4c */
  }else{
@@ -4367,7 +4382,7 @@ window.rnN222Clear=()=>{if(!S.n222)return;S.n222=null;S.go=null;S.goLabel='';cle
 // kf.all (review AFL-303-2 fund 4): "Vis alle n i Fornyelsesoverblikket" fra en debitorrække lover ALLE debitorens n hovedlinjer
 // (også uden for arbejdsvinduet, EA og fravalgte) – fanen Alle linjer med "Vis fravalgte", så listen viser netop de n linjer.
 window.rnGoKoncern=kf=>{S.go=null;S.goFirm=null;S.goLabel='';S.dk=null;S.n222=null;clearFilters();S.tab=kf.all?'all':'team';if(kf.all)E('rnShowDeclined').checked=true;S.goKf=Object.assign({home:false},kf);
- S.cf.f[kf.col]={in:kf.values&&kf.values.length?kf.values:[kf.value]};if(kf.main!=null)S.cf.f.main={in:[kf.main]};   /* #295 B1: én hovedkontrakt ('' = Ingen hovedkontrakt) */S.cf.refresh();S.after=d=>U.announce('Viser '+N(d.n)+' linjer for '+kf.label+'.');load();E('rnMain').focus()};
+ S.cf.f[kf.col]={in:kf.values&&kf.values.length?kf.values:[kf.value]};if(kf.main!=null)S.cf.f.main={in:[kf.main]};if(kf.extra)Object.keys(kf.extra).forEach(k=>{S.cf.f[k]={in:kf.extra[k]}});   /* #324: konto + "uden debitor" */   /* #295 B1: én hovedkontrakt ('' = Ingen hovedkontrakt) */S.cf.refresh();S.after=d=>U.announce('Viser '+N(d.n)+' linjer for '+kf.label+'.');load();E('rnMain').focus()};
 window.rnSearch=q=>{S.go=null;S.goFirm=null;S.goLabel='';S.dk=null;S.n222=null;clearFilters();E('rnQ').value=q;load()};
 // #235 (designspec afsnit 7): "Vis i Fornyelsesoverblik" fra kassen Flere serviceansvarlige – Teamets arbejdsliste, Udløb Alle og
 // kolonnefilteret Kunde = kundens Cisco-kontonavne (#213: ét navn giver kundemærket). Kun en afgrænsning af listen; intet tal.
@@ -4419,7 +4434,7 @@ tb.addEventListener('click',async e=>{const fw=e.target.closest('[data-follow]')
    if(ex){if(ex.dataset.childOf===mr)cur=ex;continue}   // vises allerede (under hovedlinjen, i gruppen eller andetsteds): bliver stående
    cur.insertAdjacentHTML('afterend',rowHtml(x,true,{main:mr}));cur=cur.nextElementSibling;if(x.rid)S.minorRids.add(x.rid)}
   b.dataset.fopen='1';setFold(b);b.focus();const k=foldState(mr,n).shown;U.announce(k===1?'1 minor-linje vist':N(k)+' minor-linjer vist')}catch(err){alert(err.message)}});
-S.cf=makeColFilter({prefix:'rn',table:document.querySelector('#renewalPanel .rn-table'),cols:[null,'customer','koncern','debitor','product','serial','instance','service_level',null,'category','end','cisco_status','in_pmc','owner',null,'customer_status',null,null,'comment','value',null,'nav','rule','main'],dates:['end'],numeric:['value'],
+S.cf=makeColFilter({prefix:'rn',table:document.querySelector('#renewalPanel .rn-table'),cols:[null,'customer','koncern','debitor','product','serial','instance','service_level',null,'category','end','cisco_status','in_pmc','owner',null,'customer_status',null,null,'comment','value',null,'nav','rule','main'],dates:['end'],numeric:['value'],names:{account:'Cisco-konto'},
  fetchValues:async(col,search,other)=>{const q=args({col,search,cf:JSON.stringify(other)});const r=await fetch('/api/renewal/values?'+q),d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke hente værdier');return d},
  onApply:changed,
  // #213 (designspec afsnit 6/9): mærket for præcis ét firma – hele navnet i title, afkortet tekst, og ✕ siger "Fjern firmafilteret"

@@ -93,7 +93,8 @@ CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', '
            # #295 A3 (E9): Koncern = koncernens navn med nummeret (entydig værdi i filteret), Debitor = "<nr> <navn>" / "uden debitor"
            'koncern': "CASE WHEN COALESCE(card_key,'')='' THEN '' ELSE COALESCE(kon_label,'')||' ('||card_key||')' END",
            'debitor': "CASE WHEN COALESCE(deb_no,'')='' THEN 'uden debitor' ELSE COALESCE(deb_label,deb_no) END",
-           'main': "COALESCE(hk,'')"}   # #295 B1: Hovedkontrakt
+           'main': "COALESCE(hk,'')",   # #295 B1: Hovedkontrakt
+           'account': "COALESCE(acc_id,'')"}   # #324: Cisco-kontoens ID (aldrig navnet; tom for takeover-rækker, #261) – kun landingen fra Kundekartoteket
 CF_NUMERIC = {'value'}
 # #158: kolonnerne i Fornyelsesoverblikkets kolonnevalg (nøglerne i index.html). Kun disse kan gemmes på en profil.
 VIEW_COLS = ('sel', 'customer', 'koncern', 'debitor', 'product', 'serial', 'instance', 'service', 'start', 'category', 'end', 'cisco_status', 'in_pmc',

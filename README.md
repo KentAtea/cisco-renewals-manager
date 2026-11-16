@@ -78,6 +78,20 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.62.1 – Se linjerne, før en Cisco-konto placeres på en debitor (#324, 16-11-2026)
+**Rettelse i visningen.** Kundekartotekets forslag "Placér Cisco-konto … på debitor …", vinduet "Placér på …" og listen
+Uden debitor viste kun et antal. Teamet kunne ikke se, hvilke linjer en placering gælder. Ejerens beslutning 16-11-2026:
+en placering kan kun vurderes sikkert, når man ser de konkrete linjer. Version v1.62.1 er godkendt af ejeren 16-11-2026.
+
+- **Linjerne:** forslaget, vinduet og listen Uden debitor viser de linjer, der får debitoren – instansnummer, serienummer,
+  produkt og slutdato. Højst 20 + "og n mere". I forslaget og listen står de bag "Vis linjerne"; i vinduet står de altid.
+- **"Vis de n linjer i Fornyelsesoverblikket"** viser præcis de samme n linjer. Listen afgrænses på Cisco-kontoens ID – ikke
+  på navnet – med mærkerne "Cisco-konto: <ID>" og "Debitor: uden debitor". To konti med samme navn blandes ikke.
+- **Grundlaget:** "6 af 9 linjer har debitor 10002." Har kontoens linjer også andre debitorer, står det med antal, fx
+  "Kontoens linjer ligger også på 10003 (2).".
+- **Kun visning:** reglerne for forslag og placering, Fortryd og aktivitetsloggen er uændrede. Intet gemmes, når linjerne
+  vises. Takeover-linjer er stadig ikke med (#261).
+
 # v1.62.0 – Hovedkontrakt pr. linje og forslag til Navision-kladden (#295 afsnit B, 14-11-2026)
 **Ny visning.** Navisions QS-fil har fem felter om hovedkontrakten (`SP_MainContract…`). Programmet gemmer dem nu og viser,
 hvilken hovedkontrakt hver linje ligger på – og foreslår, hvilken hovedkontrakt Navision-kladden skal oprettes på (krav 13 og
