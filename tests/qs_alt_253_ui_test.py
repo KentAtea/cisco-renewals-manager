@@ -77,13 +77,19 @@ ROWS = [
     *[q(11, **D(f'Tilbud {i} md.'), **{'Tilbuds nr.': f'TQ-11{i:02d}'}) for i in range(1, 23)],               # 22 alternativer (28–49)
     q(12, Architecture='SYNTH-A', Quantity=0.5), q(12, Architecture='SYNTH-B', Quantity=0.5),                  # almindelig opdeling (50–51)
     q(13),                                                                                                     # enkeltstående (52)
+    # Review AFL-326-2 P3: 2 af 3 tilbud delt, Quantity tom i alle rækker (53–57)
+    q(14, **D('Tilbud 1 år'), Architecture='SYNTH-A', Quantity='', **{'[Adjusted Opportunity]': 10}),
+    q(14, **D('Tilbud 1 år'), Architecture='SYNTH-B', Quantity='', **{'[Adjusted Opportunity]': 20}),
+    q(14, **D('Tilbud 2 år'), Architecture='SYNTH-A', Quantity='', **{'[Adjusted Opportunity]': 30}),
+    q(14, **D('Tilbud 2 år'), Architecture='SYNTH-B', Quantity='', **{'[Adjusted Opportunity]': 40}),
+    q(14, **D('Tilbud 3 år'), Quantity='', **{'[Adjusted Opportunity]': 50}),
 ]
 BLOB = xlsx('Sheet1', QS_H, ROWS)
 ZERO = xlsx('Sheet1', QS_H, [q(20), q(21), q(21)])
 os.makedirs('tdb', exist_ok=True); os.makedirs('shots', exist_ok=True)
 FILE = os.path.abspath('tdb/QS_ALT_253_UI.xlsx'); open(FILE, 'wb').write(BLOB)
 ZFILE = os.path.abspath('tdb/QS_ALT_253_UI_0.xlsx'); open(ZFILE, 'wb').write(ZERO)
-N_ALT, ALT_ROWS = 7, 2 + 4 + 4 + 2 + 3 + 2 + 22
+N_ALT, ALT_ROWS = 8, 2 + 4 + 4 + 2 + 3 + 2 + 22 + 5
 
 with sync_playwright() as p:
     br = p.chromium.launch(); pg = crm_login.browser_page(br, ADMIN, viewport={'width': 1400, 'height': 1000})
@@ -107,7 +113,7 @@ with sync_playwright() as p:
     cell = lambda k, a: pg.inner_text(f'#qs253 tr[data-qs-group="{k}"] [data-qs253-{a}]').strip()
     check((cell('offers', 'rows'), cell('offers', 'groups')) == (str(ALT_ROWS), str(N_ALT)), f'Tilbudsalternativer: {ALT_ROWS} rækker · {N_ALT} grupper')
     ro = pg.inner_text('#qs253 tr[data-qs-group="offers"]')
-    check(f'{N_ALT} QS-linjer' in ro and 'Tilbudsalternativer' in ro, '"Bliver til": 7 QS-linjer')
+    check(f'{N_ALT} QS-linjer' in ro and 'Tilbudsalternativer' in ro, f'"Bliver til": {N_ALT} QS-linjer')
     check('Intet tilbud vælges, og antal og beløb lægges ikke sammen på tværs af tilbuddene.' in ro, 'Hjælpeteksten (designspec 4.1)')
     s = pg.inner_text('#qs253 [data-qs253-sum]')
     lines = 1 + 0 + 1 + N_ALT
@@ -118,7 +124,7 @@ with sync_playwright() as p:
 
     print('3) Gruppekortet (designspec 5):')
     tg = pg.locator('#qs253 [data-qs253-toggle="offers"]')
-    check(tg.inner_text().strip() == f'▸ Vis eksempler ({N_ALT} grupper)' and tg.get_attribute('aria-controls') == 'qs253-offers', 'Knappen "Vis eksempler (7 grupper)" med aria-controls')
+    check(tg.inner_text().strip() == f'▸ Vis eksempler ({N_ALT} grupper)' and tg.get_attribute('aria-controls') == 'qs253-offers', f'Knappen "Vis eksempler ({N_ALT} grupper)" med aria-controls')
     tg.focus(); pg.keyboard.press('Enter'); pg.wait_for_timeout(150)
     reg = pg.locator('#qs253-offers')
     check(tg.get_attribute('aria-expanded') == 'true' and reg.is_visible() and pg.evaluate("document.activeElement.dataset.qs253Toggle") == 'offers',
@@ -162,6 +168,10 @@ with sync_playwright() as p:
     check(c11.locator('tbody tr[data-qs253-alt]').count() == 22 and pg.evaluate('document.activeElement.tagName') == 'H4',
           '"Vis alle" viser alle 22 og flytter fokus til kortets overskrift')
 
+    c14 = card('53–57'); t14 = c14.inner_text()
+    check('2 af tilbuddene er delt på flere Architecture-rækker.' in t14, 'Review AFL-326-2 P3: "2 af tilbuddene er delt …" (ikke "Et af")')
+    check('(her ville [Adjusted Opportunity] give 150).' in t14, 'Review AFL-326-2 P3: tom Quantity vises ikke som 0 – kun beløbet nævnes')
+    check('give 0 og' not in t14, 'Ingen "0" for det tomme felt')
     print('4) Konfliktkort med tilbudsforskel (designspec 6):')
     pg.locator('#qs253 [data-qs253-toggle="conflict"]').click(); pg.wait_for_timeout(150)
     creg = pg.locator('#qs253-conflict')

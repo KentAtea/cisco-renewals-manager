@@ -8146,7 +8146,7 @@ function offersCard(c,id){const t=title(c.rows),n=c.rows.length,na=c.alts.length
   '<span class="qs253-tag">'+na+' tilbudsalternativer</span></div>'+
   '<div class="qs253-key">'+esc(keyline(c.key))+'</div>'+(c.customer?'<div class="qs253-key">Kunde i QS: '+esc(c.customer)+'</div>':'')+
   '<p class="qs253-help" style="margin:8px 0 0">Flere tilbud på samme enhed. Programmet vælger ikke et af dem.'+
-  (c.split?(c.split===na?' Hvert tilbud er delt på flere Architecture-rækker.':' Et af tilbuddene er delt på flere Architecture-rækker.'):'')+'</p>';
+  (c.split?(c.split===na?' Hvert tilbud er delt på flere Architecture-rækker.':c.split===1?' Et af tilbuddene er delt på flere Architecture-rækker.':' '+c.split+' af tilbuddene er delt på flere Architecture-rækker.'):'')+'</p>';
  h+='<div class="qs253-scroll"><table class="qs253-tbl"><caption class="crm-sr">'+esc(t.replace(/ i filen$/,''))+': tilbudsalternativer</caption><thead><tr><th scope="col">Alternativ</th><th scope="col">Rækker i filen</th>'+
   c.fields.map(f=>'<th scope="col"'+(f.diff?' aria-label="'+esc(f.label+', forskellig')+'"':'')+'>'+esc(f.label)+(f.diff?' <span class="qs253-tag qs253-why-tag" aria-hidden="true">forskellig</span>':'')+'</th>').join('')+
   '</tr></thead><tbody data-qs253-body>'+altBody(c,false)+'</tbody>'+altFoot(c)+'</table></div>';
@@ -8154,8 +8154,10 @@ function offersCard(c,id){const t=title(c.rows),n=c.rows.length,na=c.alts.length
  const d=c.diff||[];
  h+='<p class="hint" style="margin:6px 0 0">Forskelligt i gruppen: '+esc(d.length>1?d.slice(0,-1).join(', ')+' og '+d[d.length-1]:d.join(''))+'. Alle andre felter er ens i de '+n+' rækker. Hver række gemmes som et tilbudsalternativ og kan ses i QS-listen.</p>';
  const x=c.cross||{};
- if(c.split&&x.quantity!=null&&x.adj_opportunity!=null&&(x.quantity||x.adj_opportunity))
-  h+='<p class="hint" style="margin:4px 0 0" data-qs253-cross>Antal og beløb lægges kun sammen inden for hvert alternativ – aldrig på tværs (her ville det give '+esc(dec(x.quantity||'0'))+' og '+esc(dec(x.adj_opportunity||'0'))+').</p>';
+ // Review AFL-326-2 (P3): et tomt felt er ikke 0 – står kun det ene tal, nævnes det med feltnavnet
+ const xq=x.quantity!=null&&x.quantity!=='',xa=x.adj_opportunity!=null&&x.adj_opportunity!=='';
+ const xt=xq&&xa?'her ville det give '+esc(dec(x.quantity))+' og '+esc(dec(x.adj_opportunity)):xq?'her ville Quantity give '+esc(dec(x.quantity)):xa?'her ville [Adjusted Opportunity] give '+esc(dec(x.adj_opportunity)):'';
+ if(c.split&&xt)h+='<p class="hint" style="margin:4px 0 0" data-qs253-cross>Antal og beløb lægges kun sammen inden for hvert alternativ – aldrig på tværs ('+xt+').</p>';
  return h+'</div>'}
 function sameTable(items){return '<div class="qs253-scroll"><table class="qs253-tbl"><caption class="crm-sr">Ens gentagelser</caption><thead><tr><th scope="col">Rækker i filen</th><th scope="col">Instans</th><th scope="col">Slut</th><th scope="col">Kunde i QS</th><th scope="col">Bliver til</th></tr></thead><tbody>'+
  items.map(c=>'<tr><td>'+esc(rowsTxt(c.rows))+'</td><td>'+esc(c.key.instance||c.key.serial||'')+'</td><td>'+esc(dmy(c.key.end))+'</td><td>'+esc(c.customer||'')+'</td><td>1 QS-linje</td></tr>').join('')+'</tbody></table></div>'}

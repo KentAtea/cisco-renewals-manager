@@ -321,6 +321,71 @@ L = qs.list_lines(db, {'q': INST(18)})
 row18 = next((x for x in L['rows'] if x['instance'] == INST(18)), None)
 check(row18 is not None and int(row18['parts']) == 2 and row18['architecture'] == qs.SPLIT_LABEL, 'Almindelig opdeling uændret (2 delrækker)')
 
+print('9) Review AFL-326-2 P1: fælles antal/beløb afhænger ikke af rækkefølge eller skrivemåde:')
+import decimal
+def grp(recs_):
+    return [g for g in qs.groups(recs_) if g['kind'] != 'single']
+base, _ = qs.parse(qs_file([q(21, descr='Tilbud 1 år'), q(21, descr='Tilbud 3 år')]))
+for f in ('quantity', 'adj_opportunity'):
+    a1, a2 = dict(base[0]), dict(base[1])
+    a1[f], a1['_xnum'] = '0.55000000000000004', [f]   # Excel-rest i en talcelle
+    a2[f], a2['_xnum'] = '0.55', [f]
+    v1 = grp([a1, a2])[0]['rec'][f]; v2 = grp([dict(a2, row_number=2), dict(a1, row_number=3)])[0]['rec'][f]
+    check(v1 == v2 == '0.55', f'{f}: Excel-rest og 0.55 i begge rækkefølger = 0.55 ({v1}/{v2})')
+    b1, b2 = dict(base[0], **{f: '1'}), dict(base[1], **{f: '1.0'})
+    b1.pop('_xnum', None); b2.pop('_xnum', None)
+    v1 = grp([b1, b2])[0]['rec'][f]; v2 = grp([dict(b2, row_number=2), dict(b1, row_number=3)])[0]['rec'][f]
+    check(v1 == v2 == '1.0', f'{f}: 1 og 1,0 i begge rækkefølger = 1.0 ({v1}/{v2})')
+    g = grp([a1, a2])[0]
+    check([p_[f] for p_ in g['parts']] == ['0.55000000000000004', '0.55'], f'{f}: delrækkerne beholder råteksten')
+# Genimport: ombytning og et ekstra numerisk ens alternativ giver 0 ændrede, og værdien på linjen står fast
+P1 = lambda order: [x for x in ROWS6 if x['InstansId'] != INST(22)] + order
+r1 = [q(22, descr='Tilbud 1 år', qty=1, adj=100), q(22, descr='Tilbud 3 år', qty='1.0', adj='100.00')]
+p = preview(qs_file(P1(r1))); qs.confirm(db, p['token'], 'Anna')
+first = one('SELECT quantity,adj_opportunity FROM qs_lines WHERE instance=?', INST(22))
+check(first == ('1.0', '100.00'), f'Ens tal skrevet forskelligt: den mest præcise skrivemåde ({first})')
+for name, rows_ in (('ombyttet', list(reversed(r1))), ('+ et numerisk ens alternativ', r1 + [q(22, descr='Tilbud 5 år', qty='1.00', adj=100)])):
+    p = preview(qs_file(P1(rows_)))
+    check(p['counts']['changed'] == 0 and p['counts']['new'] == 0, f'Genimport {name}: 0 nye / 0 ændrede ({p["counts"]["new"]}/{p["counts"]["changed"]})')
+    qs.confirm(db, p['token'], 'Anna')
+    now = one('SELECT quantity,adj_opportunity FROM qs_lines WHERE instance=?', INST(22))
+    check(now == first, f'Genimport {name}: værdien på QS-linjen står fast ({now})')
+with sqlite3.connect(db) as cx:
+    log = cx.execute("SELECT COUNT(*) FROM qs_field_log l JOIN qs_lines q ON q.id=l.line_id WHERE q.instance=?", (INST(22),)).fetchone()[0]
+check(log == 0, 'Ingen feltændringer logget for enhed 22')
+
+print('10) Review AFL-326-2 P2: tal uden for grænsen afbryder aldrig forhåndsvisningen:')
+check(not qs._num_ok(decimal.Decimal('0E-1000000')) and qs._num_ok(decimal.Decimal('0E+5')) and qs._num_ok(decimal.Decimal('0.000')),
+      'Et nul med en million decimaler er uden for grænsen (0, 0E+5 og 0,000 er fine)')
+import time
+BIG = [q(23, descr='Tilbud 1 år', adj='1e400'), q(23, descr='Tilbud 3 år', adj=100),
+       q(24, descr='Tilbud 1 år', qty='0E-1000000'), q(24, descr='Tilbud 3 år', qty='0E-1000000'),
+       q(25, descr='Tilbud 1 år', arch='SYNTH-A', adj='0E-1000000'), q(25, descr='Tilbud 1 år', arch='SYNTH-B', adj=1),
+       q(25, descr='Tilbud 3 år')]
+t0 = time.time()
+p = preview(qs_file(BIG))
+oc = all_cards(p, 'offers'); cc = all_cards(p, 'conflict')
+check(time.time() - t0 < 20, f'Forhåndsvisning og "Vis flere" uden at gå i stå ({time.time() - t0:.1f} sek.)')
+k23, k24 = card_for(oc, 23), card_for(oc, 24)
+check(k23 and k23['cross']['adj_opportunity'] is None and k23['alts'][0]['n'].get('adj_opportunity') is None,
+      '1e400 i et alternativ: ingen sum på tværs og tallet vises som i filen')
+check(k24 and k24['line']['quantity']['n'] is None and len(json.dumps(k24)) < 5000, 'Nul med ekstrem eksponent: aldrig udvidet til en lang tekst')
+check(card_for(cc, 25) is not None and any('for stort' in w for w in card_for(cc, 25)['why']), 'Delt alternativ med ekstremt nul = konflikt med årsag')
+check(len(json.dumps(p)) < 200000, 'Hele svaret er lille (ingen lange talstrenge)')
+p2 = qs.stage_groups(db, p['token'], 'offers', 0)
+check(p2['total'] == len(oc), '"Vis 25 grupper mere" giver de samme grupper')
+qs.cancel(db, p['token'])
+
+print('11) Review AFL-326-2 P2: årsagsfeltet står før tilbudsfeltet (T7):')
+T7 = [q(26, descr='Tilbud 1 år', arch='', qty=0.5), q(26, descr='Tilbud 1 år', arch='', qty=0.4), q(26, descr='Tilbud 3 år'),
+      q(27, descr='Tilbud 1 år', arch='SYNTH-A', qty='abc'), q(27, descr='Tilbud 1 år', arch='SYNTH-B', qty=0.5), q(27, descr='Tilbud 3 år')]
+p = preview(qs_file(T7)); cc = all_cards(p, 'conflict')
+f26 = [(f['key'], f['reason']) for f in card_for(cc, 26)['fields']]
+f27 = [(f['key'], f['reason']) for f in card_for(cc, 27)['fields']]
+check(f26[0] == ('architecture', True) and f26[1] == ('description', False), f'Tom Architecture: Architecture (Årsag) før Beskrivelse ({f26})')
+check(f27[0] == ('quantity', True) and f27[1] == ('description', False), f'Ikke et tal: Quantity (Årsag) før Beskrivelse ({f27})')
+qs.cancel(db, p['token'])
+
 print()
 print('ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)

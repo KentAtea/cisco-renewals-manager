@@ -667,7 +667,9 @@ def _num_ok(d):
     """Kan tallet lægges sammen eksakt? Højst NUM_DIGITS cifre før og efter kommaet (0 tæller altid med)."""
     if d is None or not d.is_finite():
         return False
-    return d.is_zero() or (d.adjusted() < NUM_DIGITS and _places(d) <= NUM_DIGITS)
+    # Review AFL-326-2 (P2): også et nul med mange decimaler (fx 0E-1000000) er uden for grænsen – ellers bliver det til en
+    # tekst med en million nuller, når det vises eller lægges sammen.
+    return _places(d) <= NUM_DIGITS and (d.is_zero() or d.adjusted() < NUM_DIGITS)
 
 
 def _places(d):
@@ -780,11 +782,20 @@ def _alt_value(alt, f):
     return str(r[f] or ''), (_rec_num(r, f) if f in SPLIT_SUM else None)
 
 
+def _alt_common(vals, f):
+    """(ens, værdi): er værdien den samme i alle alternativer, og hvilken tekst får QS-linjen så? Antal/beløb sammenlignes som
+    tal (1 = 1,0; en Excel-rest som 0.55000000000000004 = 0,55). Review AFL-326-2 (P1): værdien afhænger aldrig af alternativernes
+    rækkefølge – den er tallet med flest decimaler blandt de ens værdier (1 og 1,0 -> 1.0), ellers den fælles tekst."""
+    if f in SPLIT_SUM and vals and all(d is not None and _num_ok(d) for _, d in vals):
+        if len({d for _, d in vals}) != 1:
+            return False, ''
+        return True, max((format(d, 'f') for _, d in vals), key=lambda t: (len(t.partition('.')[2]), t))
+    texts = {t.strip() for t, _ in vals}
+    return (True, next(iter(texts))) if len(texts) == 1 else (False, '')
+
+
 def _alt_same(vals, f):
-    """Er værdien den samme i alle alternativer? Antal/beløb sammenlignes som tal (1 = 1,0), ellers som tekst."""
-    if f in SPLIT_SUM and all(d is not None for _, d in vals):
-        return len({d for _, d in vals}) == 1
-    return len({t.strip() for t, _ in vals}) == 1
+    return _alt_common(vals, f)[0]
 
 
 def groups(records):
@@ -836,7 +847,7 @@ def groups(records):
                 out.append(g)
                 continue
             for f in SPLIT_VARY:
-                rec[f] = vals[f][0][0] if _alt_same(vals[f], f) else ''
+                rec[f] = _alt_common(vals[f], f)[1]
             g['rec'] = rec
             g['alts'] = alts
             g['alt_vals'] = vals
@@ -892,6 +903,10 @@ def _card(g, colpos):
     # v1.55.2: OTRR Adjusted Renewed vises i en opdeling kun, når den er udfyldt i en af rækkerne (den lægges ikke sammen)
     split_shown = [f for f in SPLIT_VARY if f not in SPLIT_KEEP or f == 'architecture' or any(str(r[f] or '').strip() for r in recs)]
     shown = split_shown if g['kind'] == 'split' else other + [f for f in SPLIT_VARY if f in g['diff'] or f in g['marked']]
+    if g['kind'] == 'conflict' and any(f in OFFER_VARY for f in g['diff']):
+        # Review AFL-326-2 (P2, designspec 6): felterne med "Årsag" først (også Architecture/Quantity ved T7), så tilbudsfelterne
+        shown = ([f for f in shown if f in g['marked']] + [f for f in shown if f in OFFER_VARY and f not in g['marked']] +
+                 [f for f in shown if f not in g['marked'] and f not in OFFER_VARY])
     twice = collections.Counter(str(r['architecture']).strip() for r in recs)
     out['fields'] = [{'key': f, 'label': HEADERS[f], 'reason': f in g['marked'], 'num': f in SPLIT_SUM} for f in shown]
     out['cells'] = []
@@ -959,9 +974,9 @@ def _offers_card(g, colpos, out):
     cross = {}
     for f in SPLIT_SUM:
         try:
-            ts = [t for t, _ in vals[f] if str(t).strip()]
             ds = [d for t, d in vals[f] if str(t).strip()]
-            cross[f] = _sum([format(d, 'f') if d is not None and d.is_finite() else t for t, d in zip(ts, ds)]) if ts else ''
+            # Review AFL-326-2 (P2): kun tal inden for grænsen formateres – ellers vises summen ikke (aldrig 400 nuller)
+            cross[f] = (_sum([format(d, 'f') for d in ds]) if all(d is not None and _num_ok(d) for d in ds) else None) if ds else ''
         except (ValueError, ArithmeticError):
             cross[f] = None
     out['cross'] = cross
@@ -1067,6 +1082,10 @@ def _plan(c, records, canon):
             for f in FIELDS:
                 nv = rec[f]
                 if nv and nv != (old[f] or ''):
+                    # Review AFL-326-2 (P1): et tal, der er det samme som det gemte (1 = 1.0), er ingen ændring på en linje med
+                    # tilbudsalternativer – rækkefølgen eller skrivemåden i filen ændrer aldrig linjen
+                    if id(rec) in offers and f in SPLIT_SUM and _num(nv) is not None and _num(nv) == _num(old[f] or ''):
+                        continue
                     # #295 B1: første gang linjen får et hovedkontraktfelt (dens seneste import havde ikke kolonnen) er ingen ændring
                     if f in MAIN_FIELDS and not (old[f] or '') and old.get('last_import') not in had.get(f, ()):
                         fills.append((f, '', nv))
