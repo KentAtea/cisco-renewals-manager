@@ -143,12 +143,12 @@ check((C['same_rows'], C['same_groups']) == (4, 2), f"Ens gentagelser: 4 rækker
 check((C['split_rows'], C['split_groups']) == (16, 7), f"Opdelinger: 16 rækker i 7 grupper ({C['split_rows']}, {C['split_groups']})")
 check((C['conflict_rows'], C['conflict_groups']) == (16, 8), f"Konflikter: 16 rækker i 8 grupper ({C['conflict_rows']}, {C['conflict_groups']})")
 check(C['single_rows'] == 6, f"Enkeltstående rækker: 6 ({C['single_rows']})")
-check(C['rows'] == C['single_rows'] + C['same_rows'] + C['split_rows'] + C['conflict_rows'], 'Rækker = enkeltstående + rækkerne i de tre slags grupper')
+check(C['rows'] == C['single_rows'] + C['same_rows'] + C['split_rows'] + C['offers_rows'] + C['conflict_rows'], 'Rækker = enkeltstående + rækkerne i de fire slags grupper (v1.63.0: + tilbudsalternativer)')
 lines = C['single_rows'] + C['same_groups'] + C['split_groups']
 check(lines == C['new'] + C['changed'] + C['unchanged'] == 15, f"QS-linjer = enkeltstående + ens + opdelinger = nye + ændrede + uændrede = 15 ({lines})")
 check(C['duplicate_rows'] == C['conflict_rows'] and C['duplicate_same'] == C['same_rows'] - C['same_groups'],
       'De ældre tal (duplicate_rows/duplicate_same) beregnes som før (konfliktrækker / ekstra ens rækker)')
-check('duplicates' not in p and set(p['groups']) == {'same', 'split', 'conflict'}, 'Forhåndsvisningen sender gruppekort af de tre slags')
+check('duplicates' not in p and set(p['groups']) == {'same', 'split', 'offers', 'conflict'}, 'Forhåndsvisningen sender gruppekort af de fire slags (v1.63.0)')
 check(p['groups']['conflict']['total'] == 8 and len(p['groups']['conflict']['items']) == 8, 'Første side har alle 8 konfliktgrupper')
 
 print('3) Konfliktgrupper (#254): rækkenumre, nøgle, kun de forskellige felter og årsager:')

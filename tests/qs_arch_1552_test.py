@@ -88,7 +88,8 @@ ROWS = [
     q(3, table='PYRR', end=xd(PREV), arch='SYNTH-0', qty=0.35, adj=350, otrr=348),
     # 4–7: samme Architecture to gange + et andet felt forskelligt -> konflikt (rigtige dubletter)
     q(4, arch='SYNTH-0', qty=1, cancelled='Yes'), q(4, arch='SYNTH-0', qty=1, cancelled='No'),
-    q(5, arch='SYNTH-0', qty=1, status='Åben', descr='A'), q(5, arch='SYNTH-0', qty=1, status='Lukket', descr='B'),
+    # v1.63.0 (#253 B1): Status/Beskrivelse alene er nu tilbudsalternativer – enhed 5 er derfor en KAM-forskel (stadig konflikt)
+    q(5, arch='SYNTH-0', qty=1, KAM='Carl'), q(5, arch='SYNTH-0', qty=1, KAM='Anna'),
     q(6, arch='SYNTH-0', qty=1, debno='100200'), q(6, arch='SYNTH-0', qty=1, debno='100300'),
     q(7, arch='SYNTH-0', qty=1, sel='A'), q(7, arch='SYNTH-0', qty=1, sel='E'),
     # 8: helt ens rækker -> ens gentagelse
@@ -138,7 +139,7 @@ check(C['new'] == 7, f"7 nye QS-linjer (5 opdelinger + 1 ens + 1 enkeltstående)
 conf, split = all_cards(p, 'conflict'), all_cards(p, 'split')
 allwhy = ' '.join(w for c in conf for w in c['why']) + ' '.join(w for c in split for w in c.get('why', []))
 check('gange' not in allwhy, 'Årsagen "Architecture X står N gange" bruges ikke længere')
-for n, txt in ((4, 'Line Cancelled er forskellig.'), (5, 'Status og Beskrivelse er forskellige.'), (6, 'Debitor Nummer er forskellig.'),
+for n, txt in ((4, 'Line Cancelled er forskellig.'), (5, 'KAM er forskellig.'), (6, 'Debitor Nummer er forskellig.'),
                (7, 'Servicetilstand er forskellig.')):
     cc = card_for(conf, INST(n))
     check(cc and cc['why'] == [txt], f'Enhed {n}: konflikt – {txt} ({cc and cc["why"]})')
