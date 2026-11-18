@@ -792,10 +792,26 @@ def _alt_common(vals, f):
         if all(_num_ok(d) for _, d in vals):
             return True, max((format(d, 'f') for _, d in vals), key=lambda t: (len(t.partition('.')[2]), t))
         # Review AFL-326-4 (P2): et tal uden for grænsen (fx 1e30 = 10e29) sammenlignes stadig som tal, men udvides aldrig til
-        # decimaltekst – linjen får den korte, ens skrivemåde (1E+30), uanset rækkefølgen
-        return True, str(vals[0][1].normalize())
+        # decimaltekst – linjen får den korte, ens skrivemåde (1E+30), uanset rækkefølgen.
+        # Review AFL-326-6 (P1): skrivemåden regnes EKSAKT af tallets cifre (`_exact_short`) – aldrig med normalize(), som
+        # afrunder efter den aktive præcision og kan give et andet tal.
+        return True, _exact_short(vals[0][1])
     texts = {t.strip() for t, _ in vals}
     return (True, next(iter(texts))) if len(texts) == 1 else (False, '')
+
+
+def _exact_short(d):
+    """Den korteste eksakte skrivemåde for et endeligt decimaltal: nuller sidst i cifrene flyttes til eksponenten. Bygges af
+    tallets egne cifre (Decimal-tuplen) og str() – ingen decimalkontekst, så intet afrundes (1234567890123456789012345678901.0
+    -> 1234567890123456789012345678901, 10e-1000031 -> 1E-1000030, 0E-1000000 -> 0)."""
+    sign, digits, exp = d.as_tuple()
+    if not any(digits):
+        return '0'
+    digits = list(digits)
+    while digits[-1] == 0:
+        digits.pop()
+        exp += 1
+    return str(decimal.Decimal((sign, tuple(digits), exp)))
 
 
 def _alt_same(vals, f):

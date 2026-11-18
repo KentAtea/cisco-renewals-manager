@@ -418,6 +418,36 @@ check(one('SELECT quantity FROM qs_lines WHERE instance=?', INST(28))[0] == '1E+
 gg = [g for g in qs.groups(qs.parse(qs_file([q(32, descr='Tilbud 1 år', qty='1e30'), q(32, descr='Tilbud 3 år', qty='2e30')]))[0]) if g['kind'] != 'single']
 check(gg[0]['kind'] == 'offers' and gg[0]['rec']['quantity'] == '', 'Forskellige store tal: står kun på alternativerne')
 
+print('13) Review AFL-326-6 P1: den fælles værdi er det eksakte tal (aldrig afrundet af decimalkonteksten):')
+D = decimal.Decimal
+EX = [('1234567890123456789012345678901', '1234567890123456789012345678901.0'), ('1e-1000030', '10e-1000031'), ('-5E+40', '-50E+39')]
+saved_ctx = decimal.getcontext().prec
+for prec in (saved_ctx, 5):   # også med en lav global præcision – resultatet må ikke afhænge af den
+    decimal.getcontext().prec = prec
+    try:
+        for f, col in (('quantity', 'qty'), ('adj_opportunity', 'adj')):
+            for a1, a2 in EX:
+                for order in ((a1, a2), (a2, a1)):
+                    gg = [g for g in qs.groups(qs.parse(qs_file([q(33, descr='Tilbud 1 år', **{col: order[0]}),
+                                                                 q(33, descr='Tilbud 3 år', **{col: order[1]})]))[0]) if g['kind'] != 'single']
+                    v = gg[0]['rec'][f] if gg and gg[0]['kind'] == 'offers' else None
+                    check(v is not None and D(v) == D(a1) and len(v) <= len(a1) + 4,
+                          f'præcision {prec}, {f} {order}: fælles værdi {v} = det eksakte tal')
+    finally:
+        decimal.getcontext().prec = saved_ctx
+# Lagring og genimport: den gemte værdi er numerisk lig filens tal, og omvendt rækkefølge ændrer intet
+EXROWS = lambda rev: [x for x in ROWS6 if x['InstansId'] not in (INST(34), INST(35))] + [
+    r for r in ([q(34, descr='Tilbud 1 år', qty=EX[0][0]), q(34, descr='Tilbud 3 år', qty=EX[0][1]),
+                 q(35, descr='Tilbud 1 år', adj=EX[0][0]), q(35, descr='Tilbud 3 år', adj=EX[0][1])][::(-1 if rev else 1)])]
+p = preview(qs_file(EXROWS(False))); qs.confirm(db, p['token'], 'Anna')
+s34 = one('SELECT quantity FROM qs_lines WHERE instance=?', INST(34))[0]; s35 = one('SELECT adj_opportunity FROM qs_lines WHERE instance=?', INST(35))[0]
+check(D(s34) == D(EX[0][0]) and D(s35) == D(EX[0][0]), f'Gemt eksakt: Quantity {s34} og [Adjusted Opportunity] {s35}')
+p = preview(qs_file(EXROWS(True)))
+check(p['counts']['new'] == 0 and p['counts']['changed'] == 0, f'Genimport i omvendt rækkefølge: 0 nye / 0 ændrede ({p["counts"]["new"]}/{p["counts"]["changed"]})')
+qs.confirm(db, p['token'], 'Anna')
+check(one('SELECT quantity FROM qs_lines WHERE instance=?', INST(34))[0] == s34 and
+      one('SELECT adj_opportunity FROM qs_lines WHERE instance=?', INST(35))[0] == s35, 'Den gemte værdi står fast efter genimport')
+
 print()
 print('ALLE OK' if not fails else f'{len(fails)} FEJL')
 sys.exit(1 if fails else 0)
