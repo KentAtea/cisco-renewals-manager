@@ -369,7 +369,7 @@ check(time.time() - t0 < 20, f'Forhåndsvisning og "Vis flere" uden at gå i st�
 k23, k24 = card_for(oc, 23), card_for(oc, 24)
 check(k23 and k23['cross']['adj_opportunity'] is None and k23['alts'][0]['n'].get('adj_opportunity') is None,
       '1e400 i et alternativ: ingen sum på tværs og tallet vises som i filen')
-check(k24 and k24['line']['quantity']['n'] is None and len(json.dumps(k24)) < 5000, 'Nul med ekstrem eksponent: aldrig udvidet til en lang tekst')
+check(k24 and k24['line']['quantity']['v'] == '0' and len(json.dumps(k24)) < 5000, 'Nul med ekstrem eksponent i begge: fælles værdi 0 (kort) – aldrig udvidet til en lang tekst')
 check(card_for(cc, 25) is not None and any('for stort' in w for w in card_for(cc, 25)['why']), 'Delt alternativ med ekstremt nul = konflikt med årsag')
 check(len(json.dumps(p)) < 200000, 'Hele svaret er lille (ingen lange talstrenge)')
 p2 = qs.stage_groups(db, p['token'], 'offers', 0)
@@ -385,6 +385,38 @@ f27 = [(f['key'], f['reason']) for f in card_for(cc, 27)['fields']]
 check(f26[0] == ('architecture', True) and f26[1] == ('description', False), f'Tom Architecture: Architecture (Årsag) før Beskrivelse ({f26})')
 check(f27[0] == ('quantity', True) and f27[1] == ('description', False), f'Ikke et tal: Quantity (Årsag) før Beskrivelse ({f27})')
 qs.cancel(db, p['token'])
+
+print('12) Review AFL-326-4 P2: numerisk ens tal uden for grænsen (1e30 = 10e29) står én gang uden at blive udvidet:')
+for f, col in (('quantity', 'qty'), ('adj_opportunity', 'adj')):
+    for n, order in ((28, ('1e30', '10e29')), (29, ('10e29', '1e30'))):
+        u = n if f == 'quantity' else n + 2
+        rows_ = [q(u, descr='Tilbud 1 år', **{col: order[0]}), q(u, descr='Tilbud 3 år', **{col: order[1]})]
+        gg = [g for g in qs.groups(qs.parse(qs_file(rows_))[0]) if g['kind'] != 'single']
+        check(len(gg) == 1 and gg[0]['kind'] == 'offers' and gg[0]['rec'][f] == '1E+30',
+              f'{f} {order}: tilbudsalternativer med fælles værdi 1E+30 ({gg and gg[0]["rec"][f]})')
+        check([p_[f] for p_ in gg[0]['parts']] == list(order), f'{f} {order}: delrækkerne beholder råteksten')
+BIGROWS = lambda rev: [x for x in ROWS6 if x['InstansId'] not in (INST(28), INST(30))] + \
+    ([q(28, descr='Tilbud 1 år', qty='1e30'), q(28, descr='Tilbud 3 år', qty='10e29'),
+      q(30, descr='Tilbud 1 år', adj='1e30'), q(30, descr='Tilbud 3 år', adj='10e29')] if not rev else
+     [q(28, descr='Tilbud 3 år', qty='10e29'), q(28, descr='Tilbud 1 år', qty='1e30'),
+      q(30, descr='Tilbud 3 år', adj='10e29'), q(30, descr='Tilbud 1 år', adj='1e30')])
+p = preview(qs_file(BIGROWS(False)))
+oc = all_cards(p, 'offers')
+k28, k30 = card_for(oc, 28), card_for(oc, 30)
+check(k28['line']['quantity'] == {'same': True, 'v': '1E+30', 'n': None} and not next(x for x in k28['fields'] if x['key'] == 'quantity')['diff'],
+      'Kortet: Quantity ens i begge ("ens i alle 2", ikke "forskellig") og ikke udvidet')
+check(k30['line']['adj_opportunity']['same'] and k30['line']['adj_opportunity']['v'] == '1E+30', 'Kortet: [Adjusted Opportunity] ens i begge')
+check(len(json.dumps(k28)) < 5000, 'Ingen lang talstreng i svaret')
+qs.confirm(db, p['token'], 'Anna')
+check(one('SELECT quantity FROM qs_lines WHERE instance=?', INST(28))[0] == '1E+30' and
+      one('SELECT adj_opportunity FROM qs_lines WHERE instance=?', INST(30))[0] == '1E+30', 'Gemt én gang som 1E+30 på begge linjer')
+p = preview(qs_file(BIGROWS(True)))
+check(p['counts']['new'] == 0 and p['counts']['changed'] == 0, f'Genimport i omvendt rækkefølge: 0 nye / 0 ændrede ({p["counts"]["new"]}/{p["counts"]["changed"]})')
+qs.confirm(db, p['token'], 'Anna')
+check(one('SELECT quantity FROM qs_lines WHERE instance=?', INST(28))[0] == '1E+30' and
+      one('SELECT adj_opportunity FROM qs_lines WHERE instance=?', INST(30))[0] == '1E+30', 'Værdien står fast efter genimport')
+gg = [g for g in qs.groups(qs.parse(qs_file([q(32, descr='Tilbud 1 år', qty='1e30'), q(32, descr='Tilbud 3 år', qty='2e30')]))[0]) if g['kind'] != 'single']
+check(gg[0]['kind'] == 'offers' and gg[0]['rec']['quantity'] == '', 'Forskellige store tal: står kun på alternativerne')
 
 print()
 print('ALLE OK' if not fails else f'{len(fails)} FEJL')

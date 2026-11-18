@@ -786,10 +786,14 @@ def _alt_common(vals, f):
     """(ens, værdi): er værdien den samme i alle alternativer, og hvilken tekst får QS-linjen så? Antal/beløb sammenlignes som
     tal (1 = 1,0; en Excel-rest som 0.55000000000000004 = 0,55). Review AFL-326-2 (P1): værdien afhænger aldrig af alternativernes
     rækkefølge – den er tallet med flest decimaler blandt de ens værdier (1 og 1,0 -> 1.0), ellers den fælles tekst."""
-    if f in SPLIT_SUM and vals and all(d is not None and _num_ok(d) for _, d in vals):
+    if f in SPLIT_SUM and vals and all(d is not None and d.is_finite() for _, d in vals):
         if len({d for _, d in vals}) != 1:
             return False, ''
-        return True, max((format(d, 'f') for _, d in vals), key=lambda t: (len(t.partition('.')[2]), t))
+        if all(_num_ok(d) for _, d in vals):
+            return True, max((format(d, 'f') for _, d in vals), key=lambda t: (len(t.partition('.')[2]), t))
+        # Review AFL-326-4 (P2): et tal uden for grænsen (fx 1e30 = 10e29) sammenlignes stadig som tal, men udvides aldrig til
+        # decimaltekst – linjen får den korte, ens skrivemåde (1E+30), uanset rækkefølgen
+        return True, str(vals[0][1].normalize())
     texts = {t.strip() for t, _ in vals}
     return (True, next(iter(texts))) if len(texts) == 1 else (False, '')
 
