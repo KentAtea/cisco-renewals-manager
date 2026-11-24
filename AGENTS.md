@@ -1556,11 +1556,13 @@ opdaterings-ZIP'en, så byg også pakken med `tools/package.py` og kontrollér, 
   bruger kun ruterne fra PR A.
 - **Cisco-prisstigning (#329, v1.62.2, ejerens beslutninger 24-11-2026 og spec AFL-I329-3):** defineres i `prisstigning.py` (tabellerne
   `price_lists` og `price_items`, kun tilføjelse – triggere mod sletning og ændring; den aktive liste = højeste id). Prisfilen læses kun i
-  hukommelsen (`subscriptions._sheets`): fanen Services, overskrifter blandt de første 5 rækker, mellemrum/store bogstaver ignoreres, SKU uden
+  hukommelsen (kun fanen Services via `_services_rows`): overskrifter blandt de første 5 rækker, mellemrum/store bogstaver ignoreres, SKU uden
   mellemrum i store bogstaver. Forhåndsvisning (`/api/prisliste/kontrol`) gemmer intet; Gem (`/api/prisliste/gem`, ADMIN_POST) kræver
   ikrafttrædelsesdato og kontrolnøglen (sha256 + dato + aktiv liste → 409) og logger `price_list_imported` uden priser. Grundlaget står kun i
   `prisstigning._lines`: Service-hovedlinjer i `renewal_rows` med `period_status.LINE_RULES`, slutdato i dag – `recon.add_months(i dag, 6)`,
-  ikke Booket/Fravalgt efter `renewal.classify_row`, én gang pr. ident + slutdato, minor-linjer under hovedlinjen. Kunden = koncernen
+  ikke Booket/Fravalgt efter `renewal.classify_row` og DEREFTER én gang pr. ident + slutdato (review AFL-330-2); minor-linjer kobles til
+  hovedlinjen uanset egen slutdato, kun sikkert (`_attach_minors`). Vægtet % = samlet stigning ÷ samlet basis over alle kundens vurderede
+  linjer; berørt enhed = hovedlinje, hvis egen pris ændres. Importen læser kun fanen Services (`_services_rows`) og gemmer priser uden afrunding. Kunden = koncernen
   (`card_key`) når overblikket har koncerner (`home._overview_has_koncern`), ellers kundenavnet; linjer uden debitor er aldrig i top 5.
   **Ingen beløb eller priser forlader serveren** (`_pub`); beløbet bruges kun til sorteringen "Størst samlet stigning". Kortet `pricerise` i
   `/api/home` og `/api/home/prisstigning` (Se på Fornyelsesoverblik) er kun aflæsning. Brugerfladen: stilen `#pr-329` og scriptet `#pr-329-js`.

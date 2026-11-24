@@ -94,23 +94,85 @@ def parse_date(v):
         raise ValueError('Skriv ikrafttrædelsesdatoen som dd-mm-åååå.')
 
 
+_NS = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+_RNS = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
+MAX_PART = 200 * 1024 * 1024   # udpakket størrelse pr. del (værn mod zip-bombe)
+
+
+def _services_rows(blob):
+    """Review AFL-330-2 fund 5: kun fanen Services læses. Fanen findes i projektmappens faneregister (workbook.xml + relationer),
+    FØR rækkedata læses; andre faner (fx Products) pakkes aldrig ud. Rækkerne læses strømmende. [{kolonne: tekst}] pr. række."""
+    import io
+    import posixpath
+    import zipfile
+    import xml.etree.ElementTree as ET
+    try:
+        z = zipfile.ZipFile(io.BytesIO(blob))
+    except zipfile.BadZipFile:
+        raise ValueError('Filen kan ikke læses som en Excel-fil (.xlsx).')
+    with z:
+        names = set(z.namelist())
+        if 'xl/workbook.xml' not in names or len(names) > 500:
+            raise ValueError('Filen kan ikke læses som en Excel-fil (.xlsx).')
+
+        def part(path):
+            info = z.getinfo(path)
+            if info.file_size > MAX_PART:
+                raise ValueError('Filen er for stor udpakket.')
+            return z.open(info)
+        try:
+            wb = ET.parse(part('xl/workbook.xml')).getroot()
+            rels = ET.parse(part('xl/_rels/workbook.xml.rels')).getroot() if 'xl/_rels/workbook.xml.rels' in names else []
+        except ET.ParseError:
+            raise ValueError('Filen kan ikke læses som en Excel-fil (.xlsx).')
+        targets = {x.get('Id'): x.get('Target') for x in rels}
+        path = None
+        for sh in wb.iter(_NS + 'sheet'):
+            if _norm_head(sh.get('name')) == SHEET:
+                t = targets.get(sh.get(_RNS + 'id')) or ''
+                path = t.lstrip('/') if t.startswith('/') else posixpath.normpath('xl/' + t)
+                break
+        if path is None:
+            raise ValueError('Filen har ingen fane, der hedder Services.')
+        if path not in names:
+            raise ValueError('Fanen Services kan ikke læses.')
+        ss = []
+        try:
+            if 'xl/sharedStrings.xml' in names:
+                for _ev, el in ET.iterparse(part('xl/sharedStrings.xml')):
+                    if el.tag == _NS + 'si':
+                        ss.append(''.join(el.itertext()))
+                        el.clear()
+            rows = []
+            for _ev, row in ET.iterparse(part(path)):
+                if row.tag != _NS + 'row':
+                    continue
+                vals = {}
+                for cell in row.findall(_NS + 'c'):
+                    m = re.match(r'[A-Z]+', cell.get('r', ''))
+                    if not m:
+                        continue
+                    v, inline = cell.find(_NS + 'v'), cell.find(_NS + 'is')
+                    val = v.text if v is not None and v.text else ''.join(inline.itertext()) if inline is not None else ''
+                    if cell.get('t') == 's' and val:
+                        val = ss[int(val)]
+                    vals[m.group()] = str(val).strip()
+                row.clear()
+                if any(vals.values()):
+                    rows.append(vals)
+        except (ET.ParseError, ValueError, IndexError):
+            raise ValueError('Fanen Services kan ikke læses.')
+        return rows
+
+
 def parse(blob):
     """Læs prisfilen i hukommelsen. {'items': {sku: (nuværende, ny)}, 'conflicts': set, 'invalid': {årsag: antal}, 'rows': n}.
     ValueError med dansk besked, når filen ikke kan bruges."""
-    import subscriptions
     if not blob:
         raise ValueError('Filen er tom.')
     if len(blob) > MAX_FILE:
         raise ValueError('Filen er for stor (højst 30 MB).')
-    try:
-        sheets = list(subscriptions._sheets(blob))
-    except ValueError:
-        raise
-    except Exception:
-        raise ValueError('Filen kan ikke læses som en Excel-fil (.xlsx).')
-    rows = next((r for name, r, _d in sheets if _norm_head(name) == SHEET), None)
-    if rows is None:
-        raise ValueError('Filen har ingen fane, der hedder Services.')
+    rows = _services_rows(blob)
     head_i, cols = None, {}
     for i, row in enumerate(rows[:HEAD_ROWS]):
         found = {_norm_head(v): k for k, v in row.items()}
@@ -138,7 +200,7 @@ def parse(blob):
         elif cur == 0:
             invalid['zero'] += 1
         else:
-            pair = (round(cur, 6), round(fut, 6))
+            pair = (cur, fut)   # review AFL-330-2 fund 6: prisen gemmes med fuld præcision (ingen afrunding til 0)
             if sku in conflicts:
                 continue
             old = items.get(sku)
@@ -236,6 +298,47 @@ def _services_imported(c):
     return (r[0] or '')[:10] if r else ''
 
 
+def _attach_minors(c, kept):
+    """B3: minor-linjer med egen Service SKU hører til hovedlinjen i grundlaget – også når minorens egen slutdato ligger uden for
+    vinduet (review AFL-330-2 fund 2). Kun sikker kobling: blandt ALLE Ciscos hovedlinjer (alle perioder) med minorens Parent
+    Instance vælges den med samme slutdato; findes ingen med samme slutdato, kun når enheden har netop én hovedlinje og minoren
+    netop én række. Ellers kobles minoren ikke (intet gæt). Samme minor og periode én gang."""
+    by_inst = {}
+    for r in kept:
+        if history._norm(r['instance']):
+            by_inst.setdefault(history._norm(r['instance']), []).append(r)
+    if not by_inst:
+        return
+    ends = {}   # instans -> alle hovedlinjers slutdatoer (alle perioder og regler)
+    for inst, end in c.execute("SELECT instance,end_iso FROM renewal_rows WHERE src='cisco' AND minor=0 AND category='service'"):
+        n = history._norm(inst)
+        if n in by_inst:
+            ends.setdefault(n, []).append(end or '')
+    minors = [dict(m) for m in c.execute("SELECT rid,ident,end_iso,instance,serial,product,line_key,quantity,parent_instance FROM renewal_rows "
+                                         "WHERE src='cisco' AND minor=1 AND category='service' ORDER BY rid")
+              if history._norm(m['parent_instance']) in by_inst]
+    per_ident = {}
+    for m in minors:
+        per_ident.setdefault(m['ident'] or ('rid', m['rid']), set()).add(m['end_iso'])
+    seen = set()
+    for m in minors:
+        n = history._norm(m['parent_instance'])
+        k = (m['ident'] or ('rid', m['rid']), m['end_iso'])
+        if k in seen:
+            continue
+        all_ends = ends.get(n, [])
+        if all_ends.count(m['end_iso']) == 1:
+            host = [r for r in by_inst[n] if r['end_iso'] == m['end_iso']]
+        elif m['end_iso'] not in all_ends and len(all_ends) == 1 and len(per_ident[k[0]]) == 1:
+            host = by_inst[n]
+        else:
+            host = []
+        if len(host) != 1:
+            continue
+        seen.add(k)
+        host[0]['minors'].append(m)
+
+
 def _lines(db, today, me=''):
     """(aktiv prisliste, vurderede/ikke vurderede hovedlinjer med minor-linjer, grouped, meta). Kun aflæsning."""
     import home
@@ -260,37 +363,22 @@ def _lines(db, today, me=''):
         links = pmc.quote_links(db)
         kept, seen = [], set()
         for r in mains:
-            k = (r['ident'] or ('rid', r['rid']), r['end_iso'])
-            if k in seen:   # samme enhed og periode tælles én gang (#286)
-                continue
-            seen.add(k)
+            # Review AFL-330-2 fund 4: først grundlaget (B3), så én gang pr. enhed og periode (#286) – en Booket/Fravalgt dublet
+            # skjuler aldrig en åben række for samme enhed. Dubletten fjernes før Mine tal, så teamets tal = summen af alles.
             cat = renewal.classify_row(r, offers, links)[0]
             if cat in ('booked', 'declined'):
                 continue
+            k = (r['ident'] or ('rid', r['rid']), r['end_iso'])
+            if k in seen:
+                continue
+            seen.add(k)
             r['cat'] = cat
             r['owner_c'] = canon(r['owner'])
             r['minors'] = []
             kept.append(r)
         if me:
             kept = [r for r in kept if r['owner_c'] == me]
-        by_inst = {}
-        for r in kept:
-            if history._norm(r['instance']):
-                by_inst.setdefault(history._norm(r['instance']), []).append(r)
-        if by_inst:
-            mseen = set()
-            for m in c.execute("SELECT rid,ident,end_iso,instance,serial,product,line_key,quantity,parent_instance FROM renewal_rows "
-                               "WHERE src='cisco' AND minor=1 AND category='service' AND end_iso BETWEEN ? AND ? ORDER BY rid",
-                               (today.isoformat(), hi.isoformat())):
-                m = dict(m)
-                cand = by_inst.get(history._norm(m['parent_instance']), [])
-                same = [r for r in cand if r['end_iso'] == m['end_iso']]
-                host = same[0] if len(same) == 1 else cand[0] if len(cand) == 1 else None
-                k = (m['ident'] or ('rid', m['rid']), m['end_iso'])
-                if host is None or k in mseen:
-                    continue
-                mseen.add(k)
-                host['minors'].append(m)
+        _attach_minors(c, kept)
         keys = [r['line_key'] for r in kept if r['line_key']] + [m['line_key'] for r in kept for m in r['minors'] if m['line_key']]
         skus = {}
         for i in range(0, len(keys), 900):
@@ -322,6 +410,8 @@ def _lines(db, today, me=''):
             x['reason'] = 'conflict'
         elif x['qty'] is None:
             x['reason'] = 'qty'
+        elif not prices[sku][0] or prices[sku][0] <= 0:
+            x['reason'] = 'conflict'   # kan ikke ske efter importens kontrol – men aldrig division med 0
         else:
             cu, fu = prices[sku]
             x['reason'] = ''
@@ -334,7 +424,10 @@ def _lines(db, today, me=''):
         rate(r)
         for m in r['minors']:
             rate(m)
-        r['changed'] = any(x['reason'] == '' and abs(x['inc']) > 1e-9 for x in [r] + r['minors'])
+        r['changed'] = any(x['reason'] == '' and x['inc'] != 0 for x in [r] + r['minors'])
+        # Review AFL-330-2 fund 3: berørt ENHED kun når hovedlinjens egen pris ændres; en minor bidrager kun til stigningen
+        r['unit_changed'] = r['reason'] == '' and r['inc'] != 0
+        r['rated'] = any(x['reason'] == '' for x in [r] + r['minors'])
     return act, kept, grouped, meta
 
 
@@ -346,13 +439,16 @@ def _cust_key(r, grouped):
 
 
 def _customers(kept, grouped, effective):
+    """Review AFL-330-2 fund 1: vægtet % = samlet stigning ÷ samlet basis over ALLE kundens vurderede linjer i grundlaget (også
+    linjer med uændret pris) – uafhængigt af, om en pris står på hoved- eller minor-linjen. Berørte linjer, næste udløb og
+    serviceansvarlig følger linjerne med prisændring; berørte enheder kun hovedlinjer, hvis egen pris ændres (fund 3)."""
     groups, uden = {}, 0
     for r in kept:
-        if not r['changed']:
+        if not r['rated']:
             continue
         key, label, kind = _cust_key(r, grouped)
         if key is None:
-            uden += 1
+            uden += r['changed']
             continue
         g = groups.setdefault(key, {'key': key, 'customer': label, 'kind': kind, 'inc': 0.0, 'base': 0.0, 'units': 0.0, 'lines': 0,
                                     'next': '', 'owners': {}})
@@ -360,14 +456,17 @@ def _customers(kept, grouped, effective):
             if x['reason'] == '':
                 g['inc'] += x['inc']
                 g['base'] += x['base']
-        g['units'] += r['qty'] or 0
+        if not r['changed']:
+            continue
+        if r['unit_changed']:
+            g['units'] += r['qty']
         g['lines'] += 1
         g['next'] = min(g['next'] or r['end_iso'], r['end_iso'])
         if r['owner_c']:
             g['owners'][r['owner_c']] = g['owners'].get(r['owner_c'], 0) + 1
     out = []
     for g in groups.values():
-        if g['inc'] <= 1e-9:
+        if not g['lines'] or g['inc'] <= 1e-9 * max(1.0, g['base']):
             continue   # kun kunder med positiv samlet stigning
         g['pct_raw'] = g['inc'] / g['base'] * 100 if g['base'] else 0.0
         own = sorted(g.pop('owners').items(), key=lambda kv: (-kv[1], kv[0].casefold()))
@@ -463,8 +562,8 @@ def basis(db, key, me='', today=None):
         label = 'Linjer, der ikke kunne vurderes'
         cust = None
     else:
-        rows = [r for r in kept if r['changed'] and _cust_key(r, grouped)[0] == key]
-        if not rows:
+        rows = [r for r in kept if r['rated'] and _cust_key(r, grouped)[0] == key]   # alle vurderede linjer = procentens grundlag
+        if not any(r['changed'] for r in rows):
             raise LookupError('Kunden har ingen linjer med prisstigning i perioden.')
         custs, _u = _customers(rows, grouped, eff)
         cust = _pub(custs[0]) if custs else None
@@ -477,6 +576,7 @@ def basis(db, key, me='', today=None):
                 'sku': x['sku'], 'qty': _units(x['qty']) if x['qty'] is not None else None, 'end': x['end_iso'] or '',
                 'pct': round(x['pct'], 1) if x['pct'] is not None else None, 'before': bool(eff and (x['end_iso'] or '') < eff),
                 'reason': REASON_LABELS.get(x['reason'], '') if x['reason'] else '', 'customer': r['customer'] or '',
+                'changed': x['reason'] == '' and x['inc'] != 0, 'unit': (not minor) and x['reason'] == '' and x['inc'] != 0,
                 'pp': [] if minor else pp.get(r['rid'], []), 'owner': r['owner_c']}
     for r in sorted(rows, key=lambda r: (r['end_iso'], (r['customer'] or '').casefold(), r['rid'])):
         if key == NOT_RATED_KEY:

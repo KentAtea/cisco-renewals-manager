@@ -8723,7 +8723,7 @@ html.tm-hat-on #crmAvatar::after{content:'';position:absolute;left:3px;top:-11px
      '<td data-l="Næste udløb">'+dk(c.next)+(c.before?' <span class="crm-status status--risk">før '+esc(short(d.effective))+'</span>':'')+'</td>'+
      '<td data-l="Berørte enheder" class="n">'+num(c.units)+'</td><td data-l="Stigning" class="n pr329-pct">'+pct(c.pct)+'</td>'+
      '<td data-l="Serviceansvarlig">'+(c.owner?esc(c.owner)+(c.owner_more?' +'+c.owner_more:''):'<span class="hint">Ingen</span>')+'</td></tr>'}).join('')+'</tbody></table>'+
-    '<p class="crm-basis">Top '+num(keys.length)+' af '+num(d.total)+(d.total===1?' kunde':' kunder')+' med prisstigning · '+num(d.lines)+' berørte linjer · vægtet stigning i % af listeprisen på de berørte linjer</p>'}
+    '<p class="crm-basis">Top '+num(keys.length)+' af '+num(d.total)+(d.total===1?' kunde':' kunder')+' med prisstigning · '+num(d.lines)+' berørte linjer · vægtet stigning i % af listeprisen på kundens vurderede linjer</p>'}
   const parts=[];if(d.not_rated)parts.push('<button type="button" class="pr329-more" data-pr-key="__ikke_vurderet">'+num(d.not_rated)+(d.not_rated===1?' linje kunne':' linjer kunne')+' ikke vurderes</button>');
   if(d.uden)parts.push(num(d.uden)+(d.uden===1?' berørt linje':' berørte linjer')+' uden debitor er ikke med i listen');
   foot.innerHTML=parts.join(' · ')}
@@ -8752,7 +8752,7 @@ html.tm-hat-on #crmAvatar::after{content:'';position:absolute;left:3px;top:-11px
    dlg.innerHTML=head+(nr?'<p class="hint">Linjer i grundlaget, som ikke kan vurderes, fordi Service SKU eller antal ikke passer med prislisten. Kun visning.</p>'
      :'<p class="hint">Åbne servicefornyelser '+dk(d.from)+' – '+dk(d.to)+' · prisændring '+dk(eff)+' · kun visning – ingen priser</p>'+(c?'<p class="fun-dlg-sum"><b>'+num(c.units)+' berørte enheder · '+pct(c.pct)+'</b> · næste udløb '+dk(c.next)+'</p>':''))+
     (it.length?'<table class="fun-dlg-table pr329-tbl"><thead><tr>'+cols.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+it.map(row).join('')+'</tbody></table>':'<p class="hint">Ingen linjer.</p>')+
-    (nr?'':'<p class="hint">Minor-linjer med egen Service SKU regnes med i stigningen, men tæller ikke som en ekstra enhed.</p>')+
+    (nr?'':'<p class="hint">Procenten regnes på alle kundens vurderede linjer – også linjer med uændret pris. Minor-linjer med egen Service SKU regnes med i stigningen, men tæller ikke som en ekstra enhed; en enhed er berørt, når hovedlinjens egen pris ændres.</p>')+
     '<div class="fun-dlg-foot">'+(nr?'':'<button type="button" class="secondary" data-pr-go>Vis kundens fornyelser i Fornyelsesoverblikket</button>')+'<button type="button" data-pr-close>Luk</button></div>'}
   catch(e){dlg.innerHTML=head+'<p class="hist-bad" role="alert">'+esc(e.message)+'</p>'}
   const f=dlg.querySelector('[data-pr-close]');if(f)f.focus()}

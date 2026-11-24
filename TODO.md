@@ -39,8 +39,10 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
   (valuta) udgik, fordi ingen beløb vises.
 - **Bygget i v1.62.2:** `prisstigning.py` (prisliste, forhåndsvisning, gem, beregning), kortet `pricerise` på Min uge og vinduet
   "Grundlaget for <kunde>" (`/api/home/prisstigning`). Importen kun for administrator (`/api/prisliste/kontrol|gem`).
-- **Fortolkning (til kontrol i review):** den vægtede procent regnes på kundens berørte linjer (linjer, hvor prisen ændres) –
-  ikke på linjer, hvis pris er uændret. En hovedlinje tæller som berørt, når dens egen eller en minor-linjes pris ændres.
+- **Review AFL-330-2 (rettet):** den vægtede procent = samlet stigning ÷ samlet basis over ALLE kundens vurderede linjer i
+  grundlaget (også uændrede priser). En berørt enhed = en hovedlinje, hvis egen pris ændres; minor-linjer tæller kun i stigningen.
+  Minor-linjer kobles til hovedlinjen uanset egen slutdato (kun sikker kobling). Dubletter fjernes efter statusafgrænsningen.
+  Importen læser kun fanen Services og gemmer priserne uden afrunding.
 - **Version:** v1.62.2 godkendt af ejeren 24-11-2026. Merge, udgivelse og ZIP kræver ejerens særskilte godkendelse.
 
 ## Se linjerne, før en Cisco-konto placeres – #324 (v1.62.1 godkendt 16-11-2026)

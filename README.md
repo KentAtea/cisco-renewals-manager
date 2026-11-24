@@ -90,6 +90,8 @@ krav, ingen beløb, fire sorteringer, grundlaget (B3), version v1.62.2 og design
 - **Grundlaget:** Ciscos Service-linjer, der tæller med, og som hverken er Booket eller Fravalgt, med slutdato fra i dag til og med
   samme dato seks måneder frem. Under EA, Fornyes via subscription og takeover er ikke med. Samme enhed og periode tælles én gang.
   Minor-linjer med egen Service SKU tæller med i procenten, men ikke som ekstra enhed. Match kun på præcis Service SKU.
+  Procenten regnes på alle kundens vurderede linjer (samlet stigning ÷ samlet listepris). En enhed er berørt, når hovedlinjens
+  egen pris ændres.
 - **Kortet:** kunde, næste udløb (mærket "før <dato>", hvis det er før prisændringen), berørte enheder, vægtet stigning i % og
   serviceansvarlig. Fire sorteringer: Størst samlet stigning (standard), Flest berørte enheder, Højeste stigning i %, Udløber først.
   **Ingen beløb eller priser vises** – beløbet bruges kun bag kortet til den første sortering. Følger Mine tal / Teamets tal.

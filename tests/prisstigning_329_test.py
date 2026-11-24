@@ -161,6 +161,39 @@ s_nos = svc(ST, '', T + D(53), owner='Carl')
 s_q0 = svc(ST, 'CON-SNT-A', T + D(54), owner='Carl', qty=0)
 
 
+# Review AFL-330-2 – Doras linjer (egne kunder, så Annas og Carls facit er uændret):
+#  MINOR: hovedlinje CON-SAME (uændret, 50) slut +70 + minor CON-SNT-A (100 -> 125) med slut I GÅR (uden for vinduet)
+#         -> minoren kobles (fund 2): +25 af 150 = 16,7 %, 0 berørte enheder (fund 3)
+#  PER:   samme enhed i to perioder (+80 og +445, to kontrakter) med en minor for hver periode (CON-SNT-A til +80, CON-SNT-B til
+#         +445) -> kun minoren for +80 kobles: +25 af 150 = 16,7 %
+#  DUP1/DUP2: samme enhed og periode på to kontrakter; den ene er Booket (Cisco) via SIGNED-række – i hver sin rækkefølge (fund 4)
+#         -> den åbne række tæller én gang: 1 berørt enhed, 25 %
+#  TINY:  CON-TINY (0,0000004 -> 0,0000005) – kun i den anden prisliste (fund 6)
+def dsvc(cust, sku, end, **kw):
+    return svc(K(cust), sku, end, owner='Dora', **kw)
+
+
+d_min = dsvc('DORA MINOR', 'CON-SAME', T + D(70))
+LINES.append(dict(d_min, **{'Major/Minor': 'Minor', 'Parent Instance Number': d_min['Instance Number'], 'Instance Number': '3299902',
+                            'PAK/Serial Number': '', 'Service SKU': 'CON-SNT-A', 'Item Type': 'MODULE', 'End Date': F(T - D(1)), 'Start Date': F(T - D(365))}))
+d_per = dsvc('DORA PER', 'CON-SAME', T + D(80))
+LINES.append(dict(d_per, **{'Subscription ID/Contract Number': '93298888', 'End Date': F(T + D(445)), 'Start Date': F(T + D(200))}))
+LINES.append(dict(d_per, **{'Major/Minor': 'Minor', 'Parent Instance Number': d_per['Instance Number'], 'Instance Number': '3299903',
+                            'PAK/Serial Number': '', 'Service SKU': 'CON-SNT-A', 'Item Type': 'MODULE'}))
+LINES.append(dict(d_per, **{'Major/Minor': 'Minor', 'Parent Instance Number': d_per['Instance Number'], 'Instance Number': '3299904',
+                            'PAK/Serial Number': '', 'Service SKU': 'CON-SNT-B', 'Item Type': 'MODULE', 'Subscription ID/Contract Number': '93298888',
+                            'End Date': F(T + D(445)), 'Start Date': F(T + D(200))}))
+# DUP1: den bookede kontrakt står først
+d1 = dsvc('DORA DUP1', 'CON-SNT-A', T + D(90))
+LINES.append(dict(d1, **{'Status': 'SIGNED', 'Start Date': F(T + D(91)), 'End Date': F(T + D(91 + 364))}))
+LINES.append(dict(d1, **{'Subscription ID/Contract Number': '93297777'}))
+# DUP2: den åbne kontrakt står først, den bookede bagefter
+d2 = dsvc('DORA DUP2', 'CON-SNT-A', T + D(95), **{'Subscription ID/Contract Number': '93296666'})
+LINES.append(dict(d2, **{'Subscription ID/Contract Number': '93295555'}))
+LINES.append(dict(d2, **{'Subscription ID/Contract Number': '93295555', 'Status': 'SIGNED', 'Start Date': F(T + D(96)), 'End Date': F(T + D(96 + 364))}))
+d_tiny = dsvc('DORA TINY', 'CON-TINY', T + D(100))
+
+
 def xlsx(rows):
     b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('LineDetails')
     ws.write_row(0, 0, ['Report']); ws.write_row(2, 0, ['Date', T.strftime('%d-%b-%Y')]); ws.write_row(4, 0, HDR)
@@ -177,8 +210,9 @@ app.DB = Path(DB)
 app.init()
 with sqlite3.connect(DB) as c:
     names = {r[0] for r in c.execute('SELECT display_name FROM employees')}
-    if 'Carl' not in names:
-        c.execute("INSERT INTO employees(display_name,initials,aliases,active) VALUES('Carl','CARL','[]',1)")
+    for nm in ('Carl', 'Dora'):
+        if nm not in names:
+            c.execute("INSERT INTO employees(display_name,initials,aliases,active) VALUES(?,?,'[]',1)", (nm, nm.upper()))
 pv = ccwr_lines.preview(DB, xlsx(LINES), 'svc.xlsx')
 ccwr_lines.confirm(DB, pv['token'], 'svc.xlsx', '', 'service')
 pmc.save_import(DB, 'pmc.xlsx', PMC, {}, {})
@@ -285,7 +319,8 @@ check('"pct": 25.0' in bj and '125' not in bj.replace(s_none['Instance Number'],
 
 print('7  Mine tal / Teamets tal')
 CT = ps.card(DB, '', T)
-check(CT['total'] == 7 and set(CC['customers']) <= set(CT['customers']) | {B['key']}, f'Teamets tal = Annas + Carls kunder ({CT["total"]})')
+CD = ps.card(DB, 'Dora', T)
+check(CT['total'] == C['total'] + CC['total'] + CD['total'] == 11, f'Teamets tal = Annas + Carls + Doras kunder ({CT["total"]})')
 check(ps.card(DB, 'Bo', T)['state'] == 'none', 'Ingen linjer for Bo: "Ingen kunder får en prisstigning i perioden"')
 
 print('8  Kendte quoteudløb (Price Protection) i grundlaget')
@@ -326,12 +361,74 @@ with sqlite3.connect(DB) as c:
 check('pricerise' in L['new'] and L['order'][-1] in ('pricerise', 'friday'), 'Gemt layout: kortet nederst med "Nyt"')
 
 print('11 Grupperet pr. koncern: "Uden debitor" kommer aldrig i top 5')
-rows = [{'changed': True, 'card_key': 'DEB:1', 'kon_label': 'KONCERN A', 'customer': 'x', 'reason': '', 'inc': 10.0, 'base': 100.0, 'qty': 1.0,
+rows = [{'changed': True, 'rated': True, 'unit_changed': True, 'card_key': 'DEB:1', 'kon_label': 'KONCERN A', 'customer': 'x', 'reason': '', 'inc': 10.0, 'base': 100.0, 'qty': 1.0,
          'end_iso': '2027-01-01', 'owner_c': 'Anna', 'minors': []},
-        {'changed': True, 'card_key': '', 'kon_label': '', 'customer': 'y', 'reason': '', 'inc': 99.0, 'base': 100.0, 'qty': 1.0,
+        {'changed': True, 'rated': True, 'unit_changed': True, 'card_key': '', 'kon_label': '', 'customer': 'y', 'reason': '', 'inc': 99.0, 'base': 100.0, 'qty': 1.0,
          'end_iso': '2027-01-01', 'owner_c': 'Anna', 'minors': []}]
 cs, uden = ps._customers(rows, True, '2026-12-05')
 check([g['customer'] for g in cs] == ['KONCERN A'] and uden == 1, 'Linjer uden debitor tælles særskilt')
+
+print('13 Review AFL-330-2 – regressionstests for de seks fund')
+
+
+def L(inc, base, qty=1.0, minors=(), key='K1', end='2027-01-01', reason=''):
+    ms = [{'reason': '', 'inc': i, 'base': b} for i, b in minors]
+    r = {'card_key': '', 'kon_label': '', 'customer': key, 'reason': reason, 'inc': inc, 'base': base, 'qty': qty, 'end_iso': end,
+         'owner_c': 'Anna', 'minors': ms}
+    r['changed'] = any(x['reason'] == '' and x['inc'] != 0 for x in [r] + ms)
+    r['unit_changed'] = reason == '' and inc != 0
+    r['rated'] = any(x['reason'] == '' for x in [r] + ms)
+    return r
+
+
+sep, _u = ps._customers([L(25, 100), L(0, 900)], False, '')
+mino, _u = ps._customers([L(0, 900, minors=[(25, 100)])], False, '')
+check(round(sep[0]['pct_raw'], 1) == 2.5 == round(mino[0]['pct_raw'], 1),
+      f'Fund 1: 100 -> 125 og 900 -> 900 giver 2,5 % – både som to hovedlinjer og med stigningen på en minor ({sep[0]["pct_raw"]:.1f} / {mino[0]["pct_raw"]:.1f})')
+check(sep[0]['units'] == 1 and mino[0]['units'] == 0, f'Fund 3: berørte enheder 1 (hovedlinjens pris ændres) og 0 (kun minorens) ({sep[0]["units"]} / {mino[0]["units"]})')
+rk, _u = ps._customers([L(25, 100, key='A'), L(0, 900, key='A'), L(20, 100, key='B')], False, '')
+order = [g['customer'] for g in sorted(rk, key=ps._order('pct'))]
+check(order == ['B', 'A'], f'Fund 1: rangeringen efter % bruger hele basen (A 2,5 % efter B 20 %) ({order})')
+dm = {v['customer'][10:-4]: v for v in CD['customers'].values()}
+check('DORA MINOR' in dm and dm['DORA MINOR']['pct'] == round(25 / 150 * 100, 1) and dm['DORA MINOR']['units'] == 0,
+      f'Fund 2+3: minor med slutdato før vinduet kobles til sin hovedlinje; 0 berørte enheder ({dm.get("DORA MINOR")})')
+check('DORA PER' in dm and dm['DORA PER']['pct'] == round(25 / 150 * 100, 1),
+      f'Fund 2: ved to perioder kobles kun minoren med samme slutdato ({dm.get("DORA PER")})')
+bm = ps.basis(DB, next(k for k, v in CD['customers'].items() if v['customer'] == K('DORA MINOR')), 'Dora', T)
+check([(x['minor'], x['sku'], x['pct'], x['unit']) for x in bm['items']] == [(False, 'CON-SAME', 0.0, False), (True, 'CON-SNT-A', 25.0, False)],
+      f'Grundlaget viser alle vurderede linjer bag procenten (også den uændrede) ({[(x["sku"], x["pct"]) for x in bm["items"]]})')
+for nm in ('DORA DUP1', 'DORA DUP2'):
+    check(nm in dm and dm[nm]['units'] == 1 and dm[nm]['lines'] == 1 and dm[nm]['pct'] == 25.0,
+          f'Fund 4: Booket dublet skjuler ikke den åbne række – {nm} ({dm.get(nm)})')
+anna, carl = ps.card(DB, 'Anna', T), ps.card(DB, 'Carl', T)
+team = ps.card(DB, '', T)
+check(sorted(team['customers']) == sorted(set(team['customers'])) and team['total'] == anna['total'] + carl['total'] + CD['total'],
+      'Fund 4: dubletter fjernes før Mine tal – teamets tal = summen af medarbejdernes')
+# Fund 5: kun fanen Services læses – en ødelagt Products-fane afviser ikke filen
+import zipfile
+src = zipfile.ZipFile(io.BytesIO(FILE))
+out = io.BytesIO()
+with zipfile.ZipFile(out, 'w') as z:
+    for it in src.infolist():
+        data = src.read(it.filename)
+        if it.filename == 'xl/worksheets/sheet1.xml':
+            data = b'<<< ikke xml'
+        z.writestr(it, data)
+check(ps.parse(out.getvalue())['items'] == p['items'], 'Fund 5: en ulæselig Products-fane afviser ikke en gyldig Services-fane')
+check(refused(pricefile(PRICES, products=False)[:100], 'Excel'), 'Fund 5: en afkortet fil afvises med dansk besked')
+# Fund 6: små priser bevares; tæt-på-ens priser er modstridende
+pt = ps.parse(pricefile(PRICES + [('CON-TINY', 0.0000004, 0.0000005, 25), ('CON-NEAR', 1.0000001, 2, 1), ('CON-NEAR', 1.0000002, 2, 1)]))
+check(pt['items']['CON-TINY'] == (0.0000004, 0.0000005) and 'CON-NEAR' in pt['conflicts'], 'Fund 6: 0,0000004 gemmes uden afrunding; næsten ens priser = modstridende dublet')
+F2 = pricefile(PRICES + [('CON-TINY', 0.0000004, 0.0000005, 25)])
+with sqlite3.connect(DB) as c:
+    pre3 = ps.preview(c, F2, EFF.strftime('%d-%m-%Y'))
+r3 = tx(lambda c: ps.save(c, activity, F2, EFF.strftime('%d-%m-%Y'), pre3['token'], 'pris2.xlsx', 'Anna'))
+with sqlite3.connect(DB) as c:
+    tiny = c.execute("SELECT current,future FROM price_items WHERE list_id=? AND sku='CON-TINY'", (r3['id'],)).fetchone()
+CD2 = ps.card(DB, 'Dora', T)
+dt = {v['customer'][10:-4]: v for v in CD2.get('customers', {}).values()}
+check(pre3['counts'] == r3['counts'] and tiny == (0.0000004, 0.0000005) and CD2['state'] == 'ok' and dt.get('DORA TINY', {}).get('pct') == 25.0,
+      f'Fund 6: kontrol, gem og visning med samme fil – prisen gemt præcist, kortet regner 25 % ({tiny}, {CD2["state"]})')
 
 print('12 Siden og serveren')
 html = open('index.html', encoding='utf-8').read()
