@@ -40,7 +40,7 @@ import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import flere_ansvarlige   # #235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige, kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.62.2'
+VERSION='1.62.3'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -1807,7 +1807,7 @@ class Handler(BaseHTTPRequestHandler):
  ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/access/preview','/api/access/save','/api/subscriptions/import',
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
-             '/api/prisliste/kontrol','/api/prisliste/gem',   # #329: Ciscos prisliste (kun administrator)
+             '/api/prisliste/kontrol','/api/prisliste/gem','/api/prisliste/eksport',   # #329: Ciscos prisliste · #331: internt Excel-udtræk (kun administrator)
              '/api/temaer/kontrol','/api/temaer/gem','/api/temaer/indstillinger','/api/temaer/stop','/api/temaer/fjern',   # #275 (T8)
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
  FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/owner/preview':'renewal','/api/renewal/owner/save':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
@@ -2238,6 +2238,15 @@ class Handler(BaseHTTPRequestHandler):
     d=json.loads(self.rfile.read(length))
     with sqlite3.connect(DB,timeout=30) as c:self.respond(200,temaer.set_show(c,users,self.profile_name(),(d or {}).get('show')))
     return
+   if p=='/api/prisliste/eksport':   # #331 (ejerbeslutning 1): kun administrator (ADMIN_POST), spærret under "Se som …"; intet gemmes
+    length=int(self.headers.get('Content-Length','0') or 0)
+    if not 0<length<=2000:raise ValueError('Ugyldig forespørgsel')
+    d=json.loads(self.rfile.read(length) or b'{}')
+    scope=str((d or {}).get('scope','team'))
+    try:payload,fname,counts=prisstigning.export_xlsx(DB,scope,self.profile_name() if scope=='mine' else '')
+    except LookupError as e:self.respond(400,{'error':str(e),'nolist':True});return
+    self.alog('export','export','prisstigning',ref=fname,details=counts)   # krav 8: valg og antal – ingen kundedata
+    self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{fname}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
    if p in ('/api/prisliste/kontrol','/api/prisliste/gem'):   # #329: kun administrator (ADMIN_POST), spærret under "Se som …"
     self.prisliste_post(p);return
    if p.startswith('/api/temaer/'):   # #275: kun administrator (ADMIN_POST), spærret under "Se som …"; log i samme transaktion
