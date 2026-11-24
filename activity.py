@@ -141,6 +141,8 @@ CATALOG = {
     'theme_auto': 'Sæsontema: Automatisk slået til/fra',
     'theme_places': 'Sæsontemaets pladser ændret',
     'theme_stopped': 'Sæsontema stoppet for denne periode',
+    # #329 (v1.62.2): Ciscos prisliste – kun antal og ikrafttrædelsesdato (aldrig priser)
+    'price_list_imported': 'Cisco-prisliste indlæst',
 }
 SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', 'system': 'System'}
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.

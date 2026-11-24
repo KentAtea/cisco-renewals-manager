@@ -340,6 +340,8 @@ LAYOUT_CARDS = {
              # Fuld bredde, indtil kurven (kort 4) findes – ellers står kortet alene og forskyder parrene af halve kort herunder.
              # Ejerens beslutning 03-11-2026 (review AFL-226-2): afvigelsen fra skitsens halve kort er godkendt, indtil kurven findes.
              ('topcust', 'Mine største åbne kunder', 'full', ('renewal', 'subs')),
+             # #329 (designspec godkendt 24-11-2026): fuld bredde lige efter "Mine største åbne kunder"
+             ('pricerise', 'Cisco-prisstigning', 'full', ('renewal',)),
              ('act_r', 'Kunder at tage fat i · Fornyelser', 'half', ('renewal',)),
              ('act_s', 'Kunder at tage fat i · Subscriptions', 'half', ('subs',)),
              ('quotes', 'Tilbud der afventer kunden', 'full', ('quotes_renewal', 'quotes_ea')),

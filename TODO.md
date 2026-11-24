@@ -32,6 +32,17 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Cisco-prisstigning på Min uge – #329 (v1.62.2 godkendt 24-11-2026)
+
+- **Krav:** issuet #329 og den samlede spec i AFL-I329-3. Ejerens beslutninger 24-11-2026: ingen beløb (kun antal og %), fire
+  sorteringer, prisfilens opbygning (B0), grundlaget (B3), version v1.62.2, én samlet PR og designet (B5). B1 (løbetid) og B2
+  (valuta) udgik, fordi ingen beløb vises.
+- **Bygget i v1.62.2:** `prisstigning.py` (prisliste, forhåndsvisning, gem, beregning), kortet `pricerise` på Min uge og vinduet
+  "Grundlaget for <kunde>" (`/api/home/prisstigning`). Importen kun for administrator (`/api/prisliste/kontrol|gem`).
+- **Fortolkning (til kontrol i review):** den vægtede procent regnes på kundens berørte linjer (linjer, hvor prisen ændres) –
+  ikke på linjer, hvis pris er uændret. En hovedlinje tæller som berørt, når dens egen eller en minor-linjes pris ændres.
+- **Version:** v1.62.2 godkendt af ejeren 24-11-2026. Merge, udgivelse og ZIP kræver ejerens særskilte godkendelse.
+
 ## Se linjerne, før en Cisco-konto placeres – #324 (v1.62.1 godkendt 16-11-2026)
 
 - **Besluttet 16-11-2026 (krav 1–6):** forslaget, vinduet "Placér på …" og listen Uden debitor viser de linjer, der får

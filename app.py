@@ -31,6 +31,7 @@ import activity
 import auth   # #183 (v1.40.0): lokal login – konti, sessioner og administratorens skrivebeskyttede brugerskift
 import dktime   # v1.36.1 (#102): dansk dato til Ugens postmand ved deaktivering
 import temaer   # #275 (v1.60.0): sæsontemaer – temapakker, kontrol, perioder og aktivt tema (temaer i databasen)
+import prisstigning   # #329 (v1.62.2): Ciscos varslede prisstigning – prisliste og kortet på Min uge
 import hwcalc   # #291 (v1.57.0): Beregning HW Support – IB Assessment → EA-teamets beregningsark (intet gemmes)
 import quote_sync
 import baskets   # v1.31.0 (#59): fornyelseskurve
@@ -39,7 +40,7 @@ import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import flere_ansvarlige   # #235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige, kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.62.1'
+VERSION='1.62.2'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.
@@ -400,6 +401,7 @@ def init():
   baskets.setup(c)   # v1.31.0 (#59): fornyelseskurve og kurvtilknytninger (kan ikke slettes)
   basket_compare.setup(c)   # v1.37.0 (#74, PR 2): sammenholdninger med CCWR-eksport (kan ikke ændres eller slettes)
   deadlines.setup(c)   # #64: aktiveringsdato (én gang), tilbudsfrister og notifikationer
+  prisstigning.setup(c)   # #329: prislister (kun tilføjelse)
   temaer.setup(c)   # #275: sæsontemaer (kun tilføjelse – overlever opdateringer og kommer med i sikkerhedskopien)
 
 def employee_list():
@@ -1689,6 +1691,19 @@ class Handler(BaseHTTPRequestHandler):
    except (users.Forbidden,PermissionError) as e:self.respond(403,{'error':str(e),'forbidden':True})
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
+  elif p=='/api/home/prisstigning':   # #329: "Grundlaget for <kunde>" bag kortet Cisco-prisstigning – kun aflæsning, ingen priser
+   from urllib.parse import parse_qs
+   try:
+    with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,self.profile_name())
+    if allow is not None and 'renewal' not in allow:raise PermissionError('Kortet kræver Se-adgang til Fornyelsesoverblik.')
+    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+    self.respond(200,prisstigning.basis(DB,args.get('key',''),self.profile_name() if args.get('me') else ''))
+   except (users.Forbidden,PermissionError) as e:self.respond(403,{'error':str(e),'forbidden':True})
+   except LookupError as e:self.respond(404,{'error':str(e)})
+   except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif p=='/api/prisliste':   # #329: den aktive prislistes oplysninger (ingen priser)
+   self.respond(200,prisstigning.status(DB));return
   elif p=='/api/datasources':
    self.respond(200,ccwr_lines.sources(DB));return
   elif p=='/api/pmc/values':
@@ -1792,6 +1807,7 @@ class Handler(BaseHTTPRequestHandler):
  ADMIN_POST={'/api/update','/api/employees/save','/api/employees/transfer','/api/users/access','/api/access/preview','/api/access/save','/api/subscriptions/import',
              '/api/ccwr/preview','/api/ccwr/confirm','/api/ccwr/cancel','/api/pmc/import','/api/qs/confirm','/api/qs/cancel','/api/renewal/threshold','/api/fx/markup',
              '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
+             '/api/prisliste/kontrol','/api/prisliste/gem',   # #329: Ciscos prisliste (kun administrator)
              '/api/temaer/kontrol','/api/temaer/gem','/api/temaer/indstillinger','/api/temaer/stop','/api/temaer/fjern',   # #275 (T8)
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
  FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/owner/preview':'renewal','/api/renewal/owner/save':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
@@ -2037,6 +2053,39 @@ class Handler(BaseHTTPRequestHandler):
   args['_dk']=r
   if order:args['_dk_order']=order
   return args
+ def prisliste_post(self,p):
+  """#329: Ciscos prisliste. Kontrol = forhåndsvisning (gemmer intet); Gem kontrollerer filen igen (409 ved forældet
+  forhåndsvisning) og gemmer den som den aktive prisliste med hændelse i samme transaktion. Filen læses kun i hukommelsen."""
+  from urllib.parse import unquote
+  length=int(self.headers.get('Content-Length','0') or 0)
+  if length<=0:raise ValueError('Vælg prisfilen (.xlsx).')
+  if length>prisstigning.MAX_FILE:
+   left=min(length,64*1024*1024)
+   while left>0:
+    chunk=self.rfile.read(min(65536,left))
+    if not chunk:break
+    left-=len(chunk)
+   self.close_connection=True
+   self.respond(400,{'error':'Filen er for stor (højst 30 MB). Intet er gemt.'});return
+  body=self.rfile.read(length)
+  eff=unquote(self.headers.get('X-Price-Effective','') or '')
+  fname=unquote(self.headers.get('X-Filename','') or '')[:200]
+  c=sqlite3.connect(DB,timeout=30,isolation_level=None)
+  try:
+   prisstigning.setup(c)
+   if p=='/api/prisliste/kontrol':
+    self.respond(200,prisstigning.preview(c,body,eff));return
+   c.execute('BEGIN IMMEDIATE')
+   try:
+    r=prisstigning.save(c,activity,body,eff,self.headers.get('X-Price-Check',''),fname,self.profile_name())
+    c.execute('COMMIT')
+   except BaseException:
+    if c.in_transaction:c.execute('ROLLBACK')
+    raise
+  except prisstigning.Conflict as e:
+   self.respond(409,{'error':str(e),'stale':True,'preview':prisstigning.preview(c,body,eff)});return
+  finally:c.close()
+  self.respond(200,r)
  def temaer_post(self,p):
   """#275: kontrol (gemmer intet), Gem tema/Erstat (kontrollerer pakken igen, 409 ved forældet kontrol), indstillinger
   (periode, Automatisk, pladser – alt eller intet), Stop nu og Fjern. Pakken sendes som rå bytes og læses kun i hukommelsen."""
@@ -2189,6 +2238,8 @@ class Handler(BaseHTTPRequestHandler):
     d=json.loads(self.rfile.read(length))
     with sqlite3.connect(DB,timeout=30) as c:self.respond(200,temaer.set_show(c,users,self.profile_name(),(d or {}).get('show')))
     return
+   if p in ('/api/prisliste/kontrol','/api/prisliste/gem'):   # #329: kun administrator (ADMIN_POST), spærret under "Se som …"
+    self.prisliste_post(p);return
    if p.startswith('/api/temaer/'):   # #275: kun administrator (ADMIN_POST), spærret under "Se som …"; log i samme transaktion
     self.temaer_post(p);return
    if p in ('/api/postman/photo','/api/me/photo'):   # v1.25.1: administrator (ADMIN_POST) · v1.36.1 (#102): /api/me/photo = kun EGET billede

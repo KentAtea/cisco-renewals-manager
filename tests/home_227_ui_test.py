@@ -158,6 +158,7 @@ with sync_playwright() as p:
     check('friday' not in cards and pg.locator(card).count() == 1 and not pg.is_visible(card), f'Kortet findes, men vises ikke ({cards})')
     check(pg.locator(card + ' > .crm-hc-new').count() == 0 and not pg.is_visible('.crm-hl-notes [data-role=notice]'), 'Intet "Nyt"-mærke og ingen besked øverst')
     check(cards == ['tasks', 'period', 'progress', 'noowner', 'missing', 'topcust',   # #244: Uden serviceansvarlig
+                    'pricerise',   # #329: Cisco-prisstigning
                     'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun'], 'De øvrige kort står som før (krav 24)')
     pg.click('#homeCustomize'); pg.wait_for_timeout(300)
     hb = pg.inner_text('.crm-hl-hidden')
@@ -281,7 +282,7 @@ with sync_playwright() as p:
     print('6) Profil med gemt layout fra før kortet (krav 4 og 6):')
     with sqlite3.connect('renewals.db') as c:
         c.execute("INSERT INTO user_prefs(employee_id,key,value) VALUES(?,?,?) ON CONFLICT(employee_id,key) DO UPDATE SET value=excluded.value",
-                  (emps[REN], 'layout.home', json.dumps({'order': ['quotes', 'tasks', 'period', 'progress', 'noowner', 'missing', 'topcust', 'act_r', 'act_s', 'forecast', 'targets', 'fun'], 'hidden': ['targets'], 'new_since': {}})))
+                  (emps[REN], 'layout.home', json.dumps({'order': ['quotes', 'tasks', 'period', 'progress', 'noowner', 'missing', 'topcust', 'pricerise', 'act_r', 'act_s', 'forecast', 'targets', 'fun'], 'hidden': ['targets'], 'new_since': {}})))
     ctxB, pb = browser(REN, when=z('2026-11-05T11:00:00'))
     check(pb.locator(card).count() == 1 and not pb.is_visible(card) and pb.locator('.crm-hc-new').count() == 0 and not pb.is_visible('.crm-hl-notes [data-role=notice]'),
           'Kortet er skjult, uden "Nyt" og uden besked')

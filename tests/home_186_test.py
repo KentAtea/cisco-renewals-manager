@@ -31,7 +31,8 @@ NEW227 = ('friday', 'ea_friday')
 users.LAYOUT_CARDS['home'] = tuple(x for x in users.LAYOUT_CARDS['home'] if x[0] not in NEW227)
 users.LAYOUT_CARDS['ea'] = tuple(x for x in users.LAYOUT_CARDS['ea'] if x[0] not in NEW227)
 # #244: kortet Uden serviceansvarlig testes i tests/noowner_244_test.py – mekanikken her uden det
-users.LAYOUT_CARDS['home'] = tuple(x for x in users.LAYOUT_CARDS['home'] if x[0] != 'noowner')
+# #329: kortet Cisco-prisstigning testes i tests/prisstigning_329_test.py – mekanikken her uden det
+users.LAYOUT_CARDS['home'] = tuple(x for x in users.LAYOUT_CARDS['home'] if x[0] not in ('noowner', 'pricerise'))
 HOME = [k for k, *_x in users.LAYOUT_CARDS['home']]
 EA = [k for k, *_x in users.LAYOUT_CARDS['ea']]
 

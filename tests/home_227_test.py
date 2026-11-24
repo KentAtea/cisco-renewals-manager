@@ -36,7 +36,8 @@ for page, k in KEY.items():
     check(users.LAYOUT_CARDS[page][-1][0] == k, f'{users.LAYOUT_PAGE_NAMES[page]}: står nederst i standardrækkefølgen (Vis sætter det nederst)')
     check(users.LAYOUT_HIDDEN[page] == (k,), f'{users.LAYOUT_PAGE_NAMES[page]}: skjult som standard')
 # #244: kortet Uden serviceansvarlig testes i tests/noowner_244_test.py
-check([k for k, *_x in users.LAYOUT_CARDS['home'][:-1] if k != 'noowner'] == ['tasks', 'period', 'progress', 'missing', 'topcust', 'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun']
+check([k for k, *_x in users.LAYOUT_CARDS['home'][:-1] if k not in ('noowner', 'pricerise')]   # #329: Cisco-prisstigning testes i tests/prisstigning_329_test.py
+ == ['tasks', 'period', 'progress', 'missing', 'topcust', 'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun']
       and [k for k, *_x in users.LAYOUT_CARDS['ea'][:-1]] == ['ea_quotes', 'ea_finder', 'ea_joke'], 'De øvrige kort og deres rækkefølge er uændrede (krav 24)')
 
 print('2) Skjult som standard – ny profil og uden profil (krav 4 og 6):')
