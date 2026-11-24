@@ -20,6 +20,7 @@ Ejerens beslutninger 24-11-2026 (kommentarerne på #329 og den samlede spec i AF
 - Kun aflæsning af overblikket – intet skrives, når kortet vises.
 """
 import datetime
+import decimal
 import hashlib
 import json
 import re
@@ -43,6 +44,7 @@ REASON_LABELS = {'nosku': 'Linjen har ingen Service SKU', 'unknown': 'Service SK
 SORTS = ('total', 'units', 'pct', 'first')
 SORT_LABELS = {'total': 'Størst samlet stigning', 'units': 'Flest berørte enheder', 'pct': 'Højeste stigning i %', 'first': 'Udløber først'}
 NOT_RATED_KEY = '__ikke_vurderet'
+DEC_PREC = 80   # cifre i decimalberegningen – rigeligt til summen af alle linjers stigning uden afrunding
 
 
 class Conflict(Exception):
@@ -100,7 +102,7 @@ MAX_PART = 200 * 1024 * 1024   # udpakket størrelse pr. del (værn mod zip-bomb
 
 
 def _services_rows(blob):
-    """Review AFL-330-2 fund 5: kun fanen Services læses. Fanen findes i projektmappens faneregister (workbook.xml + relationer),
+    """Review AFL-330-2 fund 5: kun fanen Services læses. Returnerer [(Excel-rækkenummer, {kolonne: tekst})] for udfyldte rækker. Fanen findes i projektmappens faneregister (workbook.xml + relationer),
     FØR rækkedata læses; andre faner (fx Products) pakkes aldrig ud. Rækkerne læses strømmende. [{kolonne: tekst}] pr. række."""
     import io
     import posixpath
@@ -143,10 +145,13 @@ def _services_rows(blob):
                     if el.tag == _NS + 'si':
                         ss.append(''.join(el.itertext()))
                         el.clear()
-            rows = []
+            rows, rn = [], 0
             for _ev, row in ET.iterparse(part(path)):
                 if row.tag != _NS + 'row':
                     continue
+                # Review AFL-330-4 fund 3: Excels eget rækkenummer (attributten r) bevares – tomme rækker tæller med i "række 1–5"
+                r_attr = row.get('r', '')
+                rn = int(r_attr) if r_attr.isdigit() else rn + 1
                 vals = {}
                 for cell in row.findall(_NS + 'c'):
                     m = re.match(r'[A-Z]+', cell.get('r', ''))
@@ -159,7 +164,7 @@ def _services_rows(blob):
                     vals[m.group()] = str(val).strip()
                 row.clear()
                 if any(vals.values()):
-                    rows.append(vals)
+                    rows.append((rn, vals))
         except (ET.ParseError, ValueError, IndexError):
             raise ValueError('Fanen Services kan ikke læses.')
         return rows
@@ -174,7 +179,9 @@ def parse(blob):
         raise ValueError('Filen er for stor (højst 30 MB).')
     rows = _services_rows(blob)
     head_i, cols = None, {}
-    for i, row in enumerate(rows[:HEAD_ROWS]):
+    for i, (rn, row) in enumerate(rows):
+        if rn > HEAD_ROWS:
+            break
         found = {_norm_head(v): k for k, v in row.items()}
         if COL_SKU in found:
             head_i, cols = i, found
@@ -186,7 +193,7 @@ def parse(blob):
         raise ValueError('Fanen Services mangler ' + (' og '.join(missing) if len(missing) < 3 else ', '.join(missing)) + '.')
     ks, kc, kf = cols[COL_SKU], cols[COL_CUR], cols[COL_FUT]
     items, conflicts, invalid, n = {}, set(), {k: 0 for k in INVALID_LABELS}, 0
-    for row in rows[head_i + 1:]:
+    for _rn, row in rows[head_i + 1:]:
         sku, cur_raw, fut_raw = row.get(ks, ''), row.get(kc, ''), row.get(kf, '')
         if not str(sku).strip() and not str(cur_raw).strip() and not str(fut_raw).strip():
             continue   # tom række
@@ -309,11 +316,11 @@ def _attach_minors(c, kept):
             by_inst.setdefault(history._norm(r['instance']), []).append(r)
     if not by_inst:
         return
-    ends = {}   # instans -> alle hovedlinjers slutdatoer (alle perioder og regler)
+    ends = {}   # instans -> de forskellige perioder (slutdatoer) blandt alle hovedlinjer – en dublet er samme periode (review AFL-330-4 fund 1)
     for inst, end in c.execute("SELECT instance,end_iso FROM renewal_rows WHERE src='cisco' AND minor=0 AND category='service'"):
         n = history._norm(inst)
         if n in by_inst:
-            ends.setdefault(n, []).append(end or '')
+            ends.setdefault(n, set()).add(end or '')
     minors = [dict(m) for m in c.execute("SELECT rid,ident,end_iso,instance,serial,product,line_key,quantity,parent_instance FROM renewal_rows "
                                          "WHERE src='cisco' AND minor=1 AND category='service' ORDER BY rid")
               if history._norm(m['parent_instance']) in by_inst]
@@ -326,8 +333,8 @@ def _attach_minors(c, kept):
         k = (m['ident'] or ('rid', m['rid']), m['end_iso'])
         if k in seen:
             continue
-        all_ends = ends.get(n, [])
-        if all_ends.count(m['end_iso']) == 1:
+        all_ends = ends.get(n, set())
+        if m['end_iso'] in all_ends:
             host = [r for r in by_inst[n] if r['end_iso'] == m['end_iso']]
         elif m['end_iso'] not in all_ends and len(all_ends) == 1 and len(per_ident[k[0]]) == 1:
             host = by_inst[n]
@@ -413,12 +420,15 @@ def _lines(db, today, me=''):
         elif not prices[sku][0] or prices[sku][0] <= 0:
             x['reason'] = 'conflict'   # kan ikke ske efter importens kontrol – men aldrig division med 0
         else:
-            cu, fu = prices[sku]
+            cu, fu = _dec(prices[sku][0]), _dec(prices[sku][1])
+            q = _dec(x['qty'])
             x['reason'] = ''
-            x['inc'], x['base'] = (fu - cu) * x['qty'], cu * x['qty']
-            x['pct'] = (fu - cu) / cu * 100
+            # Review AFL-330-4 fund 2: eksakte decimaltal – et fald, der modsvarer en stigning, giver præcis 0, og en lille reel
+            # stigning forsvinder aldrig i en stor basis (ingen tolerance)
+            x['inc'], x['base'] = (fu - cu) * q, cu * q
+            x['pct'] = float((fu - cu) / cu * 100)
             return
-        x['inc'] = x['base'] = 0.0
+        x['inc'] = x['base'] = decimal.Decimal(0)
         x['pct'] = None
     for r in kept:
         rate(r)
@@ -429,6 +439,11 @@ def _lines(db, today, me=''):
         r['unit_changed'] = r['reason'] == '' and r['inc'] != 0
         r['rated'] = any(x['reason'] == '' for x in [r] + r['minors'])
     return act, kept, grouped, meta
+
+
+def _dec(v):
+    """Eksakt decimaltal af en gemt pris/et antal (repr giver Pythons korteste eksakte tekst for kommatallet)."""
+    return v if isinstance(v, decimal.Decimal) else decimal.Decimal(repr(float(v)))
 
 
 def _cust_key(r, grouped):
@@ -450,12 +465,12 @@ def _customers(kept, grouped, effective):
         if key is None:
             uden += r['changed']
             continue
-        g = groups.setdefault(key, {'key': key, 'customer': label, 'kind': kind, 'inc': 0.0, 'base': 0.0, 'units': 0.0, 'lines': 0,
+        g = groups.setdefault(key, {'key': key, 'customer': label, 'kind': kind, 'inc': decimal.Decimal(0), 'base': decimal.Decimal(0), 'units': 0.0, 'lines': 0,
                                     'next': '', 'owners': {}})
         for x in [r] + r['minors']:
             if x['reason'] == '':
-                g['inc'] += x['inc']
-                g['base'] += x['base']
+                g['inc'] += _dec(x['inc'])
+                g['base'] += _dec(x['base'])
         if not r['changed']:
             continue
         if r['unit_changed']:
@@ -466,9 +481,9 @@ def _customers(kept, grouped, effective):
             g['owners'][r['owner_c']] = g['owners'].get(r['owner_c'], 0) + 1
     out = []
     for g in groups.values():
-        if not g['lines'] or g['inc'] <= 1e-9 * max(1.0, g['base']):
-            continue   # kun kunder med positiv samlet stigning
-        g['pct_raw'] = g['inc'] / g['base'] * 100 if g['base'] else 0.0
+        if not g['lines'] or g['inc'] <= 0:
+            continue   # kun kunder med positiv samlet stigning (eksakt – ingen tolerance)
+        g['pct_raw'] = float(g['inc'] / g['base'] * 100) if g['base'] else 0.0
         own = sorted(g.pop('owners').items(), key=lambda kv: (-kv[1], kv[0].casefold()))
         g['owner'] = own[0][0] if own else ''
         g['owner_more'] = max(0, len(own) - 1)
@@ -485,7 +500,7 @@ def _order(sort):
         return tie
     if sort == 'first':
         return lambda g: (g['next'],) + tie(g)
-    return lambda g: (-round(g['inc'], 6),) + tie(g)
+    return lambda g: (-g['inc'],) + tie(g)
 
 
 def _units(v):
@@ -500,6 +515,12 @@ def _pub(g):
 
 def card(db, me='', today=None):
     """Kortet på Min uge (i /api/home). Kun aflæsning."""
+    with decimal.localcontext() as ctx:
+        ctx.prec = DEC_PREC
+        return _card(db, me, today)
+
+
+def _card(db, me='', today=None):
     today = today or datetime.date.today()
     hi = recon.add_months(today, MONTHS)
     act, kept, grouped, meta = _lines(db, today, me)
@@ -547,6 +568,12 @@ def _pp_map(db, kept):
 
 
 def basis(db, key, me='', today=None):
+    with decimal.localcontext() as ctx:
+        ctx.prec = DEC_PREC
+        return _basis(db, key, me, today)
+
+
+def _basis(db, key, me='', today=None):
     """GET /api/home/prisstigning?key=… – "Grundlaget for <kunde>": linjerne bag kundens tal (eller de ikke vurderede linjer).
     Ingen priser eller beløb – kun antal, Service SKU, slutdato, stigning i % og før/efter prisændringen. Kun aflæsning."""
     today = today or datetime.date.today()

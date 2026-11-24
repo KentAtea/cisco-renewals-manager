@@ -192,6 +192,14 @@ d2 = dsvc('DORA DUP2', 'CON-SNT-A', T + D(95), **{'Subscription ID/Contract Numb
 LINES.append(dict(d2, **{'Subscription ID/Contract Number': '93295555'}))
 LINES.append(dict(d2, **{'Subscription ID/Contract Number': '93295555', 'Status': 'SIGNED', 'Start Date': F(T + D(96)), 'End Date': F(T + D(96 + 364))}))
 d_tiny = dsvc('DORA TINY', 'CON-TINY', T + D(100))
+# Review AFL-330-4 fund 1: hovedlinjen står to gange (samme enhed og periode, to kontrakter, begge åbne); minoren har stigningen
+#  DUPMIN1: minor med samme slutdato · DUPMIN2: minor med en anden slutdato (entydig kobling) -> begge: +25 af 150 = 16,7 %, 0 enheder
+for nm, mend in (('DORA DUPMIN1', None), ('DORA DUPMIN2', T - D(5))):
+    dm_ = dsvc(nm, 'CON-SAME', T + D(110))
+    LINES.append(dict(dm_, **{'Subscription ID/Contract Number': dm_['Subscription ID/Contract Number'] + '9'}))
+    LINES.append(dict(dm_, **{'Major/Minor': 'Minor', 'Parent Instance Number': dm_['Instance Number'], 'Instance Number': '39' + dm_['Instance Number'],
+                              'PAK/Serial Number': '', 'Service SKU': 'CON-SNT-A', 'Item Type': 'MODULE',
+                              **({'End Date': F(mend), 'Start Date': F(mend - D(364))} if mend else {})}))
 
 
 def xlsx(rows):
@@ -320,7 +328,7 @@ check('"pct": 25.0' in bj and '125' not in bj.replace(s_none['Instance Number'],
 print('7  Mine tal / Teamets tal')
 CT = ps.card(DB, '', T)
 CD = ps.card(DB, 'Dora', T)
-check(CT['total'] == C['total'] + CC['total'] + CD['total'] == 11, f'Teamets tal = Annas + Carls + Doras kunder ({CT["total"]})')
+check(CT['total'] == C['total'] + CC['total'] + CD['total'] == 13, f'Teamets tal = Annas + Carls + Doras kunder ({CT["total"]})')
 check(ps.card(DB, 'Bo', T)['state'] == 'none', 'Ingen linjer for Bo: "Ingen kunder får en prisstigning i perioden"')
 
 print('8  Kendte quoteudløb (Price Protection) i grundlaget')
@@ -429,6 +437,29 @@ CD2 = ps.card(DB, 'Dora', T)
 dt = {v['customer'][10:-4]: v for v in CD2.get('customers', {}).values()}
 check(pre3['counts'] == r3['counts'] and tiny == (0.0000004, 0.0000005) and CD2['state'] == 'ok' and dt.get('DORA TINY', {}).get('pct') == 25.0,
       f'Fund 6: kontrol, gem og visning med samme fil – prisen gemt præcist, kortet regner 25 % ({tiny}, {CD2["state"]})')
+
+print('14 Review AFL-330-4 – regressionstests for de tre fund')
+for nm in ('DORA DUPMIN1', 'DORA DUPMIN2'):
+    v = dm.get(nm)
+    check(v and v['pct'] == round(25 / 150 * 100, 1) and v['units'] == 0 and v['lines'] == 1,
+          f'Fund 1: minoren kobles, selv om hovedlinjen står to gange (samme enhed og periode) – {nm} ({v})')
+small, _u = ps._customers([L(0.01, 100), L(0, 20000000)], False, '')
+check(len(small) == 1 and small[0]['inc'] > 0 and small[0]['units'] == 1, 'Fund 2: 100 -> 100,01 med en uændret basis på 20.000.000 er stadig en positiv stigning')
+neutral, _u = ps._customers([L(10, 100), L(-10, 50)], False, '')
+check(neutral == [], 'Fund 2: en stigning, der modsvares præcis af et fald, er ikke en stigning')
+inc = lambda cu, fu: (ps._dec(fu) - ps._dec(cu)) * ps._dec(1.0)   # samme regnestykke som rate()
+fp, _u = ps._customers([L(inc(1.0, 1.1), ps._dec(1.0)), L(inc(1.0, 0.9), ps._dec(1.0))], False, '')
+check((1.1 - 1.0) + (0.9 - 1.0) > 0 and fp == [], 'Fund 2: 1,0 -> 1,1 og 1,0 -> 0,9 giver præcis 0 (almindelige kommatal ville give en rest over 0)')
+
+
+def blank_rows(n_empty):
+    b = io.BytesIO(); wb = xlsxwriter.Workbook(b, {'in_memory': True}); ws = wb.add_worksheet('Services')
+    ws.write_row(n_empty, 0, ['Service SKU', 'EMEA Current GPL', 'EMEA Future GPL']); ws.write_row(n_empty + 1, 0, ['CON-X', 10, 11])
+    wb.close(); return b.getvalue()
+
+
+check(ps.parse(blank_rows(4))['items'] == {'CON-X': (10, 11)}, 'Fund 3: overskrifter på Excel-række 5 efter fire tomme rækker godtages')
+check(refused(blank_rows(5), 'Service SKU'), 'Fund 3: overskrifter på Excel-række 6 efter fem tomme rækker afvises (række 1–5)')
 
 print('12 Siden og serveren')
 html = open('index.html', encoding='utf-8').read()
