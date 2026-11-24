@@ -252,6 +252,43 @@ s0 = snap()
 ps.export_xlsx(DB, 'team', '', T); ps.export_xlsx(DB, 'mine', 'Anna', T); ps.card(DB, '', T)
 check(snap() == s0, 'Eksport og "Se alle" skriver intet i databasen')
 
+print('8  Review AFL-332-2: ingen placerede konti – "uden debitor" følger linjens egen debitor')
+# Ny database uden kundekort: kortet grupperer pr. kundenavn, men ingen linje har en debitor.
+#  Anna: ALFA-U TEST-A ×1 (+25) · NET-U TEST-A ×1 (+25) + TEST-DOWN ×3 (−30) = samlet −5 (kunden udelades, linjerne ikke)
+#  Bo:   BETA-U TEST-B ×1 (+100)
+# Teamets tal: Kunder = ALFA-U og BETA-U; Enheder = 4 linjer, alle "Berørt – uden debitor". Kun mine kunder (Anna): 1 kunde, 3 linjer.
+DB2 = os.path.abspath('tdb/prisstigning_331_uden.db')
+for s_ in ('', '-wal', '-shm', '-journal'):
+    if os.path.exists(DB2 + s_):
+        os.remove(DB2 + s_)
+LINES[:], PMC[:] = [], []
+svc('83301', K('ALFA-U'), 'TEST-A', T + D(20), owner='Anna')
+svc('83302', K('NET-U'), 'TEST-A', T + D(21), owner='Anna')
+svc('83302', K('NET-U'), 'TEST-DOWN', T + D(22), qty=3, owner='Anna')
+svc('83303', K('BETA-U'), 'TEST-B', T + D(23), owner='Bo')
+DB, app.DB = DB2, Path(DB2)
+app.init()
+pv = ccwr_lines.preview(DB, xlsx(LINES), 'svc2.xlsx')
+ccwr_lines.confirm(DB, pv['token'], 'svc2.xlsx', '', 'service')
+pmc.save_import(DB, 'pmc2.xlsx', PMC, {}, {})
+renewal.rebuild(DB, force=True)
+load_list(FILE_A, 'prisfil-A.xlsx')
+C2 = ps.card(DB, '', T)
+check(not C2['grouped'] and C2['total'] == 2 and C2['uden'] == 0, f'Kortets kundegruppering er bevaret (pr. kundenavn, 2 kunder) ({C2["total"]}, grouped={C2["grouped"]})')
+for scope, me, n_k, n_e in (('team', '', 2, 4), ('mine', 'Anna', 1, 3)):
+    dx, fx, cx = ps.export_xlsx(DB, scope, me, T)
+    wx = openpyxl.load_workbook(io.BytesIO(dx))
+    kx = [r for r in wx['Kunder'].iter_rows(min_row=2, values_only=True)]
+    ex = [r for r in wx['Enheder'].iter_rows(min_row=2, values_only=True)]
+    ox = {r[0]: r[1] for r in wx['Om udtrækket'].iter_rows(values_only=True) if r[0]}
+    marks = [r[col['Markering']] or '' for r in ex]
+    check(len(kx) == n_k and K('NET-U') not in {r[2] for r in kx}, f'{scope}: Kunder = {n_k} (kunden med samlet fald er udeladt) ({[r[2] for r in kx]})')
+    check(len(ex) == n_e and all(ps.MARK_UDEN in m for m in marks), f'{scope}: alle {n_e} berørte linjer uden debitor står i Enheder med "Berørt – uden debitor" ({len(ex)})')
+    check(sum(1 for r in ex if r[col['Kundenavn']] == K('NET-U')) == 2, f'{scope}: linjerne hos kunden med samlet fald kommer alligevel med (krav 5)')
+    check(ox['  heraf uden debitor'] == n_e == cx['uden_debitor'] and ox['Berørte linjer (fanen Enheder)'] == n_e == cx['linjer'],
+          f'{scope}: Om udtrækket og eksportloggen har samme antal uden debitor ({ox["  heraf uden debitor"]}, {cx})')
+    check(all(r[col['Cisco-konto-ID']] for r in ex) and all(r[col['Debitor / debitornr.']] in (None, '') for r in ex), f'{scope}: Cisco-konto-ID står; debitor er tom')
+
 print('7  Siden')
 html = open('index.html', encoding='utf-8').read()
 check('data-pr-all' in html and "id=\"prExport\"" in html and 'Kun mine kunder' in html and 'Indlæs Ciscos prisliste først' in html, 'Se alle-knappen og eksportknappen med valget findes')

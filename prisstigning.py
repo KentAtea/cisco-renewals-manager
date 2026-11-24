@@ -682,7 +682,9 @@ def _export_data(db, scope, me, today):
         if not r['unit_changed']:
             continue   # krav 3 / fortolkning b: kun hovedlinjer, hvis egen pris ændres
         key = _cust_key(r, grouped)[0]
-        uden = key is None
+        # Review AFL-332-2: "uden debitor" afgøres af LINJENS egen debitortilknytning (deb_no) – ikke af kortets kundegruppering.
+        # Uden placerede konti (ingen koncerner) grupperer kortet pr. kundenavn, men linjerne har stadig ingen debitor (krav 5).
+        uden = not str(r.get('deb_no') or '').strip()
         if not uden and key not in keep:
             continue   # fortolkning c: kunder med samlet stigning ≤ 0 er udeladt i begge faner
         marks = ([MARK_BEFORE] if eff and r['end_iso'] < eff else []) + ([MARK_UDEN] if uden else [])
