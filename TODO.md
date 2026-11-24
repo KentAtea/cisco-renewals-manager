@@ -32,6 +32,16 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Cisco-prisstigning: "Se alle" og Excel-udtræk – #331 (v1.62.3 godkendt 24-11-2026)
+
+- **Beslutninger:** ejerbeslutning 1 (kun administratoren eksporterer; knappen ved den aktive prisfil), 2 (v1.62.3 + "Se alle" på kortet)
+  og 3 (fortolkning a–h), alle 24-11-2026 på #331. Kun den aktive prisfil kan eksporteres.
+- **Bygget i v1.62.3:** `prisstigning.export_data`/`export_xlsx` (genbruger kortets `_lines`, `_customers`, `_order` og `_pp_map`),
+  ruten `/api/prisliste/eksport` (ADMIN_POST) og `order` i kortets svar til "Se alle" (kun `_pub`-felter).
+- **Bemærk:** Om udtrækkets "berørte linjer" = fanen Enheder (hovedlinjer, hvis egen pris ændres). Kortets "berørte linjer" tæller også en
+  hovedlinje, hvor kun en minor-linje ændres – derfor kan kortets tal være lidt større (fortolkning b).
+- **Version:** v1.62.3 godkendt af ejeren 24-11-2026. Merge, udgivelse og ZIP kræver ejerens særskilte godkendelse.
+
 ## Cisco-prisstigning på Min uge – #329 (v1.62.2 godkendt 24-11-2026)
 
 - **Krav:** issuet #329 og den samlede spec i AFL-I329-3. Ejerens beslutninger 24-11-2026: ingen beløb (kun antal og %), fire

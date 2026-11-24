@@ -362,7 +362,8 @@ def _lines(db, today, me=''):
         canon = lambda v: mapping.get(str(v or '').strip().casefold(), str(v or '').strip())
         rules = ','.join(repr(x) for x in period_status.LINE_RULES)
         sel = ('rid,ident,customer,customer_id,owner,end_iso,rule,customer_status,category,instance,serial,product,nav,pmc_id,cisco_next,'
-               "line_key,quantity,parent_instance,COALESCE(card_key,'') AS card_key,COALESCE(kon_label,'') AS kon_label")
+               "line_key,quantity,parent_instance,COALESCE(card_key,'') AS card_key,COALESCE(kon_label,'') AS kon_label,"
+               "COALESCE(deb_no,'') AS deb_no,COALESCE(deb_label,'') AS deb_label,COALESCE(acc_id,'') AS acc_id")
         mains = [dict(r) for r in c.execute(f"SELECT {sel} FROM renewal_rows WHERE src='cisco' AND minor=0 AND category='service' "
                                             f"AND rule IN ({rules}) AND end_iso BETWEEN ? AND ? ORDER BY rid",
                                             (today.isoformat(), hi.isoformat()))]
@@ -528,15 +529,19 @@ def _card(db, me='', today=None):
     if not act:
         return dict(base, state='nolist')
     custs, uden = _customers(kept, grouped, act['effective'])
-    tops, pub = {}, {}
+    # #331 krav 10 ("Se alle"): hele listen i hver sortering sendes med, når der er flere end de viste – kun kortets felter (_pub),
+    # aldrig beløb eller priser (#329). Tallene er de samme; kun rækkefølgen og antallet, der vises, skifter.
+    tops, pub, order = {}, {}, {}
     for s in SORTS:
-        top = sorted(custs, key=_order(s))[:TOP_N]
-        tops[s] = [g['key'] for g in top]
-        for g in top:
+        ranked = sorted(custs, key=_order(s))
+        tops[s] = [g['key'] for g in ranked[:TOP_N]]
+        if len(ranked) > TOP_N:
+            order[s] = [g['key'] for g in ranked]
+        for g in (ranked if len(ranked) > TOP_N else ranked[:TOP_N]):
             pub[g['key']] = _pub(g)
     not_rated = sum((r['reason'] != '') + sum(m['reason'] != '' for m in r['minors']) for r in kept)
     return dict(base, state='ok' if custs else 'none', effective=act['effective'], list_imported=act['imported'][:10],
-                services_imported=meta.get('services_imported', ''), grouped=grouped, customers=pub, tops=tops, total=len(custs),
+                services_imported=meta.get('services_imported', ''), grouped=grouped, customers=pub, tops=tops, order=order, total=len(custs),
                 lines=sum(r['changed'] for r in kept), uden=uden, not_rated=not_rated)
 
 
@@ -617,3 +622,188 @@ def _basis(db, key, me='', today=None):
     return {'state': 'ok', 'key': key, 'label': label, 'kind': cust['kind'] if cust else '', 'customer': cust, 'items': out,
             'effective': eff, 'from': today.isoformat(), 'to': recon.add_months(today, MONTHS).isoformat(), 'grouped': grouped,
             'accounts': names, 'reasons': REASON_LABELS}
+
+
+# ------------------------------------------------------------------------------------------------ #331: internt Excel-udtræk
+# Ejerbeslutning 1–3 af 24-11-2026 (AFL-I331-4) og krav 1–9 på #331: kun administratoren (ADMIN_POST), kun den aktive prisliste, samme
+# grundlag, periode og beregning som kortet for samme valg (Teamets tal / Kun mine kunder). UNDTAGELSE fra #329 kun for denne interne fil:
+# GPL før/efter og stigning i beløb vises. Intet skrives i databasen (kun hændelsen `export` i app.py, uden kundedata).
+SCOPES = {'team': 'Teamets tal', 'mine': 'Kun mine kunder'}
+UNKNOWN = 'ukendt'
+MARK_BEFORE, MARK_UDEN = 'Udløber før ikrafttræden', 'Berørt – uden debitor'
+STATUS_LABELS = {'none': 'Ikke behandlet', 'in_progress': 'I gang'}
+KUNDE_COLS = ('Koncern', 'Debitor / debitornr.', 'Kundenavn', 'Serviceansvarlig', 'Berørte linjer', 'Sum nuværende GPL',
+              'Sum fremtidig GPL', 'Stigning (beløb)', 'Stigning (%)')
+ENHED_COLS = ('Koncern', 'Debitor / debitornr.', 'Kundenavn', 'Serviceansvarlig', 'Instansnummer', 'Produkt-ID', 'Serienr.',
+              'Service SKU', 'Slutdato', 'Antal', 'Nuværende GPL (pr. stk.)', 'Fremtidig GPL (pr. stk.)', 'Stigning (beløb)',
+              'Stigning (%)', 'Status', 'Markering', 'Price Protection', 'Cisco-kontonavn', 'Cisco-konto-ID')
+
+
+def filename(effective, scope, today):
+    """Filnavnet uden kundenavne (fortolkning f)."""
+    return f'Cisco-prisstigning_{effective}_{scope}_{today.isoformat()}.xlsx'
+
+
+def export_data(db, scope, me='', today=None):
+    """Udtrækkets rækker (uden Excel). scope 'team' eller 'mine' (mine = linjer, hvor profilen er ansvarlig – som kortets Mine tal)."""
+    with decimal.localcontext() as ctx:
+        ctx.prec = DEC_PREC
+        return _export_data(db, scope, me, today)
+
+
+def _export_data(db, scope, me, today):
+    if scope not in SCOPES:
+        raise ValueError('Vælg Teamets tal eller Kun mine kunder.')
+    if scope == 'mine' and not me:
+        raise ValueError('Kun mine kunder kræver en profil.')
+    today = today or datetime.date.today()
+    act, kept, grouped, meta = _lines(db, today, me if scope == 'mine' else '')
+    if not act:
+        raise LookupError('Indlæs Ciscos prisliste først.')
+    eff = act['effective']
+    custs, _uden = _customers(kept, grouped, eff)
+    keep = {g['key'] for g in custs}
+    by_key = {}
+    for r in kept:
+        by_key.setdefault(_cust_key(r, grouped)[0], []).append(r)
+    kunder = []
+    for g in sorted(custs, key=_order('total')):
+        rows = [r for r in by_key.get(g['key'], []) if r['changed']]
+        debs = sorted({r['deb_no'] for r in rows if r['deb_no']}, key=lambda d: (len(d), d))
+        names = sorted({r['customer'] for r in rows if r['customer']}, key=str.casefold)
+        owner = g['owner'] + (f' +{g["owner_more"]}' if g['owner_more'] else '')
+        kunder.append({'koncern': g['customer'] if g['kind'] == 'koncern' else '', 'debitor': ', '.join(debs),
+                       'kunde': ', '.join(names) or g['customer'], 'owner': owner, 'lines': g['lines'],
+                       'cur': g['base'], 'fut': g['base'] + g['inc'], 'inc': g['inc'],
+                       'pct': g['inc'] / g['base'] if g['base'] else None})
+    units = []
+    pp = _pp_map(db, [r for r in kept if r['unit_changed']])
+    for r in sorted(kept, key=lambda r: (r['end_iso'], (r['customer'] or '').casefold(), r['rid'])):
+        if not r['unit_changed']:
+            continue   # krav 3 / fortolkning b: kun hovedlinjer, hvis egen pris ændres
+        key = _cust_key(r, grouped)[0]
+        # Review AFL-332-2: "uden debitor" afgøres af LINJENS egen debitortilknytning (deb_no) – ikke af kortets kundegruppering.
+        # Uden placerede konti (ingen koncerner) grupperer kortet pr. kundenavn, men linjerne har stadig ingen debitor (krav 5).
+        uden = not str(r.get('deb_no') or '').strip()
+        if not uden and key not in keep:
+            continue   # fortolkning c: kunder med samlet stigning ≤ 0 er udeladt i begge faner
+        marks = ([MARK_BEFORE] if eff and r['end_iso'] < eff else []) + ([MARK_UDEN] if uden else [])
+        cu = r['base'] / _dec(r['qty']) if r['qty'] else None
+        fu = (r['base'] + r['inc']) / _dec(r['qty']) if r['qty'] else None
+        units.append({'koncern': r['kon_label'] if grouped and not uden else '', 'debitor': r['deb_label'] or r['deb_no'],
+                      'kunde': r['customer'] or '', 'owner': r['owner_c'], 'instance': r['instance'] or '', 'product': r['product'] or '',
+                      'serial': r['serial'] or '', 'sku': r['sku'], 'end': r['end_iso'] or '', 'qty': r['qty'], 'cur': cu, 'fut': fu,
+                      'inc': r['inc'], 'pct': (r['inc'] / r['base']) if r['base'] else None,
+                      'status': STATUS_LABELS.get(r['cat'], r['cat']), 'mark': ' · '.join(marks),
+                      'pp': min((x['pp'] for x in pp.get(r['rid'], [])), default=''),
+                      'acc_name': r['customer'] or '', 'acc_id': r['acc_id'] or ''})
+    reasons = {k: 0 for k in REASON_LABELS}
+    for r in kept:
+        for x in [r] + r['minors']:
+            if x['reason']:
+                reasons[x['reason']] += 1
+    about = {'filename': act['filename'], 'imported': act['imported'][:10], 'effective': eff, 'services': meta.get('services_imported', ''),
+             'from': today.isoformat(), 'to': recon.add_months(today, MONTHS).isoformat(), 'scope': SCOPES[scope],
+             'customers': len(kunder), 'lines': len(units), 'uden': sum(MARK_UDEN in u['mark'] for u in units),
+             'reasons': reasons, 'not_rated': sum(reasons.values())}
+    return {'kunder': kunder, 'enheder': units, 'about': about, 'filename': filename(eff, scope, today)}
+
+
+def _num(v):
+    """Beløb/pris som tal – eller "ukendt" (aldrig 0) når værdien ikke kendes (krav 3)."""
+    return UNKNOWN if v is None else float(v)
+
+
+def export_xlsx(db, scope, me='', today=None):
+    """(xlsx-bytes, filnavn, optælling til loggen). Kun aflæsning – intet gemmes."""
+    import io
+    import atea_style as A
+    today = today or datetime.date.today()
+    d = export_data(db, scope, me, today)
+    out = io.BytesIO()
+    wb = A.workbook(out)
+    F = A.excel_formats(wb)
+    money = wb.add_format({'font_name': A.EXCEL_FONT, 'num_format': '#,##0.00'})
+    pct = wb.add_format({'font_name': A.EXCEL_FONT, 'num_format': '0.0%'})
+    date = wb.add_format({'font_name': A.EXCEL_FONT, 'num_format': 'dd-mm-yyyy'})
+    stamp = wb.add_format({'font_name': A.EXCEL_FONT, 'num_format': 'dd-mm-yyyy hh:mm'})
+
+    def dt(v):
+        try:
+            return datetime.datetime.strptime(str(v)[:10], '%Y-%m-%d')
+        except ValueError:
+            return None
+
+    def put(ws, r, c, v, fmt=None):
+        if v is None or v == '':
+            ws.write_blank(r, c, None)
+        elif isinstance(v, str):
+            ws.write_string(r, c, v)
+        elif fmt is date:
+            ws.write_datetime(r, c, v, date)
+        else:
+            ws.write_number(r, c, v, fmt) if fmt else ws.write_number(r, c, v)
+
+    def sheet(name, cols, widths):
+        ws = wb.add_worksheet(name)
+        for i, h in enumerate(cols):
+            ws.write(0, i, h, F['head'])
+            ws.set_column(i, i, widths[i])
+        ws.freeze_panes(1, 0)
+        return ws
+
+    ws = sheet('Kunder', KUNDE_COLS, (30, 22, 36, 22, 12, 16, 16, 16, 12))
+    for i, k in enumerate(d['kunder'], 1):
+        for c, (v, f) in enumerate(((k['koncern'], None), (k['debitor'], None), (k['kunde'], None), (k['owner'], None), (k['lines'], None),
+                                    (_num(k['cur']), money), (_num(k['fut']), money), (_num(k['inc']), money),
+                                    (_num(k['pct']), pct))):
+            put(ws, i, c, v, f)
+    if d['kunder']:
+        ws.autofilter(0, 0, len(d['kunder']), len(KUNDE_COLS) - 1)
+    ws = sheet('Enheder', ENHED_COLS, (26, 26, 30, 20, 14, 18, 16, 22, 12, 8, 14, 14, 14, 12, 14, 30, 14, 30, 14))
+    for i, u in enumerate(d['enheder'], 1):
+        vals = ((u['koncern'], None), (u['debitor'], None), (u['kunde'], None), (u['owner'], None), (u['instance'], None),
+                (u['product'], None), (u['serial'], None), (u['sku'], None), (dt(u['end']) or u['end'], date),
+                (_num(u['qty']), None), (_num(u['cur']), money), (_num(u['fut']), money), (_num(u['inc']), money),
+                (_num(u['pct']), pct), (u['status'], None), (u['mark'], None), (dt(u['pp']) or u['pp'], date),
+                (u['acc_name'], None), (u['acc_id'], None))
+        for c, (v, f) in enumerate(vals):
+            put(ws, i, c, v, f)
+    if d['enheder']:
+        ws.autofilter(0, 0, len(d['enheder']), len(ENHED_COLS) - 1)
+    a = d['about']
+    ws = wb.add_worksheet('Om udtrækket')
+    ws.set_column(0, 0, 44)
+    ws.set_column(1, 1, 48)
+    ws.write(0, 0, 'Cisco-prisstigning – internt udtræk', F['title'])
+    ws.write(1, 0, 'INTERNT – viser listepriser (GPL) og beløb. Må ikke sendes til kunder.', F['internal_text'])
+    rows = [('Prisfil', a['filename'] or '(uden filnavn)'), ('Prisfil indlæst', dt(a['imported'])), ('Ikrafttrædelse', dt(a['effective'])),
+            ('Services-fil fra Cisco', dt(a['services']) or 'ukendt'), ('Periode fra', dt(a['from'])), ('Periode til (inklusive)', dt(a['to'])),
+            ('Grundlag', a['scope']), ('Udtrukket', datetime.datetime.now().replace(microsecond=0)),
+            ('Kunder med prisstigning', a['customers']), ('Berørte linjer (fanen Enheder)', a['lines']),
+            ('  heraf uden debitor', a['uden']), ('Linjer, der ikke kunne vurderes', a['not_rated'])]
+    rows += [('  ' + REASON_LABELS[k], n) for k, n in a['reasons'].items()]
+    r = 3
+    for label, v in rows:
+        ws.write(r, 0, label, F['label'])
+        if isinstance(v, datetime.datetime):
+            ws.write_datetime(r, 1, v, stamp if label == 'Udtrukket' else date)
+        elif isinstance(v, (int, float)):
+            ws.write_number(r, 1, v)
+        else:
+            ws.write_string(r, 1, str(v if v is not None else ''))
+        r += 1
+    notes = ['Samme grundlag, periode og beregning som kortet "Cisco-prisstigning" på Min uge for samme valg.',
+             'Kunder: én række pr. kunde på kortets niveau (koncern ved kundekort). Summerne og procenten er over ALLE kundens vurderede '
+             'linjer (også linjer med uændret pris og minor-linjer) – derfor kan de være større end summen af kundens rækker i Enheder.',
+             'Enheder: én række pr. hovedlinje, hvis egen pris ændres. Minor-linjer har ingen egen række, men indgår i kundens sum.',
+             'Kunder med samlet stigning på 0 eller derunder er udeladt i begge faner. Berørte linjer uden debitor står altid i Enheder.',
+             'Ukendte værdier står som "ukendt" – aldrig 0. Linjer, der ikke kunne vurderes, er kun talt op pr. årsag.']
+    r += 1
+    for n in notes:
+        ws.merge_range(r, 0, r, 1, n, F['wrap'])
+        ws.set_row(r, 42)
+        r += 1
+    wb.close()
+    return out.getvalue(), d['filename'], {'valg': scope, 'kunder': a['customers'], 'linjer': a['lines'], 'uden_debitor': a['uden'],
+                                           'ikke_vurderet': a['not_rated']}

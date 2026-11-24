@@ -78,6 +78,22 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.62.3 – "Se alle" og internt Excel-udtræk for Cisco-prisstigningen (#331, 24-11-2026)
+**Udvidelse af kortet fra v1.62.2.** Ejerens beslutninger 24-11-2026 på #331 (ejerbeslutning 1–3 og fortolkning a–h). Version v1.62.3
+er godkendt af ejeren 24-11-2026.
+
+- **"Se alle" på kortet:** har kortet "Cisco-prisstigning" på Min uge flere end 5 kunder, viser knappen **Se alle (n)** hele listen i den
+  valgte sortering i samme kort; **Fold sammen** viser top 5 igen. Et skift af sortering beholder den udfoldede liste. Mine tal viser
+  kun egne kunder. Samme felter som kortet – ingen beløb eller priser. Klik på en kunde åbner "Grundlaget for <kunde>".
+- **Internt Excel-udtræk (kun administrator):** **Eksportér (.xlsx)** ved den aktive prisfil under Indstillinger → Data og import med
+  valget **Teamets tal** / **Kun mine kunder**. Fanerne Kunder (én række pr. kunde på kortets niveau, debitornumre, serviceansvarlig,
+  sum nuværende og fremtidig GPL, stigning i beløb og %), Enheder (én række pr. berørt hovedlinje med instans, produkt, serienr., hel
+  Service SKU, slutdato, antal, GPL før/efter pr. stk., stigning, status, markering "Udløber før ikrafttræden"/"Berørt – uden debitor",
+  Price Protection og Cisco-konto) og Om udtrækket (kilder, datoer, periode, valg, antal og uvurderede linjer pr. årsag). Samme grundlag,
+  periode og beregning som kortet. Ukendte værdier står som "ukendt", aldrig 0. Filnavnet indeholder ingen kundenavne.
+- Serveren håndhæver, at kun administratoren kan eksportere (spærret under "Se som …"). Hændelsen `export` logges med valg og antal –
+  ingen kundedata. Intet gemmes i databasen. Kortets regler, tal og sorteringer er uændrede.
+
 # v1.62.2 – Kortet "Cisco-prisstigning" på Min uge (#329, 24-11-2026)
 **Ny funktion.** Cisco hæver listepriserne på servicevarer 5. december 2026. Nyt kort på Min uge viser de fem kunder, der
 rammes mest af prisstigningen blandt de åbne servicefornyelser de næste seks måneder. Ejerens beslutninger 24-11-2026 på #329:
