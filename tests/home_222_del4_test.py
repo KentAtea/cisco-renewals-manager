@@ -45,7 +45,7 @@ check(E['total'] == 0 and E['top'] == [] and E['top_n'] == 0, 'Ingen åbne: tomm
 print('4) Tilpas siden (#186):')
 H = users.LAYOUT_CARDS['home']
 keys = [k for k, *_x in H]
-NO244 = lambda ks: [k for k in ks if k != 'noowner']   # #244: kortet Uden serviceansvarlig testes i tests/noowner_244_test.py
+NO244 = lambda ks: [k for k in ks if k not in ('noowner', 'pricerise')]   # #329: Cisco-prisstigning testes i tests/prisstigning_329_test.py   # #244: kortet Uden serviceansvarlig testes i tests/noowner_244_test.py
 check(NO244(keys)[:5] == ['tasks', 'period', 'progress', 'missing', 'topcust'], f'Standard: lige efter Status i kvartalet ({keys[:5]})')
 W = {k: (w, f) for k, _l, w, f in H}
 check(W['progress'] == ('half', ('renewal',)) and W['missing'] == ('half', ('renewal', 'subs')) and W['topcust'] == ('full', ('renewal', 'subs')),

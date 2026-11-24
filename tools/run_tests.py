@@ -97,6 +97,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('cisco_booked_204_test', [], ()),   # #204 (v1.45.0): Booket (Cisco) – SIGNED-række for næste periode, Fravalgt vinder, periodeskift
     ('firmaklik_213_test', [], ()),   # #213 (v1.46.0): firmaklik – tidligere perioder følger kolonnefilteret Kunde, målingerne gør ikke; sidens opbygning
     ('kundeklik_241_test', [], ()),
+    ('prisstigning_329_test', [], ()),   # #329 (v1.62.2): Cisco-prisstigning – prisfil, forhåndsvisning = gem, genimport, grundlag, fire sorteringer, ingen beløb
     ('noowner_244_test', [], ()),   # #244: Uden serviceansvarlig på Min uge – tal = klikliste (med/uden udløbne, uden dato), ingen egen ansvarlig-regel, adgang, layout   # #241: kundeklik fra Min uge – "Udløbet eller inden 90 dage", kundemærket = samme linjer som kassen, periode/status adskilt
     ('auth_183_test', [], ()),   # #183 (v1.40.0): lokal login – hash, regler, startkoder, låsning, sessioner, udløb, Se som, nulstil_admin
     ('tommarkoer_252_test', [], ()),
@@ -185,6 +186,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('firmaklik_213_ui_test', [], (S, F, B)),      # #213: klik på firmanavn – præcist firma, side 1, markering nulstilles, øvrige filtre bevares, ✕, tom tilstand, sammen med Datakontrol, tastatur, 375 px – egen tom database
     ('minor_search_308_ui_test', [], (S, F, B)),   # #308: mærkerne, gruppen, ＋/－ uden dubletter, antal, filterpanelets note, markering, Alle, Vis minor-linjer, tastatur, 375 px – egen tom database
     ('kundeklik_241_ui_test', [], (S, F, B)),
+    ('prisstigning_329_ui_test', [], (S, F, B)),   # #329: kortet Cisco-prisstigning, import med datofelt, sorteringer, vindue, tomme tilstande, 375 px – egen tom database
     ('noowner_244_ui_test', [], (S, F, B)),        # #244: kortet Uden serviceansvarlig – felter, Medtag udløbne, landinger, Tilbage, ✕, tastatur, adgang, tom tilstand, 375 px – egen tom database      # #241: kundeklik fra Min uge – kundemærke, synlig periode, periode-/statusskift, ✕, Nulstil, 375 px – egen tom database
     ('forsvundet_260_ui_test', [], (S, F, B)),     # #260: Forsvundet hos Cisco – mærket, Kategori, historik, forhåndsvisningens advarsel, Datakilder, Datakontrol-link, ét udtryk, 375 px – egen tom database
     ('laast_db_292_ui_test', [], (S, F, B)),       # #292 (v1.59.1): to samtidige forhåndsvisninger (409), gem af status imens, annulleret stopper på serveren, låst database = dansk besked (503), ny fil i samme fane, 375 px – egen tom database

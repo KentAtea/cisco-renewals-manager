@@ -78,6 +78,28 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.62.2 – Kortet "Cisco-prisstigning" på Min uge (#329, 24-11-2026)
+**Ny funktion.** Cisco hæver listepriserne på servicevarer 5. december 2026. Nyt kort på Min uge viser de fem kunder, der
+rammes mest af prisstigningen blandt de åbne servicefornyelser de næste seks måneder. Ejerens beslutninger 24-11-2026 på #329:
+krav, ingen beløb, fire sorteringer, grundlaget (B3), version v1.62.2 og designet. Version v1.62.2 er godkendt af ejeren 24-11-2026.
+
+- **Prislisten:** ny kasse under Indstillinger → Data og import (kun administrator). Ciscos fil indlæses; kun fanen Services bruges
+  (Service SKU, EMEA Current GPL og EMEA Future GPL – mellemrum og store/små bogstaver ignoreres). Ikrafttrædelsesdatoen skrives
+  ind (står ikke i filen). Forhåndsvisning før gem: antal SKU'er, stiger, falder, uændret, ugyldige rækker og modstridende dubletter.
+  En ny prisliste erstatter den aktive; tidligere lister bevares. Samme fil igen giver samme tal.
+- **Grundlaget:** Ciscos Service-linjer, der tæller med, og som hverken er Booket eller Fravalgt, med slutdato fra i dag til og med
+  samme dato seks måneder frem. Under EA, Fornyes via subscription og takeover er ikke med. Samme enhed og periode tælles én gang.
+  Minor-linjer med egen Service SKU tæller med i procenten, men ikke som ekstra enhed. Match kun på præcis Service SKU.
+  Procenten regnes på alle kundens vurderede linjer (samlet stigning ÷ samlet listepris). En enhed er berørt, når hovedlinjens
+  egen pris ændres.
+- **Kortet:** kunde, næste udløb (mærket "før <dato>", hvis det er før prisændringen), berørte enheder, vægtet stigning i % og
+  serviceansvarlig. Fire sorteringer: Størst samlet stigning (standard), Flest berørte enheder, Højeste stigning i %, Udløber først.
+  **Ingen beløb eller priser vises** – beløbet bruges kun bag kortet til den første sortering. Følger Mine tal / Teamets tal.
+- **Klik på en kunde:** vinduet "Grundlaget for <kunde>" med linjerne (instans, serienummer, produkt, Service SKU, antal, slutdato,
+  stigning i %, før/efter prisændringen og kendt Price Protection fra gemte Renewal-tilbud). "n linjer kunne ikke vurderes" viser
+  linjerne med årsag. Tomme tilstande: "Ingen prisliste" og "Ingen kunder får en prisstigning i perioden".
+- Kun visning: ingen status, regel eller tal ændres. Nye tabeller `price_lists` og `price_items` (kun tilføjelse).
+
 # v1.62.1 – Se linjerne, før en Cisco-konto placeres på en debitor (#324, 16-11-2026)
 **Rettelse i visningen.** Kundekartotekets forslag "Placér Cisco-konto … på debitor …", vinduet "Placér på …" og listen
 Uden debitor viste kun et antal. Teamet kunne ikke se, hvilke linjer en placering gælder. Ejerens beslutning 16-11-2026:
