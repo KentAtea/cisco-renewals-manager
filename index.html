@@ -9090,6 +9090,13 @@ body{background:var(--color-grey-50)}
 .eaa-head.crm-top .hint{color:var(--color-grey-200)}
 @media(max-width:767px){.panel:not(.crm-page)>.crm-steplabel:first-child,.panel:not(.crm-page)>h2:first-of-type,.panel:not(.crm-page)>h2:first-of-type+.crm-navsub{padding-left:16px;padding-right:16px}
  .q-top .new-quote-action{float:none;margin:0 0 8px}}
-@media print{.crm-top,.panel>h2,.panel>.crm-navsub,.panel>.crm-steplabel{background:none!important;color:var(--color-grey-800)!important}}
+@media print{/* #333 PR C, review AFL-338-2: på papir er toppen og kassehovederne hvide – al tekst og alle kontroller i dem skrives mørkt */
+ .crm-top,.crm-box-head,.panel>h2,.panel>.crm-navsub,.panel>.crm-steplabel{background:none!important;color:var(--color-grey-800)!important;box-shadow:none!important}
+ .crm-top *,.crm-box-head *,.panel:not(.crm-page)>h2:first-of-type *,.panel:not(.crm-page)>h2:first-of-type+.crm-navsub *{color:var(--color-grey-800)!important;-webkit-text-fill-color:currentColor}
+ .crm-top .crm-card{background:none!important;border-top:1px solid var(--color-grey-400)!important;border-right:1px solid var(--color-grey-400)!important;border-bottom:1px solid var(--color-grey-400)!important}
+ .crm-top .crm-chip,.crm-top button,.crm-top a,.crm-top [role=tab],.crm-box-head button,.crm-box-head a,.panel:not(.crm-page)>h2:first-of-type .pill,.crm-step-n{background:none!important;border-color:var(--color-grey-400)!important;box-shadow:none!important}
+ .crm-top .crm-tag[class*=status--]{background:none!important;border:1px solid currentColor!important}
+ .crm-box-ico,.crm-top .crm-ni{display:none!important}
+ .crm-top{border:1px solid var(--color-grey-400)!important}}
 </style>
 </body></html>

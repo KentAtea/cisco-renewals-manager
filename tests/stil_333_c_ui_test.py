@@ -10,6 +10,7 @@ Kontrollerer:
     alle felter og knapper findes præcis én gang; Valuta og kurs har kursfelterne; EA-udgaven viser EA-trinnene;
     Servicelinjer og Gemte tilbud har trin 2 og 3 aktivt.
  4) Øvrige sider: Indstillinger, Kundekartotek og Gentegningskladder har overskriften i en mørk top.
+ 4b) Udskrift: tekst i top, kassehoveder og overskriftsbånd er mørk (≥ 4,5:1 mod hvidt) og uden mørk baggrund.
  5) Kontrast (hvid/grå 200 på grå 800 ≥ 4,5:1), tekst ≥ 12 px, 375 px uden vandret rulning, ingen JavaScript-fejl.
 Kræver kørende server (python app.py) i en mappe UDEN rigtig renewals.db (tom database). Kun opdigtede data
 (TESTKUNDE … A/S; Anna = administrator). Kør fra repo-roden: python tests/stil_333_c_ui_test.py"""
@@ -170,6 +171,25 @@ with sync_playwright() as p:
         h = pg.evaluate(f"(()=>{{const h=document.querySelector('{href}>h2');if(!h)return null;const s=getComputedStyle(h),n=h.nextElementSibling;return [s.backgroundColor,s.color,n&&n.classList.contains('crm-navsub')?getComputedStyle(n).color:'']}})()")
         ok = h and rgb(h[0]) == G800 and ratio(rgb(h[1]), G800) >= 4.5 and (not h[2] or ratio(rgb(h[2]), G800) >= 4.5)
         check(ok, f'{href}: overskriften (og undertitlen) i en mørk top med læsbar tekst ({h})')
+
+    print('4b) Udskrift (review AFL-338-2): tekst i top og kassehoveder er mørk på hvidt papir')
+    PRINT_JS = """()=>{const out=[];const roots=[...document.querySelectorAll('.panel .crm-top, .panel .crm-box-head, .panel:not(.crm-page)>h2:first-of-type, .panel:not(.crm-page)>h2:first-of-type+.crm-navsub')].filter(r=>r.getClientRects().length);
+     for(const r of roots)for(const e of [r,...r.querySelectorAll('*')]){if(!e.getClientRects().length||getComputedStyle(e).visibility==='hidden')continue;
+      if(![...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()))continue;const s=getComputedStyle(e);
+      out.push([e.tagName+(e.id?'#'+e.id:'')+'.'+String(e.className).split(' ')[0],s.color,s.backgroundColor])}return out}"""
+    pg.emulate_media(media='print')
+    bad = {}
+    for href, q in (('#createPanel', 'renewal'), ('#renewalPanel', None), ('#subPanel', None), ('#settingsPanel', None), ('#homePanel', None)):
+        pg.emulate_media(media='screen'); go(href, q); pg.emulate_media(media='print'); pg.wait_for_timeout(300)
+        items = pg.evaluate(PRINT_JS)
+        lowc = [i for i in items if ratio(rgb(i[1]), [255, 255, 255]) < 4.5]
+        hasbg = [i for i in items if re.findall(r'[\d.]+', i[2]) and float(re.findall(r'[\d.]+', i[2])[-1] if 'rgba' in i[2] else 1) > 0 and rgb(i[2]) == G800]
+        if lowc or hasbg or not items: bad[href] = (len(items), lowc[:3], hasbg[:3])
+    check(not bad, f'Udskrift: al tekst i top, kassehoveder og overskriftsbånd har kontrast ≥ 4,5:1 mod hvidt og ingen mørk baggrund ({bad})')
+    pg.emulate_media(media='screen'); go('#createPanel', 'renewal'); pg.emulate_media(media='print'); pg.wait_for_timeout(300)
+    pg.pdf(path='shots/stil_333_c_opret_print.pdf')
+    pg.screenshot(path='shots/stil_333_c_opret_print.png', full_page=True)
+    pg.emulate_media(media='screen')
 
     print('5) Kontrast og 375 px')
     go('#renewalPanel')
