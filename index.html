@@ -6649,10 +6649,12 @@ dialog.crm-hl-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-hl-dlg .row{displa
  document.addEventListener('keydown',e=>{if(e.key!=='Tab'||!cust||cust.page!=='home'||e.altKey||e.ctrlKey||e.metaKey)return;
   // #339 (review AFL-340-2): Vis/Skjul Dine opgaver står i toppen og følger lige efter Ugens postmand
   const g=grid('home'),fx=[$q('#crmHlPm'),$q('#crmHlTasks')].filter(x=>x&&x.offsetParent!==null);if(!g||!fx.length)return;const a=document.activeElement;
-  const nb=tabbable(notes(g)),gb=tabbable(g),i=fx.indexOf(a);let to=null;
-  if(i>=0)to=e.shiftKey?(i?fx[i-1]:nb[nb.length-1]):(fx[i+1]||gb[0]);
+  // review AFL-340-4: er alle flytbare kort skjult (tomt gitter), går Tab videre til den første Vis-knap under Skjulte kort
+  const hl=g.nextElementSibling&&g.nextElementSibling.classList.contains('crm-hl-hidden')?g.nextElementSibling:null;
+  const nb=tabbable(notes(g)),gb=tabbable(g),after=gb[0]||tabbable(hl)[0],i=fx.indexOf(a);let to=null;
+  if(i>=0)to=e.shiftKey?(i?fx[i-1]:nb[nb.length-1]):(fx[i+1]||after);
   else if(!e.shiftKey&&nb.length&&a===nb[nb.length-1])to=fx[0];
-  else if(e.shiftKey&&gb.length&&a===gb[0])to=fx[fx.length-1];
+  else if(e.shiftKey&&after&&a===after)to=fx[fx.length-1];
   if(to){e.preventDefault();to.focus()}},true);
 
  // ---------- tastatur på håndtaget ----------

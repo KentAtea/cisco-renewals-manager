@@ -261,6 +261,19 @@ with sync_playwright() as p:
         pg.reload(); pg.wait_for_timeout(2500)
         e = pg.evaluate("[!!document.querySelector('.crm-hl-empty')&&document.querySelector('.crm-hl-empty').offsetParent!==null,document.querySelector('#homeTasks').offsetParent!==null]")
         check(e == [want_empty, not want_empty], f"Gemt layout efter genindlæsning, Dine opgaver {'skjult' if want_empty else 'vist'}: tom tilstand {'vises' if want_empty else 'vises ikke'} ({e})")
+        if not want_empty:
+            # review AFL-340-4: tomt gitter under Tilpas siden – Tab fra de faste knapper når Vis under Skjulte kort, og et kort kan gendannes med tastaturet
+            pg.click('#homeCustomize'); pg.wait_for_timeout(500)
+            pg.focus('.crm-hl-msg [data-hl=done]'); kseq = []
+            for _ in range(3):
+                pg.keyboard.press('Tab'); kseq.append(pg.evaluate("document.activeElement.id||document.activeElement.dataset.hcShow&&('vis:'+document.activeElement.dataset.hcShow)||''"))
+            pg.keyboard.press('Shift+Tab'); kback = pg.evaluate("document.activeElement.id")
+            pg.keyboard.press('Tab'); first = pg.evaluate("document.activeElement.dataset.hcShow||''")
+            pg.keyboard.press('Enter'); pg.wait_for_timeout(400)
+            shown_now = pg.evaluate("k=>{const c=document.querySelector('#homeLayout>[data-hcard=\"'+k+'\"]');return !!c&&!c.hasAttribute('data-uhidden')&&c.offsetParent!==null}", first)
+            check(kseq[:2] == ['crmHlPm', 'crmHlTasks'] and kseq[2].startswith('vis:') and kback == 'crmHlTasks' and first and shown_now,
+                  f'Tomt gitter: Tab Færdig → Ugens postmand → Dine opgaver → første Vis, Skift+Tab tilbage, Enter gendanner kortet ({kseq}, {kback}, {first}, {shown_now})')
+            pg.click('[data-hl="cancel"]'); pg.wait_for_timeout(400)
     L.call('POST', '/api/me/layout', {'page': 'home', 'reset': True}); pg.reload(); pg.wait_for_timeout(2000)
 
     print('3) Mine tal: et kort med 0 viser et hvidt 0')
