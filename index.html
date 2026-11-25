@@ -2960,13 +2960,16 @@ function homeAccess(A,joke){const show=(n,on)=>{if(n)n.hidden=!on};const k=g=>do
  if(n)n.hidden=!none;
  const fc=el('homeFunCard');fc.hidden=!el('homeJoke').innerHTML.trim()&&(el('homeFun').hidden||!el('homeFun').innerHTML.trim())}
 
-window.homeLoad=async function(){
+// review AFL-337-4 (P2 1): kun det nyeste kald må ændre siden – et forsinket svar (også et fejlsvar) for et tidligere valg af
+// Mine tal / Teamets tal afvises, før det rører kortene (fx Cisco-prisstigning, dens kundeliste og eksportens grundlag)
+let HOME_SEQ=0;
+window.homeLoad=async function(){const mySeq=++HOME_SEQ;
  // v1.25.0: Testprofil (den eksisterende skifter) er den valgte profil; "Vis" vælger egne tal eller hele teamet
  const sel=el('homeMe'),profile=getMe();el('homeScope').value=homeScope();const me=homeOwner();homeTabs();homePlaceholders();
  if(window.crmHomeEa&&window.crmHomeEa()){el('homeKpis').closest('section')&&window.crmRenderEaHome();return}
  let focusQ='';try{focusQ=localStorage.getItem('crm_focus_q')||''}catch(e){}
- try{const r=await fetch('/api/home?'+new URLSearchParams({me,focus:focusQ}));const d=await r.json();if(!r.ok)throw Error(d.error||'Kunne ikke hente Min uge');data=d;
-  await new Promise(res=>{const t=()=>window.CRM_UI?res():setTimeout(t,30);t()});homeTabs();   // de fælles byggeklodser står længere nede på siden
+ try{const r=await fetch('/api/home?'+new URLSearchParams({me,focus:focusQ}));const d=await r.json();if(mySeq!==HOME_SEQ)return;if(!r.ok)throw Error(d.error||'Kunne ikke hente Min uge');data=d;
+  await new Promise(res=>{const t=()=>window.CRM_UI?res():setTimeout(t,30);t()});if(mySeq!==HOME_SEQ)return;homeTabs();   // de fælles byggeklodser står længere nede på siden
   {const names=(window.CRM_PROFILES&&window.CRM_PROFILES.length)?window.CRM_PROFILES:d.owners;
    sel.innerHTML='<option value="">(vælg testprofil)</option>'+names.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('');sel.value=names.includes(profile)?profile:''}
   const h=new Date().getHours(),greet=h<10?'God morgen':h<18?'God eftermiddag':'God aften';
@@ -2975,7 +2978,7 @@ window.homeLoad=async function(){
   const ff=d.fun||{};if(focusQ&&ff.focus&&ff.focus_ignored){try{if(ff.focus_default)localStorage.removeItem('crm_focus_q');else localStorage.setItem('crm_focus_q',ff.focus.join(','))}catch(e){}}
   const A=d.access||{renewal:true,subs:true,quotes:true,quotes_renewal:true};
   stale(d);kpis(d);if(A.renewal)homePeriod(d);else el('homePeriod').hidden=true;n222(d,A);noOwner(d);if(window.crmPrice)window.crmPrice(d,A);customers(d);quotes(d);if(A.renewal){chart(d);targets(d);funRender(d)}homeAccess(A,d.joke);
- }catch(e){el('homeTasks').hidden=false;{const n=el('homeNoAccess');if(n)n.hidden=true}el('homeKpis').removeAttribute('aria-busy');el('homeKpis').innerHTML='<div class="crm-state home-err" role="alert">Fejl: '+esc(e.message)+' <button type="button" class="secondary" id="homeRetry">Prøv igen</button></div>';el('homeRetry').onclick=()=>homeLoad()}};
+ }catch(e){if(mySeq!==HOME_SEQ)return;el('homeTasks').hidden=false;{const n=el('homeNoAccess');if(n)n.hidden=true}el('homeKpis').removeAttribute('aria-busy');el('homeKpis').innerHTML='<div class="crm-state home-err" role="alert">Fejl: '+esc(e.message)+' <button type="button" class="secondary" id="homeRetry">Prøv igen</button></div>';el('homeRetry').onclick=()=>homeLoad()}};
 
 el('homeMe').onchange=()=>{setMe(el('homeMe').value);if(window.crmRefreshMe)window.crmRefreshMe().then(()=>homeLoad());else homeLoad()};
 el('homeScope').onchange=()=>{try{localStorage.setItem('crm_home_scope',el('homeScope').value)}catch(e){}homeLoad()};   // skjult; fanerne Mine tal / Teamets tal styrer den
@@ -8857,7 +8860,7 @@ button.pr336-link,button.pr336-link:hover:not(:disabled){background:none;box-sha
   // review AFL-337-2 (Codex P2): et skift ugyldiggør et ventende svar for det gamle grundlag (SEQ), og den periode, der var ved at blive
   // hentet – en valgt periode eller "Brug standardperioden" – hentes igen for det nye grundlag. Kortet viser aldrig det ene grundlags
   // tal under det andets overskrift: mens perioden hentes, vises det nye grundlags tal (fra /api/home), og felterne står på perioden.
-  const ok=d&&(d.state==='ok'||d.state==='none'),pend=PR.pending;SEQ++;PR.pending=null;
+  const ok=d&&(d.state==='ok'||d.state==='none'),pend=PR.pending;SEQ++;PR.pending=null;idle();   // review AFL-337-4 (P2 2): et bortfaldet kald efterlader aldrig "Henter …"
   const keep=ok&&pend?{from:pend.from,to:pend.to}:ok&&PR.d&&PR.d.chosen?{from:PR.d.from,to:PR.d.to}:null;
   if(!d){PR.d=null;return}
   PR.d=d;render();
@@ -8874,7 +8877,8 @@ button.pr336-link,button.pr336-link:hover:not(:disabled){background:none;box-sha
    PR.d=d;render();perSet();
    if(ann){const live=$('homePriceLive');if(live)live.textContent='Viser udløb '+span(d.from,d.to)+': '+(d.state==='ok'?num(d.total)+(d.total===1?' kunde':' kunder'):'ingen kunder')+' med prisstigning.'}}
   catch(e){if(my===SEQ)perErrs({msg:'Perioden kunne ikke hentes: '+e.message+'.'})}
-  finally{if(my===SEQ){PR.pending=null;if(b){b.disabled=false;b.textContent='Vis periode'}const t2=$('homePriceTbl');if(t2)t2.removeAttribute('aria-busy')}}}
+  finally{if(my===SEQ){PR.pending=null;idle()}}}   // et ældre svar rører aldrig knappen under et nyere kald
+ function idle(){const b=$('prPerShow'),t=$('homePriceTbl');if(b){b.disabled=false;b.textContent='Vis periode'}if(t)t.removeAttribute('aria-busy')}
  async function showPeriod(){const per=pPeriod(($('prPerFrom')||{}).value,($('prPerTo')||{}).value);
   if(per.errs){perErrs(per.errs);const f=$(per.errs.from?'prPerFrom':'prPerTo');if(f)f.focus();return}
   perErrs({});await loadCard(per,true);const b=$('prPerShow'),g=$('homePricePer');if(b&&g&&(!document.activeElement||document.activeElement===document.body||g.contains(document.activeElement))&&!$('prPerFrom').classList.contains('pr336-bad')&&!$('prPerTo').classList.contains('pr336-bad'))b.focus()}

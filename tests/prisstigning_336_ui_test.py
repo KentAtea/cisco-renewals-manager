@@ -259,6 +259,39 @@ with sync_playwright() as p:
           and pg.is_hidden('#prPerDef'), f'"Brug standardperioden": skift til Teamets tal under hentningen giver teamets kunder i standardperioden ({len(names())}, {pg.inner_text("#homePriceSrc")})')
     pg.evaluate("window.location.reload()"); pg.wait_for_timeout(1500); go_home()
 
+    print('9c) Forsinket /api/home og bortfaldet periodekald (review AFL-337-4):')
+    # (1) Opdater på Teamets tal forsinkes 2 s (et svar og et fejlsvar); imens skiftes til Mine tal – det gamle svar må intet ændre
+    for fail in (False, True):
+        pg.click('#homeTabs [data-tab="team"]'); pg.wait_for_timeout(2500)
+        pg.evaluate("""fail=>{window.__homeSlow={fail};if(window.__homeSlowOn)return;window.__homeSlowOn=1;const f=window.fetch;window.fetch=async(...a)=>{const u=String(a[0]&&a[0].url||a[0]);
+          if(window.__homeSlow&&/\\/api\\/home\\?/.test(u)&&/[?&]me=(&|$)/.test(u)){const o=window.__homeSlow;window.__homeSlow=null;await new Promise(r=>setTimeout(r,2000));
+            if(o.fail)return new Response(JSON.stringify({error:'Testfejl'}),{status:500,headers:{'Content-Type':'application/json'}})}return f(...a)}}""", fail)
+        pg.click('#homeRefresh'); pg.wait_for_timeout(150); pg.click('#homeTabs [data-tab="me"]'); pg.wait_for_timeout(4500)
+        pg.click('#homePriceExp'); pg.wait_for_selector('#prExpDlg[open]', timeout=10000)
+        scope = pg.input_value('#prDlgExpScope'); pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+        tab = pg.get_attribute('#homeTabs [aria-selected="true"]', 'data-tab')
+        err = pg.evaluate("!!document.querySelector('#homeKpis .home-err')")
+        check(tab == 'me' and pg.inner_text('#homePriceSrc') == 'Dine kunder' and scope == 'mine' and not err and K('A') in names() and len(names()) < 5,
+              f"Forsinket {'fejlsvar' if fail else 'svar'} for Teamets tal efter skift til Mine tal: fane, kort, kundeliste og eksport bruger Mine tal ({tab}, {pg.inner_text('#homePriceSrc')}, {scope}, {names()}, fejl={err})")
+    # (2) kortet forsvinder, mens en periode hentes – "Vis periode" kan bruges igen, når kortet kommer tilbage
+    pg.evaluate("""(()=>{if(window.__slowKort)return;window.__slowKort=1;const f=window.fetch;window.fetch=async(...a)=>{const u=String(a[0]&&a[0].url||a[0]);
+      if(u.includes('/api/home/prisstigning-kort'))await new Promise(r=>setTimeout(r,1500));return f(...a)}})()""")
+    pg.click('#homeTabs [data-tab="team"]'); pg.wait_for_timeout(2500)
+    pg.fill('#prPerFrom', dk(D(15))); pg.fill('#prPerTo', dk(D(30))); pg.click('#prPerShow'); pg.wait_for_timeout(200)
+    busy = pg.evaluate("[document.getElementById('prPerShow').disabled,document.getElementById('prPerShow').textContent]")
+    pg.evaluate("window.crmPrice({today:'', me:''},{renewal:true})"); pg.wait_for_timeout(2500)   # /api/home uden kort, mens perioden hentes
+    pg.click('#homeRefresh'); pg.wait_for_timeout(2500)
+    ok2 = pg.evaluate("[document.getElementById('prPerShow').disabled,document.getElementById('prPerShow').textContent,document.getElementById('homePriceTbl')?document.getElementById('homePriceTbl').hasAttribute('aria-busy'):false]")
+    check(busy == [True, 'Henter …'] and ok2 == [False, 'Vis periode', False], f'Kortet væk under hentningen og tilbage: "Vis periode" kan bruges igen ({busy} → {ok2})')
+    # (3) et ældre svar låser ikke op under et nyere kald (begge periodekald forsinkes 1,5 s)
+    pg.fill('#prPerFrom', dk(D(15))); pg.fill('#prPerTo', dk(D(30))); pg.click('#prPerShow'); pg.wait_for_timeout(700)
+    pg.focus('#prPerTo'); pg.keyboard.press('Enter'); pg.wait_for_timeout(1100)   # nyt kald via Enter (knappen er deaktiveret): første svar er kommet (1,5 s), det andet venter endnu ~0,4 s
+    mid = pg.evaluate("[document.getElementById('prPerShow').disabled,document.getElementById('prPerShow').textContent]")
+    pg.wait_for_timeout(1500)
+    end = pg.evaluate("[document.getElementById('prPerShow').disabled,document.getElementById('prPerShow').textContent]")
+    check(mid == [True, 'Henter …'] and end == [False, 'Vis periode'], f'Et ældre svar låser ikke knappen op under et nyere kald ({mid} → {end})')
+    pg.evaluate("window.location.reload()"); pg.wait_for_timeout(1500); go_home()
+
     print('10) 375 px:')
     pg.set_viewport_size({'width': 375, 'height': 800}); pg.wait_for_timeout(400)
     sw = pg.evaluate('document.documentElement.scrollWidth')
