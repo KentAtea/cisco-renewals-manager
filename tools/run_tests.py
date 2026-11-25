@@ -104,6 +104,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('tommarkoer_252_test', [], ()),
     ('minor_search_308_test', [], ()),   # #308 (v1.59.2): minor-linjer ét sted ved søgning – sider/antal/nøgletal/filterpanel kun hovedlinjer, under hovedlinjen eller i gruppen, eksportkolonnen, intet skrives   # #252: "-", "--", "–", "N/A" = tomt felt i PMC-arket og QS-filen (også gemte værdier)
     ('qs_253_test', [], ()),   # #253 + #254: QS-grupper – ens gentagelser, Architecture-opdelinger (sum, delrækker), konflikter med feltforskelle
+    ('qs_alt_253_test', [], ()),   # #253 v1.63.0: tilbudsalternativer – én QS-linje pr. gruppe, alle rækker gemt som delrækker med alternativ og tilbudsfelter, intet vælges/summeres på tværs, konflikter som før, qs-groups-10, genimport, migration
     ('qs_arch_1552_test', [], ()),   # v1.55.2 (#253): samme Architecture flere gange og forskellig OTRR = opdeling (OTRR ikke summeret, på delrækkerne), rigtige dubletter = konflikt, qs-groups-5, genimport, migration
     ('level_link_257_test', [], ()),   # #257 del 1: PMC-/QS-kobling på instans + serviceniveau (+ slutdato); hidtidig regel, når det ikke er entydigt
     ('ny_kontrakt_257_test', [], ()),   # #257 del 1 PR B: Booket (Cisco) på ny kontrakt (kun entydigt), sikkert periodeskift, genskabelse, genimport af identisk fil, co-term
@@ -144,6 +145,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('link_report_ui_test', [], (S, F, B)),
     ('qs_ui_test', [], (S, F, B)),
     ('qs_214_ui_test', [], (S, F, B)),           # #214 (v1.46.0): QS-listen i brugerfladen – egen tom database
+    ('qs_alt_253_ui_test', [], (S, F, B)),       # #253 v1.63.0: tilbudsalternativer i QS-forhåndsvisningen (række, gruppekort, konfliktkort, 375 px) – egen tom database
     ('qs_253_ui_test', [], (S, F, B)),           # #253 + #254: gruppen "Samme enhed og slutdato i flere rækker" i QS-forhåndsvisningen – egen tom database
     ('deadline_move_ui_test', [], (S, F, B)),
     ('subs_search_ui_test', ['cisco'], (S, F, B)),
