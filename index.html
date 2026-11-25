@@ -8065,6 +8065,9 @@ button.qs253-toggle:focus-visible,.qs253 h4[tabindex]:focus-visible,.qs253 butto
 .qs253-empty{color:var(--color-grey-500);font-style:italic}
 .qs253-sub{display:block;font-size:12px;color:var(--color-grey-600)}
 .qs253-why-tag{margin:0 0 0 4px}
+.qs253-tbl tr.qs253-part td{color:var(--color-grey-600);font-size:13px}
+.qs253-tbl tr.qs253-part td:first-child{padding-left:20px}
+.qs253-tbl tbody th[scope=row]{font-weight:var(--font-weight-semibold);white-space:nowrap;position:static}
 .qs253-warn{background:var(--status-pending-bg);color:var(--status-pending-fg);border-radius:var(--radius-sm);padding:8px 12px;font-size:14px;margin:10px 0}
 .qs253-err{background:var(--status-lost-bg);color:var(--status-lost-fg);border-radius:var(--radius-sm);padding:8px 12px;font-size:14px;margin:6px 0}
 .qs253 button.qs253-more:disabled{color:var(--color-grey-500)}
@@ -8086,6 +8089,7 @@ const STEP=25,MAXROWS=20;
 const KINDS={
  same:{label:'Ens gentagelser',help:'Helt ens rækker. Tælles som én linje.',show:n=>'Vis eksempler ('+(n>STEP?STEP+' af '+N(n):N(n))+' grupper)',hide:'Skjul eksempler',noun:'grupper'},
  split:{label:'Architecture-opdelinger',help:'Kun Architecture, Quantity, [Adjusted Opportunity] og OTRR Adjusted Renewed er forskellige (samme Architecture må stå flere gange). Lægges sammen til én QS-linje pr. gruppe, hvor Quantity og [Adjusted Opportunity] er summen. OTRR Adjusted Renewed lægges ikke sammen og står kun på delrækkerne. Delrækkerne gemmes.',show:n=>'Vis eksempler ('+(n>STEP?STEP+' af '+N(n):N(n))+' grupper)',hide:'Skjul eksempler',noun:'grupper'},
+ offers:{label:'Tilbudsalternativer',help:'Flere tilbud på samme enhed: kun Tilbuds nr., Beskrivelse og Status er forskellige. Bliver til én QS-linje pr. gruppe. Alle rækker gemmes som tilbudsalternativer. Intet tilbud vælges, og antal og beløb lægges ikke sammen på tværs af tilbuddene.',show:n=>'Vis eksempler ('+(n>STEP?STEP+' af '+N(n):N(n))+' grupper)',hide:'Skjul eksempler',noun:'grupper'},
  conflict:{label:'Konflikter',help:'Andre felter er forskellige. Gruppen gemmes ikke og giver ingen serviceansvarlig eller KAM.',show:n=>'Vis konfliktgrupper ('+(n>STEP?STEP+' af '+N(n):N(n))+')',hide:'Skjul konfliktgrupper',noun:'konfliktgrupper'}};
 let S=null;   // {token, kinds:{same:{items,total,loading}, …}}
 function dec(x){let s=String(x);let sign='';if(s[0]==='-'||s[0]==='+'){sign=s[0]==='-'?'-':'';s=s.slice(1)}const p=s.split('.');return sign+p[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.')+(p[1]?','+p[1]:'')}
@@ -8101,17 +8105,64 @@ function cell(f,c){const v=c.v[f.key];if(!String(v||'').trim())return '<span cla
  if(f.num){const n=c.n[f.key];h=n==null?esc(v)+'<small class="qs253-sub">'+((c.big||[]).includes(f.key)?'for stort tal':'ikke et tal')+'</small>':esc(dec(n))}else h=esc(v);
  if(f.key==='architecture'&&c.twice)h+='<small class="qs253-sub">står '+c.twice+' gange</small>';return h}
 function body(c,all){return c.cells.slice(0,all?c.cells.length:MAXROWS).map(x=>'<tr><td>'+x.row+'</td>'+c.fields.map(f=>'<td'+(f.num?' class="num"':'')+'>'+cell(f,x)+'</td>').join('')+'</tr>').join('')}
-function card(c,kind,id){const t=title(c.rows),n=c.rows.length;
+function card(c,kind,id){if(kind==='offers')return offersCard(c,id);const t=title(c.rows),n=c.rows.length;
  let h='<div class="qs253-card" role="group" aria-labelledby="'+id+'" data-qs253-card="'+id+'"><div class="qs253-head"><h4 id="'+id+'" tabindex="-1">'+esc(t)+'</h4>'+
   (kind==='conflict'?'<span class="crm-status status--pending">Kræver afklaring</span>':'<span class="qs253-tag">Samles til 1 linje</span>')+'</div>'+
   '<div class="qs253-key">'+esc(keyline(c.key))+'</div>'+(c.customer?'<div class="qs253-key">Kunde i QS: '+esc(c.customer)+'</div>':'');
  if(c.why&&c.why.length)h+='<div class="qs253-why"><b>Hvorfor:</b>'+c.why.map(w=>'<div>'+esc(w)+'</div>').join('')+'</div>';
+ if(c.offer_note)h+='<div class="qs253-help" data-qs253-offernote>Tilbuds nr., Beskrivelse og Status må gerne være forskellige (tilbudsalternativer). Alle andre felter skal være ens.</div>';
  h+='<div class="qs253-scroll"><table class="qs253-tbl"><caption class="crm-sr">'+esc(t.replace(/ i filen$/,''))+': '+(kind==='split'?'delrækker og summen':'felter, der er forskellige')+'</caption><thead><tr><th scope="col">Række</th>'+
   c.fields.map(f=>'<th scope="col">'+esc(f.label)+(f.reason?' <span class="crm-status status--pending qs253-why-tag">Årsag</span>':'')+'</th>').join('')+'</tr></thead><tbody data-qs253-body>'+body(c,false)+'</tbody>';
  if(kind==='split'&&c.sum)h+='<tfoot><tr><th scope="row" colspan="2">QS-linjen · sum af '+n+' rækker</th>'+c.fields.filter(f=>f.key!=='architecture').map(f=>f.num?'<td class="num" aria-label="'+esc((c.sum[f.key]?dec(c.sum[f.key]):'tom')+', sum af '+n+' delrækker')+'">'+(c.sum[f.key]?esc(dec(c.sum[f.key])):'<span class="qs253-empty">(tom)</span>')+'</td>':f.key==='otrr_adjusted'?'<td><span class="qs253-empty">lægges ikke sammen</span></td>':'<td></td>').join('')+'</tr></tfoot>';
  h+='</table></div>';
  if(c.cells.length>MAXROWS)h+='<button type="button" class="qs253-all" data-qs253-all="'+id+'">Vis alle '+c.cells.length+' rækker</button>';
  if(kind==='split')h+='<p class="hint" style="margin:6px 0 0">Alle andre felter er ens i de '+n+' rækker. Delrækkerne gemmes uændret og kan ses i QS-listen.</p>';
+ return h+'</div>'}
+// #253 v1.63.0 (designspec 5): gruppekortet for tilbudsalternativer – én række pr. alternativ. Kun visning af serverens
+// svar (qs._offers_card); intet vælges, og intet lægges sammen her. Status (QS) vises som almindelig tekst – aldrig som mærke.
+const MAXALTS=20;
+function altNum(f,a){const v=a.v[f.key];if(!String(v||'').trim())return '<span class="qs253-empty">(tom)</span>';
+ const n=a.n[f.key];if(n==null)return esc(v)+'<small class="qs253-sub">ikke et tal</small>';
+ if(a.split)return '<b>'+esc(dec(n))+'</b><small class="qs253-sub" aria-hidden="true">sum af '+a.parts.length+'</small><span class="crm-sr">, sum af '+a.parts.length+' delrækker</span>';
+ return esc(dec(n))}
+function altCell(f,a){const v=a.v[f.key];
+ if(f.key==='architecture'&&a.split)return 'Opdelt på '+a.parts.length;
+ if(f.num)return altNum(f,a);
+ if(!String(v||'').trim())return '<span class="qs253-empty">'+(f.key==='description'?'(uden beskrivelse)':'(tom)')+'</span>';
+ return esc(v)}
+function partCell(f,p){if(f.offer)return '';const v=p.v[f.key];if(!String(v||'').trim())return '<span class="qs253-empty">(tom)</span>';
+ if(f.num){const n=p.n[f.key];return n==null?esc(v)+'<small class="qs253-sub">ikke et tal</small>':esc(dec(n))}return esc(v)}
+function altBody(c,all){return c.alts.slice(0,all?c.alts.length:MAXALTS).map(a=>{
+  let h='<tr data-qs253-alt="'+a.no+'"><th scope="row">Alternativ '+a.no+'</th><td>'+esc(rowsTxt(a.rows))+(a.same?'<small class="qs253-sub">helt ens – tælles én gang</small>':'')+'</td>'+
+   c.fields.map(f=>'<td'+(f.num?' class="num"':'')+'>'+altCell(f,a)+'</td>').join('')+'</tr>';
+  for(const p of a.parts)h+='<tr class="qs253-part"><td><span aria-hidden="true">delrække</span><span class="crm-sr">Delrække til alternativ '+a.no+', række '+p.row+'</span></td><td>'+p.row+'</td>'+
+   c.fields.map(f=>'<td'+(f.num?' class="num"':'')+'>'+partCell(f,p)+'</td>').join('')+'</tr>';
+  return h}).join('')}
+function altFoot(c){const n=c.alts.length,offer=c.fields.filter(f=>f.offer).length;
+ let h='<tfoot><tr><th scope="row" colspan="2">QS-linjen</th><td colspan="'+offer+'"><span class="qs253-empty" style="font-weight:normal">Tom på linjen – intet tilbud vælges</span></td>';
+ for(const f of c.fields){if(f.offer)continue;if(f.key==='architecture'){h+='<td></td>';continue}
+  const l=c.line[f.key]||{};
+  if(!l.same){h+='<td><span class="qs253-empty" style="font-weight:normal">Står kun på alternativerne</span></td>';continue}
+  const v=l.n!=null?dec(l.n):String(l.v||'');
+  h+=v?'<td class="num" aria-label="'+esc(v+', ens i alle '+n+' tilbudsalternativer')+'">'+esc(v)+'<small class="qs253-sub" style="font-weight:normal">ens i alle '+n+'</small></td>':'<td><span class="qs253-empty">(tom)</span></td>'}
+ return h+'</tr></tfoot>'}
+function offersCard(c,id){const t=title(c.rows),n=c.rows.length,na=c.alts.length;
+ let h='<div class="qs253-card" role="group" aria-labelledby="'+id+'" data-qs253-card="'+id+'" data-qs253-offers><div class="qs253-head"><h4 id="'+id+'" tabindex="-1">'+esc(t)+'</h4>'+
+  '<span class="qs253-tag">'+na+' tilbudsalternativer</span></div>'+
+  '<div class="qs253-key">'+esc(keyline(c.key))+'</div>'+(c.customer?'<div class="qs253-key">Kunde i QS: '+esc(c.customer)+'</div>':'')+
+  '<p class="qs253-help" style="margin:8px 0 0">Flere tilbud på samme enhed. Programmet vælger ikke et af dem.'+
+  (c.split?(c.split===na?' Hvert tilbud er delt på flere Architecture-rækker.':c.split===1?' Et af tilbuddene er delt på flere Architecture-rækker.':' '+c.split+' af tilbuddene er delt på flere Architecture-rækker.'):'')+'</p>';
+ h+='<div class="qs253-scroll"><table class="qs253-tbl"><caption class="crm-sr">'+esc(t.replace(/ i filen$/,''))+': tilbudsalternativer</caption><thead><tr><th scope="col">Alternativ</th><th scope="col">Rækker i filen</th>'+
+  c.fields.map(f=>'<th scope="col"'+(f.diff?' aria-label="'+esc(f.label+', forskellig')+'"':'')+'>'+esc(f.label)+(f.diff?' <span class="qs253-tag qs253-why-tag" aria-hidden="true">forskellig</span>':'')+'</th>').join('')+
+  '</tr></thead><tbody data-qs253-body>'+altBody(c,false)+'</tbody>'+altFoot(c)+'</table></div>';
+ if(na>MAXALTS)h+='<button type="button" class="qs253-all" data-qs253-alts="'+id+'">Vis alle '+na+' alternativer</button>';
+ const d=c.diff||[];
+ h+='<p class="hint" style="margin:6px 0 0">Forskelligt i gruppen: '+esc(d.length>1?d.slice(0,-1).join(', ')+' og '+d[d.length-1]:d.join(''))+'. Alle andre felter er ens i de '+n+' rækker. Hver række gemmes som et tilbudsalternativ og kan ses i QS-listen.</p>';
+ const x=c.cross||{};
+ // Review AFL-326-2 (P3): et tomt felt er ikke 0 – står kun det ene tal, nævnes det med feltnavnet
+ const xq=x.quantity!=null&&x.quantity!=='',xa=x.adj_opportunity!=null&&x.adj_opportunity!=='';
+ const xt=xq&&xa?'her ville det give '+esc(dec(x.quantity))+' og '+esc(dec(x.adj_opportunity)):xq?'her ville Quantity give '+esc(dec(x.quantity)):xa?'her ville [Adjusted Opportunity] give '+esc(dec(x.adj_opportunity)):'';
+ if(c.split&&xt)h+='<p class="hint" style="margin:4px 0 0" data-qs253-cross>Antal og beløb lægges kun sammen inden for hvert alternativ – aldrig på tværs ('+xt+').</p>';
  return h+'</div>'}
 function sameTable(items){return '<div class="qs253-scroll"><table class="qs253-tbl"><caption class="crm-sr">Ens gentagelser</caption><thead><tr><th scope="col">Rækker i filen</th><th scope="col">Instans</th><th scope="col">Slut</th><th scope="col">Kunde i QS</th><th scope="col">Bliver til</th></tr></thead><tbody>'+
  items.map(c=>'<tr><td>'+esc(rowsTxt(c.rows))+'</td><td>'+esc(c.key.instance||c.key.serial||'')+'</td><td>'+esc(dmy(c.key.end))+'</td><td>'+esc(c.customer||'')+'</td><td>1 QS-linje</td></tr>').join('')+'</tbody></table></div>'}
@@ -8124,21 +8175,21 @@ function region(kind){const k=S.kinds[kind];
   (k.items.length<k.total?'<button type="button" class="qs253-more" data-qs253-more="'+kind+'">Vis 25 grupper mere</button>':'')}
 function html(d){const c=d.counts||{},g=d.groups||{};
  S={token:d.token,kinds:{}};for(const k of Object.keys(KINDS))S.kinds[k]={items:((g[k]||{}).items||[]).slice(),total:(g[k]||{}).total||0,loading:false};
- const ng=(c.same_groups||0)+(c.split_groups||0)+(c.conflict_groups||0);
+ const ng=(c.same_groups||0)+(c.split_groups||0)+(c.offers_groups||0)+(c.conflict_groups||0);
  let h='<div class="qs253" id="qs253"><h4 class="qs253-h" id="qs253H">Samme enhed og slutdato i flere rækker</h4>';
  if(!ng)return h+'<p class="hint" data-qs253-none>Hver enhed og slutdato står kun én gang i filen.</p></div>';
  h+='<table class="qs253-sumtbl" aria-labelledby="qs253H"><thead><tr><th scope="col"><span class="crm-sr">Slags</span></th><th scope="col">Rækker</th><th scope="col">Grupper</th><th scope="col">Bliver til</th></tr></thead><tbody>';
  for(const k of Object.keys(KINDS)){const K=KINDS[k],r=c[k+'_rows']||0,gr=c[k+'_groups']||0,conf=k==='conflict';
-  const to=conf?(gr?'Gemmes ikke':'–'):N(gr)+' QS-linjer';
+  const to=conf||k==='offers'?(gr?(conf?'Gemmes ikke':N(gr)+' QS-linjer'):'–'):N(gr)+' QS-linjer';   // v1.63.0 (designspec 4.1): 0 tilbudsalternativer = "–"
   const help=conf&&!gr?'Ingen konflikter. Alle rækker kan gemmes.':K.help;
   h+='<tr data-qs-group="'+k+'"><th scope="row"><b>'+K.label+'</b>'+(conf&&gr?' <span class="crm-status status--pending">Kræver afklaring</span>':'')+'<div class="qs253-help">'+help+'</div>'+
-   '<div class="qs253-m">'+N(r)+' rækker · '+N(gr)+' grupper → '+(conf?(gr?'gemmes ikke':'–'):N(gr)+' QS-linjer')+'</div></th>'+
+   '<div class="qs253-m">'+N(r)+' rækker · '+N(gr)+' grupper → '+(conf?(gr?'gemmes ikke':'–'):k==='offers'&&!gr?'–':N(gr)+' QS-linjer')+'</div></th>'+
    '<td data-qs253-rows>'+N(r)+'</td><td data-qs253-groups>'+N(gr)+'</td><td class="qs253-to">'+to+'</td></tr>';
   if(gr)h+='<tr class="qs253-xrow"><td colspan="4" class="qs253-x"><button type="button" class="qs253-toggle" aria-expanded="false" aria-controls="qs253-'+k+'" data-qs253-toggle="'+k+'">▸ '+K.show(gr)+'</button><div class="qs253-region" id="qs253-'+k+'" hidden></div></td></tr>'}
  h+='</tbody></table>';
- const lines=(c.single_rows||0)+(c.same_groups||0)+(c.split_groups||0);
+ const lines=(c.single_rows||0)+(c.same_groups||0)+(c.split_groups||0)+(c.offers_groups||0);
  h+='<p class="hint" data-qs253-sum>En gruppe er rækker med samme enhed (instansnummer, ellers serienummer + produkt) og samme [D Item End Date]. Sådan bliver <b>'+N(c.rows)+' rækker</b> til <b>'+N(lines)+' QS-linjer</b>: '+
-  N(c.single_rows)+' enkeltstående rækker + '+N(c.same_groups)+' ens gentagelser + '+N(c.split_groups)+' samlede opdelinger.'+(c.conflict_rows?' De '+N(c.conflict_rows)+' rækker i konflikt gemmes ikke.':'')+'</p>';
+  N(c.single_rows)+' enkeltstående rækker + '+N(c.same_groups)+' ens gentagelser + '+N(c.split_groups)+' samlede opdelinger'+(c.offers_groups?' + '+N(c.offers_groups)+' linjer med tilbudsalternativer':'')+'.'+(c.conflict_rows?' De '+N(c.conflict_rows)+' rækker i konflikt gemmes ikke.':'')+'</p>';
  return h+'</div>'}
 function warn(d){const c=d.counts||{};if(!c.conflict_groups)return '';
  return '<div class="qs253-warn" role="status" data-qs253-warn><b>'+N(c.conflict_groups)+' '+(c.conflict_groups===1?'konfliktgruppe':'konfliktgrupper')+' ('+N(c.conflict_rows)+' rækker) gemmes ikke.</b> Resten af filen kan gemmes nu. Ret grupperne i QS-filen, og indlæs den igen – se "Vis konfliktgrupper".</div>'}
@@ -8163,7 +8214,9 @@ function bind(box){const root=box.querySelector('#qs253');if(!root)return;
   if(t.dataset.qs253More){more(t,t.dataset.qs253More);return}
   if(t.dataset.qs253Retry){const reg=t.closest('.qs253-region'),b=reg.querySelector('[data-qs253-more]');if(b)more(b,t.dataset.qs253Retry);return}
   if(t.dataset.qs253All){const id=t.dataset.qs253All,m=/^qsg-(\w+)-(\d+)$/.exec(id),c=S.kinds[m[1]].items[+m[2]],cd=root.querySelector('[data-qs253-card="'+id+'"]');
-   cd.querySelector('[data-qs253-body]').innerHTML=body(c,true);const h=document.getElementById(id);t.remove();if(h)h.focus()}})}
+   cd.querySelector('[data-qs253-body]').innerHTML=body(c,true);const h=document.getElementById(id);t.remove();if(h)h.focus();return}
+  if(t.dataset.qs253Alts){const id=t.dataset.qs253Alts,m=/^qsg-(\w+)-(\d+)$/.exec(id),c=S.kinds[m[1]].items[+m[2]],cd=root.querySelector('[data-qs253-card="'+id+'"]');
+   cd.querySelector('[data-qs253-body]').innerHTML=altBody(c,true);const h=document.getElementById(id);t.remove();if(h)h.focus()}})}
 // Ændret sum ved ny import (designspec 7): "Quantity: 0,92 → 1,00 (sum af 4 delrækker)"
 function chg(c){const f=v=>/^[+-]?\d+(\.\d+)?$/.test(String(v||''))?dec(v):String(v||'');return esc(c.field)+': '+esc(c.old?f(c.old):'(tom)')+' → '+esc(f(c.new))+' (sum af '+c.sum_of+' delrækker)'}
 window.qs253={html,warn,bind,chg};

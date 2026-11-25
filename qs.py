@@ -130,7 +130,9 @@ COUNT_KEYS = ('rows', 'new', 'changed', 'unchanged', 'matched', 'unmatched', 'am
               'selection_qs_optout', 'not_in_file',
               # #253/#254: rækker og grupper for de tre slags grupper (R2). duplicate_rows (= rækker i konflikt) og
               # duplicate_same (= de ekstra rækker i ens gentagelser) beregnes som før, men vises ikke længere.
-              'single_rows', 'same_rows', 'same_groups', 'split_rows', 'split_groups', 'conflict_rows', 'conflict_groups')
+              'single_rows', 'same_rows', 'same_groups', 'split_rows', 'split_groups', 'conflict_rows', 'conflict_groups',
+              # #253 tilbudsalternativer (v1.63.0, T1): rækker og grupper af den fjerde slags
+              'offers_rows', 'offers_groups')
 # #253 (R2.2, designspec 6.4): de ENESTE felter, der må være forskellige i en Architecture-opdeling. Listen står kun her.
 # Besvarer ejeren senere spørgsmålet om flere felter (fx Look-Up Customer Name), tilføjes de her – så flytter grupper
 # mellem "Architecture-opdeling" og "Konflikt", og intet andet ændres.
@@ -143,7 +145,14 @@ SPLIT_SUM = ('quantity', 'adj_opportunity')
 SPLIT_KEEP = ('architecture', 'otrr_adjusted')
 # Felterne pr. delrække (gemmes i qs_line_parts og vises i QS-listen).
 PART_FIELDS = ('row_number', 'architecture', 'quantity', 'adj_opportunity', 'otrr_adjusted', 'source_table')
-GROUP_KINDS = ('same', 'split', 'conflict')
+# #253 tilbudsalternativer (v1.63.0, ejerens beslutning B1 og B3 17-11-2026, T1–T8): de ENESTE felter, der må være forskellige
+# mellem tilbudsalternativer på samme enhed + [D Item End Date]. Listen står kun her. Felterne lægges IKKE i SPLIT_VARY:
+# alternativer lægges aldrig sammen, og intet alternativ vælges – linjen får tomme tilbudsfelter (T5).
+OFFER_VARY = ('offer', 'description', 'qs_status')
+# … og de ekstra felter pr. delrække i en gruppe med tilbudsalternativer (T6). alt_no = alternativets nummer (1, 2, … i filens
+# rækkefølge efter første række – ikke en prioritet). En delrække i en Architecture-opdeling uden alternativer har alt_no tom.
+OFFER_PART_FIELDS = ('alt_no',) + OFFER_VARY
+GROUP_KINDS = ('same', 'split', 'offers', 'conflict')
 GROUP_ROWS = 20   # rækker pr. gruppekort i svaret, før "Vis alle N rækker" (designspec 5.9) – svaret har altid alle rækker
 
 NS = pmc.NS
@@ -159,7 +168,7 @@ STALE_MSG = ('Data er ændret, siden forhåndsvisningen blev lavet (fx en ny CCW
 # forhåndsvisning, der er regnet med PRÆCIS de samme regler (grupper, sum, Excel-rest kun for talceller via `_xnum`).
 # En forhåndsvisning uden markøren eller med en anden markør (lavet af en ældre udgave af programmet) afvises – intet gemmes.
 # Tæl CALC op, hver gang en regel ændres, der kan give andre tal i forhåndsvisningen end ved Gem.
-CALC = 'qs-groups-9'   # #295 B1: hovedkontraktens felter (ny linjegruppering ved forskellig hovedkontrakt, første udfyldning tæller ikke som ændret); v1.59.3: SP_KoncernRelation/SP_Spærret genkendes og "Nej" = ikke spærret (andre kundetal); #295: forhåndsvisningens kundetal (debitorer, nye, forslag, linjer der skifter debitor) og de nye kolonner; #257: QS-match på instans + serviceniveau (+ slutdato) kan give andre tal; v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
+CALC = 'qs-groups-10'   # #253 v1.63.0: tilbudsalternativer (fjerde slags gruppe, T8); #295 B1: hovedkontraktens felter (ny linjegruppering ved forskellig hovedkontrakt, første udfyldning tæller ikke som ændret); v1.59.3: SP_KoncernRelation/SP_Spærret genkendes og "Nej" = ikke spærret (andre kundetal); #295: forhåndsvisningens kundetal (debitorer, nye, forslag, linjer der skifter debitor) og de nye kolonner; #257: QS-match på instans + serviceniveau (+ slutdato) kan give andre tal; v1.55.2: samme Architecture flere gange og forskellig OTRR = opdeling; #259: forhåndsvisningen tæller nye visningsnavne (Look-Up Customer Name); -4: alle filens rækker (AFL-277-6)
 OLD_CALC_MSG = ('Forhåndsvisningen er lavet med en ældre udgave af programmet og kan derfor give andre tal end dem, der blev vist. '
                 'Intet er gemt. Indlæs QS-filen igen for at få en ny forhåndsvisning.')
 
@@ -206,8 +215,13 @@ def _setup(c):
     c.execute('CREATE TABLE IF NOT EXISTS qs_line_parts (id INTEGER PRIMARY KEY, line_id INTEGER, import_id INTEGER, row_number INTEGER, '
               'architecture TEXT, quantity TEXT, adj_opportunity TEXT, source_table TEXT)')
     # v1.55.2: delrækkens OTRR Adjusted Renewed (lægges ikke sammen). Kun tilføjelse – ældre delrækker får en tom værdi.
-    if 'otrr_adjusted' not in {r[1] for r in c.execute('PRAGMA table_info(qs_line_parts)')}:
+    have = {r[1] for r in c.execute('PRAGMA table_info(qs_line_parts)')}
+    if 'otrr_adjusted' not in have:
         c.execute('ALTER TABLE qs_line_parts ADD COLUMN otrr_adjusted TEXT')
+    # #253 v1.63.0 (T6): alternativnummer og tilbudsfelterne pr. delrække. Kun tilføjelse – ældre delrækker får tomme værdier.
+    for f in OFFER_PART_FIELDS:
+        if f not in have:
+            c.execute(f'ALTER TABLE qs_line_parts ADD COLUMN {f} TEXT')
     c.execute('CREATE INDEX IF NOT EXISTS qs_line_parts_line ON qs_line_parts(line_id, import_id)')
     c.execute("CREATE TRIGGER IF NOT EXISTS qs_line_parts_no_delete BEFORE DELETE ON qs_line_parts BEGIN SELECT RAISE(ABORT,'QS-delrækker kan ikke slettes'); END")
     c.execute("CREATE TRIGGER IF NOT EXISTS qs_line_parts_no_update BEFORE UPDATE ON qs_line_parts BEGIN SELECT RAISE(ABORT,'QS-delrækker kan ikke ændres'); END")
@@ -653,7 +667,9 @@ def _num_ok(d):
     """Kan tallet lægges sammen eksakt? Højst NUM_DIGITS cifre før og efter kommaet (0 tæller altid med)."""
     if d is None or not d.is_finite():
         return False
-    return d.is_zero() or (d.adjusted() < NUM_DIGITS and _places(d) <= NUM_DIGITS)
+    # Review AFL-326-2 (P2): også et nul med mange decimaler (fx 0E-1000000) er uden for grænsen – ellers bliver det til en
+    # tekst med en million nuller, når det vises eller lægges sammen.
+    return _places(d) <= NUM_DIGITS and (d.is_zero() or d.adjusted() < NUM_DIGITS)
 
 
 def _places(d):
@@ -683,22 +699,11 @@ def _rows_txt(rows):
     return 'række ' + _and([str(r) for r in rows])
 
 
-def _judge(recs):
-    """(slags, forskellige felter, årsager [(tekst, felter)], felter med årsag) for en gruppe med flere rækker."""
-    diff = [f for f in FIELDS if f not in MAIN_FIELDS and len({_cmp_val(f, r[f]) for r in recs}) > 1]   # #295 B1
-    if not diff:
-        return 'same', diff, [], set()
-    why, marked = [], set()
-    other = [f for f in diff if f not in SPLIT_VARY]
-    if other:
-        names = [HEADERS[f] for f in other]
-        why.append((names[0] + ' er forskellig.' if len(names) == 1 else _and(names) + ' er forskellige.', other))
-        marked.update(other)
-        if 'source_table' in other and {str(r['source_table']).strip().upper() for r in recs} == {'PYRR', 'FYRR'}:
-            why.append(('PYRR og FYRR har samme slutdato.', ['source_table']))
-        return 'conflict', diff, why, marked
-    # Kun SPLIT_VARY er forskellige: en opdeling kræver, at hver række har en Architecture (samme Architecture må stå
-    # flere gange – v1.55.2) …
+def _split_why(recs):
+    """Årsager til, at rækkerne IKKE kan være en Architecture-opdeling (tom liste = de kan). Bruges for hele gruppen og –
+    ved tilbudsalternativer – for hvert alternativ for sig (T2/T7)."""
+    why = []
+    # En opdeling kræver, at hver række har en Architecture (samme Architecture må stå flere gange – v1.55.2) …
     empty = [r['row_number'] for r in recs if not str(r['architecture']).strip()]
     if empty:
         why.append((f'Architecture er tom i {_rows_txt(empty)}.', ['architecture']))
@@ -715,15 +720,109 @@ def _judge(recs):
         if big:
             why.append((f'{HEADERS[f]} er for stort eller har for mange decimaler i {_rows_txt(big)} (højst {NUM_DIGITS} cifre før '
                         f'og {NUM_DIGITS} efter kommaet). Rækkerne kan derfor ikke lægges sammen.', [f]))
+    return why
+
+
+def _alternatives(recs):
+    """#253 (T2): rækkerne fordelt på tilbudsalternativer – samme værdier i OFFER_VARY (tommarkører er allerede tomme, #252)
+    er samme alternativ. Rækkefølgen er filens (første række i hvert alternativ)."""
+    alts = collections.OrderedDict()
+    for r in recs:
+        alts.setdefault(tuple(_cmp_val(f, r[f]) for f in OFFER_VARY), []).append(r)
+    return list(alts.values())
+
+
+def _is_split(recs):
+    """Er rækkerne (samme alternativ) forskellige i et af SPLIT_VARY-felterne? Så er de en Architecture-opdeling."""
+    return len(recs) > 1 and any(len({_cmp_val(f, r[f]) for r in recs}) > 1 for f in SPLIT_VARY)
+
+
+def _judge(recs):
+    """(slags, forskellige felter, årsager [(tekst, felter)], felter med årsag) for en gruppe med flere rækker."""
+    diff = [f for f in FIELDS if f not in MAIN_FIELDS and len({_cmp_val(f, r[f]) for r in recs}) > 1]   # #295 B1
+    if not diff:
+        return 'same', diff, [], set()
+    why, marked = [], set()
+    # #253 v1.63.0 (designspec 6): tilbudsfelterne giver aldrig selv en konflikt og får aldrig "Årsag".
+    other = [f for f in diff if f not in SPLIT_VARY and f not in OFFER_VARY]
+    if other:
+        names = [HEADERS[f] for f in other]
+        why.append((names[0] + ' er forskellig.' if len(names) == 1 else _and(names) + ' er forskellige.', other))
+        marked.update(other)
+        if 'source_table' in other and {str(r['source_table']).strip().upper() for r in recs} == {'PYRR', 'FYRR'}:
+            why.append(('PYRR og FYRR har samme slutdato.', ['source_table']))
+        return 'conflict', diff, why, marked
+    if any(f in OFFER_VARY for f in diff):
+        # T1/T2/T7: tilbudsalternativer. Hvert alternativ følger de uændrede regler (ens gentagelse eller Architecture-
+        # opdeling); fejler ét alternativ opdelingsreglen, er hele gruppen en konflikt.
+        for alt in _alternatives(recs):
+            if _is_split(alt):
+                why += _split_why(alt)
+        kind = 'offers'
+    else:
+        # Kun SPLIT_VARY er forskellige: Architecture-opdeling (R2.2/R3, v1.55.2)
+        why = _split_why(recs)
+        kind = 'split'
     for _, fs in why:
         marked.update(fs)
-    return ('conflict' if why else 'split'), diff, why, marked
+    return ('conflict' if why else kind), diff, why, marked
+
+
+def _alt_value(alt, f):
+    """(tekst, tal eller None) for feltet f i ét tilbudsalternativ: summen ved en Architecture-opdeling (SPLIT_SUM), tom for
+    SPLIT_KEEP i en opdeling, ellers alternativets (første) række. Kan summen ikke regnes, giver det ValueError."""
+    if _is_split(alt):
+        if f in SPLIT_KEEP:
+            return '', None
+        if not any(str(r[f]).strip() for r in alt):
+            return '', None
+        t = _sum([r[f] for r in alt], [f in (r.get('_xnum') or ()) for r in alt])
+        return t, _num(t)
+    r = alt[0]
+    return str(r[f] or ''), (_rec_num(r, f) if f in SPLIT_SUM else None)
+
+
+def _alt_common(vals, f):
+    """(ens, værdi): er værdien den samme i alle alternativer, og hvilken tekst får QS-linjen så? Antal/beløb sammenlignes som
+    tal (1 = 1,0; en Excel-rest som 0.55000000000000004 = 0,55). Review AFL-326-2 (P1): værdien afhænger aldrig af alternativernes
+    rækkefølge – den er tallet med flest decimaler blandt de ens værdier (1 og 1,0 -> 1.0), ellers den fælles tekst."""
+    if f in SPLIT_SUM and vals and all(d is not None and d.is_finite() for _, d in vals):
+        if len({d for _, d in vals}) != 1:
+            return False, ''
+        if all(_num_ok(d) for _, d in vals):
+            return True, max((format(d, 'f') for _, d in vals), key=lambda t: (len(t.partition('.')[2]), t))
+        # Review AFL-326-4 (P2): et tal uden for grænsen (fx 1e30 = 10e29) sammenlignes stadig som tal, men udvides aldrig til
+        # decimaltekst – linjen får den korte, ens skrivemåde (1E+30), uanset rækkefølgen.
+        # Review AFL-326-6 (P1): skrivemåden regnes EKSAKT af tallets cifre (`_exact_short`) – aldrig med normalize(), som
+        # afrunder efter den aktive præcision og kan give et andet tal.
+        return True, _exact_short(vals[0][1])
+    texts = {t.strip() for t, _ in vals}
+    return (True, next(iter(texts))) if len(texts) == 1 else (False, '')
+
+
+def _exact_short(d):
+    """Den korteste eksakte skrivemåde for et endeligt decimaltal: nuller sidst i cifrene flyttes til eksponenten. Bygges af
+    tallets egne cifre (Decimal-tuplen) og str() – ingen decimalkontekst, så intet afrundes (1234567890123456789012345678901.0
+    -> 1234567890123456789012345678901, 10e-1000031 -> 1E-1000030, 0E-1000000 -> 0)."""
+    sign, digits, exp = d.as_tuple()
+    if not any(digits):
+        return '0'
+    digits = list(digits)
+    while digits[-1] == 0:
+        digits.pop()
+        exp += 1
+    return str(decimal.Decimal((sign, tuple(digits), exp)))
+
+
+def _alt_same(vals, f):
+    return _alt_common(vals, f)[0]
 
 
 def groups(records):
     """Alle rækker i filen fordelt på grupper (i filens rækkefølge). Hver gruppe: kind ('single', 'same', 'split',
-    'conflict'), recs (rækkerne), rec (den QS-linje, gruppen bliver til – None ved konflikt), parts (delrækker ved
-    opdeling), diff (forskellige felter), why (årsager) og marked (felter med årsag)."""
+    'offers', 'conflict'), recs (rækkerne), rec (den QS-linje, gruppen bliver til – None ved konflikt), parts (delrækker ved
+    opdeling og tilbudsalternativer), alts (alternativerne ved 'offers'), diff (forskellige felter), why (årsager) og
+    marked (felter med årsag)."""
     order = collections.OrderedDict()
     for rec in records:
         order.setdefault(uid_of(rec) or f"#row{rec['row_number']}", []).append(rec)
@@ -752,6 +851,28 @@ def groups(records):
                 continue
             g['rec'] = rec
             g['parts'] = [{f: r.get(f, '') for f in PART_FIELDS} for r in recs]
+        elif kind == 'offers':
+            # #253 v1.63.0 (T3–T6): én QS-linje med den hidtidige nøgle. Intet alternativ vælges (tomme tilbudsfelter), og antal/
+            # beløb lægges aldrig sammen på tværs: ens i alle alternativer -> værdien én gang, ellers tom (står på alternativerne).
+            alts = _alternatives(recs)
+            rec = dict(recs[0])
+            rec.pop('_xnum', None)
+            for f in OFFER_VARY:
+                rec[f] = ''
+            try:
+                vals = {f: [_alt_value(a, f) for a in alts] for f in SPLIT_VARY}
+            except (ValueError, ArithmeticError):
+                g.update(kind='conflict', why=[('Quantity og [Adjusted Opportunity] kan ikke lægges sammen eksakt.', list(SPLIT_SUM))],
+                         marked=set(SPLIT_SUM))
+                out.append(g)
+                continue
+            for f in SPLIT_VARY:
+                rec[f] = _alt_common(vals[f], f)[1]
+            g['rec'] = rec
+            g['alts'] = alts
+            g['alt_vals'] = vals
+            g['parts'] = [dict({f: r.get(f, '') for f in PART_FIELDS}, alt_no=str(no), **{f: r.get(f, '') for f in OFFER_VARY})
+                          for no, a in enumerate(alts, 1) for r in a]
         if g['rec'] is not None:
             # #295 B1: forskellig hovedkontrakt i gruppens rækker -> intet gættes (tom værdi på linjen, overskriver intet gemt)
             mdiff = [f for f in MAIN_FIELDS if len({_cmp_val(f, r.get(f, '')) for r in recs}) > 1]
@@ -774,8 +895,8 @@ def group_counts(gs):
                 k['duplicate_same'] += n - 1
             elif g['kind'] == 'conflict':
                 k['duplicate_rows'] += n
-    return {x: k.get(x, 0) for x in ('single_rows', 'same_rows', 'same_groups', 'split_rows', 'split_groups', 'conflict_rows',
-                                     'conflict_groups', 'duplicate_rows', 'duplicate_same')}
+    return {x: k.get(x, 0) for x in ('single_rows', 'same_rows', 'same_groups', 'split_rows', 'split_groups', 'offers_rows',
+                                     'offers_groups', 'conflict_rows', 'conflict_groups', 'duplicate_rows', 'duplicate_same')}
 
 
 def _colpos(columns):
@@ -794,10 +915,18 @@ def _card(g, colpos):
            'customer': r0['debitor_name'] or r0['lookup_customer'] or ''}
     if g['kind'] == 'same':
         return out
-    other = sorted([f for f in g['diff'] if f not in SPLIT_VARY], key=lambda f: colpos.get(f, 9999))
+    if g['kind'] == 'offers':
+        return _offers_card(g, colpos, out)
+    # #253 v1.63.0 (designspec 6): årsagsfelterne først, derefter tilbudsfelterne uden "Årsag"
+    other = (sorted([f for f in g['diff'] if f not in SPLIT_VARY and f not in OFFER_VARY], key=lambda f: colpos.get(f, 9999)) +
+             sorted([f for f in g['diff'] if f in OFFER_VARY], key=lambda f: colpos.get(f, 9999)))
     # v1.55.2: OTRR Adjusted Renewed vises i en opdeling kun, når den er udfyldt i en af rækkerne (den lægges ikke sammen)
     split_shown = [f for f in SPLIT_VARY if f not in SPLIT_KEEP or f == 'architecture' or any(str(r[f] or '').strip() for r in recs)]
     shown = split_shown if g['kind'] == 'split' else other + [f for f in SPLIT_VARY if f in g['diff'] or f in g['marked']]
+    if g['kind'] == 'conflict' and any(f in OFFER_VARY for f in g['diff']):
+        # Review AFL-326-2 (P2, designspec 6): felterne med "Årsag" først (også Architecture/Quantity ved T7), så tilbudsfelterne
+        shown = ([f for f in shown if f in g['marked']] + [f for f in shown if f in OFFER_VARY and f not in g['marked']] +
+                 [f for f in shown if f not in g['marked'] and f not in OFFER_VARY])
     twice = collections.Counter(str(r['architecture']).strip() for r in recs)
     out['fields'] = [{'key': f, 'label': HEADERS[f], 'reason': f in g['marked'], 'num': f in SPLIT_SUM} for f in shown]
     out['cells'] = []
@@ -815,8 +944,63 @@ def _card(g, colpos):
         out['cells'].append(cell)
     if g['kind'] == 'conflict':
         out['why'] = [t for t, _ in g['why']]
+        out['offer_note'] = any(f in OFFER_VARY for f in g['diff'])   # designspec 6: tilbudsfelterne må gerne være forskellige
     else:
         out['sum'] = {f: g['rec'][f] for f in SPLIT_SUM}
+    return out
+
+
+def _numtxt(d):
+    """Et tal til visning ('f'-format) – None, hvis det ikke kan læses eller er uden for grænsen (vises som i filen)."""
+    return format(d, 'f') if d is not None and _num_ok(d) else None
+
+
+def _offers_card(g, colpos, out):
+    """#253 v1.63.0 (designspec 5): gruppekortet for tilbudsalternativer – én række pr. alternativ (ikke pr. række i filen),
+    delrækkerne under et alternativ med Architecture-opdeling og fodrækken "QS-linjen". Kun data: værdierne er rå tekst fra
+    filen, tal også som 'f'-tekst (brugerfladen formaterer og sikrer mod HTML)."""
+    recs, alts, vals = g['recs'], g['alts'], g['alt_vals']
+    offer = sorted(OFFER_VARY, key=lambda f: colpos.get(f, 9999))
+    split_any = any(_is_split(a) for a in alts)
+    otrr = any(str(r['otrr_adjusted'] or '').strip() for r in recs)
+    nums = list(SPLIT_SUM) + (['otrr_adjusted'] if otrr else [])
+    same = {f: _alt_same(vals[f], f) for f in SPLIT_VARY}
+    out['fields'] = ([{'key': f, 'label': HEADERS[f], 'diff': f in g['diff'], 'offer': True} for f in offer] +
+                     ([{'key': 'architecture', 'label': HEADERS['architecture'], 'diff': not same['architecture']}] if split_any else []) +
+                     [{'key': f, 'label': HEADERS[f], 'diff': not same[f], 'num': f in SPLIT_SUM} for f in nums])
+    out['alts'] = []
+    for no, a in enumerate(alts, 1):
+        sp = _is_split(a)
+        x = {'no': no, 'rows': [r['row_number'] for r in a], 'same': len(a) > 1 and not sp, 'split': sp,
+             'v': {f: str(a[0][f] or '') for f in offer}, 'n': {}, 'parts': []}
+        for f in ['architecture'] + nums:
+            t, d = vals[f][no - 1]
+            x['v'][f] = t
+            if f in SPLIT_SUM and str(t).strip():
+                x['n'][f] = _numtxt(d)
+        if sp:
+            for r in a:
+                p = {'row': r['row_number'], 'v': {f: str(r[f] or '') for f in ['architecture'] + nums}, 'n': {}}
+                for f in SPLIT_SUM:
+                    if str(r[f]).strip():
+                        p['n'][f] = _numtxt(_rec_num(r, f))
+                x['parts'].append(p)
+        out['alts'].append(x)
+    out['split'] = sum(1 for a in alts if _is_split(a))
+    out['line'] = {f: {'same': same[f], 'v': g['rec'][f] if same[f] else '',
+                       'n': _numtxt(_num(g['rec'][f])) if same[f] and f in SPLIT_SUM and str(g['rec'][f]).strip() else None}
+                   for f in nums}
+    # designspec 5.6: hvad summen på tværs af alternativerne ville give (det, der IKKE sker) – kun når den kan regnes
+    cross = {}
+    for f in SPLIT_SUM:
+        try:
+            ds = [d for t, d in vals[f] if str(t).strip()]
+            # Review AFL-326-2 (P2): kun tal inden for grænsen formateres – ellers vises summen ikke (aldrig 400 nuller)
+            cross[f] = (_sum([format(d, 'f') for d in ds]) if all(d is not None and _num_ok(d) for d in ds) else None) if ds else ''
+        except (ValueError, ArithmeticError):
+            cross[f] = None
+    out['cross'] = cross
+    out['diff'] = [HEADERS[f] for f in sorted(g['diff'], key=lambda f: colpos.get(f, 9999))]
     return out
 
 
@@ -902,6 +1086,7 @@ def _plan(c, records, canon):
     gs = groups(records)
     keep = [g['rec'] for g in gs if g['rec'] is not None]
     parts = {id(g['rec']): g['parts'] for g in gs if g['parts']}
+    offers = {id(g['rec']) for g in gs if g['kind'] == 'offers'}   # #253 v1.63.0: linjer med tilbudsalternativer (ingen sum)
     items = _settle([(rec,) + classify(rec, idx) for rec in keep])
     plan, ex = [], collections.defaultdict(list)
     counts = collections.Counter({k: 0 for k in COUNT_KEYS})
@@ -917,6 +1102,10 @@ def _plan(c, records, canon):
             for f in FIELDS:
                 nv = rec[f]
                 if nv and nv != (old[f] or ''):
+                    # Review AFL-326-2 (P1): et tal, der er det samme som det gemte (1 = 1.0), er ingen ændring på en linje med
+                    # tilbudsalternativer – rækkefølgen eller skrivemåden i filen ændrer aldrig linjen
+                    if id(rec) in offers and f in SPLIT_SUM and _num(nv) is not None and _num(nv) == _num(old[f] or ''):
+                        continue
                     # #295 B1: første gang linjen får et hovedkontraktfelt (dens seneste import havde ikke kolonnen) er ingen ændring
                     if f in MAIN_FIELDS and not (old[f] or '') and old.get('last_import') not in had.get(f, ()):
                         fills.append((f, '', nv))
@@ -933,7 +1122,7 @@ def _plan(c, records, canon):
                 'end': rec['end_iso'], 'customer': rec['debitor_name'] or rec['lookup_customer'] or rec['site']}
         if len(ex[kind]) < EXAMPLES:
             ex[kind].append(dict(base, changes=[dict({'field': HEADERS[f], 'old': o, 'new': n},
-                                                     **({'sum_of': len(p['parts'])} if p['parts'] and f in SPLIT_SUM else {}))
+                                                     **({'sum_of': len(p['parts'])} if p['parts'] and f in SPLIT_SUM and id(rec) not in offers else {}))
                                                 for f, o, n in changes[:6]]))
         if st != 'matched' and len(ex[st]) < EXAMPLES:
             # designspec afsnit 9: forklaringen for anden fornyelsesperiode (kun tekst – tilstand og tal er uændrede)
@@ -1084,8 +1273,10 @@ def confirm(db, token, actor='', canon=None, _fail_after=None):
                 c.executemany('INSERT INTO qs_field_log(line_id,import_id,field,old,new,changed) VALUES(?,?,?,?,?,?)',
                               [(p['old_id'], iid, f, o, nv, now) for f, o, nv in writes])
             if p['parts']:   # #253 (R4): delrækkerne fra denne fil, uændret, koblet til den samlede linje
-                c.executemany(f'INSERT INTO qs_line_parts(line_id,import_id,{",".join(PART_FIELDS)}) VALUES(?,?,{",".join("?" * len(PART_FIELDS))})',
-                              [(lid, iid) + tuple(x.get(f, '') for f in PART_FIELDS) for x in p['parts']])
+                # v1.63.0 (T6): ved tilbudsalternativer også alternativnummer og tilbudsfelter (ellers tomme)
+                pf = PART_FIELDS + OFFER_PART_FIELDS
+                c.executemany(f'INSERT INTO qs_line_parts(line_id,import_id,{",".join(pf)}) VALUES(?,?,{",".join("?" * len(pf))})',
+                              [(lid, iid) + tuple(x.get(f, '') for f in pf) for x in p['parts']])
             n += 1
             if _fail_after is not None and n >= _fail_after:
                 raise RuntimeError('Testfejl midt i QS-importen')
@@ -1267,11 +1458,15 @@ def _list_build(c, db):
     cols = ['id', 'end_iso', 'last_import', 'first_import', 'instance', 'serial', 'product', 'selection', 'source_table',
             'service'] + list(DATE_FIELDS) + list(MAIN_DATES)   # #257: serviceniveauet indgår i matchet; #295 B1: datoer til visning
     # #253 (R4/R5): antal delrækker fra linjens SENESTE import (den, summen kommer fra). Ingen delrækker = 1 (almindelig linje).
-    try:
-        nparts = dict(mem.execute('SELECT p.line_id, COUNT(*) FROM src.qs_line_parts p JOIN src.qs_lines q ON q.id=p.line_id '
-                                  'AND p.import_id=q.last_import GROUP BY p.line_id'))
-    except sqlite3.OperationalError:   # database fra før #253 (tabellen oprettes ved næste opstart)
-        nparts = {}
+    # v1.63.0: delrækker med alternativnummer (tilbudsalternativer) er ikke en samlet opdeling og tæller ikke her.
+    nparts = {}
+    for alt in ("AND COALESCE(p.alt_no,'')=''", ''):   # database fra før kolonnen alt_no (skrivebeskyttet – `_setup` har ikke kørt)
+        try:
+            nparts = dict(mem.execute('SELECT p.line_id, COUNT(*) FROM src.qs_line_parts p JOIN src.qs_lines q ON q.id=p.line_id '
+                                      f'AND p.import_id=q.last_import WHERE 1=1 {alt} GROUP BY p.line_id'))
+            break
+        except sqlite3.OperationalError:   # database fra før #253 (tabellen oprettes ved næste opstart)
+            nparts = {}
     items = []
     for r in mem.execute(f'SELECT {",".join(cols)} FROM src.qs_lines ORDER BY id'):
         d = _clean(dict(zip(cols, r)))   # #252

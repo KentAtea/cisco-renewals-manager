@@ -113,7 +113,7 @@ og bedste række.
 
 - **Grupper i filen** (#253 + #254, regler R1–R7, ejerens beslutninger 05- og 06-11-2026): en gruppe er rækker
   med samme enhed (instansnummer, ellers serienummer + produkt) og samme [D Item End Date]. Datoer sammenlignes som
-  datoer (2027-01-31 = 31-01-2027). Gruppenøglen og den gemte linjes nøgle er uændrede. Tre slags (`qs.groups`):
+  datoer (2027-01-31 = 31-01-2027). Gruppenøglen og den gemte linjes nøgle er uændrede. Fire slags (`qs.groups`; den fjerde fra v1.63.0):
   - **Ens gentagelse:** alle felter ens → tælles som én QS-linje.
   - **Architecture-opdeling:** kun Architecture, Quantity, [Adjusted Opportunity] og OTRR Adjusted Renewed er forskellige
     (listen står ét sted: `qs.SPLIT_VARY`), hver række har en udfyldt Architecture – samme Architecture må stå flere gange
@@ -124,10 +124,21 @@ og bedste række.
     Teknisk grænse (`qs.NUM_DIGITS`, review AFL-268-2): et tal med flere end 30 cifre før eller efter kommaet (fx 1e400)
     lægges ikke sammen – gruppen bliver en konflikt med årsagen "… er for stort eller har for mange decimaler …", og resten
     af filen behandles som normalt.
-  - **Konflikt:** alt andet (fx forskellig TableName, ansvarlig, KAM, Servicetilstand, tilbudsnr., startdato,
-    [N Item End Date], fornyelsesstatus, Line Cancelled, Status eller debitornummer, tom Architecture, eller et
+  - **Tilbudsalternativer** (v1.63.0, ejerens beslutninger B1 og B3 17-11-2026, krav T1–T8): kun Tilbuds nr., Beskrivelse og
+    Status (listen står ét sted: `qs.OFFER_VARY`) – og eventuelt Architecture-felterne inden for et tilbud – er forskellige.
+    Rækker med samme Tilbuds nr., Beskrivelse og Status er ét alternativ (tomme felter er også et alternativ, B3; tommarkører
+    er tomme, #252). Hvert alternativ følger de uændrede regler for ens gentagelse og Architecture-opdeling; summen regnes kun
+    inden for alternativet. Gruppen bliver én QS-linje med den hidtidige nøgle: tilbudsfelterne er tomme på linjen (intet
+    vælges; en tom værdi overskriver intet gemt), og Quantity/[Adjusted Opportunity] står én gang, når de er ens i alle
+    alternativer – ellers kun på alternativerne. Antal og beløb lægges aldrig sammen på tværs. Alle rækker gemmes som delrækker
+    med alternativnummer og tilbudsfelter. Fejler ét alternativ opdelingsreglen (fx tom Architecture), er hele gruppen en
+    konflikt. Et ændret antal alternativer ved en ny import tæller ikke som "ændret" (afsnit 15.1). QS-tilbudsnr. giver som før
+    ingen status, "Tilbud sendt", booking eller bookinglås.
+  - **Konflikt:** alt andet (fx forskellig TableName, ansvarlig, KAM, Servicetilstand, startdato,
+    [N Item End Date], fornyelsesstatus, Line Cancelled eller debitornummer, tom Architecture, eller et
     antal/beløb, der ikke kan læses som tal eller er uden for grænsen). Gruppen gemmes ikke og giver ingen ansvarlig eller KAM. Forhåndsvisningen
-    viser rækkenumrene, nøglen, årsagen og kun de felter, der er forskellige.
+    viser rækkenumrene, nøglen, årsagen og kun de felter, der er forskellige. Er et tilbudsfelt også forskelligt, står det
+    efter årsagsfelterne uden "Årsag" (v1.63.0).
   - At Quantity summerer til 1, beviser intet og bruges ikke som kontrol (R3). PYRR og FYRR med hver sin slutdato er to
     grupper og to linjer – ingen sum på tværs (R6). Samme slutdato under PYRR og FYRR er en konflikt.
   - Mangler kolonnen Architecture i filen, kan rækker med samme enhed og slutdato ikke lægges sammen og står som konflikter.
@@ -184,7 +195,9 @@ Indtil da er PMC-arket det eneste, der kan gøre en linje Fravalgt.
   - `qs_field_log`: feltændringer mellem importer
   - `qs_stage`: midlertidig forhåndsvisning, slettes efter 2 timer
   - `qs_line_parts` (#253): delrækkerne i en Architecture-opdeling pr. import (filens rækkenummer, Architecture,
-    Quantity, [Adjusted Opportunity], OTRR Adjusted Renewed (fra v1.55.2, kolonnen tilføjes i `qs._setup`), TableName), koblet til den samlede linje. Summen regnes altid kun af delrækkerne
+    Quantity, [Adjusted Opportunity], OTRR Adjusted Renewed (fra v1.55.2, kolonnen tilføjes i `qs._setup`), TableName), koblet til den samlede linje.
+    Fra v1.63.0 også alle rækker i en gruppe med tilbudsalternativer med alternativnummer (`alt_no`), Tilbuds nr., Beskrivelse
+    og Status (`qs.OFFER_PART_FIELDS`, kolonnerne tilføjes i `qs._setup`; ældre delrækker får tomme værdier). Summen regnes altid kun af delrækkerne
     i den nyeste fil – aldrig oven i en tidligere import (R5). En ændret sum logges som en almindelig feltændring.
 - **Kan ikke slettes:** `qs_lines`, `qs_imports`, `qs_field_log` og `qs_line_parts` beskyttes af databasetriggere.
   `qs_field_log` og `qs_line_parts` kan heller ikke ændres.
@@ -194,7 +207,8 @@ Indtil da er PMC-arket det eneste, der kan gøre en linje Fravalgt.
   ændret ansvarlig, KAM og tilbudsnr., Servicetilstand-uenighed og gemte linjer, der ikke er i filen. Der vises
   eksempler med før og efter. Samme fil igen giver 0 nye og 0 ændrede.
   - **Samme enhed og slutdato i flere rækker** (#253 + #254): rækker og grupper for ens gentagelser,
-    Architecture-opdelinger og konflikter, regnestykket (rækker i filen → QS-linjer) og gruppekort med 25 grupper ad
+    Architecture-opdelinger, tilbudsalternativer (v1.63.0: gruppekort med én række pr. alternativ og fodrækken "QS-linjen")
+    og konflikter, regnestykket (rækker i filen → QS-linjer) og gruppekort med 25 grupper ad
     gangen. "Vis 25 grupper mere" (`/api/qs/groups`, kun administrator) læser den gemte forhåndsvisning og skriver intet.
     Tallene i forhåndsvisningen = det, der gemmes (samme funktion). En forhåndsvisning lavet af en ældre udgave af
     programmet (uden den rigtige beregningsmarkør `qs.CALC`) afvises ved Gem og "Vis flere" – indlæs filen igen.
