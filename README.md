@@ -78,6 +78,27 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.64.0 – Ny stil: mørk top, kasser med farvet hoved og menuikoner (#333, 25-11-2026)
+**Kun udseende.** Ejerens beslutning 24-11-2026 på #333 (Min uge C, kassehoved 1+3, menu B); hovedbeskrivelsen på #333 er
+specifikationen. Version v1.64.0 er fastlagt af Project Manager efter ejerens uddelegering. Ingen tal, data, rettigheder,
+felter, knapper eller handlinger er ændret. Login, kundeportalen og "Vis som kunde" er uændrede.
+
+- **Menuen (menu B):** hvert menupunkt har en lille farvet firkant med en tegning (fx hus for Min uge, liste for
+  Fornyelsesoverblik, upload for Opret tilbud). Tallene 1–2–3 ved tilbudspunkterne er væk.
+- **Fælles udseende:** mørkere grå baggrund. Alle kasser er hvide med tynd kant, let skygge og runde hjørner. Kasser med et hoved
+  har mørkt hoved, hvid titel, et farvet ikon og en farvestreg (orange, blå, teal, grøn, gul eller rød efter indhold).
+- **Mørk top på alle sider:** titel, undertitel, faner og opgavekort står i en mørk top. De fire kort for periodens status står
+  under toppen med farvet top og en fremdriftsbjælke – med de samme tal som før.
+- **Min uge og EA – Min side:** toppen får sæsontemaets farve (ved jul blå 700) med hilsen, nedtælling og "Skjul pynt for mig" til
+  venstre og tegningen øverst til højre. Uden tema – eller når man har skjult pynten – er toppen grå. Fanerne, knapperne og Ugens
+  postmand står på én linje. Sne på opgavekortene og nissen ved opgavekort 2.
+- **Fornyelsesoverblik:** Dine opgaver i toppen, filtrene i en teal kasse til venstre og listen i en blå kasse til højre.
+- **Subscriptions:** filtrene i fuld bredde (teal) og aftalerne i en blå kasse. En udfoldet aftale har stadig den grønne kant.
+- **Opret tilbud:** trinvisning 1–2–3 i toppen (også på Servicelinjer og Gemte tilbud), TESTVERSION-advarslen og fire kasser:
+  1 · Importér (teal), 2 · Tilbudsoplysninger (teal), Valuta og kurs (orange) og 3 · Opret tilbud (grøn). Felterne er de samme –
+  kurs og valuta står nu i deres egen kasse (ejerens beslutning 25-11-2026).
+- Tastaturet følger den synlige rækkefølge, og fokusringen er hvid på mørk bund. Ved udskrift vises ingen mørke flader.
+
 # v1.62.3 – "Se alle" og internt Excel-udtræk for Cisco-prisstigningen (#331, 24-11-2026)
 **Udvidelse af kortet fra v1.62.2.** Ejerens beslutninger 24-11-2026 på #331 (ejerbeslutning 1–3 og fortolkning a–h). Version v1.62.3
 er godkendt af ejeren 24-11-2026.
