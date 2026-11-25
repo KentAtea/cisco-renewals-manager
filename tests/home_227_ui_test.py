@@ -157,7 +157,7 @@ with sync_playwright() as p:
     cards = pg.eval_on_selector_all('#homeLayout>[data-hcard]', 'x=>x.filter(e=>e.offsetParent!==null).map(e=>e.dataset.hcard)')
     check('friday' not in cards and pg.locator(card).count() == 1 and not pg.is_visible(card), f'Kortet findes, men vises ikke ({cards})')
     check(pg.locator(card + ' > .crm-hc-new').count() == 0 and not pg.is_visible('.crm-hl-notes [data-role=notice]'), 'Intet "Nyt"-mærke og ingen besked øverst')
-    check(cards == ['tasks', 'period', 'progress', 'noowner', 'missing', 'topcust',   # #244: Uden serviceansvarlig
+    check(cards == ['period', 'progress', 'noowner', 'missing', 'topcust',   # #244: Uden serviceansvarlig (#339: Dine opgaver står fast i toppen)
                     'pricerise',   # #329: Cisco-prisstigning
                     'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun'], 'De øvrige kort står som før (krav 24)')
     pg.click('#homeCustomize'); pg.wait_for_timeout(300)

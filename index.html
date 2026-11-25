@@ -6609,7 +6609,8 @@ dialog.crm-hl-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-hl-dlg .row{displa
   const b=btn();if(b)b.focus();return true}
  // flyt i rækkefølgen af de synlige kort (skjulte kort beholder deres plads bag de synlige)
  function cur(){const pg=cust.page,L=cache[pg],g=grid(pg),m=cardsOf(g);return {pg,L,g,m,v:visible(pg,L,m)}}
- function setVis(v){const d=cust.draft;d.order=[...v,...d.order.filter(k=>!v.includes(k))]}
+ // #339: Dine opgaver (fast i toppen) bliver forrest i den gemte rækkefølge – det flytter sig ikke med de andre kort
+ function setVis(v){const d=cust.draft,fx=d.order.filter(k=>k==='tasks'&&!v.includes(k));d.order=[...fx,...v,...d.order.filter(k=>!v.includes(k)&&!fx.includes(k))]}
  function focusIn(k,sel){const c=$q(`[data-hcard="${k}"]`,grid(cust.page));const f=c&&$q(sel,c);if(f)f.focus()}
  function move(k,delta){const {pg,L,v}=cur();const i=v.indexOf(k),j=i+delta;if(i<0||j<0||j>=v.length)return -1;v.splice(i,1);v.splice(j,0,k);setVis(v);draw(pg,L);return j}
  function hide(k){const {pg,L,v}=cur();const i=v.indexOf(k);cust.draft.hidden.add(k);draw(pg,L);say(label(L,k)+' er skjult.');
@@ -9120,7 +9121,8 @@ body{background:var(--color-grey-50)}
 #homeKpis .crm-card:has(.status--risk){--crm-tone:var(--color-orange-500);--crm-tone-soft:var(--color-orange-200)}
 #homeKpis .crm-card:has(.status--neutral){--crm-tone:var(--color-grey-400);--crm-tone-soft:var(--color-grey-100)}
 #homeKpis .crm-card:has(.status--info){--crm-tone:var(--color-blue-400);--crm-tone-soft:var(--color-blue-200)}
-#crmHomeTop #homeKpis .crm-card,#crmHomeTop #homeKpis .crm-card[aria-pressed="true"]{border:1px solid color-mix(in srgb,var(--color-white) 24%,transparent);border-left:4px solid var(--crm-tone,var(--color-grey-400))}
+/* opgavekort i en mørk top (også Fornyelsesoverblikket): lys kant på 1 px og 4 px venstrestreg i mærkets farve */
+.crm-top .crm-card,.crm-top .crm-card[aria-pressed="true"],#crmHomeTop #homeKpis .crm-card{border:1px solid color-mix(in srgb,var(--color-white) 24%,transparent);border-left:4px solid var(--crm-tone,var(--color-grey-400))}
 #crmHomeTop #homeKpis .crm-card .crm-card-n,#crmHomeTop #homeKpis .crm-card.k-zero .crm-card-n,#crmHomeTop #homeKpis .crm-card .crm-card-t{color:var(--color-white)}
 #crmHomeTop #homeKpis .crm-card .crm-card-h,#crmHomeTop #homeKpiNote,#crmHomeTop .home-chips-lbl{color:var(--color-grey-200)}
 #crmHomeTop #homeChips .crm-chip{background:color-mix(in srgb,var(--color-white) 8%,transparent);border:1px solid color-mix(in srgb,var(--color-white) 24%,transparent);color:var(--color-white)}
@@ -9156,8 +9158,8 @@ body{background:var(--color-grey-50)}
 #homePanel .s339-head :focus-visible{outline:2.5px solid var(--color-white)!important;outline-offset:2px}
 #homePanel.crm-customizing .crm-hl>.crm-hcard .s339-head{margin:0 -16px 14px;border-radius:0}
 /* Konkurrence: overskriften står øverst i kassen, dagens joke under den */
-#homeFunCard.s339-box{display:flex;flex-direction:column}
-#homeFunCard.s339-box>#homeFun{display:contents}
+#homePanel:not(.crm-customizing) #homeFunCard.s339-box{display:flex;flex-direction:column}
+#homePanel:not(.crm-customizing) #homeFunCard.s339-box>#homeFun{display:contents}   /* under Tilpas siden foldes kassen sammen som de andre */
 #homeFunCard.s339-box>#homeFun[hidden]{display:none}
 #homeFunCard.s339-box>#homeJoke{order:1}
 #homeFunCard.s339-box>#homeFun>*{order:2}

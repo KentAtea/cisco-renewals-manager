@@ -28,6 +28,9 @@ HOME = ['tasks', 'period', 'progress', 'noowner', 'missing', 'topcust',   # #244
         'pricerise',   # #329: Cisco-prisstigning
         'act_r', 'act_s', 'quotes', 'forecast', 'targets', 'fun']
 NH = len(HOME)
+# #339 (ejerens beslutning 25-11-2026): Dine opgaver står fast i den mørke top – kan skjules/vises, ikke flyttes. Kortene i gitteret:
+GRID = [k for k in HOME if k != 'tasks']
+NG = len(GRID)
 # #227: kortet Snart fredag er skjult som standard og testes i tests/home_227_ui_test.py. Her testes mekanikken med de øvrige kort
 # som før: kortet tælles ikke med i rækkefølger, synlige kort og bjælker, men står altid i Skjulte kort.
 X227 = ('friday', 'ea_friday')
@@ -67,7 +70,7 @@ with sync_playwright() as p:
 
     print('1) Min uge og knappen Tilpas siden:')
     ctxA, pg = browser(ADMIN)
-    check(order(pg) == HOME, f'Kortene står i standardrækkefølgen ({order(pg)})')
+    check(order(pg) == GRID and pg.evaluate("!!document.querySelector('#crmHomeTop>#homeTasks')"), f'Kortene står i standardrækkefølgen – Dine opgaver i toppen (#339) ({order(pg)})')
     check(pg.is_visible('#homeCustomize') and pg.inner_text('#homeCustomize').strip() == 'Tilpas siden'
           and pg.evaluate("document.getElementById('homeCustomize').nextElementSibling.id") == 'homeRefresh', 'Tilpas siden står i sidehovedet før Opdater')
     check('Vis konkurrence og dagens joke' not in pg.inner_text('#homePanel') and pg.locator('#homeFun [data-fun]').count() == 0,
@@ -81,20 +84,21 @@ with sync_playwright() as p:
     msg = pg.inner_text('.crm-hl-msg')
     check('Du tilpasser din side.' in msg and 'Gendan standard' in msg and 'Annullér' in msg and 'Færdig' in msg, 'Beskeden øverst med Gendan standard · Annullér · Færdig')
     check(focused(pg)[1] and pg.evaluate("document.activeElement.classList.contains('crm-hl-msg')"), 'Fokus går til beskeden')
-    check(pg.locator('#homeLayout>[data-hcard]:not([data-hcard=friday])>.crm-hc-bar').count() == NH, f'Hvert kort har en bjælke ({NH})')
+    check(pg.locator('#homeLayout>[data-hcard]:not([data-hcard=friday])>.crm-hc-bar').count() == NG and pg.locator('#homeTasks>.crm-hc-bar').count() == 0, f'Hvert kort i gitteret har en bjælke ({NG}) – Dine opgaver har ingen (#339)')
     check(pg.evaluate("[...document.querySelectorAll('#homeLayout>[data-hcard]>:not(.crm-hc-bar):not(.crm-hc-new)')].every(e=>e.inert)"), 'Indholdet kan ikke klikkes eller fokuseres (inert)')
-    check(pg.get_attribute(bar('tasks', '[data-hc=up]'), 'aria-disabled') == 'true' and pg.get_attribute(bar('fun', '[data-hc=down]'), 'aria-disabled') == 'true'
-          and pg.get_attribute(bar('tasks', '[data-hc=down]'), 'aria-disabled') == 'false', 'Første ↑ og sidste ↓ er grå (aria-disabled)')
+    check(pg.get_attribute(bar('period', '[data-hc=up]'), 'aria-disabled') == 'true' and pg.get_attribute(bar('fun', '[data-hc=down]'), 'aria-disabled') == 'true'
+          and pg.get_attribute(bar('period', '[data-hc=down]'), 'aria-disabled') == 'false', 'Første ↑ og sidste ↓ er grå (aria-disabled)')
     check(pg.get_attribute(bar('act_r', '.crm-hc-handle'), 'aria-label') == 'Flyt Kunder at tage fat i · Fornyelser'
           and pg.get_attribute(bar('act_r', '[data-hc=hide]'), 'aria-label') == 'Skjul Kunder at tage fat i · Fornyelser', 'Knapperne har navne (Flyt … / Skjul …)')
     check('Skjulte kort (1)' in pg.inner_text('.crm-hl-hidden') and 'Snart fredag' in pg.inner_text('.crm-hl-hidden'), 'Skjulte kort (1): kun "Snart fredag" (#227, skjult som standard)')
     check(pg.is_visible('#crmHlPm') and pg.inner_text('#crmHlPm') == 'Skjul Ugens postmand', 'Ugens postmand har sin egen Skjul-knap i sidehovedet')
+    check(pg.is_visible('#crmHlTasks') and pg.inner_text('#crmHlTasks') == 'Skjul Dine opgaver', 'Dine opgaver har sin egen Skjul-knap i toppen (#339)')
     # Review AFL-197-2 (P3): Tab-rækkefølge = beskedens knapper → Ugens postmand → kortenes knapper (specens afsnit 10)
     seq = []
     pg.focus('.crm-hl-msg [data-hl=reset]')
     for _ in range(5):
         pg.keyboard.press('Tab'); seq.append(focused(pg))
-    check(seq[:5] == [['', 'cancel'], ['', 'done'], ['', 'crmHlPm'], ['tasks', 'drag'], ['tasks', 'up']] or seq[:5] == [['', 'cancel'], ['', 'done'], ['', 'crmHlPm'], ['tasks', 'drag'], ['tasks', 'down']],
+    check(seq[:5] == [['', 'cancel'], ['', 'done'], ['', 'crmHlPm'], ['period', 'drag'], ['period', 'up']] or seq[:5] == [['', 'cancel'], ['', 'done'], ['', 'crmHlPm'], ['period', 'drag'], ['period', 'down']],
           f'Tab: Gendan standard → Annullér → Færdig → Ugens postmand → første korts håndtag ({seq})')
     back = []
     for _ in range(3):
@@ -104,16 +108,16 @@ with sync_playwright() as p:
     check(focused(pg)[1] != 'crmHlPm', f'Ugens postmand springes over i sidehovedets rækkefølge ({focused(pg)})')
 
     print('3) Flyt med pile og tastatur:')
-    pg.click(bar('tasks', '[data-hc=down]')); pg.wait_for_timeout(200)
-    check(order(pg)[:2] == ['period', 'tasks'] and focused(pg) == ['tasks', 'down'] and said(pg) == f'Flyttet til plads 2 af {NH}.',
+    pg.click(bar('period', '[data-hc=down]')); pg.wait_for_timeout(200)
+    check(order(pg)[:2] == ['progress', 'period'] and focused(pg) == ['period', 'down'] and said(pg) == f'Flyttet til plads 2 af {NG}.',
           f'↓ flytter én plads; fokus bliver på samme knap; oplæsning ({order(pg)[:2]}, {focused(pg)}, "{said(pg)}")')
     pg.focus(bar('fun', '.crm-hc-handle')); pg.keyboard.press('Space'); pg.wait_for_timeout(150)
-    check(said(pg) == f'Konkurrence og dagens joke er taget op. Plads {NH} af {NH}.' and pg.get_attribute(bar('fun', '.crm-hc-handle'), 'aria-pressed') == 'true',
+    check(said(pg) == f'Konkurrence og dagens joke er taget op. Plads {NG} af {NG}.' and pg.get_attribute(bar('fun', '.crm-hc-handle'), 'aria-pressed') == 'true',
           f'Mellemrum på håndtaget tager kortet op ("{said(pg)}")')
     pg.keyboard.press('ArrowUp'); pg.keyboard.press('ArrowUp'); pg.wait_for_timeout(150)
-    check(said(pg) == f'Flyttet til plads {NH - 2} af {NH}.' and focused(pg) == ['fun', 'drag'], f'Pil op flytter; fokus bliver på håndtaget ("{said(pg)}")')
+    check(said(pg) == f'Flyttet til plads {NG - 2} af {NG}.' and focused(pg) == ['fun', 'drag'], f'Pil op flytter; fokus bliver på håndtaget ("{said(pg)}")')
     pg.keyboard.press('Space'); pg.wait_for_timeout(150)
-    check(said(pg) == f'Lagt på plads {NH - 2} af {NH}.' and order(pg)[NH - 3] == 'fun', f'Mellemrum slipper ("{said(pg)}")')
+    check(said(pg) == f'Lagt på plads {NG - 2} af {NG}.' and order(pg)[NG - 3] == 'fun', f'Mellemrum slipper ("{said(pg)}")')
     pg.focus(bar('quotes', '.crm-hc-handle')); before = order(pg)
     pg.keyboard.press('Enter'); pg.keyboard.press('ArrowDown'); pg.keyboard.press('ArrowRight'); pg.wait_for_timeout(100)
     moved = order(pg); pg.keyboard.press('Escape'); pg.wait_for_timeout(150)
@@ -126,7 +130,7 @@ with sync_playwright() as p:
     for _ in range(3):
         hh = pg.evaluate('document.documentElement.scrollHeight') + 200
         pg.set_viewport_size({'width': 1400, 'height': min(max(hh, 2600), 8000)}); pg.evaluate('window.scrollTo(0,0)'); pg.wait_for_timeout(300)
-    hb = pg.locator(bar('targets', '.crm-hc-handle')).bounding_box(); tb = pg.locator('[data-hcard="period"]').bounding_box()
+    hb = pg.locator(bar('targets', '.crm-hc-handle')).bounding_box(); tb = pg.locator(f'[data-hcard="{order(pg)[0]}"]').bounding_box()   # det øverste kort lige nu
     vh = pg.evaluate('innerHeight')
     check(hb['y'] + hb['height'] <= vh, f'Håndtaget ligger i vinduet (y {hb["y"]:.0f}, vindue {vh} px)')
     pg.mouse.move(hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2); pg.mouse.down()
@@ -135,7 +139,7 @@ with sync_playwright() as p:
     check(drop.count() == 1 and drop.inner_text().startswith('Slip her · plads') and pg.locator('[data-hcard="targets"].crm-hc-lifted').count() == 1,
           f'Kortet løftes, og slip-pladsen vises ("{drop.inner_text() if drop.count() else ""}")')
     pg.mouse.up(); pg.wait_for_timeout(200)
-    check(order(pg)[0] == 'targets' and pg.locator('.crm-hc-drop').count() == 0 and said(pg) == f'Lagt på plads 1 af {NH}.', f'Slip: kortet står øverst ({order(pg)[:3]}, "{said(pg)}")')
+    check(order(pg)[0] == 'targets' and pg.locator('.crm-hc-drop').count() == 0 and said(pg) == f'Lagt på plads 1 af {NG}.', f'Slip: kortet står øverst ({order(pg)[:3]}, "{said(pg)}")')
     hb = pg.locator(bar('targets', '.crm-hc-handle')).bounding_box(); cur = order(pg)
     pg.mouse.move(hb['x'] + 5, hb['y'] + 5); pg.mouse.down(); pg.mouse.move(hb['x'] + 60, hb['y'] + 400, steps=8); pg.keyboard.press('Escape'); pg.mouse.up(); pg.wait_for_timeout(200)
     check(order(pg) == cur and pg.locator('.crm-hc-drop').count() == 0, 'Escape under træk: kortet går tilbage')
@@ -162,7 +166,7 @@ with sync_playwright() as p:
 
     print('6) Annullér fortryder alt:')
     pg.click('.crm-hl-msg [data-hl=cancel]'); pg.wait_for_timeout(300)
-    check(order(pg) == HOME and pg.get_attribute('#homeCustomize', 'aria-pressed') == 'false' and pg.locator('.crm-hc-bar').count() == 0
+    check(order(pg) == GRID and pg.get_attribute('#homeCustomize', 'aria-pressed') == 'false' and pg.locator('.crm-hc-bar').count() == 0
           and not pg.is_visible('.crm-hl-msg') and not layout(ADMIN)['saved'], 'Annullér: standard igen, intet gemt, tilpasning forladt')
     check(focused(pg)[1] == 'homeCustomize' and pg.is_visible('#crmPostman'), 'Fokus til Tilpas siden; Ugens postmand vises igen')
     check(not pg.evaluate("[...document.querySelectorAll('#homeLayout [inert]')].length"), 'Indholdet kan bruges igen (ingen inert)')
@@ -175,14 +179,14 @@ with sync_playwright() as p:
     L = layout(ADMIN)
     check(pg.is_visible('.crm-hl-notes [data-role=ok]') and 'Din side er gemt.' in pg.inner_text('.crm-hl-notes') and focused(pg)[1] == 'homeCustomize',
           'Færdig: "Din side er gemt.", fokus til Tilpas siden')
-    check(L['saved'] and [k for k in L['order']] == want and sorted(L['hidden']) == ['forecast', 'postman'], f'Gemt på profilen ({L["order"]}, {L["hidden"]})')
+    check(L['saved'] and [k for k in L['order'] if k != 'tasks'] == want and L['order'][0] == 'tasks' and sorted(L['hidden']) == ['forecast', 'postman'], f'Gemt på profilen ({L["order"]}, {L["hidden"]})')
     check(pg.locator('[data-hcard="targets"].crm-hc-alone').count() == 1, 'Et halvt kort alene (Prognose skjult) fylder rækken')
     tw = pg.eval_on_selector('[data-hcard="targets"]', 'e=>e.getBoundingClientRect().width')
     check(tw > gl * 0.9, f'… og er bredt som rækken ({tw:.0f} px)')
     pg.reload(); pg.wait_for_timeout(2000)
     check(order(pg) == want and 'forecast' not in shown(pg) and not pg.is_visible('#crmPostman'), 'Huskes efter genindlæsning (rækkefølge, skjult kort og postmand)')
     _, pgB = browser(REN)
-    check(order(pgB) == HOME and not layout(REN)['saved'], 'Bo har sit eget (standard) layout')
+    check(order(pgB) == GRID and not layout(REN)['saved'], 'Bo har sit eget (standard) layout')
     pgB.close()
     for i in (1, 0):   # Teamets tal, Mine tal
         pg.locator('#homeTabs [role=tab]').nth(i).click(); pg.wait_for_timeout(900)
@@ -193,14 +197,14 @@ with sync_playwright() as p:
     check(pg.evaluate("document.body.dataset.view") == 'renewal' and pg.locator('dialog.crm-hl-dlg[open]').count() == 0, 'Uden ændringer: siden forlades uden spørgsmål')
     crm_login.nav(pg, '#homePanel'); pg.wait_for_timeout(1500)
     check(pg.get_attribute('#homeCustomize', 'aria-pressed') == 'false' and order(pg) == want, 'Tilbage på Min uge: ikke i tilpasning')
-    start(pg); pg.click(bar('tasks', '[data-hc=hide]')); crm_login.nav(pg, '#renewalPanel'); pg.wait_for_timeout(300)
+    start(pg); pg.click(bar('period', '[data-hc=hide]')); crm_login.nav(pg, '#renewalPanel'); pg.wait_for_timeout(300)
     dl = pg.locator('dialog.crm-hl-dlg[open]')
     check(dl.count() == 1 and 'Gem ændringerne på din side?' in dl.inner_text() and [b.strip() for b in dl.locator('button').all_inner_texts()] == ['Kassér', 'Bliv her', 'Gem'],
           'Med ændringer: dialogen Gem ændringerne på din side? (Kassér · Bliv her · Gem)')
     dl.locator('[data-v=stay]').click(); pg.wait_for_timeout(200)
-    check(pg.evaluate("document.body.dataset.view") == 'home' and pg.is_visible('.crm-hl-msg') and 'tasks' not in shown(pg), 'Bliv her: stadig i tilpasning med ændringen')
+    check(pg.evaluate("document.body.dataset.view") == 'home' and pg.is_visible('.crm-hl-msg') and 'period' not in shown(pg), 'Bliv her: stadig i tilpasning med ændringen')
     crm_login.nav(pg, '#renewalPanel'); pg.wait_for_timeout(300); pg.locator('dialog.crm-hl-dlg[open] [data-v=discard]').click(); pg.wait_for_timeout(600)
-    check(pg.evaluate("document.body.dataset.view") == 'renewal' and layout(ADMIN)['order'] == want and 'tasks' not in layout(ADMIN)['hidden'], 'Kassér: siden forlades, intet gemt')
+    check(pg.evaluate("document.body.dataset.view") == 'renewal' and [k for k in layout(ADMIN)['order'] if k != 'tasks'] == want and 'period' not in layout(ADMIN)['hidden'], 'Kassér: siden forlades, intet gemt')
     crm_login.nav(pg, '#homePanel'); pg.wait_for_timeout(1500)
     start(pg); pg.click('.crm-hl-hidden [data-hc-show="forecast"]'); crm_login.nav(pg, '#renewalPanel'); pg.wait_for_timeout(300)
     pg.locator('dialog.crm-hl-dlg[open] [data-v=save]').click(); pg.wait_for_timeout(900)
@@ -209,19 +213,19 @@ with sync_playwright() as p:
     print('9) Gendan standard og alle kort skjult:')
     crm_login.nav(pg, '#homePanel'); pg.wait_for_timeout(1500)
     start(pg); pg.click('.crm-hl-msg [data-hl=reset]'); pg.wait_for_timeout(200)
-    check(order(pg) == HOME and 'Skjulte kort (1)' in pg.inner_text('.crm-hl-hidden') and pg.inner_text('#crmHlPm') == 'Skjul Ugens postmand' and layout(ADMIN)['saved'],
+    check(order(pg) == GRID and 'Skjulte kort (1)' in pg.inner_text('.crm-hl-hidden') and pg.inner_text('#crmHlPm') == 'Skjul Ugens postmand' and layout(ADMIN)['saved'],
           'Gendan standard: standardrækkefølge, alle kort vises – først gemt ved Færdig')
     pg.click('.crm-hl-msg [data-hl=done]'); pg.wait_for_timeout(600)
-    check(not layout(ADMIN)['saved'] and order(pg) == HOME, 'Færdig efter Gendan standard: det gemte valg er fjernet')
+    check(not layout(ADMIN)['saved'] and order(pg) == GRID, 'Færdig efter Gendan standard: det gemte valg er fjernet')
     start(pg)
-    for k in HOME: pg.click(bar(k, '[data-hc=hide]')); pg.wait_for_timeout(60)
+    for k in GRID: pg.click(bar(k, '[data-hc=hide]')); pg.wait_for_timeout(60)
     check(focused(pg)[1] == 'data-hc-show' or pg.evaluate("document.activeElement.dataset.hcShow||''") != '', 'Skjul det sidste kort: fokus til Vis i Skjulte kort')
     pg.click('.crm-hl-msg [data-hl=done]'); pg.wait_for_timeout(600)
     em = pg.locator('.crm-hl-empty')
     check(em.is_visible() and 'Alle kort er skjult.' in em.inner_text() and 'Tryk Tilpas siden for at vise dem igen.' in em.inner_text() and shown(pg) == [],
           'Alle kort skjult: tom tilstand med Tilpas siden')
     em.locator('[data-hl=start]').click(); pg.wait_for_timeout(300)
-    check(pg.is_visible('.crm-hl-msg') and not pg.is_visible('.crm-hl-empty') and f'Skjulte kort ({NH + 1})' in pg.inner_text('.crm-hl-hidden'), 'Knappen i den tomme tilstand starter tilpasning')
+    check(pg.is_visible('.crm-hl-msg') and not pg.is_visible('.crm-hl-empty') and f'Skjulte kort ({NG + 1})' in pg.inner_text('.crm-hl-hidden'), 'Knappen i den tomme tilstand starter tilpasning')
     pg.click('.crm-hl-msg [data-hl=reset]'); pg.click('.crm-hl-msg [data-hl=done]'); pg.wait_for_timeout(600)
 
     print('10) Nyt kort hos en bruger med eget layout:')
@@ -274,7 +278,7 @@ with sync_playwright() as p:
     check(sizes and all(w >= 44 and h >= 44 for w, h in sizes), f'Håndtag, ↑, ↓ og Skjul er mindst 44 × 44 px ({min(sizes) if sizes else None})')
     check(pm.evaluate('document.documentElement.scrollWidth') <= 375, 'Ingen vandret rulning')
     pm.click(bar('act_s', '[data-hc=up]')); pm.wait_for_timeout(150)
-    check(order(pm)[HOME.index('act_s') - 1] == 'act_s', 'Pilene virker på smal skærm')
+    check(order(pm)[GRID.index('act_s') - 1] == 'act_s', 'Pilene virker på smal skærm')
     pm.screenshot(path='shots/home_186_375.png')
     pm.click('.crm-hl-msg [data-hl=cancel]'); pm.wait_for_timeout(300)
     check(pm.evaluate('document.documentElement.scrollWidth') <= 375, 'Ingen vandret rulning efter tilpasning')
