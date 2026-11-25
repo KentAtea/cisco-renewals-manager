@@ -10,6 +10,7 @@ import sys, os, io, json, re, sqlite3, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
 import openpyxl, xlsxwriter
+import recon   # #336: standardperioden (i dag + 6 måneder)
 from playwright.sync_api import sync_playwright
 
 B = 'http://127.0.0.1:8765'
@@ -134,7 +135,7 @@ with sync_playwright() as p:
     with pg.expect_download() as dl:
         pg.click('#prExport')
     f = dl.value
-    check(f.suggested_filename == f'Cisco-prisstigning_{EFF.isoformat()}_team_{T.isoformat()}.xlsx', f'Download med filnavn uden kundenavne ({f.suggested_filename})')
+    check(f.suggested_filename == f'Cisco-prisstigning_{EFF.isoformat()}_team_{T.isoformat()}_{recon.add_months(T, 6).isoformat()}.xlsx', f'Download med filnavn uden kundenavne ({f.suggested_filename})')
     wb = openpyxl.load_workbook(io.BytesIO(open(f.path(), 'rb').read()))
     check(wb['Kunder'].max_row - 1 == 7 and wb['Enheder'].max_row - 1 == 7, 'Filen har 7 kunder og 7 enheder (Teamets tal)')
     pg.select_option('#prExpScope', 'mine')

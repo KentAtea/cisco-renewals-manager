@@ -1696,11 +1696,23 @@ class Handler(BaseHTTPRequestHandler):
    try:
     with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,self.profile_name())
     if allow is not None and 'renewal' not in allow:raise PermissionError('Kortet kræver Se-adgang til Fornyelsesoverblik.')
-    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
-    self.respond(200,prisstigning.basis(DB,args.get('key',''),self.profile_name() if args.get('me') else ''))
+    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query,keep_blank_values=True).items()}
+    self.respond(200,prisstigning.basis(DB,args.get('key',''),self.profile_name() if args.get('me') else '',frm=args.get('from'),to=args.get('to')))   # #336: kortets periode
    except (users.Forbidden,PermissionError) as e:self.respond(403,{'error':str(e),'forbidden':True})
    except LookupError as e:self.respond(404,{'error':str(e)})
+   except prisstigning.PeriodError as e:self.respond(400,{'error':str(e),'field':e.field})
    except ValueError as e:self.respond(400,{'error':str(e)})
+   return
+  elif p=='/api/home/prisstigning-kort':   # #336: kortet Cisco-prisstigning for en valgt periode (kun på siden) – kun aflæsning, ingen priser
+   from urllib.parse import parse_qs
+   try:
+    with sqlite3.connect(DB) as c0:allow=users.home_allow(c0,self.profile_name());new=renewal.active(c0)
+    if allow is not None and 'renewal' not in allow:raise PermissionError('Kortet kræver Se-adgang til Fornyelsesoverblik.')
+    if not new:raise PermissionError('Kortet bruger Fornyelsesoverblikket som kilde.')
+    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query,keep_blank_values=True).items()}
+    self.respond(200,prisstigning.card(DB,self.profile_name() if args.get('me') else '',frm=args.get('from',''),to=args.get('to','')))
+   except (users.Forbidden,PermissionError) as e:self.respond(403,{'error':str(e),'forbidden':True})
+   except prisstigning.PeriodError as e:self.respond(400,{'error':str(e),'field':e.field})
    return
   elif p=='/api/prisliste':   # #329: den aktive prislistes oplysninger (ingen priser)
    self.respond(200,prisstigning.status(DB));return
@@ -2243,7 +2255,10 @@ class Handler(BaseHTTPRequestHandler):
     if not 0<length<=2000:raise ValueError('Ugyldig forespørgsel')
     d=json.loads(self.rfile.read(length) or b'{}')
     scope=str((d or {}).get('scope','team'))
-    try:payload,fname,counts=prisstigning.export_xlsx(DB,scope,self.profile_name() if scope=='mine' else '')
+    frm,to=(d or {}).get('from'),(d or {}).get('to')   # #336: eksportens egen periode (begge udeladt = standardperioden); gemmes ikke
+    frm,to=(None if frm is None else str(frm)[:20]),(None if to is None else str(to)[:20])
+    try:payload,fname,counts=prisstigning.export_xlsx(DB,scope,self.profile_name() if scope=='mine' else '',frm=frm,to=to)
+    except prisstigning.PeriodError as e:self.respond(400,{'error':str(e),'field':e.field});return   # krav 6: ingen fil
     except LookupError as e:self.respond(400,{'error':str(e),'nolist':True});return
     self.alog('export','export','prisstigning',ref=fname,details=counts)   # krav 8: valg og antal – ingen kundedata
     self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{fname}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return

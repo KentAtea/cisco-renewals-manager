@@ -11,6 +11,7 @@ import sys, os, io, json, re, datetime, urllib.request, urllib.parse
 sys.path.insert(0, os.path.abspath('.'))
 sys.path.insert(0, os.path.abspath('xlsxwriter_vendor.zip'))
 import openpyxl, xlsxwriter
+import recon   # #336: standardperioden (i dag + 6 måneder)
 from playwright.sync_api import sync_playwright
 
 B = 'http://127.0.0.1:8765'
@@ -119,7 +120,7 @@ with sync_playwright() as p:
     MON = ['januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'december']
     check(pg.inner_text('#homePriceH') == f'Cisco-prisstigning {EFF.day}. {MON[EFF.month - 1]} {EFF.year}', f"Overskrift med ikrafttrædelsesdatoen ({pg.inner_text('#homePriceH')!r})")
     sub = pg.inner_text('#homePriceSub')
-    check('Åbne servicefornyelser til og med' in sub and 'Prisliste indlæst ' + dk(T) in sub and 'Services-filen' in sub, f'Undertekst ({sub!r})')
+    check('Åbne servicefornyelser med udløb ' + dk(T) + ' – ' + dk(recon.add_months(T, 6)) + ' (i dag + 6 måneder)' in sub and 'Prisliste indlæst ' + dk(T) in sub and 'Services-filen' in sub, f'Undertekst ({sub!r})')
     heads = pg.eval_on_selector_all('#homePriceBody thead th', 'x=>x.map(e=>e.textContent)')
     check(heads == ['Kunde', 'Næste udløb', 'Berørte enheder', 'Stigning', 'Serviceansvarlig'], f'Kolonner ({heads})')
     names = lambda: [x.replace('TESTKUNDE ', '').replace(' 329 UI A/S', '') for x in pg.eval_on_selector_all('#homePriceBody .pr329-cust', 'x=>x.map(e=>e.textContent)')]
