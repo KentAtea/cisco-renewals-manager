@@ -106,12 +106,14 @@ with sync_playwright() as p:
     check(pg.eval_on_selector('#homePanel', "e=>e.classList.contains('tm-snow')"), 'Sne på kasserne')
     snow = pg.evaluate("()=>{const v=c=>c?getComputedStyle(c,'::before').content:'';const a=[...document.querySelectorAll('#homePanel .crm-hl>.crm-hcard.home-card')].find(x=>!x.hidden&&x.offsetParent);return [v(a),v(document.querySelector('#homeTasks'))]}")
     check(snow[0] not in ('', 'none', 'normal') and snow[1] in ('none', 'normal', ''), f'Snekanten tegnes kun på kasser med kant ({snow})')
-    fig = pg.evaluate("""()=>{const f=document.querySelector('#tmFigure');if(!f)return null;const c=document.getElementById(f.dataset.card);
-     const cards=[...c.parentElement.children].filter(x=>x.classList.contains('home-card')&&!x.hidden&&x.offsetParent);
+    # #333 PR B (krav 2): på Min uge står figuren over opgavekort 2 i "Dine opgaver" (data-card "task:<nøgle>"); uden opgavekort over kasse 2 som før
+    fig = pg.evaluate("""()=>{const f=document.querySelector('#tmFigure');if(!f)return null;const k=f.dataset.card||'';
+     const c=k.startsWith('task:')?[...document.querySelectorAll('#homeKpis .crm-card')].filter(x=>x.offsetParent)[+k.slice(5)-1]:document.getElementById(k);
+     const cards=[...c.parentElement.children].filter(x=>(x.classList.contains('home-card')||x.classList.contains('crm-card'))&&!x.hidden&&x.offsetParent);
      const row=cards.filter(x=>Math.abs(x.offsetTop-cards[0].offsetTop)<4);const fr=f.getBoundingClientRect(),cr=c.getBoundingClientRect();
      return {idx:cards.indexOf(c),row:row.length,side:f.dataset.side,vis:f.offsetParent!==null,sits:Math.abs(fr.bottom-cr.top)<2,inside:c.contains(f)}}""")
     check(fig and fig['vis'] and fig['sits'] and not fig['inside'] and (fig['idx'] == 1 if fig['row'] > 1 else fig['idx'] == 0 and fig['side'] == 'right'),
-          f'Figuren står på kanten af kasse 2 i første række (er der kun én kasse i rækken: i højre side af den) – uden for kassens indhold ({fig})')
+          f'Figuren står på kanten af opgavekort 2 (#333) / kasse 2 i første række (er der kun ét i rækken: i højre side) – uden for kortets indhold ({fig})')
     pg.click('#homeCustomize'); pg.wait_for_timeout(500)
     check(not pg.query_selector('#tmFigure'), 'Under "Tilpas siden" vises figuren ikke')
     pg.click('[data-hl="cancel"]'); pg.wait_for_timeout(600)

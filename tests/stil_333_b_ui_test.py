@@ -119,12 +119,40 @@ with sync_playwright() as p:
         check(x['pmInTop'] and abs(x['pm']['b'] - x['tabs']['b']) <= 8, 'Ugens postmand flugter med fanerne')
     n0 = pg.eval_on_selector_all('#homeKpis .crm-card-n', 'e=>e.map(x=>x.textContent)')
     check(n0 and all(v == '0' for v in n0), f'Tæller 0 vises som 0 ({n0})')
-    check(pg.eval_on_selector('#homePanel', "e=>e.classList.contains('tm-snow')") and pg.query_selector('#tmFigure') is not None, 'Sne og figur som før (#275)')
+    # krav 2: sne på opgavekortene og nissen over opgavekort 2 – tal og tekst holdes fri
+    sn = pg.evaluate("""()=>{const cs=[...document.querySelectorAll('#homeKpis .crm-card')].filter(c=>c.offsetParent);
+     return cs.map(c=>{const b=getComputedStyle(c,'::before'),r=c.getBoundingClientRect(),capBottom=r.top+parseFloat(b.top)+parseFloat(b.height);
+      const txt=[...c.querySelectorAll('.crm-tag,.crm-card-n,.crm-card-t,.crm-card-h')].filter(e=>e.offsetParent).map(e=>{const g=document.createRange();g.selectNodeContents(e);return g.getBoundingClientRect().top});
+      return {snow:b.content!=='none'&&b.content!=='normal'&&b.content!=='',free:txt.every(t=>t>=capBottom-0.5)}})}""")
+    check(sn and all(c['snow'] for c in sn) and all(c['free'] for c in sn), f'Sne på alle opgavekort, og snekanten rører hverken tal eller tekst ({sn})')
+    fg = pg.evaluate("""()=>{const f=document.querySelector('#tmFigure');if(!f)return null;const cs=[...document.querySelectorAll('#homeKpis .crm-card')].filter(c=>c.offsetParent);
+     const fr=f.getBoundingClientRect(),c=cs[1],cr=c.getBoundingClientRect();
+     const texts=[...document.querySelectorAll('#crmHomeTop h2,#homeDate,#homeTabs .crm-tab,#crmHomeTop .home-head-tools button,#homeTaskH,#homeKpis .crm-tag,#homeKpis .crm-card-n,#homeKpis .crm-card-t,#homeKpis .crm-card-h')].filter(e=>e.offsetParent);
+     const hit=texts.filter(e=>{const g=document.createRange();g.selectNodeContents(e);const t=g.getBoundingClientRect();return t.width>0&&t.left<fr.right-1&&t.right>fr.left+1&&t.top<fr.bottom-1&&t.bottom>fr.top+1}).map(e=>e.id||e.className||e.tagName);
+     return {card:f.dataset.card,want:'task:2',sits:Math.abs(fr.bottom-cr.top)<2,within:fr.left>=cr.left&&fr.right<=cr.right,inside:c.contains(f),hit}}""")
+    check(fg and fg['card'] == fg['want'] and fg['sits'] and fg['within'] and not fg['inside'], f'Nissen står på kanten af opgavekort 2 – uden for kortets indhold ({fg})')
+    check(fg and not fg['hit'], f"Nissen dækker ingen tekst eller tal ({fg and fg['hit']})")
     pg.screenshot(path='shots/stil_333_b_minuge_jul.png')
     # fokus: "Skjul pynt for mig" og fanerne har hvid fokusring
     pg.focus('#homeTabs [aria-selected="true"]'); pg.keyboard.press('Shift+Tab'); pg.keyboard.press('Tab'); pg.wait_for_timeout(100)
     fr = pg.evaluate("(()=>{const a=document.activeElement;return [a.closest('#crmHomeTop')!==null,getComputedStyle(a).outlineColor]})()")
     check(fr == [True, 'rgb(255, 255, 255)'], f'Hvid fokusring i toppen ({fr})')
+
+    print('1b) Tastatur: Tab følger den synlige rækkefølge (faner → Tilpas siden → Opdater)')
+    TAB_JS = "(()=>{const a=document.activeElement;return a.closest('#homeTabs')?'tab':a.id||a.className})()"
+    def taborder(page):
+        page.focus('#homeTabs [aria-selected="true"]'); seq = [page.evaluate(TAB_JS)]
+        for _ in range(2):
+            page.keyboard.press('Tab'); page.wait_for_timeout(80); seq.append(page.evaluate(TAB_JS))
+        page.keyboard.press('Shift+Tab'); page.keyboard.press('Shift+Tab'); page.wait_for_timeout(80); seq.append(page.evaluate(TAB_JS))
+        return seq
+    o1 = taborder(pg)
+    check(o1 == ['tab', 'homeCustomize', 'homeRefresh', 'tab'], f'Bred skærm: faner → Tilpas siden → Opdater, og Shift+Tab tilbage ({o1})')
+    pg.set_viewport_size({'width': 375, 'height': 800}); pg.wait_for_timeout(500)
+    o2 = taborder(pg)
+    t375 = pg.evaluate("(()=>{const r=e=>document.querySelector(e).getBoundingClientRect();return [r('#homeTabs').bottom<=r('#homeCustomize').top+1]})()")
+    check(o2 == ['tab', 'homeCustomize', 'homeRefresh', 'tab'] and t375 == [True], f'375 px: samme rækkefølge, og knapperne står under fanerne ({o2})')
+    pg.set_viewport_size({'width': 1280, 'height': 900}); pg.wait_for_timeout(500)
 
     print('2) Andre sider: kun menupynt og hue')
     pg.click('.sidebar a.nav-item[href="#renewalPanel"]'); pg.wait_for_timeout(1200)
