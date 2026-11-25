@@ -96,14 +96,15 @@ with sync_playwright() as p:
     # Review AFL-197-2 (P3): Tab-rækkefølge = beskedens knapper → Ugens postmand → kortenes knapper (specens afsnit 10)
     seq = []
     pg.focus('.crm-hl-msg [data-hl=reset]')
-    for _ in range(5):
+    for _ in range(6):
         pg.keyboard.press('Tab'); seq.append(focused(pg))
-    check(seq[:5] == [['', 'cancel'], ['', 'done'], ['', 'crmHlPm'], ['period', 'drag'], ['period', 'up']] or seq[:5] == [['', 'cancel'], ['', 'done'], ['', 'crmHlPm'], ['period', 'drag'], ['period', 'down']],
-          f'Tab: Gendan standard → Annullér → Færdig → Ugens postmand → første korts håndtag ({seq})')
+    # #339 (review AFL-340-2): Vis/Skjul Dine opgaver i toppen følger lige efter Ugens postmand
+    check(seq[:6] == [['', 'cancel'], ['', 'done'], ['', 'crmHlPm'], ['tasks', 'crmHlTasks'], ['period', 'drag'], ['period', 'up']] or seq[:6] == [['', 'cancel'], ['', 'done'], ['', 'crmHlPm'], ['tasks', 'crmHlTasks'], ['period', 'drag'], ['period', 'down']],
+          f'Tab: Gendan standard → Annullér → Færdig → Ugens postmand → Dine opgaver → første korts håndtag ({seq})')
     back = []
-    for _ in range(3):
+    for _ in range(4):
         pg.keyboard.press('Shift+Tab'); back.append(focused(pg))
-    check(back[-2:] == [['', 'crmHlPm'], ['', 'done']], f'Skift+Tab går samme vej tilbage ({back})')
+    check(back[-3:] == [['tasks', 'crmHlTasks'], ['', 'crmHlPm'], ['', 'done']], f'Skift+Tab går samme vej tilbage ({back})')
     pg.focus('#homeTabs [role=tab]'); pg.keyboard.press('Tab'); pg.wait_for_timeout(50)
     check(focused(pg)[1] != 'crmHlPm', f'Ugens postmand springes over i sidehovedets rækkefølge ({focused(pg)})')
 
@@ -220,6 +221,7 @@ with sync_playwright() as p:
     start(pg)
     for k in GRID: pg.click(bar(k, '[data-hc=hide]')); pg.wait_for_timeout(60)
     check(focused(pg)[1] == 'data-hc-show' or pg.evaluate("document.activeElement.dataset.hcShow||''") != '', 'Skjul det sidste kort: fokus til Vis i Skjulte kort')
+    pg.click('#crmHlTasks'); pg.wait_for_timeout(100)   # #339 (review AFL-340-2): den tomme tilstand kræver, at Dine opgaver også er skjult
     pg.click('.crm-hl-msg [data-hl=done]'); pg.wait_for_timeout(600)
     em = pg.locator('.crm-hl-empty')
     check(em.is_visible() and 'Alle kort er skjult.' in em.inner_text() and 'Tryk Tilpas siden for at vise dem igen.' in em.inner_text() and shown(pg) == [],

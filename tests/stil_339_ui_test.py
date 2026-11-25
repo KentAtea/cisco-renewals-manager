@@ -116,6 +116,11 @@ wb.close(); PF = b.getvalue(); EFF = D(23).strftime('%d-%m-%Y')
 s6, pr, _, _ = L.raw('POST', '/api/prisliste/kontrol', sid=L.admin_sid(), body=PF, headers={'X-Price-Effective': EFF})
 s7, _, _, _ = L.raw('POST', '/api/prisliste/gem', sid=L.admin_sid(), body=PF, headers={'X-Price-Effective': EFF, 'X-Price-Check': (pr or {}).get('token', '')})
 check((s0, s1, s2, s3, s4, s5, s6, s7) == (200,) * 8, f'Brugere, 14 servicelinjer, 2 aftaler og en prisliste indlæst ({s0},{s1},{s2},{s3},{s4},{s5},{s6},{s7})')
+# review AFL-340-2 (P2 3): én linje i 31–90 dage får en I gang-status, så søjlen har to felter med skæve værdier (4 + 1)
+st8, rn = L.call('GET', '/api/renewal?view=all&limit=100')
+mid = [r for r in rn.get('rows', []) if str(r.get('customer', '')).startswith('TESTKUNDE') and D(31).isoformat() <= str(r.get('end_iso') or r.get('end') or '') <= D(90).isoformat()]
+s9, _ = L.call('POST', '/api/renewal/edit', {'rids': [mid[0]['rid']] if mid else [], 'field': 'customer_status', 'value': 'Afventer kunden', 'build': rn.get('build')})
+check(st8 == 200 and mid and s9 == 200, f'Én linje i 31–90 dage har fået en I gang-status ({st8}, {len(mid)}, {s9})')
 st, H = L.call('GET', '/api/home')
 K = H.get('kpi') or {}
 
@@ -222,12 +227,41 @@ with sync_playwright() as p:
     pg.click('#crmHlTasks'); pg.wait_for_timeout(300)
     t2 = pg.evaluate("[document.querySelector('#crmHlTasks').textContent,document.querySelector('#crmHlTasks').getAttribute('aria-pressed'),document.activeElement.id,document.querySelector('#homeTasks').hasAttribute('data-uhidden')]")
     check(t2 == ['Vis Dine opgaver', 'true', 'crmHlTasks', True], f'Skjult i kladden, fokus bliver på knappen ({t2})')
+    # review AFL-340-2 (P2 1): opgavekort, chips og fodnote er inaktive under tilpasning; knappen virker med mus og tastatur
+    ina = pg.evaluate("[...document.querySelectorAll('#homeTasks>:not(#crmHlTasks)')].map(e=>[e.id||e.className,e.inert])")
+    check(ina and all(v for _, v in ina) and pg.evaluate("!document.querySelector('#crmHlTasks').inert&&!document.querySelector('#crmHlTasks').closest('[inert]')"),
+          f'Under Tilpas siden er opgavekort, chips og fodnote inaktive – knappen kan bruges ({ina})')
+    pg.click('#homeKpis .crm-card', force=True); pg.wait_for_timeout(500)
+    check(pg.evaluate("document.body.dataset.view") == 'home' and pg.is_visible('.crm-hl-msg'), 'Et klik på et opgavekort gør intet midt i tilpasningen')
+    seq = []
+    pg.focus('.crm-hl-msg [data-hl=reset]')
+    for _ in range(5):
+        pg.keyboard.press('Tab'); seq.append(pg.evaluate("(()=>{const a=document.activeElement,c=a.closest('[data-hcard]');return (c?c.dataset.hcard+':':'')+(a.dataset.hc||a.id||a.dataset.hl||'')})()"))
+    check(seq[:4] == ['cancel', 'done', 'crmHlPm', 'tasks:crmHlTasks'] and seq[4].endswith(':drag'), f'Tab: … Færdig → Ugens postmand → Vis/Skjul Dine opgaver → første korts håndtag ({seq})')
+    back = []
+    for _ in range(2):
+        pg.keyboard.press('Shift+Tab'); back.append(pg.evaluate("document.activeElement.id||document.activeElement.dataset.hl||''"))
+    check(back == ['crmHlTasks', 'crmHlPm'], f'Skift+Tab går samme vej tilbage ({back})')
+    pg.focus('#crmHlTasks'); pg.keyboard.press('Enter'); pg.wait_for_timeout(250)
+    k1 = pg.evaluate("[document.querySelector('#crmHlTasks').textContent,document.activeElement.id]")
+    pg.keyboard.press('Space'); pg.wait_for_timeout(250)
+    k2 = pg.evaluate("document.querySelector('#crmHlTasks').textContent")
+    check(k1 == ['Skjul Dine opgaver', 'crmHlTasks'] and k2 == 'Vis Dine opgaver', f'Knappen virker med Enter og mellemrum ({k1}, {k2})')
     pg.click('[data-hl="done"]'); pg.wait_for_timeout(1200)
+    check(pg.evaluate("!document.querySelector('#homeTasks [inert]')"), 'Efter tilpasning er indholdet aktivt igen (intet inert)')
     st, lay = L.call('GET', '/api/me/layout?page=home')
     check('tasks' in (lay.get('hidden') or []) and not pg.is_visible('#homeTasks') and not pg.query_selector('#crmHlTasks'), 'Gemt: Dine opgaver er skjult og knappen væk')
     pg.click('#homeCustomize'); pg.wait_for_timeout(400); pg.click('#crmHlTasks'); pg.wait_for_timeout(200); pg.click('[data-hl="done"]'); pg.wait_for_timeout(1200)
     st, lay = L.call('GET', '/api/me/layout?page=home')
     check('tasks' not in (lay.get('hidden') or []) and pg.is_visible('#homeTasks') and pg.evaluate("!!document.querySelector('#crmHomeTop>#homeTasks')"), 'Vist igen – stadig i toppen')
+    # review AFL-340-2 (P2 2): et gemt layout med alle flytbare kort skjult – "Alle kort er skjult" kun, når Dine opgaver også er skjult
+    grid = [k for k in lay['order'] if k != 'tasks']
+    for hid, want_empty in ((grid, False), (grid + ['tasks'], True)):
+        L.call('POST', '/api/me/layout', {'page': 'home', 'order': lay['order'], 'hidden': hid})
+        pg.reload(); pg.wait_for_timeout(2500)
+        e = pg.evaluate("[!!document.querySelector('.crm-hl-empty')&&document.querySelector('.crm-hl-empty').offsetParent!==null,document.querySelector('#homeTasks').offsetParent!==null]")
+        check(e == [want_empty, not want_empty], f"Gemt layout efter genindlæsning, Dine opgaver {'skjult' if want_empty else 'vist'}: tom tilstand {'vises' if want_empty else 'vises ikke'} ({e})")
+    L.call('POST', '/api/me/layout', {'page': 'home', 'reset': True}); pg.reload(); pg.wait_for_timeout(2000)
 
     print('3) Mine tal: et kort med 0 viser et hvidt 0')
     pg.click('#homeTabs [data-tab=me]'); pg.wait_for_timeout(1800)
@@ -260,8 +294,21 @@ with sync_playwright() as p:
     ctx = L.browser_context(br, 'Anna', viewport={'width': 375, 'height': 800})
     pg = ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(L.B + '/#homePanel'); pg.wait_for_selector('#tmBand', state='visible', timeout=10000); pg.wait_for_timeout(1800)
+    pg.click('#homeTabs [data-tab=team]'); pg.wait_for_timeout(1800)
     x = pg.evaluate(TOP_JS)
     check(x['inTop'][0] and x['vis'] and not x['scroll'], 'Dine opgaver i toppen og ingen vandret rulning')
+    # review AFL-340-2 (P2 3): begge statusfelter i søjlen har en synlig klikflade på mindst 44 × 44 px (4 + 1 i 31–90 dage)
+    pg.locator('#homeMiss').scroll_into_view_if_needed(); pg.evaluate("document.querySelector('#homeMiss').scrollIntoView({block:'center',behavior:'instant'})"); pg.wait_for_timeout(800)
+    seg = pg.evaluate("""()=>{const row=[...document.querySelectorAll('#homeMiss .home-nbar-row')].find(r=>r.querySelectorAll('.home-nbar .home-num').length>1);if(!row)return null;
+      const bar=row.querySelector('.home-nbar').getBoundingClientRect();
+      return [...row.querySelectorAll('.home-nbar .home-num')].map(b=>{const r=b.getBoundingClientRect(),w=Math.min(r.right,bar.right)-Math.max(r.left,bar.left),h=Math.min(r.bottom,bar.bottom)-Math.max(r.top,bar.top);
+       const cx=(Math.max(r.left,bar.left)+Math.min(r.right,bar.right))/2,cy=(r.top+r.bottom)/2;return {txt:b.textContent,w:Math.round(w),h:Math.round(h),hit:(()=>{const e=document.elementFromPoint(cx,cy);return e===b||b.contains(e)})(),at:(()=>{const e=document.elementFromPoint(cx,cy);return e?e.tagName+'.'+e.className+'|'+Math.round(cx)+','+Math.round(cy)+'|'+innerHeight:'null'})()}})}""")
+    check(seg and len(seg) == 2 and all(v['w'] >= 44 and v['h'] >= 44 and v['hit'] for v in seg), f'375 px: begge statusfelter er synlige klikflader på mindst 44 × 44 px ({seg})')
+    if seg:
+        btns = pg.locator('#homeMiss .home-nbar-row').filter(has=pg.locator('.home-nbar .home-num >> nth=1')).locator('.home-nbar .home-num')
+        lbl = btns.nth(1).get_attribute('aria-label') or ''
+        btns.nth(1).click(); pg.wait_for_timeout(1500)
+        check(pg.evaluate("document.body.dataset.view") == 'renewal' and 'I gang' in lbl, f'Klik på det lille felt (I gang) åbner listen ({lbl})')
     pg.screenshot(path='shots/stil_339_375.png', full_page=True)
     ctx.close()
 

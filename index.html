@@ -6555,7 +6555,8 @@ dialog.crm-hl-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-hl-dlg .row{displa
   pairs(g);
   // alle kort skjult → tom tilstand (kun når profilen har adgang til mindst ét kort)
   const any=L.order.some(k=>present(m,k));
-  note(g,'empty',!cust&&any&&!visible(pg,L,m).length?'<b>Alle kort er skjult.</b> Tryk Tilpas siden for at vise dem igen. <button type="button" class="secondary" data-hl="start">Tilpas siden</button>':null,'crm-state crm-hl-empty');
+  const tkShown=pg==='home'&&!!$q('#homeTasks')&&!$q('#homeTasks').hidden&&!S.hidden.has('tasks');   // review AFL-340-2 (P2 2): Dine opgaver står i toppen
+  note(g,'empty',!cust&&any&&!tkShown&&!visible(pg,L,m).length?'<b>Alle kort er skjult.</b> Tryk Tilpas siden for at vise dem igen. <button type="button" class="secondary" data-hl="start">Tilpas siden</button>':null,'crm-state crm-hl-empty');
   // nye kort hos en bruger med eget layout: besked én gang
   if(L.notice.length&&!noticed[pg]){noticed[pg]=true;const names=L.notice.map(k=>'"'+E(label(L,k))+'"').join(', ');
    note(g,'notice',`<span>${L.notice.length>1?'Nye kort':'Nyt kort'} på ${E(L.page_name)}: ${names} står nederst på din side. Du kan flytte eller skjule ${L.notice.length>1?'dem':'det'} under Tilpas siden.</span> <button type="button" class="linkbtn" data-hl="shownew" data-k="${E(L.notice[0])}">Vis kortet</button> <button type="button" class="linkbtn" data-hl="closenew">Luk</button>`,'crm-note','status');
@@ -6588,7 +6589,9 @@ dialog.crm-hl-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-hl-dlg .row{displa
    if(t){const h=cust.draft.hidden.has('postman');t.textContent=h?'Vis Ugens postmand':'Skjul Ugens postmand';t.setAttribute('aria-pressed',String(h))}
    // #339 (ejerens beslutning 25-11-2026): Dine opgaver har fast plads i den mørke top – kan skjules, ikke flyttes (som Ugens postmand)
    const tk=$q('#homeTasks');let tt=$q('#crmHlTasks');
-   if(tk&&!tk.hidden&&!tt){tt=document.createElement('button');tt.type='button';tt.id='crmHlTasks';tt.className='secondary';tk.prepend(tt)}
+   if(tk&&!tk.hidden&&!tt){tt=document.createElement('button');tt.type='button';tt.id='crmHlTasks';tt.className='secondary';tt.tabIndex=-1;tk.prepend(tt)}   // tab-rækkefølge: se "Tab" herunder
+   // review AFL-340-2 (P2 1): opgavekort, chips og fodnote kan ikke bruges midt i en tilpasning – kun Vis/Skjul-knappen
+   if(tk)[...tk.children].forEach(ch=>{if(ch!==tt&&!ch.inert){ch.inert=true;ch.setAttribute('data-hl-inert','')}});
    if(tt){const h=cust.draft.hidden.has('tasks');tt.textContent=h?'Vis Dine opgaver':'Skjul Dine opgaver';tt.setAttribute('aria-pressed',String(h))}}}
  function enter(){if(VA()||cust)return;const pg=page(),L=cache[pg],g=grid(pg);if(!L||!g)return;
   cust={page:pg,start:JSON.stringify([L.order,[...L.hidden].sort()]),draft:{order:[...L.order],hidden:new Set(L.hidden)},picked:null};
@@ -6644,11 +6647,12 @@ dialog.crm-hl-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-hl-dlg .row{displa
  // Knappen står i sidehovedet (før beskeden i dokumentet). Den er taget ud af den almindelige Tab-rækkefølge og sættes ind her.
  const tabbable=r=>r?$qa('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])',r).filter(x=>!x.disabled&&x.tabIndex>=0&&x.offsetParent!==null&&!x.closest('[inert]')):[];
  document.addEventListener('keydown',e=>{if(e.key!=='Tab'||!cust||cust.page!=='home'||e.altKey||e.ctrlKey||e.metaKey)return;
-  const pm=$q('#crmHlPm'),g=grid('home');if(!pm||!g||pm.offsetParent===null)return;const a=document.activeElement;
-  const nb=tabbable(notes(g)),gb=tabbable(g);let to=null;
-  if(a===pm)to=e.shiftKey?nb[nb.length-1]:gb[0];
-  else if(!e.shiftKey&&nb.length&&a===nb[nb.length-1])to=pm;
-  else if(e.shiftKey&&gb.length&&a===gb[0])to=pm;
+  // #339 (review AFL-340-2): Vis/Skjul Dine opgaver står i toppen og følger lige efter Ugens postmand
+  const g=grid('home'),fx=[$q('#crmHlPm'),$q('#crmHlTasks')].filter(x=>x&&x.offsetParent!==null);if(!g||!fx.length)return;const a=document.activeElement;
+  const nb=tabbable(notes(g)),gb=tabbable(g),i=fx.indexOf(a);let to=null;
+  if(i>=0)to=e.shiftKey?(i?fx[i-1]:nb[nb.length-1]):(fx[i+1]||gb[0]);
+  else if(!e.shiftKey&&nb.length&&a===nb[nb.length-1])to=fx[0];
+  else if(e.shiftKey&&gb.length&&a===gb[0])to=fx[fx.length-1];
   if(to){e.preventDefault();to.focus()}},true);
 
  // ---------- tastatur på håndtaget ----------
@@ -9132,6 +9136,7 @@ body{background:var(--color-grey-50)}
 #homeChips .crm-chip::before{content:'';display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--color-yellow-500);vertical-align:middle}
 #homeChips .crm-chip[data-go="d90"]::before{background:var(--color-teal-400)}
 .crm-customizing #homeTasks[data-uhidden]{display:block!important;opacity:.6}
+.crm-customizing #homeTasks>[data-hl-inert]{opacity:.6}
 /* 375 px: Ugens postmand er toppens fod (#333 PR B) – når Dine opgaver står under den, får den lige kanter og ingen negativ bundmargen */
 @media(max-width:767px){#crmHomeTop:has(>#homeTasks:not([hidden]):not([data-uhidden])) .crm-postman{margin-bottom:0;border-radius:0;border-width:1px 0}}
 #crmHlTasks{float:right;margin:0 0 8px 8px}
@@ -9176,7 +9181,11 @@ body{background:var(--color-grey-50)}
  #homePanel .s339-box .home-nbar-row>.home-nbar-l{grid-column:1/-1;grid-row:1}
  #homePanel .s339-box .home-nbar-row::before,#homePanel .s339-box .home-nbar-row>.home-nbar{grid-column:1;grid-row:2;height:44px}
  #homePanel .s339-box .home-nbar-row>.home-nbar-t{grid-column:2;grid-row:2}
- #homePanel .s339-box .home-nbar .home-num{height:44px}}
+ #homePanel .s339-box .home-nbar .home-num{height:44px}
+ /* review AFL-340-2 (P2 3): hvert statusfelt har en synlig klikflade på mindst 44 × 44 px – også ved en meget lille værdi;
+    søjlen bliver da bredere end sin andel (mindst summen af felterne) */
+ #homePanel .s339-box .home-nbar{min-width:max-content;max-width:100%}
+ #homePanel .s339-box .home-nbar>span,#homePanel .s339-box .home-nbar>span>.home-num{min-width:44px;flex-shrink:0}}
 /* krav 4: prognosen – total over søjlen og lys markering af den nuværende måned (»nu« står under) */
 .home-chart rect.now{fill:var(--color-grey-50)}
 .home-chart text.tot{font-size:12px;font-weight:600;fill:var(--color-grey-800)}
