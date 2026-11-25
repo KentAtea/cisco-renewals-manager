@@ -8854,22 +8854,27 @@ button.pr336-link,button.pr336-link:hover:not(:disabled){background:none;box-sha
  window.crmPrice=function(data,A){const card=$('homePriceCard');if(!card)return;const d=data&&data.pricerise;card.hidden=!(A&&A.renewal)||!d;
   PR.today=(data&&data.today)||PR.today;PR.mine=!!(data&&data.me);
   // #336 krav 3: en valgt periode gælder også efter skift mellem Mine tal og Teamets tal (og Opdater) – kortet hentes igen for perioden
-  const keep=PR.d&&PR.d.chosen&&d&&(d.state==='ok'||d.state==='none')?{from:PR.d.from,to:PR.d.to}:null;
+  // review AFL-337-2 (Codex P2): et skift ugyldiggør et ventende svar for det gamle grundlag (SEQ), og den periode, der var ved at blive
+  // hentet – en valgt periode eller "Brug standardperioden" – hentes igen for det nye grundlag. Kortet viser aldrig det ene grundlags
+  // tal under det andets overskrift: mens perioden hentes, vises det nye grundlags tal (fra /api/home), og felterne står på perioden.
+  const ok=d&&(d.state==='ok'||d.state==='none'),pend=PR.pending;SEQ++;PR.pending=null;
+  const keep=ok&&pend?{from:pend.from,to:pend.to}:ok&&PR.d&&PR.d.chosen?{from:PR.d.from,to:PR.d.to}:null;
   if(!d){PR.d=null;return}
-  if(keep){render();perSet();loadCard(keep,false);return}
-  PR.d=d;render();perSet()};
+  PR.d=d;render();
+  if(keep){const f=$('prPerFrom'),t=$('prPerTo');if(f&&t){f.value=dk(keep.from);t.value=dk(keep.to);perErrs({})}loadCard(keep,false);return}
+  perSet()};
  // #336: periodevalget på kortet (krav 1–3, 6) – intet hentes, mens man skriver; "Vis periode" eller Enter henter kortet for perioden
  function perSet(){const d=PR.d,f=$('prPerFrom'),t=$('prPerTo');if(!d||!f)return;f.value=dk(d.from);t.value=dk(d.to);perErrs({})}
  function perErrs(e){fieldErr($('prPerFrom'),$('prPerFromErr'),e.from,'prPerHelp');fieldErr($('prPerTo'),$('prPerToErr'),e.to,'prPerHelp');
   const st=$('prPerStill'),any=e.from||e.to||e.msg;if(!st)return;st.hidden=!any;st.textContent=any?(e.msg||'')+(PR.d?' Kortet viser stadig '+span(PR.d.from,PR.d.to)+'.':''):''}
  let SEQ=0;
- async function loadCard(per,ann){const my=++SEQ,b=$('prPerShow'),tb=$('homePriceTbl');if(b){b.disabled=true;b.textContent='Henter …'}if(tb)tb.setAttribute('aria-busy','true');
-  try{const r=await fetch('/api/home/prisstigning-kort?'+new URLSearchParams({from:per.from,to:per.to,me:PR.mine?'1':''})),d=await r.json().catch(()=>({}));if(my!==SEQ)return;
+ async function loadCard(per,ann){const my=++SEQ,mine=PR.mine,b=$('prPerShow'),tb=$('homePriceTbl');PR.pending={from:per.from,to:per.to};if(b){b.disabled=true;b.textContent='Henter …'}if(tb)tb.setAttribute('aria-busy','true');
+  try{const r=await fetch('/api/home/prisstigning-kort?'+new URLSearchParams({from:per.from,to:per.to,me:mine?'1':''})),d=await r.json().catch(()=>({}));if(my!==SEQ||mine!==PR.mine)return;   // svar for et andet grundlag bruges aldrig
    if(!r.ok){if(d.field){perErrs({[d.field]:d.error});const f=$(d.field==='from'?'prPerFrom':'prPerTo');if(f)f.focus();return}throw Error(d.error||'Ukendt fejl')}
    PR.d=d;render();perSet();
    if(ann){const live=$('homePriceLive');if(live)live.textContent='Viser udløb '+span(d.from,d.to)+': '+(d.state==='ok'?num(d.total)+(d.total===1?' kunde':' kunder'):'ingen kunder')+' med prisstigning.'}}
   catch(e){if(my===SEQ)perErrs({msg:'Perioden kunne ikke hentes: '+e.message+'.'})}
-  finally{if(my===SEQ){if(b){b.disabled=false;b.textContent='Vis periode'}const t2=$('homePriceTbl');if(t2)t2.removeAttribute('aria-busy')}}}
+  finally{if(my===SEQ){PR.pending=null;if(b){b.disabled=false;b.textContent='Vis periode'}const t2=$('homePriceTbl');if(t2)t2.removeAttribute('aria-busy')}}}
  async function showPeriod(){const per=pPeriod(($('prPerFrom')||{}).value,($('prPerTo')||{}).value);
   if(per.errs){perErrs(per.errs);const f=$(per.errs.from?'prPerFrom':'prPerTo');if(f)f.focus();return}
   perErrs({});await loadCard(per,true);const b=$('prPerShow'),g=$('homePricePer');if(b&&g&&(!document.activeElement||document.activeElement===document.body||g.contains(document.activeElement))&&!$('prPerFrom').classList.contains('pr336-bad')&&!$('prPerTo').classList.contains('pr336-bad'))b.focus()}

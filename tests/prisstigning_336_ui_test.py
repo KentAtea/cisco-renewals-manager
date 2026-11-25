@@ -244,6 +244,21 @@ with sync_playwright() as p:
         prefs1 = c.execute('SELECT COUNT(*) FROM user_prefs').fetchone()[0]
     check(prefs1 == prefs0, f'Perioden og eksportvalget gemmes ikke på profilen ({prefs0} -> {prefs1})')
 
+    print('9b) Skift mellem Mine tal og Teamets tal, mens perioden hentes (review AFL-337-2, Codex P2):')
+    # periodesvaret forsinkes 1,5 s i browseren; skiftet sker, mens det venter – kortet må aldrig vise det gamle grundlags svar
+    pg.evaluate("""(()=>{if(window.__slowKort)return;window.__slowKort=1;const f=window.fetch;window.fetch=async(...a)=>{const u=String(a[0]&&a[0].url||a[0]);
+      if(u.includes('/api/home/prisstigning-kort'))await new Promise(r=>setTimeout(r,1500));return f(...a)}})()""")
+    pg.click('#homeTabs [data-tab="team"]'); pg.wait_for_timeout(2500)
+    pg.fill('#prPerFrom', dk(D(15))); pg.fill('#prPerTo', dk(D(30))); pg.click('#prPerShow'); pg.wait_for_timeout(200)
+    pg.click('#homeTabs [data-tab="me"]'); pg.wait_for_timeout(5000)
+    check(names() == [K('A')] and pg.inner_text('#homePriceSrc') == 'Dine kunder' and pg.input_value('#prPerFrom') == dk(D(15)) and pg.input_value('#prPerTo') == dk(D(30))
+          and f'{dk(D(15))} – {dk(D(30))} (valgt periode)' in sub(), f'Valgt periode: skift til Mine tal under hentningen giver egne kunder i perioden – ikke teamets ({names()}, {pg.inner_text("#homePriceSrc")})')
+    pg.click('#prPerDef'); pg.wait_for_timeout(200)
+    pg.click('#homeTabs [data-tab="team"]'); pg.wait_for_timeout(5000)
+    check(len(names()) == 5 and pg.inner_text('#homePriceSrc') == 'Teamets kunder' and pg.input_value('#prPerFrom') == dk(T) and '(i dag + 6 måneder)' in sub()
+          and pg.is_hidden('#prPerDef'), f'"Brug standardperioden": skift til Teamets tal under hentningen giver teamets kunder i standardperioden ({len(names())}, {pg.inner_text("#homePriceSrc")})')
+    pg.evaluate("window.location.reload()"); pg.wait_for_timeout(1500); go_home()
+
     print('10) 375 px:')
     pg.set_viewport_size({'width': 375, 'height': 800}); pg.wait_for_timeout(400)
     sw = pg.evaluate('document.documentElement.scrollWidth')
