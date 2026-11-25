@@ -171,6 +171,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('cols_165_ui_test', [], (S, F, B)),           # #165: kolonnevalg på de fem kildevisninger – egen tom database
     ('menu_167_ui_test', [], (S, F, B)),           # #167: Min menu i brugerfladen – egen tom database
     ('stilb_190_ui_test', [], (S, F, B)),          # #190: stil B – Gå til indhold, skuffe, Se som … fra skuffen (tastatur), Hjælp (?) – egen tom database
+    ('stil_333_a_ui_test', [], (S, F, B)),         # #333 PR A (v1.64.0): ny stil – menuikoner (menu B), kasser med farvet hoved, mørk top, statuskort, søjler, kontrast, 375 px – egen tom database
     ('cols_174_ui_test', [], (S, F, B)),           # #174: rene Cisco-visninger, lang kolonneliste, Find enhed, 375 px – egen tom database
     ('home_178_ui_test', [], (S, F, B)),           # #178: Min side – to kasser med statusvalg, klik videre, 375 px – egen tom database
     ('home_222_del1_ui_test', [], (S, F, B)),      # #222 del 1: Vis alle kunder / Fold sammen og prognosens standard – egen tom database

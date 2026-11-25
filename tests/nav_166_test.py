@@ -1,6 +1,6 @@
 """#166: Gentegningskladder står i venstremenuen under Renewal Tilbud, lige efter Gemte tilbud (designspec afsnit B).
 Kontrollerer index.html uden server: ét menupunkt, rigtig kategori og rækkefølge, samme niveau som Gemte tilbud (ikke
-indrykket og ikke under Fornyelsesoverblik), uden ikon og nummer (#190 stil B: emoji-ikonerne udgår i menuen), navn og
+indrykket og ikke under Fornyelsesoverblik), uden nummer og emoji (#190), med dokumentikonet i grå (#333 menu B), navn og
 undertekst (værktøjstip), uændret link og adgangskontrol.
 Kør fra repo-roden: python tests/nav_166_test.py"""
 import os, re, sys
@@ -51,7 +51,9 @@ check(fo == ['#renewalPanel', '#pmcPanel', '#ciscoServicePanel', '#ciscoLicenseP
       'Fornyelser har de øvrige punkter uændret (#214: QS-liste efter Cisco Licenser)')
 
 print('2) Udseende og tekst:')
-check(bk['icon'] == '', f'Intet ikon og intet nummer (#190: emoji-ikonerne udgår i menuen) ({bk["icon"]!r})')
+bk_html = re.search(r'<a href="#basketPanel"[^>]*>(.*?)</a>', nav, re.S).group(1)
+check(bk['icon'] == '' and '<use href="#crmi-doc"/>' in bk_html and 'data-tone="grey"' in bk_html and 'crm-step' not in bk_html,
+      f'Intet nummer og ingen emoji – kun dokumentikonet i grå firkant (#333 menu B) ({bk["icon"]!r})')
 check(bk['name'] == 'Gentegningskladder', f'Navnet er uændret ({bk["name"]!r})')
 check(bk['sub'] == 'Linjer samlet før CCW-R', f'Underteksten er "Linjer samlet før CCW-R" ({bk["sub"]!r})')
 
