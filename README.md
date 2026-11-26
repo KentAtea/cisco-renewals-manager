@@ -96,6 +96,19 @@ kortet). Version v1.64.1 er godkendt af ejeren 25-11-2026.
   periode og valg. Udtrækket kan stadig også hentes under Indstillinger → Data og import.
 - Ingen ændring i database, import, prisliste, beregning eller rettigheder.
 
+**Min uge i ny stil (#339, samme version).** Krav 1–6 på #339, version v1.64.1 fastlagt af Project Manager sammen med #336.
+
+- **Dine opgaver og Kommende udløb står i den mørke top** under fanerne (blå ved jul, ellers grå). Dine opgaver kan skjules og vises
+  igen under **Tilpas siden** som de øvrige kort.
+- **Lys grå baggrund under toppen**, så de hvide kasser står tydeligt frem.
+- **Hver kasse har et farvet hoved med ikon** efter kortets indhold: orange for kunder at tage fat i, blå for prognose og mål,
+  teal for overblik, grøn for fremdrift, rød for Uden serviceansvarlig og Cisco-prisstigning, og gul for konkurrencen.
+- **Søjlerne** har lyst spor og mellemrum mellem farvefelterne. Prognosen har totalen over hver søjle og markerer den nuværende måned
+  med »nu«.
+- **Status i kvartalet:** tallet har kortets farve, og hver chip under Kommende udløb har en farvet prik.
+- **Julepynt:** sneen ligger kun på opgavekortene i toppen, ikke på de hvide kasser.
+- Kun udseende: samme tal, klik, layout pr. profil og rettigheder.
+
 # v1.64.0 – Ny stil: mørk top, kasser med farvet hoved og menuikoner (#333, 25-11-2026)
 **Kun udseende.** Ejerens beslutning 24-11-2026 på #333 (Min uge C, kassehoved 1+3, menu B); hovedbeskrivelsen på #333 er
 specifikationen. Version v1.64.0 er fastlagt af Project Manager efter ejerens uddelegering. Ingen tal, data, rettigheder,
