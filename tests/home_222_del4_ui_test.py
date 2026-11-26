@@ -109,7 +109,7 @@ with sync_playwright() as p:
 
     print('1) Placering i Tilpas siden:')
     order = pg.eval_on_selector_all('#homeLayout [data-hcard]', 'x=>x.filter(e=>!e.hidden&&e.offsetParent!==null).map(e=>e.dataset.hcard)')
-    check([k for k in order if k != 'noowner'][:5] == ['tasks', 'period', 'progress', 'missing', 'topcust'],   # #244 testes i noowner_244_ui_test
+    check([k for k in order if k != 'noowner'][:4] == ['period', 'progress', 'missing', 'topcust'],   # #244 testes i noowner_244_ui_test; #339: Dine opgaver står i toppen
           f'Standard: lige efter Status i kvartalet ({order[:6]})')
 
     print('2) Kvartalets fremdrift = Status i kvartalet:')
