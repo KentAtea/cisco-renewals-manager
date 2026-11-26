@@ -78,6 +78,27 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.65.0 – Ciscos listepriser (GPL) (#347 del 1, under udvikling)
+**PR A – serveren.** Krav K1, K2, K4, K6 og K7 på #347, designspec og v1.65.0 godkendt af ejeren 26-11-2026 (AFL-I347-8). Ejerens valg
+26-11-2026: kun de SKU'er, programmet bruger, gemmes. Brugerfladen (fanen Indstillinger → Prisliste, kolonnen "Listepris (GPL, 12 mdr.)")
+kommer i PR B; versionsnummeret sættes dér.
+
+- **Import af Ciscos prisliste (Products & Services, hel liste).** Filen genkendes på titlen "Global Price List …" og overskrifterne
+  (Product, Product Description, Price in USD, Service Program, Orderability, End Of Sale Date). Alle faner læses i strømme, op til
+  200 MB. Grupperingsrækker springes over. Prisen læses uden dollartegn og uden afrunding ("$.95" = 0,95). Samme SKU med samme pris
+  = én SKU; med forskellige priser = ingen pris (konflikt).
+- **Forhåndsvisning før gem:** antal faner, varerækker, SKU'er, dubletter, konflikter, ugyldige rækker, Ciscos dato, alder og
+  dækning. Intet gemmes, før der trykkes Gem. Filen sendes kun én gang. Kun én forhåndsvisning ad gangen; lukkes siden, stopper læsningen.
+- **Kun SKU'er i brug gemmes** (Service SKU på servicelinjerne og produkt-SKU på udækkede enheder). Tidligere lister bevares; en ny
+  liste gemmer kun ændringerne. En SKU, der først kommer til efter indlæsningen, får årsagen "indlæs prislisten igen".
+- **Listepris på servicelinjerne** i Fornyelsesoverblikket og Cisco Service = SKU'ens pris × antal (USD, 12 mdr.). Ingen pris giver
+  "Ikke i prislisten" med årsag (samme ord som Cisco-prisstigning). Licenslinjer får ingen listepris. Ingen tal, mål eller beløb ændres.
+- **Dækning, alder og mangler:** hvor mange servicelinjer og SKU'er der har en pris, og en advarsel, når listen er over 30 dage gammel.
+- **Internt Excel-udtræk** (kun administrator): SKU'er med pris, SKU'er uden pris og "Om udtrækket". Ingen kundenavne.
+- **Fortrolighed:** import og udtræk kun for administratoren, spærret under "Se som …". Listeprisen ses kun med Se på
+  Fornyelsesoverblik og kommer aldrig i kundeportalen, kundetilbud, KAM-pakken, Navision eller de almindelige Excel-eksporter.
+- Nye tabeller `gpl_lists` og `gpl_items` (kun tilføjelse). Ingen eksisterende data ændres.
+
 # v1.64.1 – Vælg perioden for udløb på Cisco-prisstigningen (#336, 25-11-2026)
 **Udvidelse af kortet fra v1.62.2/v1.62.3.** Ejerens valg A og krav 1–7 af 25-11-2026, designspec godkendt 25-11-2026 (også ikonet på
 kortet). Version v1.64.1 er godkendt af ejeren 25-11-2026.

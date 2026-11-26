@@ -98,7 +98,7 @@ CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', '
 CF_NUMERIC = {'value'}
 # #158: kolonnerne i Fornyelsesoverblikkets kolonnevalg (nøglerne i index.html). Kun disse kan gemmes på en profil.
 VIEW_COLS = ('sel', 'customer', 'koncern', 'debitor', 'product', 'serial', 'instance', 'service', 'start', 'category', 'end', 'cisco_status', 'in_pmc',
-             'owner', 'kam', 'status', 'treatment', 'status_cat', 'comment', 'value', 'quote', 'nav', 'tags', 'main')
+             'owner', 'kam', 'status', 'treatment', 'status_cat', 'comment', 'value', 'gpl', 'quote', 'nav', 'tags', 'main')   # gpl: #347
 CF_DATES = {'end'}
 
 
@@ -2280,6 +2280,9 @@ def search(db, args):
             # #257 del 2 (designspec afsnit 3): den nye instans viser den gamle instans' perioder med det gamle instansnummer
             prev_from = periods.lookup(c2, 'line', ['I:' + history._norm(r['cisco_from']) for r in rows if r.get('cisco_from')])
             line_extras(c2, rows)   # #158: Startdato og KAM til kolonnevalget
+            if args.get('_gpl') is True:   # #347 (K4, K7): Ciscos listepris (GPL) – kun visning, kun med Se på Fornyelsesoverblik
+                import gpl
+                gpl.annotate_renewal(c2, rows)
         for r in rows:
             if r.get('pmc_id') in info:
                 r['ov'] = info[r['pmc_id']]

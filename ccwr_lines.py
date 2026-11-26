@@ -116,6 +116,7 @@ VIEW_BASE = {'subscription': ('customer', 'product', 'contract', 'licence_type',
              'service': ('customer', 'product', 'serial', 'instance', 'service_level', 'contract', 'start', 'end', 'ldos', 'status',
                          'subtype', 'po')}
 VIEW_COLS = {cat: base + tuple(k for k in (FIELD_KEY.get(f, f) for f in FIELDS) if k not in base) for cat, base in VIEW_BASE.items()}
+VIEW_COLS['service'] += ('gpl',)   # #347 (K4): "Listepris (GPL, 12 mdr.)" – kun Cisco Service (ikke Licenser, valg A)
 RAW_PREFIX = 'raw:'
 
 
@@ -1355,6 +1356,10 @@ def search(db, args):
         st = _cached(('side', stamp, category, scw, json.dumps(sp, default=str)), side)
         cat_total, stale_total, statuses, levels, subtypes = st['cat_total'], st['stale_total'], st['statuses'], st['levels'], st['subtypes']
         soon, ldos_passed = st['soon'], st['ldos_passed']
+    if args.get('_gpl') is True and category == 'service' and rows:   # #347 (K4, K7): listepris kun med Se på Fornyelsesoverblik
+        import gpl
+        with sqlite3.connect(db) as cg:
+            gpl.annotate_ccwr(cg, rows, category)
     raw_cols, raw_done = raw_state(db, category)   # samme opslag: listen og "færdig" passer altid sammen
     for r in rows:
         display(r)
