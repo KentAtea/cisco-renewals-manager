@@ -672,7 +672,8 @@ tabellen herunder). Brug ikke `tests/stop_server.py`, mens andre programmer kør
   **Undtagelse (ejerens beslutning 26-11-2026):** opdateres en åben PR kun med `main` (sammenlægning uden egne
   kodeændringer, evt. med en versionsnote i `README.md`), køres hele suiten ikke igen lokalt. Der køres kun de målrettede
   tests for PR'en og for det, der er kommet fra `main` og rører samme område; GitHub-kørslen ved `klar-til-merge` er så den
-  samlede kontrol. Løses en konflikt, eller ændres kode i samme runde, gælder den almindelige regel.
+  samlede kontrol. Løses en konflikt (også ved at vælge filen fra `main`), eller ændres kode i samme runde, gælder den
+  almindelige regel.
 - Kørslen tester PR'en lagt sammen med `main`, som den så ud, da kørslen startede. Er `main` ændret efter kørslen, køres
   igen mod den aktuelle `main` før merge: fjern mærket `klar-til-merge`, og sæt det igen (se "Efter review").
 

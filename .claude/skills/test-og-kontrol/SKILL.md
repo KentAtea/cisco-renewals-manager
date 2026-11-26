@@ -24,8 +24,14 @@ Før hver commit, før en PR oprettes, og efter hver rettelse fra review.
 2. **Én gang før hver PR oprettes:** kør hele suiten fra repo-roden: `python tools/run_tests.py` (suiten `ci` – den samme,
    som GitHub Actions kører på en PR før merge, når mærket `klar-til-merge` sættes – #266). Kør den også igen efter en
    rettelse, der rører fælles moduler (fx `app.py`, `renewal.py`, `statuses.py`, `users.py` eller de fælles scripts i
-   `index.html`) – men ikke, når PR'en kun opdateres med `main` uden egne kodeændringer; så køres kun de målrettede
-   tests, og GitHub-kørslen er den samlede kontrol (AGENTS.md "Tests", ejerens beslutning 26-11-2026). Første gang: `python -m pip install --require-hashes -r requirements-dev.txt` og
+   `index.html`). **Undtagelse – ren opdatering med `main`** (AGENTS.md "Tests", ejerens beslutning 26-11-2026):
+   - Går opdateringen konfliktfrit, og ændres ingen kode i samme runde (højst en versionsnote i `README.md`), køres hele
+     suiten ikke igen. De målrettede tests skal dække både PR'ens egne ændringer og de ændringer fra `main`, der rører
+     samme område som PR'en. GitHub-kørslen ved `klar-til-merge` er så den samlede kontrol.
+   - Løses en konflikt under opdateringen, gælder de almindelige testkrav – også når konflikten løses ved at vælge filen
+     fra `main`. Det samme gælder, hvis der ændres kode i samme runde.
+
+   Første gang: `python -m pip install --require-hashes -r requirements-dev.txt` og
    `python -m playwright install chromium` (se `TESTING.md`).
 3. Er der skrevet nye tests: tilføj dem i `tools/run_tests.py` og i testtabellen i `AGENTS.md`.
 4. Ændres en fil, der indgår i opdaterings-ZIP'en: byg pakken med `python tools/package.py . <version>`, og kontrollér,
