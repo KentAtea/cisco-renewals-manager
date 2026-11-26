@@ -78,6 +78,24 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.64.1 – Vælg perioden for udløb på Cisco-prisstigningen (#336, 25-11-2026)
+**Udvidelse af kortet fra v1.62.2/v1.62.3.** Ejerens valg A og krav 1–7 af 25-11-2026, designspec godkendt 25-11-2026 (også ikonet på
+kortet). Version v1.64.1 er godkendt af ejeren 25-11-2026.
+
+- **Periode på kortet:** kortet "Cisco-prisstigning" på Min uge har felterne **Udløb fra** og **Udløb til** (dd-mm-åååå) og knappen
+  **Vis periode** (eller Enter). Ved åbning og genindlæsning står de på i dag til samme dato seks måneder frem. Begge datoer tæller med,
+  og en fra-dato før i dag tager også udløbne fornyelser med, der stadig er åbne. **Brug standardperioden** går tilbage. Perioden gælder
+  også sortering, "Se alle", Mine tal / Teamets tal og "Grundlaget for <kunde>", og den huskes kun, mens siden er åben.
+- **Begge datoer vises** i kortets undertekst ("(i dag + 6 måneder)" eller "(valgt periode)") og øverst i "Grundlaget for <kunde>".
+- **Forkerte datoer** (tomt felt, forkert form, en dato der ikke findes, fra efter til) giver en forklaring under feltet; kortet bliver
+  stående med den gyldige periode.
+- **Excel-udtrækket med egen periode:** eksportvalget har fra- og til-dato ved siden af Grundlag. Det foreslår kortets periode (ellers
+  standardperioden) og kan ændres for det enkelte udtræk uden at ændre kortet. Der dannes ingen fil ved forkerte datoer. Filnavnet har
+  periodens datoer, og fanen "Om udtrækket" viser de datoer, filen er beregnet for.
+- **Ikonet "Eksportér til Excel"** på kortet (kun administrator, ikke under "Se som …") åbner eksportvalget i et vindue med kortets
+  periode og valg. Udtrækket kan stadig også hentes under Indstillinger → Data og import.
+- Ingen ændring i database, import, prisliste, beregning eller rettigheder.
+
 # v1.64.0 – Ny stil: mørk top, kasser med farvet hoved og menuikoner (#333, 25-11-2026)
 **Kun udseende.** Ejerens beslutning 24-11-2026 på #333 (Min uge C, kassehoved 1+3, menu B); hovedbeskrivelsen på #333 er
 specifikationen. Version v1.64.0 er fastlagt af Project Manager efter ejerens uddelegering. Ingen tal, data, rettigheder,

@@ -96,6 +96,60 @@ def parse_date(v):
         raise ValueError('Skriv ikrafttrædelsesdatoen som dd-mm-åååå.')
 
 
+# ------------------------------------------------------------------------------------------------ #336: perioden for udløb
+# Ejerens valg A og krav 1–7 af 25-11-2026: kortet, "Grundlaget for …", "Se alle", Mine/Teamets tal og Excel bruger samme periode.
+# Standard = i dag til samme dato seks kalendermåneder frem (MONTHS). Begge grænser er inklusive. Perioden huskes ikke (kun på siden),
+# og en fra-dato før i dag tager udløbne, åbne fornyelser med efter de gældende regler. Reglen står kun her (period).
+DA_MONTHS = ('januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'december')
+_DATE_RE = re.compile(r'(\d{1,2})[-./](\d{1,2})[-./](\d{4})')
+_FORM_TEXT = 'Skriv datoen som dd-mm-åååå, fx 01-03-2027.'
+
+
+class PeriodError(ValueError):
+    """Ugyldig periode – `field` er 'from' eller 'to' (det felt, beskeden står under)."""
+    def __init__(self, field, msg):
+        super().__init__(msg)
+        self.field = field
+
+
+def _period_date(v, field):
+    s = str(v or '').strip()
+    if not s:
+        raise PeriodError(field, 'Skriv en fra-dato.' if field == 'from' else 'Skriv en til-dato.')
+    m = _DATE_RE.fullmatch(s)
+    if m:
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        m = re.fullmatch(r'(\d{4})-(\d{2})-(\d{2})', s)
+        if not m:
+            raise PeriodError(field, _FORM_TEXT)
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if not 1 <= mo <= 12 or not 1900 <= y <= 9998 or d < 1:
+        raise PeriodError(field, _FORM_TEXT)
+    try:
+        return datetime.date(y, mo, d)
+    except ValueError:
+        last = (datetime.date(y + (mo == 12), mo % 12 + 1, 1) - datetime.timedelta(days=1)).day
+        raise PeriodError(field, f'{d:02d}-{mo:02d}-{y} findes ikke. {DA_MONTHS[mo - 1].capitalize()} {y} har {last} dage.')
+
+
+def default_period(today):
+    return today, recon.add_months(today, MONTHS)
+
+
+def period(frm, to, today):
+    """(fra, til, valgt). Begge None = standardperioden. Ellers skal begge være gyldige kalenderdatoer og fra ≤ til
+    (PeriodError med feltet). `valgt` = perioden er en anden end standarden."""
+    dlo, dhi = default_period(today)
+    if frm is None and to is None:
+        return dlo, dhi, False
+    lo = _period_date(frm, 'from')
+    hi = _period_date(to, 'to')
+    if lo > hi:
+        raise PeriodError('to', 'Til-datoen skal være samme dag som fra-datoen eller senere.')
+    return lo, hi, (lo, hi) != (dlo, dhi)
+
+
 _NS = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 _RNS = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 MAX_PART = 200 * 1024 * 1024   # udpakket størrelse pr. del (værn mod zip-bombe)
@@ -283,7 +337,8 @@ def status(db):
     """GET /api/prisliste – den aktive prislistes oplysninger (ingen priser)."""
     with sqlite3.connect(db) as c:
         setup(c)
-        return {'active': _public(active(c))}
+        lo, hi = default_period(datetime.date.today())
+        return {'active': _public(active(c)), 'default_from': lo.isoformat(), 'default_to': hi.isoformat()}   # #336: eksportens standardforslag
 
 
 # ------------------------------------------------------------------------------------------------ beregningen bag kortet
@@ -346,12 +401,14 @@ def _attach_minors(c, kept):
         host[0]['minors'].append(m)
 
 
-def _lines(db, today, me=''):
-    """(aktiv prisliste, vurderede/ikke vurderede hovedlinjer med minor-linjer, grouped, meta). Kun aflæsning."""
+def _lines(db, today, me='', lo=None, hi=None):
+    """(aktiv prisliste, vurderede/ikke vurderede hovedlinjer med minor-linjer, grouped, meta). Kun aflæsning.
+    #336: udløb fra og med `lo` til og med `hi` (standard: i dag til i dag + MONTHS)."""
     import home
     import renewal
     renewal.rebuild(db)
-    hi = recon.add_months(today, MONTHS)
+    dlo, dhi = default_period(today)
+    lo, hi = lo or dlo, hi or dhi
     with sqlite3.connect(db) as c:
         c.row_factory = sqlite3.Row
         setup(c)
@@ -366,7 +423,7 @@ def _lines(db, today, me=''):
                "COALESCE(deb_no,'') AS deb_no,COALESCE(deb_label,'') AS deb_label,COALESCE(acc_id,'') AS acc_id")
         mains = [dict(r) for r in c.execute(f"SELECT {sel} FROM renewal_rows WHERE src='cisco' AND minor=0 AND category='service' "
                                             f"AND rule IN ({rules}) AND end_iso BETWEEN ? AND ? ORDER BY rid",
-                                            (today.isoformat(), hi.isoformat()))]
+                                            (lo.isoformat(), hi.isoformat()))]
         offers = renewal._offers(c, [r['pmc_id'] for r in mains])
         links = pmc.quote_links(db)
         kept, seen = [], set()
@@ -514,18 +571,20 @@ def _pub(g):
             'units': _units(g['units']), 'lines': g['lines'], 'pct': round(g['pct_raw'], 1), 'owner': g['owner'], 'owner_more': g['owner_more']}
 
 
-def card(db, me='', today=None):
-    """Kortet på Min uge (i /api/home). Kun aflæsning."""
+def card(db, me='', today=None, frm=None, to=None):
+    """Kortet på Min uge (i /api/home og – med en valgt periode, #336 – /api/home/prisstigning-kort). Kun aflæsning."""
     with decimal.localcontext() as ctx:
         ctx.prec = DEC_PREC
-        return _card(db, me, today)
+        return _card(db, me, today, frm, to)
 
 
-def _card(db, me='', today=None):
+def _card(db, me='', today=None, frm=None, to=None):
     today = today or datetime.date.today()
-    hi = recon.add_months(today, MONTHS)
-    act, kept, grouped, meta = _lines(db, today, me)
-    base = {'from': today.isoformat(), 'to': hi.isoformat(), 'sorts': [{'key': k, 'label': SORT_LABELS[k]} for k in SORTS], 'top_n': TOP_N}
+    lo, hi, chosen = period(frm, to, today)
+    act, kept, grouped, meta = _lines(db, today, me, lo, hi)
+    dlo, dhi = default_period(today)
+    base = {'from': lo.isoformat(), 'to': hi.isoformat(), 'chosen': chosen, 'default_from': dlo.isoformat(), 'default_to': dhi.isoformat(),
+            'sorts': [{'key': k, 'label': SORT_LABELS[k]} for k in SORTS], 'top_n': TOP_N}
     if not act:
         return dict(base, state='nolist')
     custs, uden = _customers(kept, grouped, act['effective'])
@@ -572,20 +631,21 @@ def _pp_map(db, kept):
     return out
 
 
-def basis(db, key, me='', today=None):
+def basis(db, key, me='', today=None, frm=None, to=None):
     with decimal.localcontext() as ctx:
         ctx.prec = DEC_PREC
-        return _basis(db, key, me, today)
+        return _basis(db, key, me, today, frm, to)
 
 
-def _basis(db, key, me='', today=None):
+def _basis(db, key, me='', today=None, frm=None, to=None):
     """GET /api/home/prisstigning?key=… – "Grundlaget for <kunde>": linjerne bag kundens tal (eller de ikke vurderede linjer).
     Ingen priser eller beløb – kun antal, Service SKU, slutdato, stigning i % og før/efter prisændringen. Kun aflæsning."""
     today = today or datetime.date.today()
     key = str(key or '')[:300]
     if not key:
         raise ValueError('Vælg en kunde')
-    act, kept, grouped, meta = _lines(db, today, me)
+    lo, hi, chosen = period(frm, to, today)
+    act, kept, grouped, meta = _lines(db, today, me, lo, hi)
     if not act:
         return {'state': 'nolist'}
     eff = act['effective']
@@ -620,7 +680,7 @@ def _basis(db, key, me='', today=None):
             out.extend(item(m, r, True) for m in r['minors'] if m['reason'] == '')
     names = sorted({r['customer'] for r in rows if r['customer']}, key=str.casefold)
     return {'state': 'ok', 'key': key, 'label': label, 'kind': cust['kind'] if cust else '', 'customer': cust, 'items': out,
-            'effective': eff, 'from': today.isoformat(), 'to': recon.add_months(today, MONTHS).isoformat(), 'grouped': grouped,
+            'effective': eff, 'from': lo.isoformat(), 'to': hi.isoformat(), 'chosen': chosen, 'grouped': grouped,
             'accounts': names, 'reasons': REASON_LABELS}
 
 
@@ -639,25 +699,27 @@ ENHED_COLS = ('Koncern', 'Debitor / debitornr.', 'Kundenavn', 'Serviceansvarlig'
               'Stigning (%)', 'Status', 'Markering', 'Price Protection', 'Cisco-kontonavn', 'Cisco-konto-ID')
 
 
-def filename(effective, scope, today):
-    """Filnavnet uden kundenavne (fortolkning f)."""
-    return f'Cisco-prisstigning_{effective}_{scope}_{today.isoformat()}.xlsx'
+def filename(effective, scope, lo, hi):
+    """Filnavnet uden kundenavne (fortolkning f) – #336: med periodens fra- og til-dato (Project Managers afgørelse 25-11-2026)."""
+    return f'Cisco-prisstigning_{effective}_{scope}_{lo.isoformat()}_{hi.isoformat()}.xlsx'
 
 
-def export_data(db, scope, me='', today=None):
-    """Udtrækkets rækker (uden Excel). scope 'team' eller 'mine' (mine = linjer, hvor profilen er ansvarlig – som kortets Mine tal)."""
+def export_data(db, scope, me='', today=None, frm=None, to=None):
+    """Udtrækkets rækker (uden Excel). scope 'team' eller 'mine' (mine = linjer, hvor profilen er ansvarlig – som kortets Mine tal).
+    #336: frm/to = eksportens egen periode (begge None = standardperioden); den gemmes ikke og ændrer ikke kortet."""
     with decimal.localcontext() as ctx:
         ctx.prec = DEC_PREC
-        return _export_data(db, scope, me, today)
+        return _export_data(db, scope, me, today, frm, to)
 
 
-def _export_data(db, scope, me, today):
+def _export_data(db, scope, me, today, frm=None, to=None):
     if scope not in SCOPES:
         raise ValueError('Vælg Teamets tal eller Kun mine kunder.')
     if scope == 'mine' and not me:
         raise ValueError('Kun mine kunder kræver en profil.')
     today = today or datetime.date.today()
-    act, kept, grouped, meta = _lines(db, today, me if scope == 'mine' else '')
+    lo, hi, chosen = period(frm, to, today)
+    act, kept, grouped, meta = _lines(db, today, me if scope == 'mine' else '', lo, hi)
     if not act:
         raise LookupError('Indlæs Ciscos prisliste først.')
     eff = act['effective']
@@ -703,10 +765,10 @@ def _export_data(db, scope, me, today):
             if x['reason']:
                 reasons[x['reason']] += 1
     about = {'filename': act['filename'], 'imported': act['imported'][:10], 'effective': eff, 'services': meta.get('services_imported', ''),
-             'from': today.isoformat(), 'to': recon.add_months(today, MONTHS).isoformat(), 'scope': SCOPES[scope],
+             'from': lo.isoformat(), 'to': hi.isoformat(), 'chosen': chosen, 'scope': SCOPES[scope],
              'customers': len(kunder), 'lines': len(units), 'uden': sum(MARK_UDEN in u['mark'] for u in units),
              'reasons': reasons, 'not_rated': sum(reasons.values())}
-    return {'kunder': kunder, 'enheder': units, 'about': about, 'filename': filename(eff, scope, today)}
+    return {'kunder': kunder, 'enheder': units, 'about': about, 'filename': filename(eff, scope, lo, hi)}
 
 
 def _num(v):
@@ -714,12 +776,12 @@ def _num(v):
     return UNKNOWN if v is None else float(v)
 
 
-def export_xlsx(db, scope, me='', today=None):
+def export_xlsx(db, scope, me='', today=None, frm=None, to=None):
     """(xlsx-bytes, filnavn, optælling til loggen). Kun aflæsning – intet gemmes."""
     import io
     import atea_style as A
     today = today or datetime.date.today()
-    d = export_data(db, scope, me, today)
+    d = export_data(db, scope, me, today, frm, to)
     out = io.BytesIO()
     wb = A.workbook(out)
     F = A.excel_formats(wb)
@@ -779,6 +841,7 @@ def export_xlsx(db, scope, me='', today=None):
     ws.write(1, 0, 'INTERNT – viser listepriser (GPL) og beløb. Må ikke sendes til kunder.', F['internal_text'])
     rows = [('Prisfil', a['filename'] or '(uden filnavn)'), ('Prisfil indlæst', dt(a['imported'])), ('Ikrafttrædelse', dt(a['effective'])),
             ('Services-fil fra Cisco', dt(a['services']) or 'ukendt'), ('Periode fra', dt(a['from'])), ('Periode til (inklusive)', dt(a['to'])),
+            ('Periode valgt', 'Valgt ved eksporten' if a['chosen'] else 'Standard (i dag + 6 måneder)'),
             ('Grundlag', a['scope']), ('Udtrukket', datetime.datetime.now().replace(microsecond=0)),
             ('Kunder med prisstigning', a['customers']), ('Berørte linjer (fanen Enheder)', a['lines']),
             ('  heraf uden debitor', a['uden']), ('Linjer, der ikke kunne vurderes', a['not_rated'])]
@@ -793,7 +856,8 @@ def export_xlsx(db, scope, me='', today=None):
         else:
             ws.write_string(r, 1, str(v if v is not None else ''))
         r += 1
-    notes = ['Samme grundlag, periode og beregning som kortet "Cisco-prisstigning" på Min uge for samme valg.',
+    notes = ['Samme grundlag og beregning som kortet "Cisco-prisstigning" på Min uge, når kortet viser samme periode og samme valg '
+             '(Teamets tal / Kun mine kunder).',
              'Kunder: én række pr. kunde på kortets niveau (koncern ved kundekort). Summerne og procenten er over ALLE kundens vurderede '
              'linjer (også linjer med uændret pris og minor-linjer) – derfor kan de være større end summen af kundens rækker i Enheder.',
              'Enheder: én række pr. hovedlinje, hvis egen pris ændres. Minor-linjer har ingen egen række, men indgår i kundens sum.',
@@ -805,5 +869,5 @@ def export_xlsx(db, scope, me='', today=None):
         ws.set_row(r, 42)
         r += 1
     wb.close()
-    return out.getvalue(), d['filename'], {'valg': scope, 'kunder': a['customers'], 'linjer': a['lines'], 'uden_debitor': a['uden'],
+    return out.getvalue(), d['filename'], {'valg': scope, 'fra': a['from'], 'til': a['to'], 'kunder': a['customers'], 'linjer': a['lines'], 'uden_debitor': a['uden'],
                                            'ikke_vurderet': a['not_rated']}

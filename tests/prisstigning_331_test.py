@@ -165,7 +165,7 @@ check(not any(w in blob for w in ('"inc"', '"base"', 'current', 'future', '1100'
 
 print('3  Excel – Teamets tal')
 data, fname, counts = ps.export_xlsx(DB, 'team', '', T)
-check(fname == f'Cisco-prisstigning_{EFF.isoformat()}_team_{T.isoformat()}.xlsx' and 'TESTKUNDE' not in fname, f'Filnavn uden kundenavne ({fname})')
+check(fname == f'Cisco-prisstigning_{EFF.isoformat()}_team_{T.isoformat()}_{recon.add_months(T, 6).isoformat()}.xlsx' and 'TESTKUNDE' not in fname, f'Filnavn uden kundenavne ({fname})')
 wb = openpyxl.load_workbook(io.BytesIO(data))
 check(wb.sheetnames == ['Kunder', 'Enheder', 'Om udtrækket'], f'Fanerne ({wb.sheetnames})')
 ku = [list(r) for r in wb['Kunder'].iter_rows(values_only=True)]
@@ -238,7 +238,7 @@ src = open('app.py', encoding='utf-8').read()
 admin = src.split('ADMIN_POST={')[1].split('}')[0]
 view_ok = src.split('VIEW_POST_OK={')[1].split('}')[0]
 check("'/api/prisliste/eksport'" in admin and '/api/prisliste/eksport' not in view_ok, 'Kun administrator (ADMIN_POST) og spærret under "Se som …" (ikke i VIEW_POST_OK)')
-check("self.alog('export','export','prisstigning',ref=fname,details=counts)" in src and set(counts) == {'valg', 'kunder', 'linjer', 'uden_debitor', 'ikke_vurderet'},
+check("self.alog('export','export','prisstigning',ref=fname,details=counts)" in src and set(counts) == {'valg', 'fra', 'til', 'kunder', 'linjer', 'uden_debitor', 'ikke_vurderet'},
       'Hændelsen export med valg og antal – ingen kundedata')
 
 
