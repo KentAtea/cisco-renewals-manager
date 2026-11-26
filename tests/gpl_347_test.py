@@ -453,8 +453,88 @@ with sqlite3.connect(DB) as c:
     n_before = c.execute('SELECT COUNT(*) FROM gpl_lists').fetchone()[0]
 check(n_before == gpl.status(DB)['history'].__len__(), 'Intet er gemt af de afviste forsøg')
 
+print('17 Review AFL-350-2')
+import threading
+# Fund 1: Annullér og Gem overlapper aldrig – begge rækkefølger med styret synkronisering
+real_save, inside, release = gpl._save, threading.Event(), threading.Event()
+
+
+def slow_save(*a, **k):
+    inside.set(); release.wait(10)
+    return real_save(*a, **k)
+
+
+gpl._save = slow_save
+pf1 = gpl.preview(DB, FILE_B, 'B.xlsx')
+n_lists = len(gpl.status(DB)['history'])
+out = {}
+th = threading.Thread(target=lambda: out.update(r=gpl.save(DB, pf1['token'], 'Anna', activity))); th.start(); inside.wait(5)
+try:
+    gpl.cancel(pf1['token']); check(False, 'Fund 1: Annullér efter Gem har overtaget afvises')
+except ValueError as e:
+    check(str(e) == gpl.SAVING_CANCEL_TEXT and os.path.exists(gpl._stages[pf1['token']]['path']),
+          f'Fund 1: Gem først – Annullér afvises, og mellemlageret bliver stående ("{e}")')
+release.set(); th.join()
+check(out.get('r', {}).get('ok') and len(gpl.status(DB)['history']) == n_lists + 1, 'Fund 1: Gem gennemføres og listen bliver aktiv')
+gpl._save = real_save
+pf2 = gpl.preview(DB, FILE_B, 'B.xlsx')
+check(gpl.cancel(pf2['token'])['cancelled'], 'Fund 1: Annullér først')
+try:
+    gpl.save(DB, pf2['token'], 'Anna', activity); check(False, 'Fund 1: Gem efter Annullér afvises')
+except gpl.Gone:
+    check(len(gpl.status(DB)['history']) == n_lists + 1, 'Fund 1: Annullér først – Gem svarer "findes ikke længere", og intet gemmes')
+check(gpl.cancel(pf2['token'])['cancelled'] is False, 'Fund 1: Annullér af en fjernet forhåndsvisning melder ikke succes')
+# Fund 2: titlen kræves
+ok, t2 = refused(f('notitle.xlsx', [[G.item('TEST-S1', '$1')]], title=None), 'ligner ikke Ciscos prisliste')
+check(ok, f'Fund 2: alle seks overskrifter, men ingen titel = afvist ({t2})')
+pnd = gpl.preview(DB, f('nodate.xlsx', [[G.item('TEST-S1', '$1')]], title='Global Price List - EMEA'), 'nodate.xlsx')
+check(pnd['cisco_date'] == '' and pnd['counts']['skus'] == 1, 'Fund 2: titel uden læsbar dato kan stadig bruges (alder fra indlæst dato)')
+gpl.cancel(pnd['token'])
+# Fund 3: senere fane med egne overskrifter
+bad_head = tuple(h for h in G.HEAD if h != 'End Of Sale Date')
+ok, t3 = refused(f('sheet2bad.xlsx', [[G.item('TEST-S1', '$1')], [G.item('TEST-S2', '$2')[:11]]], heads=[G.HEAD, bad_head]),
+                 'Fanen Price List 2 har overskrifter i række 2, men disse kolonner mangler: End Of Sale Date')
+check(ok, f'Fund 3: senere fane med egne, ufuldstændige overskrifter afvises ({t3})')
+swap = ('Product Description', 'Product') + G.HEAD[2:]
+it = G.item('TEST-SWAP', '$3', descr='Byttet beskrivelse')
+psw = gpl.preview(DB, f('sheet2ok.xlsx', [[G.item('TEST-S1', '$1')], [(it[1], it[0]) + it[2:]]], heads=[G.HEAD, swap]), 'sheet2ok.xlsx')
+look = gpl._StageLookup(gpl._stages[psw['token']]['path'])(['TEST-SWAP', 'BYTTETBESKRIVELSE'])
+gpl.cancel(psw['token'])
+check(look['TEST-SWAP'] is not None and look['TEST-SWAP']['descr'] == 'Byttet beskrivelse' and look['TEST-SWAP']['price'] == Dec('3')
+      and look['BYTTETBESKRIVELSE'] is None, 'Fund 3: gyldig fortsættelsesfane med byttede kolonner læses efter sine egne overskrifter')
+ok, t3b = refused(f('sheet2nohead.xlsx', [[G.item('TEST-S1', '$1')], [('Product Description', 'Service Category', 'Orderability')]], heads=[G.HEAD, None]),
+                  'disse kolonner mangler')
+check(ok, f'Fund 3: en overskriftsrække uden Product/Price in USD midt i filen afvises ({t3b})')
+# Fund 4: anden gemning med mange brugte SKU'er
+DB4 = os.path.join(TMP, 'mange.db')
+sqlite3.connect(DB4).close()
+many = [f'CON-TST-{k:08d}' for k in range(20_000)]
+real_used = gpl.used_skus
+gpl.used_skus = lambda c: set(many)
+p4 = gpl.preview(DB4, G.big(os.path.join(TMP, 'm.xlsx'), 20_000, dup_every=0, group_every=10**9, sheets=1), 'm.xlsx')
+gpl.save(DB4, p4['token'], 'Anna', None)
+gpl.used_skus = lambda c: set(many[:10_000]) | {f'CON-NY-{k:05d}' for k in range(10_000)}
+p4b = gpl.preview(DB4, os.path.join(TMP, 'm.xlsx'), 'm.xlsx')
+t0 = time.time()
+s4 = gpl.save(DB4, p4b['token'], 'Anna', None)
+dt4 = time.time() - t0
+gpl.used_skus = real_used
+check(s4['counts']['stored'] == 20_000 and dt4 < 10, f'Fund 4: anden gemning med 20.000 tidligere og 20.000 brugte SKU\'er: {dt4:.1f} s, 20.000 ændringer')
+# Fund 5: minor-linje med tommarkør i Service SKU vises ens i begge visninger og tælles ikke
+cov0 = gpl.status(DB)['coverage']
+mn = dict(svc(K('LAMBDA'), 'N/A', '1', mm='Minor', parent=a1['Instance Number'], product='C9300-NM'))
+pv = ccwr_lines.preview(DB, xlsx(LINES + [UNC]), 'svc3.xlsx')
+ccwr_lines.confirm(DB, pv['token'], 'svc3.xlsx', '', 'service')
+renewal.rebuild(DB, force=True)
+cs5 = [r for r in ccwr_lines.search(DB, {'category': 'service', 'limit': '1000', '_gpl': True})['rows'] if r.get('serial') == mn['PAK/Serial Number']]
+rr5 = [r for r in rsearch(parent=a1['Instance Number'])['rows'] if r.get('serial') == mn['PAK/Serial Number']]
+cov5 = gpl.status(DB)['coverage']
+check(cs5 and rr5 and 'gpl' not in cs5[0] and 'gpl' not in rr5[0], 'Fund 5: minor med "N/A" i Service SKU har ingen celle i Cisco Service og Fornyelsesoverblikket')
+check(cov5['lines'] == cov0['lines'] and cov5['missing_by'] == cov0['missing_by'], f'Fund 5: og tælles ikke i dækningen ({cov0["lines"]} -> {cov5["lines"]})')
+check(gpl.line_sku('N/A') == '' and gpl.line_sku(' -- ') == '' and gpl.line_sku(' con-x ') == 'CON-X', 'Fund 5: én normalisering (line_sku)')
+
 if 'stor' in sys.argv:
-    print('17 Stor fil (mindst 150 MB): tid, hukommelse og database')
+    print('18 Stor fil (mindst 150 MB): tid, hukommelse og database')
     big = G.big(os.path.join(TMP, 'big.xlsx'), 1_800_000)
     mb = os.path.getsize(big) / 1e6
     code = ("import sys,time,resource,os,sqlite3;sys.path.insert(0,'.');import gpl;db=sys.argv[2];t=time.time();"

@@ -47,9 +47,10 @@ _ROOT = ('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://sch
          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
 
 
-def write(path, sheets, title=TITLE, head=HEAD, names=None):
+def write(path, sheets, title=TITLE, head=HEAD, names=None, heads=None, titles=None):
     """sheets = [rækker] pr. fane; hver række er en tuple (kolonne C …) – eller en generator. Første fane får titel og overskrifter;
-    de øvrige får dem også (som hos Cisco, hvor fane 2 fortsætter listen). title=None udelader titlen."""
+    de øvrige får dem også (som hos Cisco, hvor fane 2 fortsætter listen). title=None udelader titlen. heads/titles: én pr. fane
+    (til test af en fane med egne overskrifter); en række i heads skrives i samme kolonnerækkefølge som overskrifterne."""
     names = names or [f'Price List {i + 1}' for i in range(len(sheets))]
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as z:
         z.writestr('[Content_Types].xml', _CT.format(s=''.join(_SHEET_CT.format(n=i + 1) for i in range(len(sheets)))))
@@ -64,12 +65,14 @@ def write(path, sheets, title=TITLE, head=HEAD, names=None):
             with z.open(f'xl/worksheets/sheet{i + 1}.xml', 'w', force_zip64=True) as fh:
                 fh.write(b'<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>')
                 rn = 0
-                if title is not None:
+                t = titles[i] if titles else title
+                h = heads[i] if heads else head
+                if t is not None:
                     rn += 1
-                    fh.write(_row(rn, (title,), start=0).encode())
-                if head is not None:
+                    fh.write(_row(rn, (t,), start=0).encode())
+                if h is not None:
                     rn += 1
-                    fh.write(_row(rn, head).encode())
+                    fh.write(_row(rn, h).encode())
                 buf = []
                 for r in rows:
                     rn += 1

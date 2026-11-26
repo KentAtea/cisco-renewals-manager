@@ -79,6 +79,7 @@ TEXT_PRICECHANGE = 'Det ligner Ciscos fil med varslede prisændringer. Træk den
 TEXT_OTHER = ('Filen ligner ikke Ciscos prisliste (Products & Services). Række 1 skal have titlen "Global Price List …" og række 2 '
               'overskrifterne Product, Product Description og Price in USD.')
 TEXT_MISSING = 'Disse kolonner mangler i række 2: {cols}. Hent listen med standardkolonnerne i List Price Catalog.'
+TEXT_MISSING_SHEET = 'Fanen {sheet} har overskrifter i række {row}, men disse kolonner mangler: {cols}. Hent listen med standardkolonnerne i List Price Catalog.'
 TEXT_NOITEMS = 'Filen har ingen varer med SKU. Kontrollér, at du har hentet hele listen.'
 TEXT_UNREADABLE = 'Filen kunne ikke læses: {why}. Prøv at hente den igen hos Cisco.'
 TEXT_ROWS = 'Filen har flere end {n} rækker. Hent listen pr. produktfamilie i List Price Catalog.'
@@ -86,6 +87,7 @@ BUSY_TEXT = 'Der er allerede en forhåndsvisning af en prisliste i gang. Prøv i
 SAVING_TEXT = 'Prislisten gemmes lige nu. Prøv igen, når den er gemt. Intet er gemt.'
 STOPPING_TEXT = 'Den forrige forhåndsvisning af en prisliste er ved at stoppe. Vent et øjeblik, og prøv igen. Intet er gemt.'
 STALE_TEXT = 'Prislisten er ændret, siden forhåndsvisningen blev lavet. Træk filen ind igen.'
+SAVING_CANCEL_TEXT = 'Prislisten gemmes lige nu og kan ikke annulleres. Vent, til den er gemt.'
 GONE_TEXT = 'Forhåndsvisningen findes ikke længere – den er annulleret, gemt eller erstattet af en ny. Træk filen ind igen. Intet er gemt.'
 NOLIST_EXPORT = 'Indlæs Ciscos prisliste først.'
 
@@ -169,6 +171,13 @@ def items(c, skus, list_id):
 # ------------------------------------------------------------------------------------------------ læsning af felter
 def norm_sku(v):
     return prisstigning.norm_sku(v)
+
+
+def line_sku(v):
+    """Review AFL-350-2 fund 5: ÉN normalisering af en SKU fra CCW-R eller prisfilen – tommarkører (#252, fx "N/A", "-") = ingen SKU.
+    Bruges af opslag, optælling, dækning og begge visninger."""
+    k = norm_sku(blanks.clean(v if v is not None else ''))
+    return '' if not k or blanks.is_marker(k) else k
 
 
 def _norm_head(v):
@@ -387,6 +396,11 @@ def _header_map(vals):
     return None
 
 
+def _known_heads(vals):
+    found = {_norm_head(v) for v in vals.values()}
+    return sum(head in found for _k, head, _l in COLS)
+
+
 def _is_title(vals):
     return any(_norm_head(v).startswith(TITLE) for v in vals.values())
 
@@ -410,6 +424,8 @@ def _detect(z, names, sheets, strings):
             missing = [label for key, _h, label in COLS if key not in hm]
             if missing:
                 raise ValueError(TEXT_MISSING.format(cols=', '.join(missing)))
+            if not title:   # review AFL-350-2 fund 2: Ciscos titel kræves altid (en titel uden læsbar dato er nok)
+                raise ValueError(TEXT_OTHER)
             return hm, title, rn
         found = {_norm_head(v) for v in vals.values()}
         known = sum(head in found for _k, head, _l in COLS)
@@ -523,14 +539,18 @@ def _drop_stage(token):
 
 def cancel(token):
     """Annullér en forhåndsvisning: mellemlageret fjernes. Intet er gemt. Afvises, mens listen gemmes."""
-    with _slot_lock:
-        cur = _slot
+    # Review AFL-350-2 fund 1: kontrol og fjernelse sker under SAMME lås, som Gem bruger til at overtage forhåndsvisningen
+    # (save sætter 'saving' under _stage_lock). Enten har Gem overtaget (Annullér afvises), eller Annullér fjerner den først
+    # (Gem svarer "findes ikke længere") – aldrig begge.
     with _stage_lock:
         st = _stages.get(str(token or ''))
         if st and st.get('saving'):
-            raise ValueError('Prislisten gemmes lige nu og kan ikke annulleres. Vent, til den er gemt.')
-    _drop_stage(token)
-    return {'ok': True, 'cancelled': bool(st), 'busy': bool(cur)}
+            raise ValueError(SAVING_CANCEL_TEXT)
+        if st:
+            del _stages[str(token)]
+    if st:
+        _remove(st['path'])
+    return {'ok': True, 'cancelled': bool(st)}
 
 
 def _stage_connect(path):
@@ -612,15 +632,21 @@ def _preview(db, path, filename, slot_, spath, today):
                 for rn, vals in _rows(z, spth, strings, meter):
                     if si == 1 and rn <= head_rn:
                         continue
-                    if rn <= HEAD_ROWS and (_is_title(vals) or _header_map(vals) is not None):
-                        hm = _header_map(vals)   # en senere fane med egen titel og egne overskrifter
-                        if hm is not None and all(k in hm for k, _h, _l in COLS):
-                            cmap = hm
+                    if rn <= HEAD_ROWS and _is_title(vals):
+                        continue   # en senere fane med egen titel
+                    hm = _header_map(vals)
+                    if hm is None and _known_heads(vals) >= 2:   # overskrifter uden Product eller Price in USD
+                        hm = {key: '' for key, head, _l in COLS if head in {_norm_head(v) for v in vals.values()}}
+                    if hm is not None:
+                        # Review AFL-350-2 fund 3: en fane (eller et sted midt i en fane) med egne overskrifter skal have alle
+                        # kolonnerne – ellers afvises filen. Er de der, læses rækkerne derefter efter DE overskrifter.
+                        missing = [label for key, _h, label in COLS if key not in hm]
+                        if missing:
+                            raise ValueError(TEXT_MISSING_SHEET.format(sheet=sname, row=rn, cols=', '.join(missing)))
+                        cmap = hm
                         continue
-                    if _header_map(vals) is not None:
-                        continue   # gentagne overskrifter midt i en fane
-                    sku = norm_sku(blanks.clean(vals.get(cmap['sku'], '')))
-                    if not sku or blanks.is_marker(sku):
+                    sku = line_sku(vals.get(cmap['sku'], ''))
+                    if not sku:
                         groups += 1   # grupperingsrække (produktfamilie) uden SKU
                         continue
                     nrows += 1
@@ -714,11 +740,11 @@ def used_skus(c):
     out = set()
     try:
         for v, in c.execute("SELECT DISTINCT service_sku FROM ccwr_lines WHERE category='service'"):
-            k = norm_sku(blanks.clean(v))
-            if k and k not in ('-', '--'):
+            k = line_sku(v)
+            if k:
                 out.add(k)
         for v, in c.execute("SELECT DISTINCT product FROM ccwr_lines WHERE category='uncovered'"):
-            k = norm_sku(blanks.clean(v))
+            k = line_sku(v)
             if k:
                 out.add(k)
     except sqlite3.OperationalError:
@@ -786,8 +812,9 @@ def _save(db, st, who, activity):
                     new = (0, g[0], None if g[5] else g[1], g[2], g[3], g[4], int(bool(g[5])))
                 if prev.get(k) != new:
                     rows.append((k, n) + new)
+        used_set = set(used)   # review AFL-350-2 fund 4: dannes én gang
         for k, old in prev.items():
-            if old[0] != REMOVED_UNCHECKED and k not in set(used):
+            if old[0] != REMOVED_UNCHECKED and k not in used_set:
                 rows.append((k, n, REMOVED_UNCHECKED, None, None, None, None, None, 0))
         _set_prog(phase='save', done=0, total=len(rows))
         for i in range(0, len(rows), SAVE_BATCH):
@@ -929,7 +956,7 @@ def annotate_ccwr(c, rows, category):
         return rows
     setup(c)
     lid = active_id(c)
-    skus = {i: norm_sku(blanks.clean(r.get('service_sku'))) for i, r in enumerate(rows)}
+    skus = {i: line_sku(r.get('service_sku')) for i, r in enumerate(rows)}
     found = items(c, skus.values(), lid) if lid else {}
     for i, r in enumerate(rows):
         sku = skus[i]
@@ -955,7 +982,7 @@ def annotate_renewal(c, rows):
             skus.update(c.execute(f"SELECT line_key,COALESCE(service_sku,'') FROM ccwr_lines WHERE line_key IN ({','.join('?' * len(part))})", part).fetchall())
     except sqlite3.OperationalError:
         pass
-    norm = {k: norm_sku(v) for k, v in skus.items()}
+    norm = {k: line_sku(v) for k, v in skus.items()}
     found = items(c, norm.values(), lid) if lid else {}
     for r in want:
         sku = norm.get(r.get('line_key') or '', '')
@@ -974,9 +1001,7 @@ def _service_skus(c):
         rows = c.execute("SELECT COALESCE(service_sku,''),COALESCE(major_minor,''),COALESCE(quantity,''),COALESCE(product,'') "
                          "FROM ccwr_lines WHERE category='service' AND in_latest=1")
         for sku_raw, mm, q, prod in rows:
-            sku = norm_sku(blanks.clean(sku_raw))
-            if sku in ('-', '--'):
-                sku = ''
+            sku = line_sku(sku_raw)
             if not sku and _is_minor(mm):
                 continue
             g = out.setdefault(sku, [0, 0, ''])
@@ -993,7 +1018,7 @@ def _product_skus(c):
     try:
         out = {}
         for p, in c.execute("SELECT COALESCE(product,'') FROM ccwr_lines WHERE category='uncovered' AND in_latest=1"):
-            k = norm_sku(blanks.clean(p))
+            k = line_sku(p)
             if k:
                 out[k] = out.get(k, 0) + 1
         return out
