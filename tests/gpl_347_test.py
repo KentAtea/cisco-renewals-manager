@@ -253,8 +253,7 @@ cb = {r['serial']: r.get('gpl') for r in cs['rows']}
 check(cb['FGPL0001'] == {'total': '2.85', 'unit': '0.95', 'qty': '3'} and cb['FGPL0006']['reason'] == 'conflict', 'Cisco Service: samme listepris og årsager')
 check(ccwr_lines.search(DB, {'category': 'license', 'limit': '1000', '_gpl': True})['rows'][0].get('gpl') is None, 'Cisco Licenser: ingen listepris')
 check(all('gpl' not in r for r in ccwr_lines.search(DB, {'category': 'service', 'limit': '1000'})['rows']), 'Cisco Service uden flaget: ingen listepris')
-check('gpl' in renewal.VIEW_COLS and 'gpl' in ccwr_lines.VIEW_COLS['service'] and 'gpl' not in ccwr_lines.VIEW_COLS['license'],
-      'Kolonnen kan gemmes i kolonnevalget i Fornyelsesoverblik og Cisco Service (ikke Cisco Licenser)')
+check('gpl' not in ccwr_lines.VIEW_COLS['license'], 'Cisco Licenser har ingen GPL-kolonne (kolonnenøglen til kolonnevalget kommer med brugerfladen i PR B)')
 
 print('7  Dækning, mangler og alder (K2)')
 st = gpl.status(DB)

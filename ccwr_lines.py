@@ -116,7 +116,6 @@ VIEW_BASE = {'subscription': ('customer', 'product', 'contract', 'licence_type',
              'service': ('customer', 'product', 'serial', 'instance', 'service_level', 'contract', 'start', 'end', 'ldos', 'status',
                          'subtype', 'po')}
 VIEW_COLS = {cat: base + tuple(k for k in (FIELD_KEY.get(f, f) for f in FIELDS) if k not in base) for cat, base in VIEW_BASE.items()}
-VIEW_COLS['service'] += ('gpl',)   # #347 (K4): "Listepris (GPL, 12 mdr.)" – kun Cisco Service (ikke Licenser, valg A)
 RAW_PREFIX = 'raw:'
 
 
