@@ -32,6 +32,14 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
 | 31 | **Valutakurs i tilbud som i teamets tilbudsark** (almindelige tilbud og EA-tilbud). Teamets ark bruger Danske Banks **WMR-kurs** (WM/Reuters – markedets midtkurs, angivet pr. 100) × 1,02. Besluttet 21-10-2026: **ECB's dagskurs (også en midtkurs) + 2 % tillæg** – giver næsten samme kurs og hentes automatisk. Tillægget kan ændres under Indstillinger. Tilbuddet viser kildekurs, tillæg og brugt kurs hver for sig. **Manuel kurs:** alle må rette den på det tilbud, de laver; den kurs, man skriver, er den **endelige** kurs (der lægges intet tillæg på – undgår dobbelt tillæg); kræver en kort begrundelse og gemmes med hvem/hvornår/hvorfor (historik). | Bygget i v1.22.0: ECB + tillæg (standard 2 %, Indstillinger), kildekurs/tillæg/brugt kurs vises hver for sig, manuel kurs = endelig kurs med begrundelse og historik (almindelige tilbud og EA-tilbud). Serveren afviser dobbelt tillæg. "Hvem" = tilbuddets ansvarlige (der er intet login endnu). |
 | 4d | **Datakvalitet:** kort for linjer, der mangler listepris (service), ansvarlig eller slutdato. | Besluttet og bygget i v1.21.0 (gruppen "Datakvalitet"). Licenser tælles som antal (uden beløb) i Min uge, prognose og kvartalsmål. |
 
+## Færre lokale testkørsler ved opdatering med main (ejerens beslutning 26-11-2026)
+
+- Opdateres en åben PR kun med `main` (sammenlægning uden egne kodeændringer, evt. med versionsnote i README), køres hele
+  suiten ikke igen lokalt – kun de målrettede tests. GitHub-kørslen ved `klar-til-merge` er den samlede kontrol.
+- Baggrund: ved #340 blev samme ændring testet tre gange (målrettet lokalt, hele suiten lokalt ca. 50 min, hele suiten på
+  GitHub). Undtagelsen gælder ikke ved konfliktløsning eller egne kodeændringer i samme runde. Ændrer #314's beslutning 1
+  for netop dette tilfælde; AGENTS.md "Tests" er opdateret.
+
 ## Cisco-prisstigning: "Se alle" og Excel-udtræk – #331 (v1.62.3 godkendt 24-11-2026)
 
 - **Beslutninger:** ejerbeslutning 1 (kun administratoren eksporterer; knappen ved den aktive prisfil), 2 (v1.62.3 + "Se alle" på kortet)
