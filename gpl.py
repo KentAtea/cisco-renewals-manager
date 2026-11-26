@@ -634,9 +634,12 @@ def _preview(db, path, filename, slot_, spath, today):
                         continue
                     if rn <= HEAD_ROWS and _is_title(vals):
                         continue   # en senere fane med egen titel
-                    hm = _header_map(vals)
-                    if hm is None and _known_heads(vals) >= 2:   # overskrifter uden Product eller Price in USD
-                        hm = {key: '' for key, head, _l in COLS if head in {_norm_head(v) for v in vals.values()}}
+                    # Review AFL-350-4: en række er kun en overskrift, når den har mindst to kendte overskrifter OG prisfeltet under
+                    # det aktuelle kolonnekort ikke er en læsbar pris. En vare med fx beskrivelsen "Product" og programmet "Service
+                    # Program" er stadig en vare. Overskrifter har tekst (eller intet) i prisfeltet – aldrig en pris.
+                    hm = None
+                    if _known_heads(vals) >= 2 and parse_price(vals.get(cmap['price'], ''))[0] != 'ok':
+                        hm = _header_map(vals) or {key: '' for key, head, _l in COLS if head in {_norm_head(v) for v in vals.values()}}
                     if hm is not None:
                         # Review AFL-350-2 fund 3: en fane (eller et sted midt i en fane) med egne overskrifter skal have alle
                         # kolonnerne – ellers afvises filen. Er de der, læses rækkerne derefter efter DE overskrifter.

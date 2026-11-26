@@ -505,6 +505,21 @@ check(look['TEST-SWAP'] is not None and look['TEST-SWAP']['descr'] == 'Byttet be
 ok, t3b = refused(f('sheet2nohead.xlsx', [[G.item('TEST-S1', '$1')], [('Product Description', 'Service Category', 'Orderability')]], heads=[G.HEAD, None]),
                   'disse kolonner mangler')
 check(ok, f'Fund 3: en overskriftsrække uden Product/Price in USD midt i filen afvises ({t3b})')
+# Review AFL-350-4: en gyldig vare, hvis tekster ligner overskrifter, er stadig en vare – i første og i en senere fane
+odd1 = G.item('TEST-S1', '$14', descr='Product', program='Service Program')
+odd2 = G.item('TEST-S2', '$15', descr='Price in USD', program='Orderability')
+pod = gpl.preview(DB, f('odd.xlsx', [[odd1, G.item('TEST-M1', '$4')], [odd2]]), 'odd.xlsx')
+lk = gpl._StageLookup(gpl._stages[pod['token']]['path'])(['TEST-S1', 'TEST-S2', 'TEST-M1'])
+gpl.cancel(pod['token'])
+check(pod['counts']['skus'] == 3 and lk['TEST-S1']['price'] == Dec('14') and lk['TEST-S1']['descr'] == 'Product'
+      and lk['TEST-S1']['program'] == 'Service Program' and lk['TEST-S2']['price'] == Dec('15'),
+      f'AFL-350-4: varer med beskrivelsen "Product"/"Price in USD" og programmet "Service Program"/"Orderability" kommer med i forhåndsvisningen ({pod["counts"]["skus"]})')
+ok, t4 = refused(f('sheet2bad2.xlsx', [[G.item('TEST-S1', '$1')], [G.item('TEST-S2', '$2')[:11]]], heads=[G.HEAD, bad_head]), 'disse kolonner mangler: End Of Sale Date')
+check(ok, f'AFL-350-4: en senere fane med ufuldstændige overskrifter afvises stadig ({t4})')
+psw2 = gpl.preview(DB, f('sheet2ok2.xlsx', [[G.item('TEST-S1', '$1')], [(it[1], it[0]) + it[2:]]], heads=[G.HEAD, swap]), 'sheet2ok2.xlsx')
+lk2 = gpl._StageLookup(gpl._stages[psw2['token']]['path'])(['TEST-SWAP'])
+gpl.cancel(psw2['token'])
+check(lk2['TEST-SWAP'] is not None and lk2['TEST-SWAP']['price'] == Dec('3'), 'AFL-350-4: ændret kolonnerækkefølge på en senere fane håndteres stadig')
 # Fund 4: anden gemning med mange brugte SKU'er
 DB4 = os.path.join(TMP, 'mange.db')
 sqlite3.connect(DB4).close()
