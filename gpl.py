@@ -396,6 +396,23 @@ def _header_map(vals):
     return None
 
 
+# Ciscos standardoverskrifter i Products & Services (issuet, "De rigtige filer") – bruges kun til at genkende en overskriftsrække.
+# Også de valgfrie kolonner, der kan vælges i List Price Catalog (issuet, "Hvad Cisco giver os").
+STD_HEADS = {h for _k, h, _l in COLS} | {
+    'service category', 'quantity min', 'quantity max', 'duration', 'item identifier', 'category base discount name', 'category',
+    'base discount name', 'net price only', 'erp family', 'internal business entity', 'quotable non orderable product',
+    'mandatory service attach category and offer', 'offset period', 'product strategy class', 'product strategy value',
+    'solution group name', 'solution group description', 'go to market portfolio', 'cloud managed'}
+HEADER_ROW_MIN = 4   # så mange af de seks kendte overskrifter i én række = altid en overskriftsrække
+
+
+def _sku_cell_is_heading(vals, cmap):
+    """En overskriftsrække har en overskrift (eller intet) i SKU-kolonnen – en vare har sin SKU dér. Står mindst HEADER_ROW_MIN af de
+    seks kendte overskrifter i rækken, er den altid en overskriftsrække (fx omordnet, med en ukendt valgfri kolonne forrest)."""
+    v = _norm_head(vals.get(cmap['sku'], ''))
+    return not v or v in STD_HEADS or _known_heads(vals) >= HEADER_ROW_MIN
+
+
 def _known_heads(vals):
     found = {_norm_head(v) for v in vals.values()}
     return sum(head in found for _k, head, _l in COLS)
@@ -634,11 +651,11 @@ def _preview(db, path, filename, slot_, spath, today):
                         continue
                     if rn <= HEAD_ROWS and _is_title(vals):
                         continue   # en senere fane med egen titel
-                    # Review AFL-350-4: en række er kun en overskrift, når den har mindst to kendte overskrifter OG prisfeltet under
-                    # det aktuelle kolonnekort ikke er en læsbar pris. En vare med fx beskrivelsen "Product" og programmet "Service
-                    # Program" er stadig en vare. Overskrifter har tekst (eller intet) i prisfeltet – aldrig en pris.
+                    # Review AFL-350-4/-6: en række er kun en overskrift, når den har mindst to kendte overskrifter OG feltet i
+                    # SKU-kolonnen (under det aktuelle kolonnekort) er tomt eller selv en af Ciscos overskrifter. En vare har sin SKU
+                    # dér – også når prisen er tom eller ulæselig, og når beskrivelsen fx er "Product" – og tælles som vare.
                     hm = None
-                    if _known_heads(vals) >= 2 and parse_price(vals.get(cmap['price'], ''))[0] != 'ok':
+                    if _known_heads(vals) >= 2 and _sku_cell_is_heading(vals, cmap):
                         hm = _header_map(vals) or {key: '' for key, head, _l in COLS if head in {_norm_head(v) for v in vals.values()}}
                     if hm is not None:
                         # Review AFL-350-2 fund 3: en fane (eller et sted midt i en fane) med egne overskrifter skal have alle

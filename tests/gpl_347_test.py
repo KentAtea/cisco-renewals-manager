@@ -514,6 +514,25 @@ gpl.cancel(pod['token'])
 check(pod['counts']['skus'] == 3 and lk['TEST-S1']['price'] == Dec('14') and lk['TEST-S1']['descr'] == 'Product'
       and lk['TEST-S1']['program'] == 'Service Program' and lk['TEST-S2']['price'] == Dec('15'),
       f'AFL-350-4: varer med beskrivelsen "Product"/"Price in USD" og programmet "Service Program"/"Orderability" kommer med i forhåndsvisningen ({pod["counts"]["skus"]})')
+# Review AFL-350-6: samme vare med tom og ulæselig pris er en ugyldig varerække – ikke en overskrift – og de øvrige varer kommer med
+for label, bad_price, why in (('tom pris', '', 'empty'), ('abc', 'abc', 'bad')):
+    oddb = G.item('TEST-S1', bad_price, descr='Product', program='Service Program')
+    pbad = gpl.preview(DB, f(f'odd_{why}.xlsx', [[G.item('TEST-OK1', '$5'), oddb, G.item('TEST-OK2', '$7.25')], [G.item('TEST-OK3', '$.95'), oddb]]), 'odd.xlsx')
+    lkb = gpl._StageLookup(gpl._stages[pbad['token']]['path'])(['TEST-OK1', 'TEST-OK2', 'TEST-OK3', 'TEST-S1'])
+    gpl.cancel(pbad['token'])
+    inv = [(r['sku'], r['reason'], r['text']) for r in pbad['invalid_rows']]
+    check(pbad['counts']['invalid_by'] == {'empty': 2 if why == 'empty' else 0, 'bad': 2 if why == 'bad' else 0}
+          and inv == [('TEST-S1', why, gpl.INVALID_LABELS[why])] * 2 and lkb['TEST-S1'] is None,
+          f'AFL-350-6 ({label}): varen med beskrivelsen "Product" er en ugyldig varerække med årsagen "{gpl.INVALID_LABELS[why]}" i begge faner ({inv})')
+    check(pbad['counts']['skus'] == 3 and lkb['TEST-OK1']['price'] == Dec('5') and lkb['TEST-OK2']['price'] == Dec('7.25')
+          and lkb['TEST-OK3']['price'] == Dec('0.95'), f'AFL-350-6 ({label}): de øvrige varer kommer med til korrekt pris (5, 7,25 og 0,95)')
+extra = ('Ny valgfri kolonne',) + swap
+itx = ('X',) + (it[1], it[0]) + it[2:]
+psx = gpl.preview(DB, f('sheet2extra.xlsx', [[G.item('TEST-S1', '$1')], [itx]], heads=[G.HEAD, extra]), 'sheet2extra.xlsx')
+lkx = gpl._StageLookup(gpl._stages[psx['token']]['path'])(['TEST-SWAP'])
+gpl.cancel(psx['token'])
+check(lkx['TEST-SWAP'] is not None and lkx['TEST-SWAP']['price'] == Dec('3') and psx['counts']['invalid'] == 0,
+      'AFL-350-6: omordnet overskrift med en ukendt kolonne forrest genkendes stadig som overskrift (rigtig pris, ingen ugyldige rækker)')
 ok, t4 = refused(f('sheet2bad2.xlsx', [[G.item('TEST-S1', '$1')], [G.item('TEST-S2', '$2')[:11]]], heads=[G.HEAD, bad_head]), 'disse kolonner mangler: End Of Sale Date')
 check(ok, f'AFL-350-4: en senere fane med ufuldstændige overskrifter afvises stadig ({t4})')
 psw2 = gpl.preview(DB, f('sheet2ok2.xlsx', [[G.item('TEST-S1', '$1')], [(it[1], it[0]) + it[2:]]], heads=[G.HEAD, swap]), 'sheet2ok2.xlsx')
