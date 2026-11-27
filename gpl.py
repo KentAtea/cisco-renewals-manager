@@ -403,23 +403,23 @@ STD_HEADS = {h for _k, h, _l in COLS} | {
     'base discount name', 'net price only', 'erp family', 'internal business entity', 'quotable non orderable product',
     'mandatory service attach category and offer', 'offset period', 'product strategy class', 'product strategy value',
     'solution group name', 'solution group description', 'go to market portfolio', 'cloud managed'}
-PRICE_HEAD = 'price in usd'
 HEADER_ROW_MIN = 4   # så mange af de seks kendte overskrifter i én række = altid en overskriftsrække (_is_header_row)
 
 
 def _is_header_row(vals, cmap):
-    """Review AFL-350-4/-6/-8/-10: er rækken en overskriftsrække (frem for en vare)? Afgøres kun af rækkens indhold – ikke af dens plads,
-    så en fortsættelsesfane uden egne overskrifter og en ugyldig pris på første vare behandles som alle andre varer (ejerens beslutning
-    27-11-2026). Kræver mindst to af de seks kendte overskrifter, og:
-    - en celle med teksten "Price in USD" (en vare har aldrig den tekst – det er Ciscos overskrift for prisen), eller
+    """Review AFL-350-4/-6/-8/-10/-12: er rækken en overskriftsrække (frem for en vare)? Afgøres kun af rækkens indhold – ikke af dens
+    plads (ejerens beslutning 27-11-2026: fortsættelsesfaner uden egne overskrifter). Kræver mindst to af de seks kendte overskrifter, og:
     - mindst HEADER_ROW_MIN kendte overskrifter, eller
-    - SKU-kolonnen er tom, eller SKU- eller priskolonnen (under det aktuelle kolonnekort) holder selv en af Ciscos overskrifter – en
-      vare har sin SKU og en pris (også tom eller ulæselig, men aldrig en overskrift) dér.
-    En vare med fx beskrivelsen "Product" og programmet "Service Program" er dermed stadig en vare – med læsbar, tom eller ulæselig pris."""
+    - SKU-kolonnen er tom, eller SKU- eller priskolonnen (under det aktuelle kolonnekort) holder selv en af Ciscos overskrifter.
+    En vare har sin SKU og en pris (læsbar, tom eller ulæselig – aldrig en overskrift) i de to kolonner, så tekster i beskrivelse,
+    program o.l. (fx "Product", "Price in USD", "Service Program") gør aldrig en vare til en overskrift.
+    Hvorfor det er nok til at en pris aldrig lander på en forkert SKU: læses en senere opstilling med det gamle kolonnekort, giver det
+    kun en pris, hvis den gamle priskolonne har priser i den nye opstilling – og så står Ciscos overskrift (fx "Price in USD") i netop
+    den kolonne i overskriftsrækken, som derfor genkendes og kontrolleres."""
     known = _known_heads(vals)
     if known < 2:
         return False
-    if known >= HEADER_ROW_MIN or any(_norm_head(v) == PRICE_HEAD for v in vals.values()):
+    if known >= HEADER_ROW_MIN:
         return True
     sku_v = _norm_head(vals.get(cmap['sku'], ''))
     return not sku_v or sku_v in STD_HEADS or _norm_head(vals.get(cmap['price'], '')) in STD_HEADS
