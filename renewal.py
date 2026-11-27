@@ -98,7 +98,7 @@ CF_EXPR = {'customer': 'customer', 'gu_name': 'gu_name', 'product': 'product', '
 CF_NUMERIC = {'value'}
 # #158: kolonnerne i Fornyelsesoverblikkets kolonnevalg (nøglerne i index.html). Kun disse kan gemmes på en profil.
 VIEW_COLS = ('sel', 'customer', 'koncern', 'debitor', 'product', 'serial', 'instance', 'service', 'start', 'category', 'end', 'cisco_status', 'in_pmc',
-             'owner', 'kam', 'status', 'treatment', 'status_cat', 'comment', 'value', 'quote', 'nav', 'tags', 'main')
+             'owner', 'kam', 'status', 'treatment', 'status_cat', 'comment', 'value', 'gpl', 'quote', 'nav', 'tags', 'main')   # #347: gpl = Listepris (GPL, 12 mdr.)
 CF_DATES = {'end'}
 
 

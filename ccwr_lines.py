@@ -114,9 +114,10 @@ VIEW_BASE = {'subscription': ('customer', 'product', 'contract', 'licence_type',
              'license': ('customer', 'product', 'licence_type', 'contract', 'instance', 'start', 'end', 'status', 'quantity',
                          'smart_account', 'po', 'related_sub'),
              'service': ('customer', 'product', 'serial', 'instance', 'service_level', 'contract', 'start', 'end', 'ldos', 'status',
-                         'subtype', 'po')}
+                         'subtype', 'po', 'gpl')}   # #347 (K4): gpl = Listepris (GPL, 12 mdr.) – kun visning (VIEW_ONLY)
 VIEW_COLS = {cat: base + tuple(k for k in (FIELD_KEY.get(f, f) for f in FIELDS) if k not in base) for cat, base in VIEW_BASE.items()}
 RAW_PREFIX = 'raw:'
+VIEW_ONLY = {'gpl'}   # #347: kolonner, der kun kan vises – regnes efter søgningen (i gpl-modulet), kan ikke filtreres eller sorteres
 
 
 SLIM_LEAD = ['category', 'in_latest', 'end_date_iso', 'end_customer_name', 'product']
