@@ -9151,14 +9151,20 @@ button.pr336-link,button.pr336-link:hover:not(:disabled){background:none;box-sha
   // Review AFL-352-2 fund 1: Gem og Annullér slås fra med det samme, og beskeden følger serverens svar – aldrig "intet er gemt",
   // før serveren har bekræftet, at forhåndsvisningen er fjernet (cancelled: true).
   G.cancelling=true;const b=$('gplSave'),cb=$('gplCancel');if(b)b.disabled=true;if(cb){cb.disabled=true;cb.textContent='Annullerer …'}
-  let r=null,d={};try{r=await fetch('/api/gpl/annuller',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:G.token})});d=await r.json().catch(()=>({}))}catch(e){r=null}
+  // Review AFL-352-4: svaret læses helt, før noget afgøres. Afbrydes forbindelsen efter HTTP-headerne, eller er et successvar
+  // ulæseligt, er udfaldet ukendt (som ingen forbindelse) – kun et udtrykkeligt cancelled: false betyder "findes ikke længere".
+  let r=null,d=null;try{r=await fetch('/api/gpl/annuller',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:G.token})});
+   try{d=JSON.parse(await r.text())}catch(e){d=null}}catch(e){r=null}
   G.cancelling=false;
+  if(r&&r.ok&&!(d&&typeof d==='object'&&typeof d.cancelled==='boolean'))r=null;   // ufuldstændigt eller ulæseligt successvar = ukendt udfald
+  d=d&&typeof d==='object'?d:{};
   if(r&&r.ok&&d.cancelled===true){reset('Annulleret – intet er gemt.');live('Annulleret – intet er gemt.');$('gplDrop').focus();return}
-  if(r&&r.ok){   // forhåndsvisningen fandtes ikke længere (gemt, erstattet eller udløbet) – den aktive liste vises, som den er nu
+  if(r&&r.ok&&d.cancelled===false){   // forhåndsvisningen fandtes ikke længere (gemt, erstattet eller udløbet) – den aktive liste vises, som den er nu
    const t='Forhåndsvisningen findes ikke længere – den kan være gemt eller erstattet. Se den aktive prisliste herunder.';reset(t,'warn');live(t);await load(true);$('gplH').focus();return}
   if(r){   // afvist (fx fordi listen gemmes lige nu): intet er annulleret – serverens besked og den aktuelle status
    const t=String(d.error||('Serveren svarede '+r.status))+' Annulleringen er ikke gennemført.';reset(H(t),'warn');live(t);await load(true);$('gplH').focus();return}
-  // ingen forbindelse: udfaldet er ukendt – forhåndsvisningen bliver stående, så Annullér kan prøves igen, og status hentes
+  // ingen forbindelse eller afbrudt/ulæseligt svar: udfaldet er ukendt – forhåndsvisningen og dens token bliver stående, så Annullér
+  // kan prøves igen, og status hentes
   if(b)b.disabled=false;if(cb){cb.disabled=false;cb.textContent='Annullér'}
   const t='Annulleringen kunne ikke bekræftes, fordi programmet ikke svarede. Se den aktive prisliste herunder, og prøv Annullér igen.';
   msg(H(t),'warn');live(t);load(true)}

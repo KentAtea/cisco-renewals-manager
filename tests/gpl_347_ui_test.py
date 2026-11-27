@@ -223,6 +223,24 @@ with sync_playwright() as p:
     pg.unroute('**/api/gpl/annuller')
     pg.click('#gplCancel'); pg.wait_for_function("/Annulleret – intet er gemt/.test(document.getElementById('gplMsg').textContent)", timeout=15000)
     check(call('GET', '/api/gpl', profile=ADMIN)[1]['active'] is None, 'Anden annullering lykkes – intet er gemt')
+    # Review AFL-352-4: HTTP 200 når frem, men forbindelsen afbrydes, før svaret er læst (og et ufuldstændigt JSON-svar) = ukendt udfald
+    for how, body in (('afbrudt efter HTTP-headerne', 'stream'), ('ufuldstændigt JSON-svar', '{"ok":true,"cance')):
+        fresh()
+        pg.evaluate('''(body)=>{const f=window.fetch;window.__gplCancelHits=0;window.fetch=(u,o)=>{const s=typeof u==='string'?u:'';
+          if(s.startsWith('/api/gpl/annuller')){window.__gplCancelHits++;window.fetch=f;
+            const rb=body==='stream'?new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('{"ok":tr'));c.error(new TypeError('Forbindelsen blev afbrudt'))}}):body;
+            return Promise.resolve(new Response(rb,{status:200,headers:{'Content-Type':'application/json'}}))}
+          return f(u,o)}}''', body)
+        pg.click('#gplCancel'); pg.wait_for_function("/kunne ikke bekræftes/.test(document.getElementById('gplMsg').textContent)", timeout=15000)
+        m = pg.inner_text('#gplMsg')
+        check(pg.evaluate('window.__gplCancelHits') == 1 and 'findes ikke længere' not in m and 'intet er gemt' not in m and 'prøv Annullér igen' in m,
+              f'{how}: "Annulleringen kunne ikke bekræftes … prøv Annullér igen" – ikke "findes ikke længere"')
+        check(pg.is_visible('#gplPrev') and pg.is_enabled('#gplCancel') and pg.is_enabled('#gplSave') and pg.inner_text('#gplCancel') == 'Annullér',
+              f'{how}: forhåndsvisningen og knapperne bevares')
+        pg.wait_for_timeout(300)
+        check('Aktiv prisliste' in pg.inner_text('#gplActive') or 'Ingen prisliste indlæst endnu.' in pg.inner_text('#gplActive'), f'{how}: den aktive prisliste er hentet igen')
+        pg.click('#gplCancel'); pg.wait_for_function("/Annulleret – intet er gemt/.test(document.getElementById('gplMsg').textContent)", timeout=15000)
+        check(call('GET', '/api/gpl', profile=ADMIN)[1]['active'] is None, f'{how}: Annullér igen med samme token lykkes – intet er gemt')
     pg.remove_listener('request', count)
 
     print('6) Gem (2.5–2.6):')
