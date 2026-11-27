@@ -533,6 +533,22 @@ lkx = gpl._StageLookup(gpl._stages[psx['token']]['path'])(['TEST-SWAP'])
 gpl.cancel(psx['token'])
 check(lkx['TEST-SWAP'] is not None and lkx['TEST-SWAP']['price'] == Dec('3') and psx['counts']['invalid'] == 0,
       'AFL-350-6: omordnet overskrift med en ukendt kolonne forrest genkendes stadig som overskrift (rigtig pris, ingen ugyldige rækker)')
+# Review AFL-350-8: ufuldstændig, omordnet fane med en ukendt kolonne forrest – afvises med de manglende kolonner (intet på GRUPPE-A)
+gr_head = ('Ny valgfri kolonne', 'Product', 'Price in USD', 'Product Description')
+ok, t8 = refused(f('sheet2gruppe.xlsx', [[G.item('TEST-OK1', '$5')], [('GRUPPE-A', 'TEST-S1', '$14', 'Vare')]], heads=[G.HEAD, gr_head], titles=[G.TITLE, None]),
+                 'disse kolonner mangler: Service Program, Orderability, End Of Sale Date')
+check(ok, f'AFL-350-8: anden fane "Ny valgfri kolonne | Product | Price in USD | Product Description" afvises med de manglende kolonner ({t8})')
+ok, t8b = refused(f('sheet2gruppe_t.xlsx', [[G.item('TEST-OK1', '$5')], [('GRUPPE-A', 'TEST-S1', '$14', 'Vare')]], heads=[G.HEAD, gr_head]),
+                  'disse kolonner mangler: Service Program, Orderability, End Of Sale Date')
+check(ok, f'AFL-350-8: også når fanen har sin egen titel først ({t8b})')
+full_gr = ('Ny valgfri kolonne', 'Product', 'Price in USD', 'Product Description', 'Service Program', 'Orderability', 'End Of Sale Date')
+pg = gpl.preview(DB, f('sheet2gruppe_ok.xlsx', [[G.item('TEST-OK1', '$5')], [('GRUPPE-A', 'TEST-S1', '$14', 'Vare', 'TEST-PROG', 'BOTH', '')]],
+                       heads=[G.HEAD, full_gr], titles=[G.TITLE, None]), 'g.xlsx')
+lg = gpl._StageLookup(gpl._stages[pg['token']]['path'])(['TEST-S1', 'GRUPPE-A', 'TEST-OK1'])
+gpl.cancel(pg['token'])
+check(lg['TEST-S1'] is not None and lg['TEST-S1']['price'] == Dec('14') and lg['TEST-S1']['descr'] == 'Vare' and lg['GRUPPE-A'] is None
+      and lg['TEST-OK1']['price'] == Dec('5') and pg['counts']['invalid'] == 0,
+      'AFL-350-8: komplet, omordnet fane (samme layout med alle kolonner) knytter 14 USD til TEST-S1 – ikke GRUPPE-A')
 ok, t4 = refused(f('sheet2bad2.xlsx', [[G.item('TEST-S1', '$1')], [G.item('TEST-S2', '$2')[:11]]], heads=[G.HEAD, bad_head]), 'disse kolonner mangler: End Of Sale Date')
 check(ok, f'AFL-350-4: en senere fane med ufuldstændige overskrifter afvises stadig ({t4})')
 psw2 = gpl.preview(DB, f('sheet2ok2.xlsx', [[G.item('TEST-S1', '$1')], [(it[1], it[0]) + it[2:]]], heads=[G.HEAD, swap]), 'sheet2ok2.xlsx')
