@@ -507,13 +507,13 @@ ok, t3b = refused(f('sheet2nohead.xlsx', [[G.item('TEST-S1', '$1')], [('Product 
 check(ok, f'Fund 3: en overskriftsrække uden Product/Price in USD midt i filen afvises ({t3b})')
 # Review AFL-350-4: en gyldig vare, hvis tekster ligner overskrifter, er stadig en vare – i første og i en senere fane
 odd1 = G.item('TEST-S1', '$14', descr='Product', program='Service Program')
-odd2 = G.item('TEST-S2', '$15', descr='Price in USD', program='Orderability')
+odd2 = G.item('TEST-S2', '$15', descr='Product Description', program='Orderability')
 pod = gpl.preview(DB, f('odd.xlsx', [[odd1, G.item('TEST-M1', '$4')], [odd2]]), 'odd.xlsx')
 lk = gpl._StageLookup(gpl._stages[pod['token']]['path'])(['TEST-S1', 'TEST-S2', 'TEST-M1'])
 gpl.cancel(pod['token'])
 check(pod['counts']['skus'] == 3 and lk['TEST-S1']['price'] == Dec('14') and lk['TEST-S1']['descr'] == 'Product'
       and lk['TEST-S1']['program'] == 'Service Program' and lk['TEST-S2']['price'] == Dec('15'),
-      f'AFL-350-4: varer med beskrivelsen "Product"/"Price in USD" og programmet "Service Program"/"Orderability" kommer med i forhåndsvisningen ({pod["counts"]["skus"]})')
+      f'AFL-350-4: varer med beskrivelsen "Product"/"Product Description" og programmet "Service Program"/"Orderability" kommer med i forhåndsvisningen ({pod["counts"]["skus"]})')
 # Review AFL-350-6: samme vare med tom og ulæselig pris er en ugyldig varerække – ikke en overskrift – og de øvrige varer kommer med
 for label, bad_price, why in (('tom pris', '', 'empty'), ('abc', 'abc', 'bad')):
     oddb = G.item('TEST-S1', bad_price, descr='Product', program='Service Program')
@@ -549,6 +549,28 @@ gpl.cancel(pg['token'])
 check(lg['TEST-S1'] is not None and lg['TEST-S1']['price'] == Dec('14') and lg['TEST-S1']['descr'] == 'Vare' and lg['GRUPPE-A'] is None
       and lg['TEST-OK1']['price'] == Dec('5') and pg['counts']['invalid'] == 0,
       'AFL-350-8: komplet, omordnet fane (samme layout med alle kolonner) knytter 14 USD til TEST-S1 – ikke GRUPPE-A')
+# Review AFL-350-10 (ejerens beslutning 27-11-2026): fortsættelsesfane uden egne overskrifter – den ugyldige pris på første vare og
+# længere nede behandles ens: én ugyldig vare med årsagen, og de øvrige varer beholder deres priser
+OK1, OK2, OK3 = G.item('TEST-OK1', '$5'), G.item('TEST-OK2', '$7.25'), G.item('TEST-OK3', '$.95')
+for label, bad_price, why in (('tom pris', '', 'empty'), ('abc', 'abc', 'bad')):
+    oddb = G.item('TEST-S1', bad_price, descr='Product', program='Service Program')
+    cases = (('første vare på fortsættelsesfanen', [[OK1], [oddb, OK2, OK3]]),
+             ('længere nede på fortsættelsesfanen', [[OK1], [OK2, oddb, OK3]]),
+             ('første vare på første fane', [[oddb, OK1], [OK2, OK3]]))
+    for where, sheets in cases:
+        heads = [G.HEAD, None] ; titles = [G.TITLE, None]
+        try:
+            pc = gpl.preview(DB, f(f'cont_{why}_{len(where)}.xlsx', sheets, heads=heads, titles=titles), 'cont.xlsx')
+        except ValueError as e:
+            check(False, f'AFL-350-10 ({label}, {where}): filen blev afvist, men skulle læses ({e})'); continue
+        lc = gpl._StageLookup(gpl._stages[pc['token']]['path'])(['TEST-OK1', 'TEST-OK2', 'TEST-OK3', 'TEST-S1'])
+        gpl.cancel(pc['token'])
+        inv = [(r['sku'], r['reason']) for r in pc['invalid_rows']]
+        check(inv == [('TEST-S1', why)] and pc['counts']['invalid'] == 1 and lc['TEST-S1'] is None
+              and pc['invalid_rows'][0]['text'] == gpl.INVALID_LABELS[why],
+              f'AFL-350-10 ({label}, {where}): én ugyldig vare TEST-S1 med årsagen "{gpl.INVALID_LABELS[why]}" ({inv})')
+        check(pc['counts']['skus'] == 3 and lc['TEST-OK1']['price'] == Dec('5') and lc['TEST-OK2']['price'] == Dec('7.25')
+              and lc['TEST-OK3']['price'] == Dec('0.95'), f'AFL-350-10 ({label}, {where}): de øvrige varer 5, 7,25 og 0,95 USD')
 ok, t4 = refused(f('sheet2bad2.xlsx', [[G.item('TEST-S1', '$1')], [G.item('TEST-S2', '$2')[:11]]], heads=[G.HEAD, bad_head]), 'disse kolonner mangler: End Of Sale Date')
 check(ok, f'AFL-350-4: en senere fane med ufuldstændige overskrifter afvises stadig ({t4})')
 psw2 = gpl.preview(DB, f('sheet2ok2.xlsx', [[G.item('TEST-S1', '$1')], [(it[1], it[0]) + it[2:]]], heads=[G.HEAD, swap]), 'sheet2ok2.xlsx')

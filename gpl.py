@@ -403,27 +403,26 @@ STD_HEADS = {h for _k, h, _l in COLS} | {
     'base discount name', 'net price only', 'erp family', 'internal business entity', 'quotable non orderable product',
     'mandatory service attach category and offer', 'offset period', 'product strategy class', 'product strategy value',
     'solution group name', 'solution group description', 'go to market portfolio', 'cloud managed'}
+PRICE_HEAD = 'price in usd'
 HEADER_ROW_MIN = 4   # så mange af de seks kendte overskrifter i én række = altid en overskriftsrække (_is_header_row)
 
 
-def _is_header_row(vals, cmap, top):
-    """Review AFL-350-4/-6/-8: er rækken en overskriftsrække (frem for en vare)? Kræver mindst to af de seks kendte overskrifter, og:
+def _is_header_row(vals, cmap):
+    """Review AFL-350-4/-6/-8/-10: er rækken en overskriftsrække (frem for en vare)? Afgøres kun af rækkens indhold – ikke af dens plads,
+    så en fortsættelsesfane uden egne overskrifter og en ugyldig pris på første vare behandles som alle andre varer (ejerens beslutning
+    27-11-2026). Kræver mindst to af de seks kendte overskrifter, og:
+    - en celle med teksten "Price in USD" (en vare har aldrig den tekst – det er Ciscos overskrift for prisen), eller
     - mindst HEADER_ROW_MIN kendte overskrifter, eller
-    - SKU-kolonnen eller priskolonnen (under det aktuelle kolonnekort) er tom eller selv en af Ciscos overskrifter – en vare har sin
-      SKU og en pris (eller en tom/ulæselig pris, men aldrig en overskrift) dér, eller
-    - rækken står øverst i en senere fane før første vare (top) og er ikke en fuldgyldig vare (SKU + læsbar pris). Her står fanens
-      egne overskrifter, så de bliver kontrolleret i stedet for at blive læst med første fanes kolonner.
-    En vare med fx beskrivelsen "Product" og programmet "Service Program" er dermed stadig en vare."""
+    - SKU-kolonnen er tom, eller SKU- eller priskolonnen (under det aktuelle kolonnekort) holder selv en af Ciscos overskrifter – en
+      vare har sin SKU og en pris (også tom eller ulæselig, men aldrig en overskrift) dér.
+    En vare med fx beskrivelsen "Product" og programmet "Service Program" er dermed stadig en vare – med læsbar, tom eller ulæselig pris."""
     known = _known_heads(vals)
     if known < 2:
         return False
-    if known >= HEADER_ROW_MIN:
+    if known >= HEADER_ROW_MIN or any(_norm_head(v) == PRICE_HEAD for v in vals.values()):
         return True
     sku_v = _norm_head(vals.get(cmap['sku'], ''))
-    price_v = vals.get(cmap['price'], '')
-    if not sku_v or sku_v in STD_HEADS or _norm_head(price_v) in STD_HEADS:
-        return True
-    return bool(top) and parse_price(price_v)[0] != 'ok'
+    return not sku_v or sku_v in STD_HEADS or _norm_head(vals.get(cmap['price'], '')) in STD_HEADS
 
 
 def _known_heads(vals):
@@ -659,17 +658,14 @@ def _preview(db, path, filename, slot_, spath, today):
                 nsheets += 1
                 _set_prog(sheet=si, sheets=len(sheets))
                 cmap = hmap
-                top = si > 1   # øverst i en senere fane: før første vare og før fanens egne overskrifter
                 for rn, vals in _rows(z, spth, strings, meter):
                     if si == 1 and rn <= head_rn:
                         continue
                     if rn <= HEAD_ROWS and _is_title(vals):
                         continue   # en senere fane med egen titel
-                    if rn > HEAD_ROWS:
-                        top = False
                     # Review AFL-350-4/-6/-8: overskrift eller vare afgøres af _is_header_row (se den).
                     hm = None
-                    if _is_header_row(vals, cmap, top):
+                    if _is_header_row(vals, cmap):
                         hm = _header_map(vals) or {key: '' for key, head, _l in COLS if head in {_norm_head(v) for v in vals.values()}}
                     if hm is not None:
                         # Review AFL-350-2 fund 3: en fane (eller et sted midt i en fane) med egne overskrifter skal have alle
@@ -678,10 +674,8 @@ def _preview(db, path, filename, slot_, spath, today):
                         if missing:
                             raise ValueError(TEXT_MISSING_SHEET.format(sheet=sname, row=rn, cols=', '.join(missing)))
                         cmap = hm
-                        top = False
                         continue
                     sku = line_sku(vals.get(cmap['sku'], ''))
-                    top = False
                     if not sku:
                         groups += 1   # grupperingsrække (produktfamilie) uden SKU
                         continue
