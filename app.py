@@ -2135,11 +2135,14 @@ class Handler(BaseHTTPRequestHandler):
     self.close_connection=True
     self.respond(400,{'error':gpl.TEXT_BIG.format(mb=round(length/1_000_000))+' Intet er gemt.','too_big':True});return
    import tempfile
-   fd,tmp=tempfile.mkstemp(suffix='.xlsx',prefix='crm_gplup_')
-   self.connection.settimeout(120)   # en upload, der står stille i 2 minutter, stoppes; den midlertidige fil fjernes
+   tmp=None
    try:
     with gpl.slot('preview',filename,self.client_alive) as slot:
+     # Codex-review af PR #352: den midlertidige fil oprettes først, når pladsen er overtaget, og åbnes straks i with-blokken –
+     # så en afvist (Busy) eller fejlende upload aldrig efterlader en åben fil
+     fd,tmp=tempfile.mkstemp(suffix='.xlsx',prefix='crm_gplup_')
      with os.fdopen(fd,'wb') as out:
+      self.connection.settimeout(120)   # en upload, der står stille i 2 minutter, stoppes; den midlertidige fil fjernes
       left=length
       while left>0:
        chunk=self.rfile.read(min(left,1<<20))
@@ -2154,8 +2157,9 @@ class Handler(BaseHTTPRequestHandler):
     logging.warning('Forhåndsvisning af Ciscos listepriser stoppet: browseren venter ikke længere (#347)');self.close_connection=True;return
    except OSError:raise ValueError('Upload af filen blev afbrudt – prøv igen. Intet er gemt.')
    finally:
-    try:os.remove(tmp)
-    except OSError:pass
+    if tmp:
+     try:os.remove(tmp)
+     except OSError:pass
    self.respond(200,result);return
   length=int(self.headers.get('Content-Length','0') or 0)
   if not 0<=length<=2000:raise ValueError('Ugyldig forespørgsel')

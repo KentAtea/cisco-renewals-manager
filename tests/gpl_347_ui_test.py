@@ -95,7 +95,7 @@ s1, pv = call('POST', '/api/ccwr/preview', raw=book(LINES), profile=ADMIN, heade
 s2, _ = call('POST', '/api/ccwr/confirm', {'token': pv.get('token'), 'filename': 'svc.xlsx', 'force_category': 'service'}, ADMIN)
 check((s1, s2, stb) == (200, 200, 200), f'CCW-R Services med 9 opdigtede servicelinjer indlæst ({s1}, {s2}, {stb})')
 F30 = gplfile('Products_Services_EMEA.xlsx', D(-30))
-F31 = gplfile('Products_Services_EMEA_gammel.xlsx', D(-31), extra=[GF.item('CON-GPL-F', 'abc')])
+F31 = gplfile('Products_Services_EMEA_gammel.xlsx', D(-31), extra=[GF.item('CON-GPL-F', 'abc'), GF.item('CON-GPL-G', '$12.341'), GF.item('CON-GPL-G', '$12.344')])   # review AFL-352-2 fund 2: to priser, der afrundes ens
 BIGNAME = os.path.join(TMP, 'for_stor.xlsx')
 
 with sync_playwright() as p:
@@ -129,6 +129,14 @@ with sync_playwright() as p:
     pg.click('#settingsTabs [data-tab="pris"]'); pg.wait_for_timeout(300)
     pg.reload(); pg.wait_for_timeout(800); crm_login.nav(pg, '#settingsPanel'); pg.wait_for_timeout(400)
     check(pg.get_attribute('#settingsTabs [data-tab="pris"]', 'aria-selected') == 'true', 'Fanen huskes (crm_settings_tab)')
+    # review AFL-352-2 fund 3: ét statusopslag pr. åbning af fanen
+    reqs = []
+    on_req = lambda r: reqs.append(r.url) if r.url.split('?')[0].endswith('/api/gpl') else None
+    pg.on('request', on_req)
+    pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_timeout(300); reqs.clear()
+    pg.click('#settingsTabs [data-tab="pris"]'); pg.wait_for_timeout(1500)
+    check(len(reqs) == 1, f'Ét opslag af /api/gpl, når fanen Prisliste åbnes ({len(reqs)})')
+    pg.remove_listener('request', on_req)
 
     print('3) Tom tilstand:')
     settings_pris()
@@ -179,6 +187,44 @@ with sync_playwright() as p:
     st, d = call('GET', '/api/gpl', profile=ADMIN)
     check(st == 200 and d['active'] is None, 'Intet er gemt efter Annullér')
 
+    print('5b) Annullér med forsinket, afvist og afbrudt svar (review AFL-352-2 fund 1):')
+    calls = {'annuller': 0, 'gem': 0}
+    def count(r):
+        for k in calls:
+            if r.url.endswith('/api/gpl/' + k): calls[k] += 1
+    pg.on('request', count)
+    def fresh():
+        pg.set_input_files('#gplFile', F30); pg.wait_for_selector('#gplSave', timeout=60000)
+    def delayed(route):
+        pg.wait_for_timeout(1500); route.continue_()
+    fresh(); pg.route('**/api/gpl/annuller', delayed); calls.update(annuller=0, gem=0)
+    pg.click('#gplCancel'); pg.wait_for_timeout(150)
+    check(pg.is_disabled('#gplSave') and pg.is_disabled('#gplCancel') and pg.inner_text('#gplCancel') == 'Annullerer …', 'Mens annulleringen afventer svar, er Gem og Annullér slået fra')
+    pg.evaluate("()=>{document.getElementById('gplSave').click();document.getElementById('gplCancel').click()}")   # gentagne klik
+    check('Annulleret' not in pg.inner_text('#gplMsg'), 'Ingen besked om annullering, før serveren har svaret')
+    pg.wait_for_function("/Annulleret – intet er gemt/.test(document.getElementById('gplMsg').textContent)", timeout=15000)
+    check(calls == {'annuller': 1, 'gem': 0}, f'Kun én annullering sendt og intet Gem ({calls})')
+    check(call('GET', '/api/gpl', profile=ADMIN)[1]['active'] is None, 'Intet er gemt efter Annullér + Gem med forsinket svar')
+    pg.unroute('**/api/gpl/annuller')
+    fresh(); pg.route('**/api/gpl/annuller', lambda r: r.fulfill(status=400, json={'error': 'Prislisten gemmes lige nu og kan ikke annulleres. Vent, til den er gemt.'}))
+    pg.click('#gplCancel'); pg.wait_for_function("/ikke gennemført/.test(document.getElementById('gplMsg').textContent)", timeout=15000)
+    m = pg.inner_text('#gplMsg')
+    check('kan ikke annulleres' in m and 'Annulleringen er ikke gennemført.' in m and 'intet er gemt' not in m and pg.evaluate("document.activeElement.id") == 'gplH',
+          'Afvist annullering: serverens besked og "Annulleringen er ikke gennemført." – ikke "intet er gemt"')
+    pg.unroute('**/api/gpl/annuller')
+    fresh(); pg.route('**/api/gpl/annuller', lambda r: r.fulfill(status=200, json={'ok': True, 'cancelled': False}))
+    pg.click('#gplCancel'); pg.wait_for_function("/findes ikke længere/.test(document.getElementById('gplMsg').textContent)", timeout=15000)
+    check('intet er gemt' not in pg.inner_text('#gplMsg'), 'Forhåndsvisningen fandtes ikke længere: siger det og viser den aktive liste – ikke "intet er gemt"')
+    pg.unroute('**/api/gpl/annuller')
+    fresh(); pg.route('**/api/gpl/annuller', lambda r: r.abort())
+    pg.click('#gplCancel'); pg.wait_for_function("/kunne ikke bekræftes/.test(document.getElementById('gplMsg').textContent)", timeout=15000)
+    check(pg.is_visible('#gplPrev') and pg.is_enabled('#gplCancel') and pg.is_enabled('#gplSave') and 'intet er gemt' not in pg.inner_text('#gplMsg'),
+          'Ingen forbindelse: udfaldet er ukendt – forhåndsvisningen bliver stående, og Annullér kan prøves igen')
+    pg.unroute('**/api/gpl/annuller')
+    pg.click('#gplCancel'); pg.wait_for_function("/Annulleret – intet er gemt/.test(document.getElementById('gplMsg').textContent)", timeout=15000)
+    check(call('GET', '/api/gpl', profile=ADMIN)[1]['active'] is None, 'Anden annullering lykkes – intet er gemt')
+    pg.remove_listener('request', count)
+
     print('6) Gem (2.5–2.6):')
     pg.set_input_files('#gplFile', F30); pg.wait_for_selector('#gplSave', timeout=60000)
     pg.click('#gplSave')
@@ -214,6 +260,8 @@ with sync_playwright() as p:
     pg.set_input_files('#gplFile', F31); pg.wait_for_selector('#gplSave', timeout=60000)
     check(pg.is_visible('#gplPrevOld') and '31 dage gammel' in pg.inner_text('#gplPrevOld') and 'Du kan godt gemme den alligevel.' in pg.inner_text('#gplPrevOld'), '31 dage: gul advarsel i forhåndsvisningen')
     check('Den aktive prisliste (Ciscos dato ' + dk(D(-30)) + ') bliver erstattet.' in pg.inner_text('#gplPrev') and 'Ulæselig pris: 1' in pg.inner_text('#gplPrev'), 'Erstatter den aktive; ulæselig pris')
+    pg.click('[data-gpl-conf] summary')
+    check('12,341 og 12,344' in pg.inner_text('[data-gpl-conf]'), 'Konfliktens priser med alle decimaler (12,341 og 12,344 – ikke 12,34 og 12,34)')
     pg.click('#gplSave'); pg.wait_for_function("/Prislisten er gemt/.test(document.getElementById('gplMsg').textContent)", timeout=60000); pg.wait_for_timeout(400)
     check(pg.is_visible('#gplOld') and 'mere end 30 dage gammel' in pg.inner_text('#gplOld') and pg.locator('#gplActive .gpl-age.status--pending').count() == 1, 'Over 30 dage: gult mærke og advarsel')
     pg.click('#gplHist summary'); pg.wait_for_timeout(200)

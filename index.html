@@ -9045,6 +9045,8 @@ button.pr336-link,button.pr336-link:hover:not(:disabled){background:none;box-sha
  const H=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const N=n=>Number(n||0).toLocaleString('da-DK');
  const money=v=>Number(v).toLocaleString('da-DK',{minimumFractionDigits:2,maximumFractionDigits:2});
+ // Review AFL-352-2 fund 2: konfliktens priser med ALLE Ciscos decimaler (mindst to), så forskellen kan ses – aldrig afrundet
+ const exact=v=>{const m=/^(-?)(\d*)(?:\.(\d*))?$/.exec(String(v??'').trim());if(!m)return String(v??'');const i=(m[2]||'0').replace(/\B(?=(\d{3})+(?!\d))/g,'.');let f=(m[3]||'').replace(/0+$/,'');if(f.length<2)f=(f+'00').slice(0,2);return m[1]+i+','+f};
  const dk=iso=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso||''));return m?m[3]+'-'+m[2]+'-'+m[1]:''};
  const dkt=iso=>{const m=/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(iso||''));return m?m[3]+'-'+m[2]+'-'+m[1]+' kl. '+m[4]+'.'+m[5]:dk(iso)};
  const ageTxt=n=>n===1?'1 dag gammel':N(n)+' dage gammel';
@@ -9056,10 +9058,17 @@ button.pr336-link,button.pr336-link:hover:not(:disabled){background:none;box-sha
  function stopPoll(){if(G.poll){clearInterval(G.poll);G.poll=null}}
  function startPoll(fn){stopPoll();G.poll=setInterval(async()=>{try{const r=await fetch('/api/gpl/fremdrift');if(r.ok)fn(await r.json())}catch(e){}},700)}
  // ---------------------------------------------------------------- aktiv liste, dækning og historik (2.6–2.8)
- async function load(){
+ async function load(force){
   if(!$('gplBlock'))return;
-  try{const r=await fetch('/api/gpl');const d=await r.json();if(r.status===403){$('gplActive').innerHTML='<div class="crm-note status--pending" role="status">'+H(d.error||'Prislisten kræver en administratorprofil.')+'</div>';return}if(!r.ok)throw Error(d.error||'Serveren svarede '+r.status);G.st=d;G.maxMb=d.max_mb||200;G.limit=d.age_limit||30;renderActive()}
-  catch(e){$('gplActive').innerHTML='<div class="crm-note status--lost" role="alert">Prislisten kunne ikke hentes: '+H(e.message)+'</div>'}}
+  // Review AFL-352-2 fund 3: højst ét opslag ad gangen (faneskift og andre kald i samme øjeblik deler det), og kun det nyeste
+  // svar tegnes – et ældre svar overskriver aldrig et nyere. force: efter Gem/Annullér, hvor listen kan være ændret imens.
+  if(G.loading&&!force)return G.loading;
+  const my=G.loadSeq=(G.loadSeq||0)+1;
+  const run=(async()=>{try{const r=await fetch('/api/gpl');const d=await r.json();if(my!==G.loadSeq)return;
+    if(r.status===403){$('gplActive').innerHTML='<div class="crm-note status--pending" role="status">'+H(d.error||'Prislisten kræver en administratorprofil.')+'</div>';return}if(!r.ok)throw Error(d.error||'Serveren svarede '+r.status);G.st=d;G.maxMb=d.max_mb||200;G.limit=d.age_limit||30;renderActive()}
+   catch(e){if(my===G.loadSeq)$('gplActive').innerHTML='<div class="crm-note status--lost" role="alert">Prislisten kunne ikke hentes: '+H(e.message)+'</div>'}
+   finally{if(G.loading===run)G.loading=null}})();
+  G.loading=run;return run}
  window.crmGplLoad=load;
  // designspec 5.3: "Sådan regnes tallene" i Fornyelsesoverblikket – dato og alder for alle med Se på Fornyelsesoverblik (ingen priser)
  async function howInfo(){const p=$('rnGplHow');if(!p)return;try{const r=await fetch('/api/gpl/info');if(!r.ok)return;const d=await r.json();
@@ -9135,16 +9144,30 @@ button.pr336-link,button.pr336-link:hover:not(:disabled){background:none;box-sha
   x.onerror=()=>{if(G.xhr!==x)return;reset('Forbindelsen til programmet blev afbrudt. Intet er gemt.','err')};
   x.send(file)}
  async function cancel(){
-  if(G.saving)return;
-  if(G.xhr){const x=G.xhr;G.xhr=null;try{x.abort()}catch(e){}}   // trin 1–2: overførslen afbrydes; serveren stopper læsningen og rydder op (#292)
-  else if(G.token){try{await fetch('/api/gpl/annuller',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:G.token})})}catch(e){}}
-  reset('Annulleret – intet er gemt.');live('Annulleret – intet er gemt.');$('gplDrop').focus()}
+  if(G.saving||G.cancelling)return;
+  if(G.xhr){const x=G.xhr;G.xhr=null;try{x.abort()}catch(e){}   // trin 1–2: overførslen afbrydes; serveren stopper læsningen og rydder op (#292)
+   reset('Annulleret – intet er gemt.');live('Annulleret – intet er gemt.');$('gplDrop').focus();return}
+  if(!G.token){reset('Annulleret – intet er gemt.');$('gplDrop').focus();return}
+  // Review AFL-352-2 fund 1: Gem og Annullér slås fra med det samme, og beskeden følger serverens svar – aldrig "intet er gemt",
+  // før serveren har bekræftet, at forhåndsvisningen er fjernet (cancelled: true).
+  G.cancelling=true;const b=$('gplSave'),cb=$('gplCancel');if(b)b.disabled=true;if(cb){cb.disabled=true;cb.textContent='Annullerer …'}
+  let r=null,d={};try{r=await fetch('/api/gpl/annuller',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:G.token})});d=await r.json().catch(()=>({}))}catch(e){r=null}
+  G.cancelling=false;
+  if(r&&r.ok&&d.cancelled===true){reset('Annulleret – intet er gemt.');live('Annulleret – intet er gemt.');$('gplDrop').focus();return}
+  if(r&&r.ok){   // forhåndsvisningen fandtes ikke længere (gemt, erstattet eller udløbet) – den aktive liste vises, som den er nu
+   const t='Forhåndsvisningen findes ikke længere – den kan være gemt eller erstattet. Se den aktive prisliste herunder.';reset(t,'warn');live(t);await load(true);$('gplH').focus();return}
+  if(r){   // afvist (fx fordi listen gemmes lige nu): intet er annulleret – serverens besked og den aktuelle status
+   const t=String(d.error||('Serveren svarede '+r.status))+' Annulleringen er ikke gennemført.';reset(H(t),'warn');live(t);await load(true);$('gplH').focus();return}
+  // ingen forbindelse: udfaldet er ukendt – forhåndsvisningen bliver stående, så Annullér kan prøves igen, og status hentes
+  if(b)b.disabled=false;if(cb){cb.disabled=false;cb.textContent='Annullér'}
+  const t='Annulleringen kunne ikke bekræftes, fordi programmet ikke svarede. Se den aktive prisliste herunder, og prøv Annullér igen.';
+  msg(H(t),'warn');live(t);load(true)}
  // ---------------------------------------------------------------- forhåndsvisning og gem (2.5)
  function preview(d){
   const c=d.counts||{},ib=c.invalid_by||{},lab=d.invalid_labels||{},cov=d.coverage||{};
   const conf=(d.conflict_rows||[]),inv=(d.invalid_rows||[]);
   const confT=conf.length?'<details class="gpl-det" data-gpl-conf><summary>Vis de '+N(c.conflicts)+'</summary><div class="tablewrap"><table class="pmc-table gpl-small"><thead><tr><th scope="col">SKU</th><th scope="col">Priser i filen</th><th scope="col">Fane og række</th></tr></thead><tbody>'+
-   conf.map(x=>{const pr=(x.prices||[]).map(money);return '<tr><td data-l="SKU">'+H(x.sku)+'</td><td data-l="Priser i filen">'+H(pr.length>1?pr.slice(0,-1).join(', ')+' og '+pr[pr.length-1]:pr.join(''))+'</td><td data-l="Fane og række">'+H(x.loc)+'</td></tr>'}).join('')+'</tbody></table></div>'+(d.conflicts_more?'<p class="hint">og '+N(d.conflicts_more)+' mere</p>':'')+'</details>':'';
+   conf.map(x=>{const pr=(x.prices||[]).map(exact);return '<tr><td data-l="SKU">'+H(x.sku)+'</td><td data-l="Priser i filen">'+H(pr.length>1?pr.slice(0,-1).join(', ')+' og '+pr[pr.length-1]:pr.join(''))+'</td><td data-l="Fane og række">'+H(x.loc)+'</td></tr>'}).join('')+'</tbody></table></div>'+(d.conflicts_more?'<p class="hint">og '+N(d.conflicts_more)+' mere</p>':'')+'</details>':'';
   const invMore=Math.max(0,(c.invalid||0)-inv.length);
   const invT=inv.length?'<details class="gpl-det" data-gpl-inv><summary>Vis dem</summary><div class="tablewrap"><table class="pmc-table gpl-small"><thead><tr><th scope="col">SKU</th><th scope="col">Årsag</th><th scope="col">Fane og række</th></tr></thead><tbody>'+
    inv.map(x=>'<tr><td data-l="SKU">'+H(x.sku)+'</td><td data-l="Årsag">'+H(x.text)+'</td><td data-l="Fane og række">'+H(x.sheet+' · række '+x.row)+'</td></tr>').join('')+'</tbody></table></div>'+(invMore?'<p class="hint">og '+N(invMore)+' mere</p>':'')+'</details>':'';
@@ -9168,14 +9191,14 @@ button.pr336-link,button.pr336-link:hover:not(:disabled){background:none;box-sha
   $('gplCancel').onclick=cancel;$('gplSave').onclick=save;
   live('Forhåndsvisningen er klar.');$('gplPrevH').focus()}
  async function save(){
-  if(!G.token||G.saving)return;const b=$('gplSave'),cb=$('gplCancel');
+  if(!G.token||G.saving||G.cancelling)return;const b=$('gplSave'),cb=$('gplCancel');
   G.saving=true;b.disabled=true;b.textContent='Gemmer …';cb.disabled=true;$('gplSaveProg').hidden=false;G.lastPct=-1;
   startPoll(p=>{if(p.phase!=='save')return;const t='Gemmer '+N(p.done)+' af '+N(p.total)+' SKU\'er …';$('gplSaveTxt').textContent=t;bar(p.pct||0,'Gemmer')});
   try{const r=await fetch('/api/gpl/gem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:G.token})}),d=await r.json().catch(()=>({}));
    stopPoll();G.saving=false;
-   if(r.ok){const c=d.counts||{},a=d.active||{};G.token=null;reset('Prislisten er gemt: '+N(c.skus)+' SKU\'er'+(a.cisco_date?' med Ciscos dato '+H(dk(a.cisco_date)):'')+'. Kolonnen "Listepris (GPL, 12 mdr.)" bruger den nu.','ok');await load();$('gplH').focus();live('Prislisten er gemt.');return}
+   if(r.ok){const c=d.counts||{},a=d.active||{};G.token=null;reset('Prislisten er gemt: '+N(c.skus)+' SKU\'er'+(a.cisco_date?' med Ciscos dato '+H(dk(a.cisco_date)):'')+'. Kolonnen "Listepris (GPL, 12 mdr.)" bruger den nu.','ok');await load(true);$('gplH').focus();live('Prislisten er gemt.');return}
    if(r.status===409&&d.busy){b.disabled=false;b.textContent='Gem prisliste';cb.disabled=false;$('gplSaveProg').hidden=true;msg(H(d.error),'warn');return}
-   reset(H(d.error||('Serveren svarede '+r.status)),r.status===409||r.status===410?'warn':'err');if(r.status===409)load();$('gplDrop').focus()}
+   reset(H(d.error||('Serveren svarede '+r.status)),r.status===409||r.status===410?'warn':'err');if(r.status===409)load(true);$('gplDrop').focus()}
   catch(e){stopPoll();G.saving=false;reset(H(e.message)+' Prøv igen.','err')}}
  // ---------------------------------------------------------------- internt Excel-udtræk (2.10)
  async function doExport(){
@@ -9199,7 +9222,6 @@ button.pr336-link,button.pr336-link:hover:not(:disabled){background:none;box-sha
   dlg.addEventListener('close',()=>{if(missFrom&&missFrom.isConnected)missFrom.focus();else{const b=document.querySelector('[data-gpl-miss]');if(b)b.focus()}});
   dlg.addEventListener('keydown',e=>{if(e.key==='Escape'&&!dlg.close){closeMissing();if(missFrom)missFrom.focus()}});
   window.addEventListener('beforeunload',e=>{if(G.xhr||G.saving){e.preventDefault();e.returnValue=''}});
-  const tabs=$('settingsTabs');if(tabs)tabs.addEventListener('click',e=>{if(e.target.closest('[data-tab="pris"]'))load()});
   const hw=$('rnHowto');if(hw)hw.addEventListener('toggle',()=>{if(hw.open)howInfo()})}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

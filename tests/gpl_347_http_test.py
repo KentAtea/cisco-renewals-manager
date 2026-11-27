@@ -116,6 +116,46 @@ check(L.call('GET', '/api/gpl')[0] == 403, 'Under "Se som Bo" vises fanens oplys
 L.call('POST', '/api/auth/view-as/stop')
 check(L.call('GET', '/api/gpl')[0] == 200, 'Efter "Se som …" igen administrator')
 
+print('5) Optaget plads: en afvist upload efterlader ingen åben fil (Codex-review af PR #352)')
+import socket, time, urllib.parse
+def server_pid():   # programmet, som runneren har startet i denne mappe (kun Linux: /proc)
+    for d in os.listdir('/proc') if os.path.isdir('/proc') else []:
+        try:
+            if d.isdigit() and b'app.py' in open(f'/proc/{d}/cmdline', 'rb').read() and os.path.realpath(f'/proc/{d}/cwd') == os.path.realpath('.'):
+                return int(d)
+        except OSError:
+            pass
+pid = server_pid()
+if not pid:
+    print('  (springes over: programmets proces kan ikke findes – kun på Linux)')
+else:
+    def nfd():   # åbne uploadfiler i programmet (også slettede, men stadig åbne)
+        n = 0
+        for f in os.listdir(f'/proc/{pid}/fd'):
+            try:
+                n += 'crm_gplup_' in os.readlink(f'/proc/{pid}/fd/{f}')
+            except OSError:
+                pass
+        return n
+    hold = socket.create_connection(('127.0.0.1', 8765))   # en upload, der står stille: pladsen er optaget, og browseren "venter"
+    hold.sendall(('POST /api/gpl/kontrol HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nX-CRM-Token: %s\r\nCookie: %s=%s\r\nX-Filename: hold.xlsx\r\n'
+                  'Content-Type: application/octet-stream\r\nContent-Length: 5000000\r\n\r\n' % (L.token(), L.COOKIE, L.sid())).encode() + b'PK')
+    time.sleep(1.0)
+    before = nfd()
+    ups = lambda: {f for f in os.listdir(tempfile.gettempdir()) if f.startswith('crm_gplup_')}
+    up0 = ups()
+    res = [L.call('POST', '/api/gpl/kontrol', headers=UP(), body=BLOB) for _ in range(5)]
+    time.sleep(0.5)
+    after = nfd()
+    check(all(st == 409 and r.get('busy') for st, r in res), f'Fem forsøg, mens pladsen er optaget, afvises med 409 ({[st for st, _ in res]})')
+    check(after <= before, f'Ingen ekstra åbne uploadfiler i programmet efter de afviste forsøg ({before} → {after})')
+    check(ups() <= up0, 'Ingen nye midlertidige uploadfiler fra de afviste forsøg')
+    hold.close(); time.sleep(1.5)
+    st, r = L.call('POST', '/api/gpl/kontrol', headers=UP(), body=BLOB)
+    check(st == 200 and r.get('token'), f'Når den stillestående upload er væk, kan en ny forhåndsvisning laves ({st})')
+    if r.get('token'):
+        L.call('POST', '/api/gpl/annuller', {'token': r['token']})
+
 import shutil
 shutil.rmtree(TMP, ignore_errors=True)
 print()
