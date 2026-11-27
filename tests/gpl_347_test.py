@@ -185,7 +185,7 @@ cn = pa['counts']
 check(cn['sheets'] == 2 and cn['groups'] == 1, f'2 faner læst, 1 grupperingsrække sprunget over ({cn})')
 check(cn['skus'] == 6 and cn['dups'] == 1 and cn['conflicts'] == 1 and cn['priced'] == 5,
       'SKU\'er: TEST-S1 ("$.95" og "$0.95" = én, 1 dublet), TEST-X konflikt, TEST-M1, TEST-P1, CON-TEST-SW24, TEST-S8')
-check(cn['invalid'] == 2 and cn['invalid_by'] == {'empty': 1, 'bad': 1}, f'Ugyldige rækker: Tom pris 1 · Ulæselig pris 1 ({cn["invalid_by"]})')
+check(cn['invalid'] == 2 and cn['invalid_by'] == {'empty': 1, 'bad': 1, 'form': 0}, f'Ugyldige rækker: Tom pris 1 · Ulæselig pris 1 ({cn["invalid_by"]})')
 check(cn['service_skus'] == 1, 'Service-SKU\'er (CON-) tælles for sig')
 check([r['sku'] for r in pa['conflict_rows']] == ['TEST-X'] and pa['conflict_rows'][0]['prices'] == ['8', '9'] and 'række' in pa['conflict_rows'][0]['loc'],
       f'Konflikten vises med priserne i filen og fane/række ({pa["conflict_rows"]})')
@@ -522,7 +522,7 @@ for label, bad_price, why in (('tom pris', '', 'empty'), ('abc', 'abc', 'bad')):
     lkb = gpl._StageLookup(gpl._stages[pbad['token']]['path'])(['TEST-OK1', 'TEST-OK2', 'TEST-OK3', 'TEST-S1'])
     gpl.cancel(pbad['token'])
     inv = [(r['sku'], r['reason'], r['text']) for r in pbad['invalid_rows']]
-    check(pbad['counts']['invalid_by'] == {'empty': 2 if why == 'empty' else 0, 'bad': 2 if why == 'bad' else 0}
+    check(pbad['counts']['invalid_by'] == {'empty': 2 if why == 'empty' else 0, 'bad': 2 if why == 'bad' else 0, 'form': 0}
           and inv == [('TEST-S1', why, gpl.INVALID_LABELS[why])] * 2 and lkb['TEST-S1'] is None,
           f'AFL-350-6 ({label}): varen med beskrivelsen "Product" er en ugyldig varerække med årsagen "{gpl.INVALID_LABELS[why]}" i begge faner ({inv})')
     check(pbad['counts']['skus'] == 3 and lkb['TEST-OK1']['price'] == Dec('5') and lkb['TEST-OK2']['price'] == Dec('7.25')
@@ -584,6 +584,30 @@ for where, sheets in (('efter overskrifterne på første fane', [[odd2, OK1], [O
     check(l7['TEST-S2'] is not None and l7['TEST-S2']['price'] == Dec('15') and l7['TEST-S2']['descr'] == 'Price in USD'
           and l7['TEST-S2']['program'] == 'Orderability' and l7['TEST-OK1']['price'] == Dec('5') and l7['TEST-OK2']['price'] == Dec('7.25')
           and p7['counts']['invalid'] == 0, f'AFL-350-12 ({where}): TEST-S2 "Price in USD"/"Orderability" = 15 USD, de øvrige 5 og 7,25 USD')
+# Review AFL-350-14 – ejerens valg A: tilfælde 8 og prisformen. Første fane med prisen i tredje kolonne, så den gamle priskolonne på
+# anden fane rammer "Antal" (som i reviewerens eksempel)
+H8 = ('Product', 'Product Description', 'Price in USD', 'Service Program', 'Orderability', 'End Of Sale Date')
+it8 = lambda sku, price, descr='Testvare': (sku, descr, price, 'TEST-PROG', 'BOTH', '')
+h8b = ('Gruppe', 'Product', 'Antal', 'Price in USD', 'Product Description')
+ok, t8c = refused(f('t8_head.xlsx', [[it8('TEST-OK1', '$5'), it8('TEST-OK2', '$7.25')], [('GRUPPE-A', 'TEST-S1', '3', '$14', 'Vare')]],
+                    head=H8, heads=[H8, h8b], titles=[G.TITLE, None]), 'disse kolonner mangler: Service Program, Orderability, End Of Sale Date')
+check(ok, f'Tilfælde 8: "Gruppe | Product | Antal | Price in USD | Product Description" genkendes på indholdet og afvises med de manglende kolonner ({t8c})')
+p8 = gpl.preview(DB, f('t8_nohead.xlsx', [[it8('TEST-OK1', '$5'), it8('TEST-OK2', '$7.25')], [('GRUPPE-A', 'TEST-S1', '3', '$14', 'Vare'), it8('TEST-OK3', '$.95')]],
+                       head=H8, heads=[H8, None], titles=[G.TITLE, None]), 't8.xlsx')
+l8 = gpl._StageLookup(gpl._stages[p8['token']]['path'])(['GRUPPE-A', 'TEST-S1', 'TEST-OK1', 'TEST-OK2', 'TEST-OK3'])
+gpl.cancel(p8['token'])
+check(l8['GRUPPE-A'] is None and l8['TEST-S1'] is None and [(r['sku'], r['reason']) for r in p8['invalid_rows']] == [('GRUPPE-A', 'form')]
+      and l8['TEST-OK1']['price'] == Dec('5') and l8['TEST-OK2']['price'] == Dec('7.25') and l8['TEST-OK3']['price'] == Dec('0.95'),
+      f'Tilfælde 8 uden overskriftsrækken: "3" (antal) har ikke Ciscos prisform og bruges aldrig som pris – GRUPPE-A uden pris; de øvrige 5, 7,25 og 0,95 ({p8["invalid_rows"]})')
+ok, tf = refused(f('form_many.xlsx', [[it8('TEST-OK1', '$5')], [it8('TEST-N1', '3'), it8('TEST-N2', '4'), it8('TEST-N3', '$6')]],
+                   head=H8, heads=[H8, None], titles=[G.TITLE, None]), 'ser ud til at stå i en anden rækkefølge end på første fane: 2 varer')
+check(ok, f'Prisform: flere varer end tilladt med en pris i en anden form på en fortsættelsesfane = filen afvises ({tf})')
+pn = gpl.preview(DB, f('form_plain.xlsx', [[it8('TEST-P1', '12.5'), it8('TEST-P2', '7')], [it8('TEST-P3', '0.95')]],
+                       head=H8, heads=[H8, None], titles=[G.TITLE, None]), 'plain.xlsx')
+ln = gpl._StageLookup(gpl._stages[pn['token']]['path'])(['TEST-P1', 'TEST-P2', 'TEST-P3'])
+gpl.cancel(pn['token'])
+check(ln['TEST-P1']['price'] == Dec('12.5') and ln['TEST-P2']['price'] == Dec('7') and ln['TEST-P3']['price'] == Dec('0.95') and pn['counts']['invalid'] == 0,
+      'Prisform: rene tal på alle faner virker (programmet lærer formen af første fane)')
 ok, t4 = refused(f('sheet2bad2.xlsx', [[G.item('TEST-S1', '$1')], [G.item('TEST-S2', '$2')[:11]]], heads=[G.HEAD, bad_head]), 'disse kolonner mangler: End Of Sale Date')
 check(ok, f'AFL-350-4: en senere fane med ufuldstændige overskrifter afvises stadig ({t4})')
 psw2 = gpl.preview(DB, f('sheet2ok2.xlsx', [[G.item('TEST-S1', '$1')], [(it[1], it[0]) + it[2:]]], heads=[G.HEAD, swap]), 'sheet2ok2.xlsx')

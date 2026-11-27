@@ -60,7 +60,7 @@ TITLE = 'global price list'
 COLS = (('sku', 'product', 'Product'), ('descr', 'product description', 'Product Description'),
         ('price', 'price in usd', 'Price in USD'), ('program', 'service program', 'Service Program'),
         ('orderability', 'orderability', 'Orderability'), ('eos', 'end of sale date', 'End Of Sale Date'))
-INVALID_LABELS = {'empty': 'Tom pris', 'bad': 'Ulæselig pris'}
+INVALID_LABELS = {'empty': 'Tom pris', 'bad': 'Ulæselig pris', 'form': 'Prisen har en anden form end på første fane'}
 REASON_LABELS = dict(prisstigning.REASON_LABELS)   # samme ord som Cisco-prisstigning (designspec 5.2) + 'later' (nedenfor)
 NOLIST_TEXT = 'Ingen prisliste'
 NOT_IN_TEXT = 'Ikke i prislisten'
@@ -80,6 +80,8 @@ TEXT_OTHER = ('Filen ligner ikke Ciscos prisliste (Products & Services). Række 
               'overskrifterne Product, Product Description og Price in USD.')
 TEXT_MISSING = 'Disse kolonner mangler i række 2: {cols}. Hent listen med standardkolonnerne i List Price Catalog.'
 TEXT_MISSING_SHEET = 'Fanen {sheet} har overskrifter i række {row}, men disse kolonner mangler: {cols}. Hent listen med standardkolonnerne i List Price Catalog.'
+TEXT_FORM = ('Kolonnerne på fanen {sheet} ser ud til at stå i en anden rækkefølge end på første fane: {n} varer har en pris i en anden form '
+             'end på første fane (fx række {row}). Hent listen igen med standardkolonnerne i List Price Catalog.')
 TEXT_NOITEMS = 'Filen har ingen varer med SKU. Kontrollér, at du har hentet hele listen.'
 TEXT_UNREADABLE = 'Filen kunne ikke læses: {why}. Prøv at hente den igen hos Cisco.'
 TEXT_ROWS = 'Filen har flere end {n} rækker. Hent listen pr. produktfamilie i List Price Catalog.'
@@ -403,26 +405,25 @@ STD_HEADS = {h for _k, h, _l in COLS} | {
     'base discount name', 'net price only', 'erp family', 'internal business entity', 'quotable non orderable product',
     'mandatory service attach category and offer', 'offset period', 'product strategy class', 'product strategy value',
     'solution group name', 'solution group description', 'go to market portfolio', 'cloud managed'}
-HEADER_ROW_MIN = 4   # så mange af de seks kendte overskrifter i én række = altid en overskriftsrække (_is_header_row)
+FORM_SHARE = 100   # ejerens valg A: højst 1 % (og mindst 1 række) af en fanes varer må have en pris i en anden form end første fane
 
 
-def _is_header_row(vals, cmap):
-    """Review AFL-350-4/-6/-8/-10/-12: er rækken en overskriftsrække (frem for en vare)? Afgøres kun af rækkens indhold – ikke af dens
-    plads (ejerens beslutning 27-11-2026: fortsættelsesfaner uden egne overskrifter). Kræver mindst to af de seks kendte overskrifter, og:
-    - mindst HEADER_ROW_MIN kendte overskrifter, eller
-    - SKU-kolonnen er tom, eller SKU- eller priskolonnen (under det aktuelle kolonnekort) holder selv en af Ciscos overskrifter.
-    En vare har sin SKU og en pris (læsbar, tom eller ulæselig – aldrig en overskrift) i de to kolonner, så tekster i beskrivelse,
-    program o.l. (fx "Product", "Price in USD", "Service Program") gør aldrig en vare til en overskrift.
-    Hvorfor det er nok til at en pris aldrig lander på en forkert SKU: læses en senere opstilling med det gamle kolonnekort, giver det
-    kun en pris, hvis den gamle priskolonne har priser i den nye opstilling – og så står Ciscos overskrift (fx "Price in USD") i netop
-    den kolonne i overskriftsrækken, som derfor genkendes og kontrolleres."""
-    known = _known_heads(vals)
-    if known < 2:
+def _is_header_row(vals):
+    """Ejerens valg A 27-11-2026 (review AFL-350-14): en overskriftsrække genkendes KUN på indholdet – aldrig på kolonnernes plads, som
+    en ny fane kan ændre. Mindst to af Ciscos seks faste overskrifter, og over halvdelen af rækkens udfyldte celler er Ciscos
+    overskrifter (STD_HEADS). En vare har sin SKU, pris og øvrige værdier i flertal – også når beskrivelse eller program fx er
+    "Product", "Price in USD" eller "Service Program". Kan rækken ikke skelnes sikkert, er den en vare; prisformen (_price_form) sikrer,
+    at den aldrig får en pris fra en forkert kolonne."""
+    if _known_heads(vals) < 2:
         return False
-    if known >= HEADER_ROW_MIN:
-        return True
-    sku_v = _norm_head(vals.get(cmap['sku'], ''))
-    return not sku_v or sku_v in STD_HEADS or _norm_head(vals.get(cmap['price'], '')) in STD_HEADS
+    cells = [_norm_head(v) for v in vals.values() if str(v).strip()]
+    return 2 * sum(c in STD_HEADS for c in cells) > len(cells)
+
+
+def _price_form(raw):
+    """Prisens form: '$' (tekst med dollartegn/USD, som i Ciscos fil) eller 'plain' (et rent tal)."""
+    s = str(raw or '').strip().replace('\xa0', '').replace(' ', '')
+    return '$' if s[:1] == '$' or s[:3].upper() == 'USD' else 'plain'
 
 
 def _known_heads(vals):
@@ -645,6 +646,7 @@ def _preview(db, path, filename, slot_, spath, today):
                       'conflict INTEGER NOT NULL DEFAULT 0, dup INTEGER NOT NULL DEFAULT 0, prices TEXT, loc TEXT)')
             invalid = {k: 0 for k in INVALID_LABELS}
             invalid_rows, groups, nrows, nsheets = [], 0, 0, 0
+            forms, profile = {}, None
             batch = []
 
             def flush():
@@ -658,6 +660,9 @@ def _preview(db, path, filename, slot_, spath, today):
                 nsheets += 1
                 _set_prog(sheet=si, sheets=len(sheets))
                 cmap = hmap
+                if si == 2:   # første fanes prisform (flertallet af dens læsbare priser)
+                    profile = max(forms, key=forms.get) if forms else None
+                sheet_form, sheet_items = [], 0
                 for rn, vals in _rows(z, spth, strings, meter):
                     if si == 1 and rn <= head_rn:
                         continue
@@ -665,7 +670,7 @@ def _preview(db, path, filename, slot_, spath, today):
                         continue   # en senere fane med egen titel
                     # Review AFL-350-4/-6/-8: overskrift eller vare afgøres af _is_header_row (se den).
                     hm = None
-                    if _is_header_row(vals, cmap):
+                    if _is_header_row(vals):
                         hm = _header_map(vals) or {key: '' for key, head, _l in COLS if head in {_norm_head(v) for v in vals.values()}}
                     if hm is not None:
                         # Review AFL-350-2 fund 3: en fane (eller et sted midt i en fane) med egne overskrifter skal have alle
@@ -682,7 +687,17 @@ def _preview(db, path, filename, slot_, spath, today):
                     nrows += 1
                     if nrows > MAX_ROWS:
                         raise ValueError(TEXT_ROWS.format(n=f'{MAX_ROWS:,}'.replace(',', '.')))
-                    kind, price = parse_price(vals.get(cmap['price'], ''))
+                    raw_price = vals.get(cmap['price'], '')
+                    kind, price = parse_price(raw_price)
+                    if kind == 'ok':
+                        f_ = _price_form(raw_price)
+                        if si == 1:
+                            forms[f_] = forms.get(f_, 0) + 1
+                        elif profile and f_ != profile:   # ejerens valg A: aldrig en pris i en anden form end første fanes
+                            kind, price = 'form', None
+                            sheet_form.append(rn)
+                    if si > 1:
+                        sheet_items += 1
                     if kind != 'ok':
                         invalid[kind] += 1
                         if len(invalid_rows) < SHOW:
@@ -696,6 +711,8 @@ def _preview(db, path, filename, slot_, spath, today):
                     if nrows % ALIVE_EVERY == 0:
                         ccwr_lines.check(slot_)
                         _set_prog(rows=nrows, pct=min(99, int(done[0] * 100 / total_bytes)))
+                if sheet_form and len(sheet_form) > max(1, sheet_items // FORM_SHARE):
+                    raise ValueError(TEXT_FORM.format(sheet=sname, n=len(sheet_form), row=sheet_form[0]))
             flush()
             ccwr_lines.check(slot_)
             _set_prog(rows=nrows, pct=100)
