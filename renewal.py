@@ -2280,6 +2280,9 @@ def search(db, args):
             # #257 del 2 (designspec afsnit 3): den nye instans viser den gamle instans' perioder med det gamle instansnummer
             prev_from = periods.lookup(c2, 'line', ['I:' + history._norm(r['cisco_from']) for r in rows if r.get('cisco_from')])
             line_extras(c2, rows)   # #158: Startdato og KAM til kolonnevalget
+            if args.get('_gpl') is True:   # #347 (K4, K7): Ciscos listepris (GPL) – kun visning, kun med Se på Fornyelsesoverblik
+                import gpl
+                gpl.annotate_renewal(c2, rows)
         for r in rows:
             if r.get('pmc_id') in info:
                 r['ov'] = info[r['pmc_id']]
