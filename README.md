@@ -78,10 +78,24 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.65.0 – Ciscos listepriser (GPL) (#347 del 1, under udvikling)
-**PR A – serveren.** Krav K1, K2, K4, K6 og K7 på #347, designspec og v1.65.0 godkendt af ejeren 26-11-2026 (AFL-I347-8). Ejerens valg
-26-11-2026: kun de SKU'er, programmet bruger, gemmes. Brugerfladen (fanen Indstillinger → Prisliste, kolonnen "Listepris (GPL, 12 mdr.)")
-kommer i PR B; versionsnummeret sættes dér.
+# v1.65.0 – Ciscos listepriser (GPL) (#347 del 1)
+Krav K1, K2, K4, K6 og K7 på #347, designspec og v1.65.0 godkendt af ejeren 26-11-2026 (AFL-I347-8). Ejerens valg 26-11-2026: kun de
+SKU'er, programmet bruger, gemmes. Bygget i to dele: PR A (serveren) og PR B (brugerfladen). Merge, udgivelse og ZIP er ikke godkendt endnu.
+
+**Brugerfladen (PR B):**
+- **Ny fane Indstillinger → Prisliste** (kun administrator, efter Data og import): en info-boks om, at listepriserne er fortrolige og i USD,
+  kassen **Ciscos listepriser (GPL)** og kassen **Cisco-prisstigning · varslede prisændringer**, som er flyttet uændret hertil fra Data og
+  import. "Gå til Prisliste" på Min uge-kortet Cisco-prisstigning åbner fanen med fokus på prisstigningens trækfelt.
+- **Ciscos listepriser (GPL):** træk filen ind (op til 200 MB). Fremdrift i tre trin (sender filen, læser fanerne, forhåndsvisning klar)
+  med bjælke; Annullér stopper og rydder op ("Annulleret – intet er gemt."). Forhåndsvisning med faner, varerækker, SKU'er, dubletter,
+  konflikter ("Vis de n"), ugyldige rækker ("Vis dem"), dækning og alder. Gem prisliste med fremdrift. Aktiv prisliste med Ciscos dato
+  og alder (gult mærke og advarsel over 30 dage), dækning med vinduet "SKU'er uden listepris", tidligere prislister, "Sådan henter du
+  filen hos Cisco" og det interne Excel-udtræk.
+- **Kolonnen "Listepris (GPL, 12 mdr.)"** kan vælges i kolonnevalget i Fornyelsesoverblikket (lige efter Listepris (PMC)) og i Cisco
+  Service (gruppen Pris). Den er ikke valgt som standard og vises for alle med Se på Fornyelsesoverblik. Beløb i USD med antal og
+  stykpris, ellers "Ikke i prislisten" med årsagen eller "Ingen prisliste". "Sådan regnes tallene" forklarer kolonnen med prislistens dato.
+
+**Serveren (PR A):**
 
 - **Import af Ciscos prisliste (Products & Services, hel liste).** Filen genkendes på titlen "Global Price List …" og overskrifterne
   (Product, Product Description, Price in USD, Service Program, Orderability, End Of Sale Date). Alle faner læses i strømme, op til
