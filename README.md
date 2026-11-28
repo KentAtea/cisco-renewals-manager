@@ -80,7 +80,8 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # v1.65.0 – Ciscos listepriser (GPL) (#347 del 1)
 Krav K1, K2, K4, K6 og K7 på #347, designspec og v1.65.0 godkendt af ejeren 26-11-2026 (AFL-I347-8). Ejerens valg 26-11-2026: kun de
-SKU'er, programmet bruger, gemmes. Bygget i to dele: PR A (serveren) og PR B (brugerfladen). Merge, udgivelse og ZIP er ikke godkendt endnu.
+SKU'er, programmet bruger, gemmes. Bygget i to dele: PR A (#350, serveren) og PR B (#352, brugerfladen), begge lagt sammen 28-11-2026
+på ejerens besked. Ejeren har testet en test-ZIP med Ciscos rigtige prisfil (bestået).
 
 **Brugerfladen (PR B):**
 - **Ny fane Indstillinger → Prisliste** (kun administrator, efter Data og import): en info-boks om, at listepriserne er fortrolige og i USD,
