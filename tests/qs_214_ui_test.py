@@ -217,9 +217,11 @@ with sync_playwright() as p:
     pn.route('**/api/qs/lines*', stale_reply)
     pn.goto(B + '/#qsPanel'); pn.wait_for_function("document.getElementById('qsRows')&&document.getElementById('qsRows').dataset.state==='ready'", timeout=15000)
     check('ikke opdateret efter den seneste CCW-R-import' in pn.inner_text('#qsMsg'), 'Brugerfladen viser noten, når serveren melder forældet')
-    pn.unroute('**/api/qs/lines*')
+    # Route'en fjernes først på Fornyelsesoverblikket: siden henter QS-listen flere gange ved start, og fjernes route'en, mens
+    # et svar stadig behandles, tegnes noten om under klikket ("Route is already handled" – ustabil, set sammen med PR #352)
     pn.click('#qsMsg [data-qs-act="renewal"]'); pn.wait_for_timeout(2500)
     check(pn.evaluate('document.body.dataset.view') == 'renewal', '"Åbn Fornyelsesoverblikket" åbner overblikket')
+    pn.unroute_all(behavior='wait')
     st3, d = call('GET', '/api/qs/lines', profile=REN)
     check(d.get('stale') is False, 'Når overblikket er opdateret, er QS-listen ikke længere forældet')
     L.nav(pn, '#qsPanel'); pn.wait_for_function("document.getElementById('qsRows').dataset.state==='ready'", timeout=15000)

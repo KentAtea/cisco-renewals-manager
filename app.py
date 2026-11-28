@@ -1239,7 +1239,15 @@ def scoped_args(args,owner=None):
 
 class Handler(BaseHTTPRequestHandler):
  _rev0=None
+ _hold=False
+ # Fejlretning (flaky qs_214_ui_test, PR #352): en POST-rute svarer ofte inde i `with sqlite3.connect(DB) as c:` – altså FØR
+ # ændringen er gemt (commit sker, når blokken forlades). Kom browserens/testens næste forespørgsel ind imellem, fik den de
+ # gamle data. Under en POST holdes svaret derfor tilbage og sendes først, når ruten er helt færdig (do_POST). Et senere svar
+ # (fx fejlbeskeden ved en undtagelse, der ruller ændringen tilbage) erstatter det tilbageholdte.
  def respond(self,code,obj):
+  if self._hold:self._held=(code,obj);return
+  self._send(code,obj)
+ def _send(self,code,obj):
   b=json.dumps(obj,ensure_ascii=False).encode();self.send_response(code);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
   # #222 del 2 (review AFL-224-2): ændringsnummeret, hvis intet blev gemt i databasen, mens svaret blev beregnet; ellers 'x'
   # (passer aldrig). "Alle" sammenligner det for hver bid og henter listen forfra, hvis databasen er ændret imellem.
@@ -2145,6 +2153,13 @@ class Handler(BaseHTTPRequestHandler):
  def need_admin(self):
   with sqlite3.connect(DB) as c:users.require_admin(c,self.profile_name())
  def do_POST(self):
+  # Svaret sendes først, når ruten er færdig og dens databaseændringer er gemt (se respond)
+  self._hold=True;self._held=None
+  try:self._post()
+  finally:
+   self._hold=False;held,self._held=self._held,None
+   if held:self._send(*held)
+ def _post(self):
   p=urlparse(self.path).path
   self._rev0=None
   self._sess=None;users.bind(None)   # #183: intet arves fra en tidligere forespørgsel på samme forbindelse
