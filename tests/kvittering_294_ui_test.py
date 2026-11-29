@@ -100,7 +100,41 @@ with sync_playwright() as p:
         if 'unknown' in counts:
             check(f"Ukendt kategori {counts['unknown']}" in txt, 'Ukendte linjer hedder "Ukendt kategori" (ikke "Ukendt")')
 
-    print('7) Datakilder bruger de samme navne:')
+    print('7) Ny fil under importen (review AFL-356, Codex P2): kvitteringen kommer stadig, uden JavaScript-fejl:')
+    # Importen når serveren og gennemføres, men svaret holdes tilbage, mens brugeren vælger en ny fil. Den nye fil nulstiller
+    # forhåndsvisningen (annulleringen afvises, fordi den gamle er importeret). Den nye forhåndsvisning holdes også tilbage, så
+    # dens statustekst ikke dækker kvitteringen.
+    held, held_prev = [], []
+    pg.set_input_files('#ccwrFile', 'testdata/synth_ccwr_subscriptions.xlsx'); pg.wait_for_selector('#ccwrConfirm', timeout=30000)
+    pg.route('**/api/ccwr/confirm', lambda r: held.append((r, r.fetch())))
+    pg.click('#ccwrConfirm')
+    for _ in range(100):
+        if held:
+            break
+        pg.wait_for_timeout(100)
+    check(len(held) == 1 and held[0][1].status == 200, 'Importen er gennemført på serveren, men svaret er holdt tilbage')
+    pg.route('**/api/ccwr/preview', lambda r: held_prev.append(r))
+    pg.set_input_files('#ccwrFile', 'testdata/synth_ccwr_licenses.xlsx')
+    for _ in range(100):
+        if held_prev:
+            break
+        pg.wait_for_timeout(100)
+    check(len(held_prev) == 1, 'Den nye fil er sendt til forhåndsvisning (forhåndsvisningen fra før er nulstillet)')
+    n_err = len(errs)
+    held[0][0].fulfill(response=held[0][1])
+    try:
+        pg.wait_for_function("document.getElementById('ccwrStatus').textContent.includes('Importeret')", timeout=15000)
+    except Exception:
+        pass
+    txt = pg.inner_text('#ccwrStatus')
+    check(len(errs) == n_err, f'Ingen JavaScript-fejl, når svaret kommer ({errs[n_err:][:2]})')
+    check('Importeret: Subscriptions 40' in txt, f'Kvitteringen vises med Datakilders navn ({txt!r})')
+    for r in held_prev:
+        r.abort()
+    pg.unroute('**/api/ccwr/preview'); pg.unroute('**/api/ccwr/confirm')
+    pg.wait_for_timeout(500)
+
+    print('8) Datakilder bruger de samme navne:')
     pg.wait_for_timeout(800)
     src = pg.inner_text('#settingsPanel')
     for k in ('service', 'license', 'subscription'):   # Datakilder viser kun de tre kategorier med eksport fra Cisco

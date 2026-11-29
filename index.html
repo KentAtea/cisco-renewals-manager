@@ -2407,9 +2407,10 @@ async function previewFile(file){
    catch(err){e.target.disabled=false;if(ok)ok.disabled=false;status.textContent='Fejl: '+err.message}};
   $c('ccwrConfirm').onclick=async e=>{e.target.disabled=true;e.target.textContent='Importerer…';const cb=$c('ccwrCancel');if(cb)cb.disabled=true;
    try{const r2=await fetch('/api/ccwr/confirm',{method:'POST',body:JSON.stringify({token:pending.token,filename:pending.filename,report_date:pending.report_date,force_category:((document.querySelector('input[name="ccwrCat"]:checked')||{}).value||'auto').replace('auto','')})});const x=await r2.json();if(!r2.ok)throw Error(x.error||'Import fejlede');
-    // #294 (K1–K2): kategorinavnene er de samme som i Datakilder – ccwr_lines.LABELS, som forhåndsvisningen sender med (pending.labels).
+    // #294 (K1–K2): kategorinavnene er de samme som i Datakilder – ccwr_lines.LABELS, som forhåndsvisningen sender med (d.labels).
     // Kun navnet er ændret; tal, rækkefølge og resten af kvitteringen er som før.
-    const labs=pending.labels||{};pending=null;box.innerHTML='';const stale=Object.values(x.not_in_latest||{}).reduce((a,b)=>a+b,0);
+    // Review AFL-356 (Codex P2): forhåndsvisningens egne navne (d) – pending kan være nulstillet af en ny fil under importen.
+    const labs=d.labels||{};pending=null;box.innerHTML='';const stale=Object.values(x.not_in_latest||{}).reduce((a,b)=>a+b,0);
     status.textContent=(x.subscriptions_synced?num(x.subscriptions_synced)+' subscriptions vises nu under Subscriptions · ':'')+'Importeret: '+Object.entries(x.counts).map(([k,v])=>(labs[k]||k)+' '+num(v)).join(' · ')+(stale?' · '+num(stale)+' ældre linjer markeret "Forsvundet hos Cisco"':'')+
      (x.minor_no_sku&&(x.minor_no_sku.skipped||x.minor_no_sku.deleted||x.minor_no_sku.protected_count)?' · Minor-linjer uden Service SKU: '+num(x.minor_no_sku.skipped)+' frasorteret, '+num(x.minor_no_sku.deleted)+' slettet'+(x.minor_no_sku.protected_count?', '+num(x.minor_no_sku.protected_count)+' beholdt (brugerdata)':''):'');
     ccwrSources();state.license.offset=0;state.service.offset=0;
