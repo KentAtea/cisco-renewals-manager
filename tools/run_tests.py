@@ -187,6 +187,7 @@ CI_SERVER = [  # afgrænset udvalg til GitHub (ca. 4–5 min. inkl. installation
     ('home_227_ui_test', [], (S, F, B)),           # #227: Snart fredag – hver ugedag, midnat (åben side og tilbagevenden), sommer-/vintertid, begge sider, Se som, 375 px – egen tom database
     ('quote_187_ui_test', [], (S, F, B)),          # #187: tilbudslisten – sortering, kolonnefiltre, Kolonner …, massehandlinger kun på viste linjer, 375 px – egen tom database
     ('minor_sku_200_ui_test', [], (S, F, B)),      # #200: minor-linjer uden Service SKU i CCW-R-forhåndsvisningen, sikkerhedskopi før sletning, 375 px – egen tom database
+    ('kvittering_294_ui_test', [], (S, F, B)),     # #294: CCW-R-kvitteringen bruger Datakilders kategorinavne (Subscriptions, Licenser, Service, Udækkede enheder, Ukendt kategori) – egen tom database
     ('dnr_258_ui_test', [], (S, F, B)),            # #258: mærkerne Under EA / Fornyes via subscription, søgebesked, Kategori, Vis aftalen (med/uden adgang), Find enhed, 375 px – egen tom database
     ('takeover_261_ui_test', [], (S, F, B)),       # #261 PR B: Kategori Takeover-muligheder (antal, forklaring, tom tilstand), mærke, ansvarlig, #229-vinduet, kundekort, Find enhed, Datakontrol 1, 375 px – egen tom database
     ('cisco_booked_204_ui_test', [], (S, F, B)),   # #204: Booket (Cisco) – mærke, SIGNED-række under hovedlinjen, Fravalgt vinder, 375 px – egen tom database
