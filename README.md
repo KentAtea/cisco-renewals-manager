@@ -78,6 +78,16 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.65.1 – Rigtigt navn i CCW-R-importkvitteringen (#294)
+**Fejlrettelse.** Efter import af en Subscriptions-eksport stod der "Importeret: Service 2.887", selv om linjerne var gemt rigtigt
+som Subscriptions. Kravene K1–K2, v1.65.1 og testplanen er godkendt af ejeren 28-11-2026, udviklingsstart 29-11-2026.
+
+- Kvitteringen bruger nu de samme navne som Datakilder: Service, Licenser, Subscriptions, Udækkede enheder og Ukendt kategori
+  (før "Ukendt"). Eksempel: "Importeret: Service 3 · Licenser 2 · Subscriptions 4".
+- Kun navnet er ændret. Tallene, rækkefølgen og resten af kvitteringen er som før. Importen, kategoriseringen og data er uændrede.
+
+Tests: `tests/kvittering_294_ui_test.py` (ny).
+
 # v1.65.0 – Ciscos listepriser (GPL) (#347 del 1)
 Krav K1, K2, K4, K6 og K7 på #347, designspec og v1.65.0 godkendt af ejeren 26-11-2026 (AFL-I347-8). Ejerens valg 26-11-2026: kun de
 SKU'er, programmet bruger, gemmes. Bygget i to dele: PR A (#350, serveren) og PR B (#352, brugerfladen), begge lagt sammen 28-11-2026
