@@ -120,7 +120,7 @@ with sync_playwright() as p:
     check(pg.evaluate("document.activeElement&&document.activeElement.matches('[data-cols-q]')"), 'Fokus lander i søgefeltet, når menuen åbner')
     n_all = len(allheads(pg, T('service')))
     cnt = pg.inner_text(M('service') + ' [data-cols-count]')
-    check(cnt == f'10 af {n_all} kolonner vises' and n_all == 50 + 1, f'Antal: "{cnt}" (50 Cisco-felter + 1 ekstra kolonne fra filen)')
+    check(cnt == f'10 af {n_all} kolonner vises' and n_all == 50 + 1 + 1, f'Antal: "{cnt}" (50 Cisco-felter + 1 ekstra kolonne fra filen + Listepris (GPL, #347))')
     grp = pg.eval_on_selector_all(M('service') + ' [data-grp-btn]', 'b=>b.map(x=>[x.innerText.trim(),x.getAttribute("aria-expanded")])')
     check([g[0].split(' (')[0] for g in grp] == ['Standardkolonner', 'Kunde og partner', 'Produkt', 'Kontrakt og ordre', 'Datoer', 'Enhed og status', 'Pris', 'Øvrige Cisco-kolonner'],
           f'Grupperne i designspecens rækkefølge ({len(grp)})')
