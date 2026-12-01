@@ -128,7 +128,7 @@ with sync_playwright() as p:
     pg.evaluate("localStorage.setItem('crm_home_scope','team')")
 
     print('4) Excel-knappen ved prisfilen:')
-    crm_login.nav(pg, '#settingsPanel'); pg.wait_for_timeout(500); pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_selector('#prExport', timeout=30000)
+    crm_login.nav(pg, '#settingsPanel'); pg.wait_for_timeout(500); pg.click('#settingsTabs [data-tab="pris"]'); pg.wait_for_selector('#prExport', timeout=30000)   # #347: kassen ligger i fanen Prisliste
     check(pg.is_enabled('#prExport') and pg.eval_on_selector_all('#prExpScope option', 'x=>x.map(e=>e.textContent)') == ['Teamets tal', 'Kun mine kunder']
           and pg.input_value('#prExpScope') == 'team', 'Knappen "Eksportér (.xlsx)" med valget Teamets tal (standard) / Kun mine kunder')
     check('Det interne Excel-udtræk' in pg.inner_text('#prBlock'), 'Hjælpeteksten siger, at det interne udtræk viser beløb')
@@ -152,6 +152,7 @@ with sync_playwright() as p:
     print('5) Medarbejder uden administrator:')
     ctx2 = crm_login.browser_context(br, BO, viewport={'width': 1400, 'height': 900})
     pb = ctx2.new_page(); pb.goto(B + '/#settingsPanel'); pb.wait_for_timeout(1500)
+    check(pb.locator('#settingsTabs [data-tab="pris"]').count() == 0, 'Bo har ingen fane Prisliste (#347)')
     tab = pb.locator('#settingsTabs [data-tab="data"]')
     if tab.count():
         tab.click(); pb.wait_for_timeout(800)
