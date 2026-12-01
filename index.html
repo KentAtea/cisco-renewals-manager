@@ -6024,7 +6024,13 @@ dialog.crm-auth-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-auth-dlg .row{di
    <input type="search" id="crmVaQ" placeholder="Søg navn eller initialer" aria-label="Søg navn eller initialer" aria-controls="crmVaList" autocomplete="off">
    <ul role="listbox" id="crmVaList" aria-label="Aktive medarbejdere"></ul><p class="hint" style="margin:0">Kun aktive medarbejdere. Skiftet skrives i aktivitetsloggen.</p>`;
   document.body.append(pop);const r=btn.getBoundingClientRect();
-  pop.style.top=(window.scrollY+r.bottom+6)+'px';pop.style.left=Math.max(16,Math.min(window.scrollX+r.left,window.scrollX+document.documentElement.clientWidth-pop.offsetWidth-16))+'px';
+  pop.style.left=Math.max(16,Math.min(window.scrollX+r.left,window.scrollX+document.documentElement.clientWidth-pop.offsetWidth-16))+'px';
+  // #357: dialogen står altid inden for skærmen – under knappen, når der er plads, ellers over den, ellers så højt som muligt
+  // (og lavere med rulning i dialogen). Placeres først, når listen er tegnet, så højden er den rigtige.
+  const place=()=>{const vh=document.documentElement.clientHeight,m=16,g=6;pop.style.maxHeight='';
+   if(pop.offsetHeight>vh-2*m)pop.style.maxHeight=(vh-2*m)+'px';const h=pop.offsetHeight;
+   const top=h<=vh-r.bottom-g-m?r.bottom+g:h<=r.top-g-m?r.top-g-h:Math.max(m,vh-m-h);
+   pop.style.top=(window.scrollY+top)+'px'};
   btn.setAttribute('aria-expanded','true');let sel=0,shown=list;
   const q=$q('#crmVaQ',pop),ul=$q('#crmVaList',pop);
   const draw=()=>{const t=q.value.trim().toLowerCase();shown=list.filter(x=>!t||(x.initials+' '+x.name).toLowerCase().includes(t));sel=Math.min(sel,Math.max(0,shown.length-1));
@@ -6036,7 +6042,7 @@ dialog.crm-auth-dlg h2{margin:0 0 8px;font-size:20px}dialog.crm-auth-dlg .row{di
   q.onkeydown=e=>{if(e.key==='ArrowDown'){sel=Math.min(sel+1,shown.length-1);draw();e.preventDefault()}else if(e.key==='ArrowUp'){sel=Math.max(sel-1,0);draw();e.preventDefault()}
    else if(e.key==='Enter'&&shown[sel]){e.preventDefault();choose(shown[sel].id)}else if(e.key==='Escape'){e.preventDefault();closePop(true)}};
   ul.onclick=e=>{const o=e.target.closest('[role=option]');if(o)choose(+o.dataset.id)};
-  draw();q.focus();
+  draw();place();q.focus();
   setTimeout(()=>document.addEventListener('mousedown',function out(ev){if(pop&&!pop.contains(ev.target)&&!ev.target.closest('#crmViewAs')){closePop(false);document.removeEventListener('mousedown',out)}}),0);
  }
 
