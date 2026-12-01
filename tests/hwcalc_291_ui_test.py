@@ -14,6 +14,8 @@ Kør fra repo-roden: python tests/hwcalc_291_ui_test.py"""
 import crm_login   # #183: testene logger ind som de opdigtede brugere
 import datetime, io, json, os, sqlite3, sys
 sys.path.insert(0, os.path.abspath('tests'))
+sys.path.insert(0, os.path.abspath('.'))
+import dktime   # serveren bruger dagens danske dato (dktime.today()) i filnavnet – ikke maskinens dato
 from playwright.sync_api import sync_playwright
 from hwcalc_291_data import ib_file, EXAMPLE, HEAD
 
@@ -62,11 +64,12 @@ st, js, blob = post(RAW, EA)
 import urllib.request
 req = urllib.request.Request(B + '/api/hwcalc/xlsx', data=RAW, method='POST', headers={'X-CRM-Token': crm_login.token(),
       'Cookie': f'{crm_login.COOKIE}={crm_login.sid(EA)}', 'Content-Type': 'application/octet-stream'})
+day0 = dktime.today()   # dansk dato før og efter kaldet: et midnatsskift undervejs giver ikke en falsk fejl
 r = crm_login.op.open(req, timeout=120)
 hd = r.headers; r.read()
-today = datetime.date.today().strftime('%d.%m.%Y')
+days = {d.strftime('%d.%m.%Y') for d in (day0, dktime.today())}
 check(st == 200 and blob[:2] == b'PK', f'Carl (EA): filen laves ({st})')
-check('spreadsheetml' in hd.get('Content-Type', '') and f"filename*=UTF-8''Beregning%20HW%20Support%20{today}_123456789.xlsx" in hd.get('Content-Disposition', ''),
+check('spreadsheetml' in hd.get('Content-Type', '') and any(f"filename*=UTF-8''Beregning%20HW%20Support%20{d}_123456789.xlsx" in hd.get('Content-Disposition', '') for d in days),
       f'Filnavnet "Beregning HW Support <dato>_<IB Assessment Number>.xlsx" ({hd.get("Content-Disposition")})')
 check(hd.get('X-HW-Lines') == '4' and hd.get('X-HW-Cannot') == '0', f'Antal linjer og "kan ikke beregnes" sendes med ({hd.get("X-HW-Lines")}, {hd.get("X-HW-Cannot")})')
 st, js, _ = post(RAW, REN)
@@ -126,12 +129,14 @@ with sync_playwright() as p:
         pg.click('#hwZone')
     check(fc.value is not None, 'Klik åbner filvælgeren')
     # Hentet
+    dl_day0 = dktime.today()
     with pg.expect_download(timeout=20000) as dl:
         pg.set_input_files('#hwFile', FILES['ok'])
     name = dl.value.suggested_filename
+    dl_days = {d.strftime('%d.%m.%Y') for d in (dl_day0, dktime.today())}
     pg.wait_for_selector('#hwMsg .crm-note--ok', timeout=10000)
     ok = pg.inner_text('#hwMsg .crm-note--ok')
-    check(name == f'Beregning HW Support {today}_123456789.xlsx', f'Filen hentes med det rigtige navn ({name})')
+    check(name in {f'Beregning HW Support {d}_123456789.xlsx' for d in dl_days}, f'Filen hentes med det rigtige navn ({name})')
     check('Beregningsarket er hentet.' in ok and f'{name} · 4 linjer' in ok and 'Ret dækningsgraden i fanen Parameter.' in ok
           and pg.get_attribute('#hwMsg .crm-note--ok', 'role') == 'status', 'Besked: hentet, filnavn og antal linjer')
     check(pg.locator('#hwMsg .crm-note--warn').count() == 0, 'Ingen advarsel, når alle linjer kan beregnes')
