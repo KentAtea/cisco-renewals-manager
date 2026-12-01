@@ -78,6 +78,52 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.65.1 – Rigtigt navn i CCW-R-importkvitteringen (#294)
+**Fejlrettelse.** Efter import af en Subscriptions-eksport stod der "Importeret: Service 2.887", selv om linjerne var gemt rigtigt
+som Subscriptions. Kravene K1–K2, v1.65.1 og testplanen er godkendt af ejeren 28-11-2026, udviklingsstart 29-11-2026.
+
+- Kvitteringen bruger nu de samme navne som Datakilder: Service, Licenser, Subscriptions, Udækkede enheder og Ukendt kategori
+  (før "Ukendt"). Eksempel: "Importeret: Service 3 · Licenser 2 · Subscriptions 4".
+- Kun navnet er ændret. Tallene, rækkefølgen og resten af kvitteringen er som før. Importen, kategoriseringen og data er uændrede.
+
+Tests: `tests/kvittering_294_ui_test.py` (ny).
+
+# v1.65.0 – Ciscos listepriser (GPL) (#347 del 1)
+Krav K1, K2, K4, K6 og K7 på #347, designspec og v1.65.0 godkendt af ejeren 26-11-2026 (AFL-I347-8). Ejerens valg 26-11-2026: kun de
+SKU'er, programmet bruger, gemmes. Bygget i to dele: PR A (#350, serveren) og PR B (#352, brugerfladen), begge lagt sammen 28-11-2026
+på ejerens besked. Ejeren har testet en test-ZIP med Ciscos rigtige prisfil (bestået).
+
+**Brugerfladen (PR B):**
+- **Ny fane Indstillinger → Prisliste** (kun administrator, efter Data og import): en info-boks om, at listepriserne er fortrolige og i USD,
+  kassen **Ciscos listepriser (GPL)** og kassen **Cisco-prisstigning · varslede prisændringer**, som er flyttet uændret hertil fra Data og
+  import. "Gå til Prisliste" på Min uge-kortet Cisco-prisstigning åbner fanen med fokus på prisstigningens trækfelt.
+- **Ciscos listepriser (GPL):** træk filen ind (op til 200 MB). Fremdrift i tre trin (sender filen, læser fanerne, forhåndsvisning klar)
+  med bjælke; Annullér stopper og rydder op ("Annulleret – intet er gemt."). Forhåndsvisning med faner, varerækker, SKU'er, dubletter,
+  konflikter ("Vis de n"), ugyldige rækker ("Vis dem"), dækning og alder. Gem prisliste med fremdrift. Aktiv prisliste med Ciscos dato
+  og alder (gult mærke og advarsel over 30 dage), dækning med vinduet "SKU'er uden listepris", tidligere prislister, "Sådan henter du
+  filen hos Cisco" og det interne Excel-udtræk.
+- **Kolonnen "Listepris (GPL, 12 mdr.)"** kan vælges i kolonnevalget i Fornyelsesoverblikket (lige efter Listepris (PMC)) og i Cisco
+  Service (gruppen Pris). Den er ikke valgt som standard og vises for alle med Se på Fornyelsesoverblik. Beløb i USD med antal og
+  stykpris, ellers "Ikke i prislisten" med årsagen eller "Ingen prisliste". "Sådan regnes tallene" forklarer kolonnen med prislistens dato.
+
+**Serveren (PR A):**
+
+- **Import af Ciscos prisliste (Products & Services, hel liste).** Filen genkendes på titlen "Global Price List …" og overskrifterne
+  (Product, Product Description, Price in USD, Service Program, Orderability, End Of Sale Date). Alle faner læses i strømme, op til
+  200 MB. Grupperingsrækker springes over. Prisen læses uden dollartegn og uden afrunding ("$.95" = 0,95). Samme SKU med samme pris
+  = én SKU; med forskellige priser = ingen pris (konflikt).
+- **Forhåndsvisning før gem:** antal faner, varerækker, SKU'er, dubletter, konflikter, ugyldige rækker, Ciscos dato, alder og
+  dækning. Intet gemmes, før der trykkes Gem. Filen sendes kun én gang. Kun én forhåndsvisning ad gangen; lukkes siden, stopper læsningen.
+- **Kun SKU'er i brug gemmes** (Service SKU på servicelinjerne og produkt-SKU på udækkede enheder). Tidligere lister bevares; en ny
+  liste gemmer kun ændringerne. En SKU, der først kommer til efter indlæsningen, får årsagen "indlæs prislisten igen".
+- **Listepris på servicelinjerne** i Fornyelsesoverblikket og Cisco Service = SKU'ens pris × antal (USD, 12 mdr.). Ingen pris giver
+  "Ikke i prislisten" med årsag (samme ord som Cisco-prisstigning). Licenslinjer får ingen listepris. Ingen tal, mål eller beløb ændres.
+- **Dækning, alder og mangler:** hvor mange servicelinjer og SKU'er der har en pris, og en advarsel, når listen er over 30 dage gammel.
+- **Internt Excel-udtræk** (kun administrator): SKU'er med pris, SKU'er uden pris og "Om udtrækket". Ingen kundenavne.
+- **Fortrolighed:** import og udtræk kun for administratoren, spærret under "Se som …". Listeprisen ses kun med Se på
+  Fornyelsesoverblik og kommer aldrig i kundeportalen, kundetilbud, KAM-pakken, Navision eller de almindelige Excel-eksporter.
+- Nye tabeller `gpl_lists` og `gpl_items` (kun tilføjelse). Ingen eksisterende data ændres.
+
 # v1.64.1 – Vælg perioden for udløb på Cisco-prisstigningen (#336, 25-11-2026)
 **Udvidelse af kortet fra v1.62.2/v1.62.3.** Ejerens valg A og krav 1–7 af 25-11-2026, designspec godkendt 25-11-2026 (også ikonet på
 kortet). Version v1.64.1 er godkendt af ejeren 25-11-2026.
@@ -95,6 +141,19 @@ kortet). Version v1.64.1 er godkendt af ejeren 25-11-2026.
 - **Ikonet "Eksportér til Excel"** på kortet (kun administrator, ikke under "Se som …") åbner eksportvalget i et vindue med kortets
   periode og valg. Udtrækket kan stadig også hentes under Indstillinger → Data og import.
 - Ingen ændring i database, import, prisliste, beregning eller rettigheder.
+
+**Min uge i ny stil (#339, samme version).** Krav 1–6 på #339, version v1.64.1 fastlagt af Project Manager sammen med #336.
+
+- **Dine opgaver og Kommende udløb står i den mørke top** under fanerne (blå ved jul, ellers grå). Dine opgaver kan skjules og vises
+  igen under **Tilpas siden** som de øvrige kort.
+- **Lys grå baggrund under toppen**, så de hvide kasser står tydeligt frem.
+- **Hver kasse har et farvet hoved med ikon** efter kortets indhold: orange for kunder at tage fat i, blå for prognose og mål,
+  teal for overblik, grøn for fremdrift, rød for Uden serviceansvarlig og Cisco-prisstigning, og gul for konkurrencen.
+- **Søjlerne** har lyst spor og mellemrum mellem farvefelterne. Prognosen har totalen over hver søjle og markerer den nuværende måned
+  med »nu«.
+- **Status i kvartalet:** tallet har kortets farve, og hver chip under Kommende udløb har en farvet prik.
+- **Julepynt:** sneen ligger kun på opgavekortene i toppen, ikke på de hvide kasser.
+- Kun udseende: samme tal, klik, layout pr. profil og rettigheder.
 
 # v1.64.0 – Ny stil: mørk top, kasser med farvet hoved og menuikoner (#333, 25-11-2026)
 **Kun udseende.** Ejerens beslutning 24-11-2026 på #333 (Min uge C, kassehoved 1+3, menu B); hovedbeskrivelsen på #333 er

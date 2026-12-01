@@ -103,9 +103,10 @@ with sync_playwright() as p:
     check(order[1] == order[0] + 1 and order[2] == order[3] - 1, f'Menu øverst lige under logoerne, nederst lige over versionsnummeret ({order})')
     hat = pg.evaluate("()=>[document.documentElement.classList.contains('tm-hat-on'),getComputedStyle(document.querySelector('#crmAvatar'),'::after').backgroundImage]")
     check(hat[0] and 'm-jul/hat' in hat[1], 'Nissehuen på profilbilledet')
-    check(pg.eval_on_selector('#homePanel', "e=>e.classList.contains('tm-snow')"), 'Sne på kasserne')
-    snow = pg.evaluate("()=>{const v=c=>c?getComputedStyle(c,'::before').content:'';const a=[...document.querySelectorAll('#homePanel .crm-hl>.crm-hcard.home-card')].find(x=>!x.hidden&&x.offsetParent);return [v(a),v(document.querySelector('#homeTasks'))]}")
-    check(snow[0] not in ('', 'none', 'normal') and snow[1] in ('none', 'normal', ''), f'Snekanten tegnes kun på kasser med kant ({snow})')
+    check(pg.eval_on_selector('#homePanel', "e=>e.classList.contains('tm-snow')"), 'Temaet har sne (tm-snow)')
+    # #339 krav 5 (ejerens beslutning i issuet, ændrer #275/#333): sneen ligger kun på opgavekortene i toppen – de hvide kasser er fri for sne
+    snow = pg.evaluate("()=>{const v=c=>c?getComputedStyle(c,'::before').content:'';const a=[...document.querySelectorAll('#homePanel .crm-hl>.crm-hcard.home-card')].filter(x=>!x.hidden&&x.offsetParent);const t=document.querySelector('#homeKpis .crm-card');return [a.map(v),v(t)]}")
+    check(snow[0] and all(x in ('', 'none', 'normal') for x in snow[0]) and snow[1] not in ('', 'none', 'normal'), f'Sne kun på opgavekortene i toppen – ingen sne på de hvide kasser ({snow})')
     # #333 PR B (krav 2): på Min uge står figuren over opgavekort 2 i "Dine opgaver" (data-card "task:<nøgle>"); uden opgavekort over kasse 2 som før
     fig = pg.evaluate("""()=>{const f=document.querySelector('#tmFigure');if(!f)return null;const k=f.dataset.card||'';
      const c=k.startsWith('task:')?[...document.querySelectorAll('#homeKpis .crm-card')].filter(x=>x.offsetParent)[+k.slice(5)-1]:document.getElementById(k);

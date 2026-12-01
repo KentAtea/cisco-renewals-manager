@@ -1,5 +1,5 @@
 """#329 (v1.62.2): kortet "Cisco-prisstigning" på Min uge og importen af Ciscos prisliste i brugerfladen.
-Tom tilstand "Ingen prisliste" (administrator får "Gå til Data og import"), importkassen under Data og import (forhåndsvisning med antal,
+Tom tilstand "Ingen prisliste" (administrator får "Gå til Prisliste"), importkassen under Indstillinger → Prisliste (#347) (forhåndsvisning med antal,
 Gem slået fra uden ikrafttrædelsesdato, Gem, aktiv prisliste), kortet (overskrift med datoen, undertekst, fem kolonner, "før <dato>",
 ingen beløb), de fire sorteringsknapper (tastatur, aria-pressed, ens tal), klik på kunde -> "Grundlaget for <kunde>" (Escape, fokus
 tilbage), "n linjer kunne ikke vurderes", "Vis kundens fornyelser i Fornyelsesoverblikket", Tilpas siden, tom tilstand "Ingen kunder får
@@ -97,11 +97,13 @@ with sync_playwright() as p:
 
     print('2) Min uge uden prisliste:')
     body = pg.inner_text('#homePriceBody')
-    check('Ingen prisliste' in body and pg.is_visible('[data-pr-goimport]'), f'Tom tilstand "Ingen prisliste" med "Gå til Data og import" ({body!r})')
+    check('Ingen prisliste' in body and pg.is_visible('[data-pr-goimport]'), f'Tom tilstand "Ingen prisliste" med "Gå til Prisliste" (#347) ({body!r})')
     seq = pg.eval_on_selector_all('#homeLayout>[data-hcard]', 'x=>x.filter(e=>!e.hidden&&!e.hasAttribute("data-uhidden")).map(e=>e.dataset.hcard)')
     check('pricerise' in seq and seq.index('pricerise') == seq.index('topcust') + 1, f'Kortet står lige efter Mine største åbne kunder ({seq})')
     pg.click('[data-pr-goimport]'); pg.wait_for_timeout(1200)
-    check(pg.is_visible('#prBlock') and pg.evaluate("document.activeElement&&document.activeElement.id") == 'prDrop', 'Knappen fører til importkassen under Data og import (fokus på feltet)')
+    check(pg.is_visible('#prBlock') and pg.evaluate("document.activeElement&&document.activeElement.id") == 'prDrop'
+          and pg.get_attribute('#settingsTabs [data-tab="pris"]', 'aria-selected') == 'true', 'Knappen fører til importkassen i fanen Prisliste (#347, fokus på feltet)')
+    check(pg.inner_text('#prBlockH') == 'Cisco-prisstigning · varslede prisændringer', 'Kassens overskrift er "Cisco-prisstigning · varslede prisændringer" (#347)')
 
     print('3) Import af prislisten:')
     pg.set_input_files('#prFile', PATH); pg.wait_for_selector('#prSave', timeout=30000)

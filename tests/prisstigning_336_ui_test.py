@@ -216,8 +216,8 @@ with sync_playwright() as p:
     check(names() == [K('A')] and pg.input_value('#prPerFrom') == dk(D(15)) and f'{dk(D(15))} – {dk(D(30))} (valgt periode)' in sub(),
           'Kortet viser stadig sin periode efter filen')
 
-    print('8) Eksportvalget under Data og import (krav 4):')
-    crm_login.nav(pg, '#settingsPanel'); pg.wait_for_timeout(500); pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_selector('#prExport', timeout=30000); pg.wait_for_timeout(300)
+    print('8) Eksportvalget i fanen Prisliste (krav 4, flyttet i #347):')
+    crm_login.nav(pg, '#settingsPanel'); pg.wait_for_timeout(500); pg.click('#settingsTabs [data-tab="pris"]'); pg.wait_for_selector('#prExport', timeout=30000); pg.wait_for_timeout(300)
     check(pg.input_value('#prExpFrom') == dk(D(15)) and pg.input_value('#prExpTo') == dk(D(30)) and 'Foreslået: kortets periode på Min uge.' in pg.inner_text('#prExpHelp')
           and pg.input_value('#prExpScope') == 'team', 'Kortets ændrede periode foreslås; Grundlag = Teamets tal')
     n0 = len(reqs); pg.fill('#prExpTo', '31-02-2027'); pg.click('#prExport'); pg.wait_for_timeout(300)
@@ -225,7 +225,7 @@ with sync_playwright() as p:
           and pg.evaluate("document.activeElement.id") == 'prExpTo', 'Ugyldig dato: ingen fil, fokus på feltet')
     pg.reload(); pg.wait_for_timeout(800)
     if not pg.is_visible('#prExport'):
-        crm_login.nav(pg, '#settingsPanel'); pg.wait_for_timeout(500); pg.click('#settingsTabs [data-tab="data"]')
+        crm_login.nav(pg, '#settingsPanel'); pg.wait_for_timeout(500); pg.click('#settingsTabs [data-tab="pris"]')
     pg.wait_for_selector('#prExport', timeout=30000); pg.wait_for_timeout(300)
     check(pg.input_value('#prExpFrom') == dk(T) and pg.input_value('#prExpTo') == dk(HI) and 'Foreslået: standardperioden (i dag + 6 måneder).' in pg.inner_text('#prExpHelp'),
           'Efter genindlæsning foreslås standardperioden')

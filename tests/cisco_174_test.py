@@ -90,7 +90,7 @@ for cat in ('service', 'license', 'subscription'):
     keys = ccwr_lines.VIEW_COLS[cat]
     mapped = {ccwr_lines.FIELD_KEY.get(f, f) for f in ccwr_lines.FIELDS}
     check(mapped <= set(keys) and len(keys) == len(set(keys)), f'{cat}: alle {len(ccwr_lines.FIELDS)} CCW-R-felter kan vælges ({len(keys)} nøgler)')
-    check(all(k in ccwr_lines.CF_EXPR for k in keys), f'{cat}: alle faste kolonner har et kolonnefilter')
+    check(all(k in ccwr_lines.CF_EXPR or k in ccwr_lines.VIEW_ONLY for k in keys), f'{cat}: alle faste kolonner har et kolonnefilter (undtagen kolonner, der kun kan vises – #347 Listepris (GPL))')
 d = ccwr_lines.search(DB, {'category': 'service', 'stale': 'all'})
 ship = next((r['ship_date_iso'] if 'ship_date_iso' in r else None for r in d['rows'] if r.get('ship_date')), None)
 vals = ccwr_lines.column_values(DB, {'category': 'service', 'col': 'item_type'})

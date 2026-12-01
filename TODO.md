@@ -40,6 +40,22 @@ CX Audit-analysen og den tidligere to-do-liste). Aktuel version: **v1.22.0** (un
   GitHub). Undtagelsen gælder ikke ved konfliktløsning eller egne kodeændringer i samme runde. Ændrer #314's beslutning 1
   for netop dette tilfælde; AGENTS.md "Tests" er opdateret.
 
+## Ciscos listepriser (GPL) – #347 del 1 (v1.65.0 godkendt 26-11-2026, lagt sammen 28-11-2026)
+
+- **Beslutninger:** ejerens beslutninger 1–3 og 7 på #347 (USD uden omregning; indlæses i hver installation for sig; alle med Se på
+  Fornyelsesoverblik ser listeprisen, kun administratoren importerer og laver udtræk; listepriser aldrig til kunder; licenser får ingen
+  listepris endnu – valg A). Designspec og v1.65.0 godkendt 26-11-2026 (AFL-I347-8), også overskriften "Cisco-prisstigning ·
+  varslede prisændringer". Ejerens valg 26-11-2026: kun de SKU'er, programmet bruger, gemmes. Ejerens valg A 27-11-2026 (PR #350, fund 3):
+  overskrifter genkendes på indholdet, og prisen skal have samme form som på første fane.
+- **Bygget:** PR A #350 (serveren: `gpl.py`, tabellerne `gpl_lists`/`gpl_items`) og PR B #352 (fanen Indstillinger → Prisliste, kolonnen
+  "Listepris (GPL, 12 mdr.)"). Lagt sammen 28-11-2026 på ejerens besked ("ja, merge #350 og #352"). Ejerens lokale test af test-ZIP'en med
+  Ciscos rigtige fil: bestået (AFL-I347-10).
+- **Ikke med:** Service til produkt og serviceforslag på udækkede enheder (K3, K5) – #348. Listepris på licenslinjer. Listeprisen i
+  nøgletal, mål, prognoser eller "dyre fravalg".
+- **Opfølgning:** testen `hwcalc_291_ui_test` sammenligner filnavnets danske dato med maskinens UTC-dato (fejler mellem midnat dansk tid og
+  midnat UTC), og `qs_214_ui_test` er ustabil (også på main) – begge foreslået som egne opgaver.
+- **Udgivelse:** ZIP v1.65.0 bygges fra main; udlevering til teamet kræver ejerens særskilte godkendelse.
+
 ## Cisco-prisstigning: "Se alle" og Excel-udtræk – #331 (v1.62.3 godkendt 24-11-2026)
 
 - **Beslutninger:** ejerbeslutning 1 (kun administratoren eksporterer; knappen ved den aktive prisfil), 2 (v1.62.3 + "Se alle" på kortet)
