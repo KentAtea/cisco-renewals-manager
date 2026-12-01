@@ -78,6 +78,16 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.65.2 – "Se som …" står inden for skærmen på mobil (#357)
+**Fejlrettelse.** På en smal skærm (fx 375 px) gik dialogen "Se som …" ud over skærmens nederste kant, når den blev åbnet fra
+menuskuffen i julens periode – julepynten skubbede knappen længere ned. Godkendt af ejeren 01-12-2026.
+
+- Dialogen åbner under knappen, når der er plads, ellers over den. Er skærmen for lav, står den så højt som muligt, og resten af
+  listen nås ved at rulle i dialogen. Den står altid helt inden for skærmen.
+- Kun placeringen er ændret. Indhold, tastaturbetjening, rettigheder og "Kun visning" er som før.
+
+Tests: `tests/stilb_190_ui_test.py` (afsnit 1b, ny – uafhængig af dato og sæsonpynt).
+
 # v1.65.1 – Rigtigt navn i CCW-R-importkvitteringen (#294)
 **Fejlrettelse.** Efter import af en Subscriptions-eksport stod der "Importeret: Service 2.887", selv om linjerne var gemt rigtigt
 som Subscriptions. Kravene K1–K2, v1.65.1 og testplanen er godkendt af ejeren 28-11-2026, udviklingsstart 29-11-2026.

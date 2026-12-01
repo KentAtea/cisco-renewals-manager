@@ -50,6 +50,31 @@ with sync_playwright() as p:
     sw = pg.evaluate('[document.documentElement.scrollWidth, innerWidth]')
     check(sw[0] <= sw[1], f'Ingen vandret rulning ({sw})')
 
+    print('1b) #357: "Se som …" står inden for skærmen, uanset hvor knappen står (uafhængigt af dato og sæsonpynt):')
+    inside = "(()=>{const b=document.querySelector('.crm-va-pop').getBoundingClientRect(),k=document.getElementById('crmViewAs').getBoundingClientRect();return [b.left,b.right,b.top,b.bottom,innerWidth,innerHeight,k.top,k.bottom]})()"
+    for vw, vh, push, label in ((1280, 800, 0, 'bred skærm, knappen i toplinjen'), (375, 800, 0, 'smal skærm, knappen i skuffen'),
+                                (375, 800, 'low', 'knappen tæt på nederste kant'), (375, 420, 'low', 'lav skærm (375 × 420)')):
+        ctx2 = crm_login.browser_context(br, viewport={'width': vw, 'height': vh})
+        q = ctx2.new_page(); e2 = []; q.on('pageerror', lambda e: e2.append(str(e)))
+        q.goto(B + '/'); q.wait_for_timeout(1500)
+        if vw < 768: q.focus('#crmMenuBtn'); q.keyboard.press('Enter'); q.wait_for_timeout(400)
+        if push == 'low':   # skub knappen ned, som julepynten gør – til ca. 40 px over nederste kant
+            q.evaluate("(()=>{const k=document.getElementById('crmViewAs');const d=innerHeight-40-k.getBoundingClientRect().bottom;if(d>0)k.style.marginTop=d+'px'})()")
+        q.focus('#crmViewAs'); q.keyboard.press('Enter'); q.wait_for_selector('.crm-va-pop #crmVaQ', timeout=5000); q.wait_for_timeout(300)
+        r = q.evaluate(inside)
+        check(r[0] >= 0 and r[1] <= r[4] and r[2] >= 0 and r[3] <= r[5] + 1, f'{label}: dialogen står helt inden for skærmen ({[round(x) for x in r]})')
+        if push == 'low' and vh == 800:
+            check(r[3] <= r[6] + 1, f'{label}: dialogen åbner over knappen ({[round(x) for x in r]})')
+        if vw > 768:
+            check(r[2] >= r[7], f'{label}: dialogen åbner under knappen, når der er plads ({[round(x) for x in r]})')
+        if vh == 420:
+            sh = q.evaluate("(()=>{const b=document.querySelector('.crm-va-pop');return [b.scrollHeight,b.clientHeight]})()")
+            check(q.evaluate("document.activeElement.id") == 'crmVaQ', 'Lav skærm: søgefeltet har fokus og kan bruges')
+            print(f'       (dialogens indhold {sh[0]} px, synligt {sh[1]} px – resten nås ved at rulle i dialogen)')
+        q.keyboard.press('Escape'); q.wait_for_timeout(200)
+        check(q.locator('.crm-va-pop').count() == 0 and not e2, f'{label}: Escape lukker, ingen JS-fejl ({e2})')
+        ctx2.close()
+
     print('2) Hjælp (?) på smal skærm:')
     check(pg.is_visible('#crmHelpBtn'), 'Hjælp (?) kan nås i det mørke bånd')
     pg.focus('#crmHelpBtn'); pg.keyboard.press('Enter'); pg.wait_for_timeout(400)
