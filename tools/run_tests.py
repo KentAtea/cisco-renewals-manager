@@ -78,6 +78,7 @@ CORE = [  # hurtige tests uden server (~45 sek.). Hver bruger sin egen database 
     ('nav_166_test', [], ()),   # #166: Gentegningskladder under Renewal Tilbud efter Gemte tilbud (menuens opbygning)
     ('cols_165_test', [], ()),   # #165: kolonnevalg pr. profil på PMC-ark, Cisco Service/Licenser/Subscriptions og Subscriptions-ark (serverdelen)
     ('menu_167_test', [], ()),   # #167: Min menu – skjulte menupunkter pr. profil (serverdelen)
+    ('post_commit_test', [], ()),   # Fejlretning (PR #352): en POST-rute svarer først, når ændringen er gemt (egen server i testprocessen)
     ('cisco_174_test', [], ()),   # #174: rene Cisco-visninger og alle CCW-R-kolonner i kolonnevalget (serverdelen)
     ('ccwr_index_175_test', [], ()),   # #175: det smalle indeks – opstart, hvem bruger det, stor import og fejlet import
     ('ccwr_speed_test', [], ()),   # #175: hastighed og resultat-lighed i Cisco-visningerne (60.000 opdigtede linjer, egen database)
