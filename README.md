@@ -78,6 +78,26 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
+# v1.66.0 – Service til produkt (#348, under udvikling)
+Ciscos fil "Service to Product" fortæller, hvilke service-SKU'er der passer til et produkt i hvert serviceprogram. Ejerens krav og
+beslutninger på #348 (senest 03-12-2026). Bygges i to dele: PR A (serveren) og PR B (brugerfladen). Versionsnummeret sættes, når PR B
+er klar. Merge, udgivelse og ZIP er ikke godkendt.
+
+**Serveren (PR A):**
+- Ny import i Indstillinger → Prisliste (kun administrator): forhåndsvisning, Annullér og Gem som ved GPL (#347). Filen læses
+  strømmende og sendes kun én gang; forhåndsvisningen skriver aldrig i `renewals.db`. Kun én fil ad gangen på tværs af GPL og
+  Service til produkt.
+- Programmet kendes på navnet i filen (aldrig filnavnet; store/små bogstaver og mellemrum er ligegyldige). Flere programmer står
+  side om side. En ny fil for samme program gemmer kun ændringerne; samme fil igen giver 0 ændringer. Intet slettes.
+- Ciscos markører (Not Mapped, NONORD, N/A, Not Present, Not Available) bliver aldrig til en SKU eller en pris.
+- Find enhed: en udækket enhed får et resumé, og `/api/find/serviceforslag` giver forslagene pr. program og serviceniveau.
+  Pris: GPL-prisen for netop service-SKU'en; mangler den (også ved en konflikt i GPL), servicens pris fra filen med teksten
+  »Pris fra Service til produkt«; ellers intet beløb (aldrig 0). Priser kun med Se på Fornyelsesoverblik.
+- GPL gemmer nu også de service-SKU'er, programmerne foreslår til udækkede enheder.
+- Aldrig i kundeportal, kundetilbud, KAM-pakke, Navision eller Excel-eksporter. Hændelsen `stp_file_imported` uden priser.
+
+Tests: `tests/stp_348_test.py` (stor fil: `python tests/stp_348_test.py stor`) · med server: `tests/stp_348_http_test.py` (nye).
+
 # v1.65.2 – "Se som …" står inden for skærmen på mobil (#357)
 **Fejlrettelse.** På en smal skærm (fx 375 px) gik dialogen "Se som …" ud over skærmens nederste kant, når den blev åbnet fra
 menuskuffen i julens periode – julepynten skubbede knappen længere ned. Godkendt af ejeren 01-12-2026.

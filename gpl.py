@@ -74,7 +74,7 @@ REASON_LABELS['later'] = 'Service SKU er kommet til, efter prislisten blev indl�
 TEXT_XLSX = 'Vælg Ciscos prisliste som .xlsx-fil.'
 TEXT_EMPTY = 'Filen er tom.'
 TEXT_BIG = 'Filen fylder {mb} MB – maks. ' + str(MAX_MB) + ' MB. Hent listen pr. produktfamilie i List Price Catalog, eller kontakt administratoren af programmet.'
-TEXT_STP = 'Det ligner filen Service til produkt. Den kan ikke indlæses endnu.'
+TEXT_STP = 'Det ligner filen Service til produkt. Træk den i kassen Service til produkt herunder.'   # #348 (designtillæg 3.3)
 TEXT_PRICECHANGE = 'Det ligner Ciscos fil med varslede prisændringer. Træk den i kassen Cisco-prisstigning herunder.'
 TEXT_OTHER = ('Filen ligner ikke Ciscos prisliste (Products & Services). Række 1 skal have titlen "Global Price List …" og række 2 '
               'overskrifterne Product, Product Description og Price in USD.')
@@ -92,6 +92,11 @@ STALE_TEXT = 'Prislisten er ændret, siden forhåndsvisningen blev lavet. Træk 
 SAVING_CANCEL_TEXT = 'Prislisten gemmes lige nu og kan ikke annulleres. Vent, til den er gemt.'
 GONE_TEXT = 'Forhåndsvisningen findes ikke længere – den er annulleret, gemt eller erstattet af en ny. Træk filen ind igen. Intet er gemt.'
 NOLIST_EXPORT = 'Indlæs Ciscos prisliste først.'
+# #348: GPL og Service til produkt deler pladsen (én tung import ad gangen). Teksten følger den import, der optager pladsen.
+SLOT_TEXTS = {'gpl': (BUSY_TEXT, SAVING_TEXT, STOPPING_TEXT),
+              'stp': ('Der er allerede en forhåndsvisning af en fil i gang i fanen Prisliste. Prøv igen, når den er færdig. Intet er gemt.',
+                      'En fil gemmes lige nu i fanen Prisliste. Prøv igen, når den er gemt. Intet er gemt.',
+                      'Den forrige forhåndsvisning i fanen Prisliste er ved at stoppe. Vent et øjeblik, og prøv igen. Intet er gemt.')}
 
 Stopped = ccwr_lines.Stopped
 
@@ -496,31 +501,33 @@ def progress():
 
 
 @contextlib.contextmanager
-def slot(kind, filename='', alive=None, wait=None):
+def slot(kind, filename='', alive=None, wait=None, box='gpl'):
     """Pladsen til én forhåndsvisning ELLER én gemning (#292-mønstret). En forhåndsvisning, hvis browser ikke længere venter, giver
-    plads (højst wait sekunder). En gemning gennemføres altid."""
+    plads (højst wait sekunder). En gemning gennemføres altid. #348: box ('gpl' eller 'stp') siger, hvilken kasse der optager pladsen –
+    beskeden til den, der venter, følger den igangværende import, og fremdriften har box med."""
     global _slot
     wait = PREVIEW_WAIT if wait is None else wait
     deadline = time.monotonic() + wait
     me = {'kind': kind, 'started': datetime.datetime.now(), 'filename': str(filename or '')[:160], 'alive': alive,
-          'stop': threading.Event(), 'done': threading.Event(), 'asked': 0}
+          'stop': threading.Event(), 'done': threading.Event(), 'asked': 0, 'box': box}
     while True:
         with _slot_lock:
             cur = _slot
             if cur is None:
                 _slot = me
                 break
+        busy, saving, stopping = SLOT_TEXTS[cur.get('box', 'gpl')]
         if cur['kind'] == 'save':
-            raise Busy(SAVING_TEXT)
+            raise Busy(saving)
         cur['asked'] = 0
         if not ccwr_lines._gone(cur):
-            raise Busy(BUSY_TEXT)
+            raise Busy(busy)
         if time.monotonic() >= deadline:
-            raise Busy(STOPPING_TEXT)
+            raise Busy(stopping)
         cur['done'].wait(0.1)
     with _prog_lock:
         _prog.clear()
-        _prog.update({'phase': 'read' if kind == 'preview' else 'save', 'filename': me['filename'], 'rows': 0, 'pct': 0})
+        _prog.update({'phase': 'read' if kind == 'preview' else 'save', 'filename': me['filename'], 'rows': 0, 'pct': 0, 'box': box})
     try:
         yield me
     finally:
@@ -783,8 +790,14 @@ def _cleanup(c):
 
 def used_skus(c):
     """Ejerens valg 26-11-2026: de SKU'er, der gemmes – Service SKU på Ciscos servicelinjer og produkt-SKU på udækkede enheder (alle
-    perioder i CCW-R-data). Licenser er ikke med (valg A)."""
+    perioder i CCW-R-data). Licenser er ikke med (valg A). #348 (punkt 1): + de service-SKU'er, som de aktive filer fra Service til
+    produkt foreslår til produkterne på udækkede enheder."""
     out = set()
+    try:
+        import stp   # #348 (ejerens punkt 1, 03-12-2026): også de service-SKU'er, Service til produkt foreslår til udækkede enheder
+        out |= stp.suggested_services(c)
+    except sqlite3.OperationalError:
+        pass
     try:
         for v, in c.execute("SELECT DISTINCT service_sku FROM ccwr_lines WHERE category='service'"):
             k = line_sku(v)
