@@ -42,7 +42,7 @@ import datakontrol   # #208 (v1.46.0): Datakontrol – kun aflæsning
 import flere_ansvarlige   # #235 (v1.53.0): Datakontrol – kunder med flere serviceansvarlige, kun aflæsning
 import urllib.request, logging, traceback
 import secrets, hmac
-VERSION='1.65.2'
+VERSION='1.66.0'
 # Security (v1.11.6+): only the program's own page may call the local API.
 # A new random key is created at every start and placed in the page served at '/'.
 # Other websites cannot read that key, and browsers block them from sending the custom header.

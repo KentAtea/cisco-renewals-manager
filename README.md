@@ -78,10 +78,25 @@ Testene skriver skærmbilleder til `shots/` og en testdatabase i mappen – begg
 
 # Versionshistorik
 
-# v1.66.0 – Service til produkt (#348, under udvikling)
+# v1.66.0 – Service til produkt (#348)
 Ciscos fil "Service to Product" fortæller, hvilke service-SKU'er der passer til et produkt i hvert serviceprogram. Ejerens krav og
-beslutninger på #348 (senest 03-12-2026). Bygges i to dele: PR A (serveren) og PR B (brugerfladen). Versionsnummeret sættes, når PR B
-er klar. Merge, udgivelse og ZIP er ikke godkendt.
+beslutninger på #348 (senest 03-12-2026: prisreglen, flere serviceprogrammer, v1.66.0, testplanen, designtillægget og udviklingsstart).
+Bygget i to dele: PR A (#359, serveren, lagt sammen) og PR B (brugerfladen). Merge af PR B, udgivelse og ZIP er ikke godkendt.
+
+**Brugerfladen (PR B, designspec #347 afsnit 4 og 6 og tillægget på #348):**
+- **Kassen "Service til produkt"** i Indstillinger → Prisliste (kun administrator), mellem GPL-kassen og Cisco-prisstigning. Træk filen
+  ind (én fil pr. serviceprogram, op til 200 MB) – fremdrift i tre trin, Annullér og "Gem serviceliste" som i GPL-kassen.
+- Forhåndsvisningen viser programmet og Ciscos dato, om filen er det første program, et nyt program (de andre bevares), eller om den
+  erstatter et programs aktive fil (også når navnet står lidt anderledes i filen), antal koblinger, markører, rækker uden service-SKU
+  og dækningen ("x af y udækkede enheder får mindst ét serviceforslag (før: z)"). Er filen den samme som den aktive, er Gem grå. En
+  ældre dato end den aktive fil giver en gul advarsel.
+- Tabellen "Indlæste serviceprogrammer" har én række pr. program (fil, Ciscos dato, indlæst, antal, alder); filer over 30 dage nævnes i
+  én advarsel. "Tidligere filer" viser alle programmers filer som Aktiv/Erstattet. Et program kan ikke fjernes.
+- **Find enhed:** en udækket enhed får knappen **"Vis serviceforslag (n)"**. Forslagene vises med serviceniveau og service-SKU (og
+  serviceprogram, når flere programmer er indlæst), højst 20 ad gangen med "Vis alle n", og kan søges i. Prisen står som "Listepris pr.
+  enhed (12 mdr.)" og "× n enheder"; prisen fra filen har teksten »Pris fra Service til produkt«, og uden pris står "Pris ikke oplyst af
+  Cisco". Uden Se på Fornyelsesoverblik vises ingen priser. Kun visning – intet gemmes på enheden. Tomme tilstande: ingen fil (med "Gå
+  til Prisliste" for administratoren), intet produkt-SKU og intet forslag til produktet.
 
 **Serveren (PR A):**
 - Ny import i Indstillinger → Prisliste (kun administrator): forhåndsvisning, Annullér og Gem som ved GPL (#347). Filen læses
@@ -96,7 +111,8 @@ er klar. Merge, udgivelse og ZIP er ikke godkendt.
 - GPL gemmer nu også de service-SKU'er, programmerne foreslår til udækkede enheder.
 - Aldrig i kundeportal, kundetilbud, KAM-pakke, Navision eller Excel-eksporter. Hændelsen `stp_file_imported` uden priser.
 
-Tests: `tests/stp_348_test.py` (stor fil: `python tests/stp_348_test.py stor`) · med server: `tests/stp_348_http_test.py` (nye).
+Tests: `tests/stp_348_test.py` (stor fil: `python tests/stp_348_test.py stor`) · med server: `tests/stp_348_http_test.py` og
+`tests/stp_348_ui_test.py` (nye).
 
 # v1.65.2 – "Se som …" står inden for skærmen på mobil (#357)
 **Fejlrettelse.** På en smal skærm (fx 375 px) gik dialogen "Se som …" ud over skærmens nederste kant, når den blev åbnet fra

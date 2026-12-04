@@ -121,7 +121,7 @@ with sync_playwright() as p:
     tabs = pg.eval_on_selector_all('#settingsTabs [data-tab]', 'x=>x.map(b=>b.textContent)')
     check(tabs == ['Min profil', 'Brugere og adgang', 'Data og import', 'Prisliste', 'Aktivitetslog', 'System og opdatering'], f'Fanen står lige efter Data og import ({tabs})')
     order = pg.eval_on_selector_all('#settingsPanel [data-stab="pris"]', 'x=>x.filter(e=>!e.hidden).map(e=>e.id)')
-    check(order == ['gplNote', 'gplBlock', 'prBlock'], f'Rækkefølge: fortrolighed, Ciscos listepriser (GPL), Cisco-prisstigning ({order})')
+    check(order == ['gplNote', 'gplBlock', 'stpBlock', 'prBlock'], f'Rækkefølge: fortrolighed, Ciscos listepriser (GPL), Service til produkt (#348), Cisco-prisstigning ({order})')
     check('kommer aldrig i kundeportalen, kundetilbud eller andet til kunder' in pg.inner_text('#gplNote') and 'USD' in pg.inner_text('#gplNote'), 'Info-boksen om fortrolighed og USD')
     check(pg.inner_text('#prBlockH') == 'Cisco-prisstigning · varslede prisændringer', 'Prisstigningskassen har den nye overskrift')
     pg.click('#settingsTabs [data-tab="data"]'); pg.wait_for_timeout(300)
