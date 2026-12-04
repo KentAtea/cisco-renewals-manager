@@ -1862,6 +1862,8 @@ class Handler(BaseHTTPRequestHandler):
              '/api/stp/kontrol','/api/stp/gem','/api/stp/annuller',   # #348: Service til produkt – import (kun administrator)
              '/api/temaer/kontrol','/api/temaer/gem','/api/temaer/indstillinger','/api/temaer/stop','/api/temaer/fjern',   # #275 (T8)
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
+ GPL_POST=frozenset({'/api/gpl/kontrol','/api/gpl/gem','/api/gpl/annuller','/api/gpl/eksport',   # #347/#348: de eneste adresser til gpl_post
+                      '/api/stp/kontrol','/api/stp/gem','/api/stp/annuller'})   # (review AFL-359-2); alle står også i ADMIN_POST
  FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/owner/preview':'renewal','/api/renewal/owner/save':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
@@ -2144,10 +2146,13 @@ class Handler(BaseHTTPRequestHandler):
   database ændres ikke); gem = forhåndsvisningen bliver den aktive liste (409 ved en forældet forhåndsvisning); annuller fjerner
   mellemlageret; eksport = administratorens interne Excel-udtræk (ingen kundenavne, hændelsen uden priser)."""
   from urllib.parse import unquote
-  box='stp' if mod is stp else 'gpl'
-  mod=mod or gpl
-  p='/api/gpl/'+p.rsplit('/',1)[1]
-  if box=='stp' and p=='/api/gpl/eksport':self.respond(404,{'error':'Ikke fundet'});return
+  # Review AFL-359-2: kun de præcise adresser i GPL_POST, og administratorkontrollen gentages her på netop den adresse, der udføres
+  # (aldrig en forkortet sti). Ukendte adresser afvises, før noget læses eller udføres.
+  if p not in self.GPL_POST or p not in self.ADMIN_POST:self.respond(404,{'error':'Ikke fundet'});return
+  self.need_admin()
+  box='stp' if p.startswith('/api/stp/') else 'gpl'
+  mod=stp if box=='stp' else gpl
+  p='/api/gpl/'+p[len('/api/'+box+'/'):]   # samme handling under /api/gpl/ – kun for adresserne i GPL_POST
   if p=='/api/gpl/kontrol':
    length=int(self.headers.get('Content-Length','0') or 0)
    filename=unquote(self.headers.get('X-Filename','') or '')[:200]
@@ -2282,8 +2287,8 @@ class Handler(BaseHTTPRequestHandler):
    self.respond(403,{'error':auth.READ_ONLY.format(name=self._sess['view']['name']),'read_only':True,'forbidden':True});return
   self.actor_context()
   try:
-   if p in self.ADMIN_POST:self.need_admin()
-   elif p in self.FUNC_POST:self.need(self.FUNC_POST[p])
+   if p in self.ADMIN_POST or p.startswith(('/api/gpl/','/api/stp/')):self.need_admin()   # #347/#348 (review AFL-359-2): alle POST under
+   elif p in self.FUNC_POST:self.need(self.FUNC_POST[p])                                    # /api/gpl/ og /api/stp/ kræver administrator – også ukendte
   except users.Forbidden as e:
    self.respond(403,{'error':str(e),'forbidden':True});return
   try:
@@ -2380,10 +2385,9 @@ class Handler(BaseHTTPRequestHandler):
     except LookupError as e:self.respond(400,{'error':str(e),'nolist':True});return
     self.alog('export','export','prisstigning',ref=fname,details=counts)   # krav 8: valg og antal – ingen kundedata
     self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{fname}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
-   if p.startswith('/api/gpl/'):   # #347: kun administrator (ADMIN_POST), spærret under "Se som …"
-    self.gpl_post(p);return
-   if p.startswith('/api/stp/'):   # #348: kun administrator (ADMIN_POST), spærret under "Se som …"
-    self.gpl_post(p,stp);return
+   if p in self.GPL_POST:   # #347/#348: kun de præcise adresser (review AFL-359-2) – kun administrator (ADMIN_POST), spærret under "Se som …"
+    self.gpl_post(p,stp if p.startswith('/api/stp/') else None);return
+   if p.startswith(('/api/gpl/','/api/stp/')):self.respond(404,{'error':'Ikke fundet'});return   # ukendt adresse: intet udføres
    if p in ('/api/prisliste/kontrol','/api/prisliste/gem'):   # #329: kun administrator (ADMIN_POST), spærret under "Se som …"
     self.prisliste_post(p);return
    if p.startswith('/api/temaer/'):   # #275: kun administrator (ADMIN_POST), spærret under "Se som …"; log i samme transaktion

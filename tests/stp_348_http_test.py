@@ -104,6 +104,42 @@ check(st == 200 and r['unchanged'] and r['changes'] == 0, 'Samme fil gemt allige
 st, r = L.call('POST', '/api/stp/eksport', {})
 check(st == 404, f'Intet Excel-udtræk for Service til produkt ({st})')
 
+print('2b) Ekstra led i adressen (review AFL-359-2): rettighedskontrollen gælder netop den adresse, der udføres')
+FILE2 = S.write(os.path.join(TMP, 'css2.xlsx'), [[S.m('TEST-P1', 'TEST-S9', 'Basis', '$90')]], program='TEST PROGRAM AFL')
+BLOB2 = open(FILE2, 'rb').read()
+st, pv2 = L.call('POST', '/api/stp/kontrol', headers=UP(), body=BLOB2)
+check(st == 200 and pv2['program']['situation'] == 'new', f'Administratorens forhåndsvisning af et nyt program ({st})')
+st, gpv = L.call('POST', '/api/gpl/kontrol', headers=UP('gpl.xlsx'), body=GPLF)
+check(st == 200 and gpv.get('token'), f'Administratorens forhåndsvisning af en GPL-liste ({st})')
+def counts():
+    with sqlite3.connect(DB) as c:
+        return (c.execute('SELECT COUNT(*) FROM gpl_stp_files').fetchone()[0], c.execute('SELECT COUNT(*) FROM gpl_stp_programs').fetchone()[0],
+                c.execute('SELECT COUNT(*) FROM gpl_lists').fetchone()[0],
+                c.execute("SELECT COUNT(*) FROM activity_log WHERE action IN ('export','stp_file_imported','gpl_list_imported')").fetchone()[0])
+before = counts()
+EXTRA = [('/api/stp/extra/gem', {'token': pv2['token']}), ('/api/stp/extra/annuller', {'token': pv2['token']}),
+         ('/api/stp/x/y/gem', {'token': pv2['token']}), ('/api/stp/gem/', {'token': pv2['token']}),
+         ('/api/gpl/extra/eksport', {}), ('/api/gpl/extra/gem', {'token': gpv['token']}), ('/api/gpl/extra/annuller', {'token': gpv['token']}),
+         ('/api/gpl/eksport/', {}), ('/api/stp/extra/eksport', {})]
+for path, body in EXTRA:
+    st, r = L.call('POST', path, body, profile='Bo')
+    check(st == 403 and r.get('forbidden'), f'Bo (ikke administrator) får 403 på {path} ({st})')
+for path in ('/api/stp/extra/kontrol', '/api/gpl/extra/kontrol'):
+    st, r = L.call('POST', path, headers=UP(), body=BLOB2, profile='Bo')
+    check(st == 403 and r.get('forbidden'), f'Bo får 403 på upload til {path} ({st})')
+check(counts() == before, f'Intet er gemt, eksporteret eller logget efter forsøgene ({before} → {counts()})')
+check(L.call('GET', '/api/stp/fremdrift')[1] == {}, 'Ingen upload er startet af forsøgene')
+for path, body in EXTRA:
+    st, r = L.call('POST', path, body)
+    check(st == 404, f'Også for administratoren er {path} en ukendt adresse (404, intet udføres) ({st})')
+st, r = L.call('POST', '/api/stp/extra/kontrol', headers=UP(), body=BLOB2)
+check(st == 404, f'Administratoren: upload til /api/stp/extra/kontrol = 404 ({st})')
+check(counts() == before, 'Stadig intet gemt, eksporteret eller logget')
+st, r = L.call('POST', '/api/stp/annuller', {'token': pv2['token']})
+check(st == 200 and r.get('cancelled'), 'Forhåndsvisningen fandtes stadig (ingen af forsøgene annullerede den) og annulleres nu ad den rigtige adresse')
+st, r = L.call('POST', '/api/gpl/annuller', {'token': gpv['token']})
+check(st == 200 and r.get('cancelled'), 'GPL-forhåndsvisningen fandtes stadig og annulleres nu ad den rigtige adresse')
+
 print('3) Serviceforslag i Find enhed (K5, K7)')
 st, fr = L.call('GET', '/api/find?q=FHTTPSTP1', profile='Dorthe')
 u = [x for x in fr.get('ccwr', []) if x['category'] == 'uncovered']
@@ -127,7 +163,7 @@ check(x['TEST-S1']['unit'] == '120' and x['TEST-S1']['src'] == 'gpl' and x['TEST
 
 print('4) "Se som …" og intet til kunder')
 st, js = L.call('POST', '/api/auth/view-as', {'employee_id': EMP['Bo']})
-for path in ('/api/stp/kontrol', '/api/stp/gem', '/api/stp/annuller'):
+for path in ('/api/stp/kontrol', '/api/stp/gem', '/api/stp/annuller', '/api/stp/extra/gem', '/api/gpl/extra/eksport'):
     st, r = L.call('POST', path, {})
     check(st == 403 and r.get('read_only'), f'Under "Se som Bo" afvises {path} ({st})')
 check(L.call('GET', '/api/stp')[0] == 403, 'Under "Se som Bo" vises kassens oplysninger ikke')
