@@ -145,6 +145,8 @@ CATALOG = {
     'price_list_imported': 'Cisco-prisliste indlæst',
     # #347 (v1.65.0): Ciscos listepriser (GPL) – kun antal og Ciscos dato (aldrig priser)
     'gpl_list_imported': 'Ciscos listepriser (GPL) indlæst',
+    # #348 (v1.66.0): Service til produkt – kun serviceprogram, Ciscos dato og antal (aldrig priser)
+    'stp_file_imported': 'Service til produkt indlæst',
 }
 SOURCES = {'manuel': 'Manuel', 'import': 'Import', 'automatisk': 'Automatisk', 'system': 'System'}
 # Hvilken funktion (users.py) man skal kunne SE for at se historikken på en enhed. Øvrige typer: kun administrator.

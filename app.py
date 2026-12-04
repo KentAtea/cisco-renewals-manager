@@ -31,6 +31,7 @@ import activity
 import auth   # #183 (v1.40.0): lokal login – konti, sessioner og administratorens skrivebeskyttede brugerskift
 import dktime   # v1.36.1 (#102): dansk dato til Ugens postmand ved deaktivering
 import temaer   # #275 (v1.60.0): sæsontemaer – temapakker, kontrol, perioder og aktivt tema (temaer i databasen)
+import stp   # #348 (v1.66.0): Ciscos Service til produkt – import pr. serviceprogram og serviceforslag på udækkede enheder
 import gpl   # #347 (v1.65.0): Ciscos listepriser (GPL) – import, listepris på servicelinjer, dækning og internt udtræk
 import prisstigning   # #329 (v1.62.2): Ciscos varslede prisstigning – prisliste og kortet på Min uge
 import hwcalc   # #291 (v1.57.0): Beregning HW Support – IB Assessment → EA-teamets beregningsark (intet gemmes)
@@ -373,6 +374,7 @@ def init():
  home.setup(DB)
  renewal.setup(DB)
  gpl.clear_stages(DB)   # #347: mellemlagre fra en forhåndsvisning før genstart fjernes (intet er gemt fra dem)
+ stp.clear_stages(DB)   # #348: samme for Service til produkt
  kundekort.upgrade(DB)   # #295 (E2/E3): gamle kundekort og kortregler omsættes én gang – intet slettes
  fx_net.setup(DB)
  ccwr_lines.sync_subscriptions_once(DB)
@@ -405,6 +407,7 @@ def init():
   deadlines.setup(c)   # #64: aktiveringsdato (én gang), tilbudsfrister og notifikationer
   prisstigning.setup(c)   # #329: prislister (kun tilføjelse)
   gpl.setup(c)   # #347: Ciscos listepriser (kun tilføjelse)
+  stp.setup(c)   # #348: Service til produkt (kun tilføjelse)
   temaer.setup(c)   # #275: sæsontemaer (kun tilføjelse – overlever opdateringer og kommer med i sikkerhedskopien)
 
 def employee_list():
@@ -1437,6 +1440,10 @@ class Handler(BaseHTTPRequestHandler):
    try:self.respond(200,finder.find(DB,parse_qs(urlparse(self.path).query).get('q',[''])[0][:120]))
    except ValueError as e:self.respond(400,{'error':str(e)})
    return
+  elif p=='/api/find/serviceforslag':   # #348 (K5): serviceforslag til en udækket enhed – kun visning; priser kun med Se på Fornyelsesoverblik (K7)
+   from urllib.parse import parse_qs
+   a={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
+   self.respond(200,stp.suggestions(DB,str(a.get('product',''))[:80],str(a.get('antal',''))[:20],prices=self.gpl_ok()));return
   elif p in ('/api/koncern','/api/koncern/detail','/api/koncern/unlinked'):
    from urllib.parse import parse_qs
    args={k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}
@@ -1735,6 +1742,12 @@ class Handler(BaseHTTPRequestHandler):
    try:self.need('renewal','view')
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
    self.respond(200,gpl.info(DB));return
+  elif p in ('/api/stp','/api/stp/fremdrift'):   # #348: kassen Service til produkt – kun administrator (også under "Se som …"), ingen priser
+   try:self.need_admin()
+   except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
+   if p=='/api/stp/fremdrift':
+    pr=gpl.progress();self.respond(200,pr if pr.get('box')=='stp' else {});return
+   self.respond(200,stp.status(DB));return
   elif p in ('/api/gpl','/api/gpl/fremdrift','/api/gpl/mangler'):   # #347 (K7): fanen Prisliste – kun administrator (også under "Se som …")
    try:self.need_admin()
    except users.Forbidden as e:self.respond(403,{'error':str(e),'forbidden':True});return
@@ -1846,8 +1859,11 @@ class Handler(BaseHTTPRequestHandler):
              '/api/settings/proxy','/api/backups/now','/api/postman/preview','/api/postman/save','/api/postman/photo',
              '/api/prisliste/kontrol','/api/prisliste/gem','/api/prisliste/eksport',   # #329: Ciscos prisliste · #331: internt Excel-udtræk (kun administrator)
              '/api/gpl/kontrol','/api/gpl/gem','/api/gpl/annuller','/api/gpl/eksport',   # #347 (K7): Ciscos listepriser – import og internt udtræk
+             '/api/stp/kontrol','/api/stp/gem','/api/stp/annuller',   # #348: Service til produkt – import (kun administrator)
              '/api/temaer/kontrol','/api/temaer/gem','/api/temaer/indstillinger','/api/temaer/stop','/api/temaer/fjern',   # #275 (T8)
              '/api/eaa/import/preview','/api/eaa/import/confirm','/api/eaa/import/cancel','/api/eaa/demo/load','/api/eaa/demo/clear'}
+ GPL_POST=frozenset({'/api/gpl/kontrol','/api/gpl/gem','/api/gpl/annuller','/api/gpl/eksport',   # #347/#348: de eneste adresser til gpl_post
+                      '/api/stp/kontrol','/api/stp/gem','/api/stp/annuller'})   # (review AFL-359-2); alle står også i ADMIN_POST
  FUNC_POST={'/api/renewal/edit':'renewal','/api/renewal/owner/preview':'renewal','/api/renewal/owner/save':'renewal','/api/renewal/release-booked':'renewal','/api/renewal/coverage-seen':'renewal','/api/baskets/move':'renewal','/api/baskets/remove':'renewal','/api/baskets/update':'renewal','/api/baskets/close':'renewal','/api/baskets/reopen':'renewal','/api/baskets/extend':'renewal','/api/baskets/compare/preview':'renewal','/api/baskets/compare/confirm':'renewal','/api/pmc/edit':'renewal','/api/pmc/follow':'renewal','/api/subscriptions/edit':'subs',
             '/api/ea/edit':'ea_finder','/api/ea2/edit':'ea_finder','/api/customers/save':'customers','/api/customers/contact':'customers',
             '/api/koncern/save':'customers','/api/koncern/contact':'customers','/api/customers/alias':'koncern','/api/koncern/link':'koncern',
@@ -2124,16 +2140,24 @@ class Handler(BaseHTTPRequestHandler):
    self.respond(409,{'error':str(e),'stale':True,'preview':prisstigning.preview(c,body,eff)});return
   finally:c.close()
   self.respond(200,r)
- def gpl_post(self,p):
-  """#347 (K2, K6): Ciscos listepriser. kontrol = upload + forhåndsvisning (filen gemmes i et midlertidigt mellemlager, programmets
+ def gpl_post(self,p,mod=None):
+  """#348: med mod=stp er det samme upload-mønster for Service til produkt (kontrol/gem/annuller under /api/stp/; pladsen deles).
+  #347 (K2, K6): Ciscos listepriser. kontrol = upload + forhåndsvisning (filen gemmes i et midlertidigt mellemlager, programmets
   database ændres ikke); gem = forhåndsvisningen bliver den aktive liste (409 ved en forældet forhåndsvisning); annuller fjerner
   mellemlageret; eksport = administratorens interne Excel-udtræk (ingen kundenavne, hændelsen uden priser)."""
   from urllib.parse import unquote
+  # Review AFL-359-2: kun de præcise adresser i GPL_POST, og administratorkontrollen gentages her på netop den adresse, der udføres
+  # (aldrig en forkortet sti). Ukendte adresser afvises, før noget læses eller udføres.
+  if p not in self.GPL_POST or p not in self.ADMIN_POST:self.respond(404,{'error':'Ikke fundet'});return
+  self.need_admin()
+  box='stp' if p.startswith('/api/stp/') else 'gpl'
+  mod=stp if box=='stp' else gpl
+  p='/api/gpl/'+p[len('/api/'+box+'/'):]   # samme handling under /api/gpl/ – kun for adresserne i GPL_POST
   if p=='/api/gpl/kontrol':
    length=int(self.headers.get('Content-Length','0') or 0)
    filename=unquote(self.headers.get('X-Filename','') or '')[:200]
-   if not filename.lower().endswith('.xlsx'):raise ValueError(gpl.TEXT_XLSX+' Intet er gemt.')
-   if length<=0:raise ValueError(gpl.TEXT_EMPTY+' Intet er gemt.')
+   if not filename.lower().endswith('.xlsx'):raise ValueError(mod.TEXT_XLSX+' Intet er gemt.')
+   if length<=0:raise ValueError(mod.TEXT_EMPTY+' Intet er gemt.')
    if length>gpl.MAX_BYTES:
     left=min(length,64*1024*1024)
     while left>0:
@@ -2141,11 +2165,11 @@ class Handler(BaseHTTPRequestHandler):
      if not chunk:break
      left-=len(chunk)
     self.close_connection=True
-    self.respond(400,{'error':gpl.TEXT_BIG.format(mb=round(length/1_000_000))+' Intet er gemt.','too_big':True});return
+    self.respond(400,{'error':mod.TEXT_BIG.format(mb=round(length/1_000_000))+' Intet er gemt.','too_big':True});return
    import tempfile
    tmp=None
    try:
-    with gpl.slot('preview',filename,self.client_alive) as slot:
+    with gpl.slot('preview',filename,self.client_alive,box=box) as slot:
      # Codex-review af PR #352: den midlertidige fil oprettes først, når pladsen er overtaget, og åbnes straks i with-blokken –
      # så en afvist (Busy) eller fejlende upload aldrig efterlader en åben fil
      fd,tmp=tempfile.mkstemp(suffix='.xlsx',prefix='crm_gplup_')
@@ -2157,12 +2181,12 @@ class Handler(BaseHTTPRequestHandler):
        if not chunk:raise ValueError('Filen blev ikke modtaget helt – prøv igen. Intet er gemt.')
        out.write(chunk);left-=len(chunk)
      self.connection.settimeout(None)
-     result=gpl.preview(DB,tmp,filename,slot)
+     result=mod.preview(DB,tmp,filename,slot)
      if ccwr_lines.abandoned(slot):
-      gpl.cancel(result['token']);raise gpl.Stopped()
+      mod.cancel(result['token']);raise gpl.Stopped()
    except gpl.Busy as e:self.respond(409,{'error':str(e),'busy':True});return
    except gpl.Stopped:   # browseren venter ikke længere – intet svar; mellemlageret er fjernet
-    logging.warning('Forhåndsvisning af Ciscos listepriser stoppet: browseren venter ikke længere (#347)');self.close_connection=True;return
+    logging.warning('Forhåndsvisning stoppet (%s): browseren venter ikke længere (#347/#348)',box);self.close_connection=True;return
    except OSError:raise ValueError('Upload af filen blev afbrudt – prøv igen. Intet er gemt.')
    finally:
     if tmp:
@@ -2172,9 +2196,9 @@ class Handler(BaseHTTPRequestHandler):
   length=int(self.headers.get('Content-Length','0') or 0)
   if not 0<=length<=2000:raise ValueError('Ugyldig forespørgsel')
   data=json.loads(self.rfile.read(length) or b'{}') if length else {}
-  if p=='/api/gpl/annuller':self.respond(200,gpl.cancel(data.get('token','')));return
+  if p=='/api/gpl/annuller':self.respond(200,mod.cancel(data.get('token','')));return
   if p=='/api/gpl/gem':
-   try:r=gpl.save(DB,data.get('token',''),self.profile_name(),activity)
+   try:r=mod.save(DB,data.get('token',''),self.profile_name(),activity)
    except gpl.Busy as e:self.respond(409,{'error':str(e),'busy':True});return
    except gpl.Conflict as e:self.respond(409,{'error':str(e),'stale':True});return
    except gpl.Gone as e:self.respond(410,{'error':str(e),'gone':True});return
@@ -2263,8 +2287,8 @@ class Handler(BaseHTTPRequestHandler):
    self.respond(403,{'error':auth.READ_ONLY.format(name=self._sess['view']['name']),'read_only':True,'forbidden':True});return
   self.actor_context()
   try:
-   if p in self.ADMIN_POST:self.need_admin()
-   elif p in self.FUNC_POST:self.need(self.FUNC_POST[p])
+   if p in self.ADMIN_POST or p.startswith(('/api/gpl/','/api/stp/')):self.need_admin()   # #347/#348 (review AFL-359-2): alle POST under
+   elif p in self.FUNC_POST:self.need(self.FUNC_POST[p])                                    # /api/gpl/ og /api/stp/ kræver administrator – også ukendte
   except users.Forbidden as e:
    self.respond(403,{'error':str(e),'forbidden':True});return
   try:
@@ -2361,8 +2385,9 @@ class Handler(BaseHTTPRequestHandler):
     except LookupError as e:self.respond(400,{'error':str(e),'nolist':True});return
     self.alog('export','export','prisstigning',ref=fname,details=counts)   # krav 8: valg og antal – ingen kundedata
     self.send_response(200);self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');self.send_header('Content-Disposition',f'attachment; filename="{fname}"');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
-   if p.startswith('/api/gpl/'):   # #347: kun administrator (ADMIN_POST), spærret under "Se som …"
-    self.gpl_post(p);return
+   if p in self.GPL_POST:   # #347/#348: kun de præcise adresser (review AFL-359-2) – kun administrator (ADMIN_POST), spærret under "Se som …"
+    self.gpl_post(p,stp if p.startswith('/api/stp/') else None);return
+   if p.startswith(('/api/gpl/','/api/stp/')):self.respond(404,{'error':'Ikke fundet'});return   # ukendt adresse: intet udføres
    if p in ('/api/prisliste/kontrol','/api/prisliste/gem'):   # #329: kun administrator (ADMIN_POST), spærret under "Se som …"
     self.prisliste_post(p);return
    if p.startswith('/api/temaer/'):   # #275: kun administrator (ADMIN_POST), spærret under "Se som …"; log i samme transaktion

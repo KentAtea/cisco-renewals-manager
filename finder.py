@@ -6,6 +6,7 @@ Dashes and spaces are ignored, so Q2MW-GJUN-RXLB and Q2MWGJUNRXLB match each oth
 """
 import sqlite3, json
 import navstate, eastate, recon
+import stp   # #348 (K5): serviceforslag på udækkede enheder – kun visning
 
 # #258 (designspec AFL-I258-2 afsnit 5): forklaringen på linjer, der ikke tæller med i tallene
 WHY_DNR_EA = "Tæller ikke med i tallene – Cisco har markeret linjen 'Do Not Renew', fordi den er flyttet til en EA."
@@ -51,7 +52,7 @@ def find(db, q):
         try:
             rows = c.execute(
                 'SELECT category,product,description,serial,instance,parent_serial,parent_instance,contract_id,status,end_date,end_date_iso,'
-                'end_customer_name,end_customer_id,end_customer_gu_name,in_latest,last_seen,service_level,COALESCE(related_sub_id,\'\') AS related_sub,'
+                'end_customer_name,end_customer_id,end_customer_gu_name,in_latest,last_seen,service_level,COALESCE(quantity,\'\') AS quantity,COALESCE(related_sub_id,\'\') AS related_sub,'
                 "COALESCE(json_extract(raw,'$.\"Reason for ineligibility\"'),'') AS inelig,"
                 "COALESCE(json_extract(raw,'$.\"Potential Takeover\"'),'') AS takeover FROM ccwr_lines WHERE "
                 + ' OR '.join(f'instr({expr(k)},?)>0' for k in ('serial', 'instance', 'parent_serial', 'parent_instance'))
@@ -84,6 +85,12 @@ def find(db, q):
                                 'customer': r['end_customer_name'], 'customer_id': r['end_customer_id'], 'gu_name': r['end_customer_gu_name'],
                                 'in_latest': bool(r['in_latest']), 'nav': nv, 'ea': ev, 'why': why,
                                 'dnr': dnr, 'subs': subs, 'takeover': takeover})
+            if r['category'] == 'uncovered':   # #348 (K5): antal forslag og tilstand – ingen priser (de hentes med /api/find/serviceforslag)
+                try:
+                    out['ccwr'][-1]['stp'] = stp.summary(c, r['product'])
+                except sqlite3.OperationalError:
+                    out['ccwr'][-1]['stp'] = {'state': 'nofile', 'count': 0, 'programs': 0}
+                out['ccwr'][-1]['quantity'] = r['quantity']
         try:
             latest = c.execute('SELECT MAX(id) FROM pmc_imports').fetchone()[0]
             prow = c.execute('SELECT id,customer,product,serial,instance,expiry,owner,customer_status,selection,service FROM pmc_rows WHERE import_id=? AND ('
